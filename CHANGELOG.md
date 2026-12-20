@@ -14,6 +14,15 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.140.0-beta] - 2026-12-20
+
+- **剧场视觉画室、独立场景资产库与一键影视化制作桥接（Android + macOS 共享，Room v42 → v43）**：
+  - **独立场景资产库与房间场景快照（Room v43）**：新增 `story_scene_assets` 与 `session_scene_assets` 表及 `story_rooms` 的 `studio_session_id`、`active_scene_binding_id` 字段（幂等迁移 `MIGRATION_42_43`，全量同步至加密备份与局域网实时同步）；剧场大厅顶部分段栏扩展为四标签「房间 / 角色 / 场景 / 设置」，支持独立创建与管理多视角场景资产及可选世界书软关联，房间支持多场景绑定与当前活跃场景驱动舞台背景及画室默认参考。
+  - **绑定普通智能体会话作为「剧场画室」**：新增 `TheaterStudioBridge`、`TheaterReferenceBridge` 与 `TheaterStudioMediaSupport`，支持为剧场房间创建或绑定独立记忆作用域（`SESSION`）的普通智能体会话作为长期画室（在「对话」目录中展示轻量「剧场画室」徽章，复用会话工作区与局域网 `CAS_MANIFEST` 资产同步）；默认严格采用手动触发（`MANUAL_ONLY`），零自动生图、零自动消耗额度，并可在房间设置中按需开启「主持人建议（需确认）」（`HOST_SUGGEST`，通过原生结算工具 `propose_stage_media` 提出非阻塞手动确认条，绝不自动执行；有绑定场景时同步开放 `set_active_scene`）。
+  - **舞台内联画面卡片、检视器画室页签与双端预览**：在舞台时间线嵌入 16:9 画面/视频卡片，支持全屏灯箱对比、设为活跃场景与保存至场景库；检查器新增第 5 页签「画室」集中管理绑定会话、活跃场景、画面画廊与一键直达制作面板；Android 支持 Media3 全屏视频播放，macOS 调用系统播放器打开成片。
+  - **通用独立视频生成工具与 ComfyUI 媒体回执补齐**：新增全站通用的 `generate_video` 工具（`VideoGenerationSkill`），复用媒体通道与持久队列（支持 Seedance / MiniMax H3 / ComfyUI 模板，覆盖纯文本、首帧、尾帧、首尾帧与 1–8 张参考图模式）；修复 `comfy_run_workflow` 回填 `ToolResult.media` 使工作区产出图片与视频可直接呈现。
+  - **一键送入影视制作面板、剧场工具与诊断桥扩展**：新增 `TheaterProductionExporter`，支持将房间剧本正文、设定摘要、角色立绘、场景资产与舞台成片一键写入绑定画室会话的影视制作面板（`ProductionRepository`）并直接打开制作视图；同步扩展 `theater_query` / `theater_media` 7 项场景与舞台媒体动作、更新内置技能指南 `references/theater.md` 与 `SKILL.md`，并补齐 ADB 脱敏诊断桥（`DiagnosticRedactor` / `RichSessionTrace` / `scripts/dev/adb_session_trace.py`）对画室、舞台媒体与主持人画面建议的可观测性覆盖。
+
 ## [0.139.0-beta] - 2026-12-20
 
 - **本地多模态推理历史图滑动窗口淘汰、真实 `n_ctx` 统一与原生预检恢复（Android + macOS 共享）**：

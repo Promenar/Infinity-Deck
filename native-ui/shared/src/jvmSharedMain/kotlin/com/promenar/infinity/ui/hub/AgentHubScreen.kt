@@ -39,6 +39,7 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SmartToy
@@ -136,6 +137,7 @@ import com.promenar.infinity.resources.sessions_tag_pinned
 import com.promenar.infinity.resources.shared_btn_add
 import com.promenar.infinity.resources.shared_btn_delete
 import com.promenar.infinity.resources.shared_btn_edit
+import com.promenar.infinity.resources.theater_studio_badge
 import com.promenar.infinity.resources.ux2_agent_dialog_prompt_optional
 import com.promenar.infinity.resources.ux2_agent_dialog_type
 import com.promenar.infinity.resources.ux2_agent_type_agent
@@ -184,6 +186,7 @@ import com.promenar.infinity.ui.startup.LinuxUnavailableBanner
 import com.promenar.infinity.ui.startup.StartupIssuesBanner
 import com.promenar.infinity.ui.testing.UiTags
 import com.promenar.infinity.ui.theme.InfinityMotion
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.InfinityTypography
 import com.promenar.infinity.ui.theme.forInput
@@ -253,6 +256,7 @@ fun AgentHubScreen(
     val searchQuery by viewModel.searchQuery.collectAsState()
     val allSessions by sessionListViewModel.sessions.collectAsState()
     val recentRemoteUpdatedSessionIds by sessionListViewModel.recentRemoteUpdatedSessionIds.collectAsState()
+    val boundStudioSessionIds by sessionListViewModel.boundStudioSessionIds.collectAsState()
     val sessionsByAgent = remember(allSessions) {
         allSessions.groupBy { it.agentId }
     }
@@ -296,6 +300,7 @@ fun AgentHubScreen(
             sessionGeneration = activeGeneration,
             selectedSessionId = selectedSessionId,
             recentRemoteUpdatedSessionIds = recentRemoteUpdatedSessionIds,
+            boundStudioSessionIds = boundStudioSessionIds,
         )
         val actions = AgentHubScreenActions(
             onSearch = viewModel::updateSearchQuery,
@@ -686,6 +691,8 @@ internal data class AgentHubScreenState(
     val selectedSessionId: String? = null,
     /** 近期经远端实时同步新增或更新的会话，用于极轻背景微光过渡。 */
     val recentRemoteUpdatedSessionIds: Set<String> = emptySet(),
+    /** 已绑定为剧场视觉画室的普通会话 ID 集合。 */
+    val boundStudioSessionIds: Set<String> = emptySet(),
 )
 
 internal enum class HubSessionActivity { GENERATING, QUEUED, AWAITING_APPROVAL, AWAITING_ANSWER }
@@ -972,6 +979,7 @@ internal fun AgentHubScreenContent(
                                         generation = state.sessionGeneration,
                                         selectedSessionId = state.selectedSessionId,
                                         recentRemoteUpdatedSessionIds = state.recentRemoteUpdatedSessionIds,
+                                        boundStudioSessionIds = state.boundStudioSessionIds,
                                         actions = actions,
                                     )
                                 }
@@ -990,6 +998,7 @@ internal fun AgentHubScreenContent(
                                         generation = state.sessionGeneration,
                                         selectedSessionId = state.selectedSessionId,
                                         recentRemoteUpdatedSessionIds = state.recentRemoteUpdatedSessionIds,
+                                        boundStudioSessionIds = state.boundStudioSessionIds,
                                         actions = actions,
                                     )
                                 }
@@ -1028,6 +1037,7 @@ internal fun AgentHubScreenContent(
                                                         generation = state.sessionGeneration,
                                                         selectedSessionId = state.selectedSessionId,
                                                         recentRemoteUpdatedSessionIds = state.recentRemoteUpdatedSessionIds,
+                                                        boundStudioSessionIds = state.boundStudioSessionIds,
                                                         actions = actions,
                                                     )
                                                 }
@@ -1054,6 +1064,7 @@ private fun HubSessionSection(
     generation: Map<String, GenerationTaskSnapshot> = emptyMap(),
     selectedSessionId: String? = null,
     recentRemoteUpdatedSessionIds: Set<String> = emptySet(),
+    boundStudioSessionIds: Set<String> = emptySet(),
 ) {
     val animationsEnabled = rememberAnimationsEnabled()
     InfinitySettingsSection(
@@ -1081,6 +1092,7 @@ private fun HubSessionSection(
                         generation = generation[sessionId],
                         selected = sessionId == selectedSessionId,
                         remoteUpdated = sessionId in recentRemoteUpdatedSessionIds,
+                        isTheaterStudio = sessionId in boundStudioSessionIds,
                         onOpen = { actions.onOpenChat(sessionId) },
                         onTogglePin = { actions.onToggleSessionPin(sessionId) },
                         onRequestDelete = { actions.onRequestDeleteSession(sessionId) },
@@ -1230,6 +1242,7 @@ private fun HubSessionRow(
     generation: GenerationTaskSnapshot? = null,
     selected: Boolean = false,
     remoteUpdated: Boolean = false,
+    isTheaterStudio: Boolean = false,
     tag: String = UiTags.hubSession(session.id),
     /** 分支排在主会话之下时缩进。 */
     nested: Boolean = false,
@@ -1307,6 +1320,36 @@ private fun HubSessionRow(
             },
             trailingContent = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (isTheaterStudio) {
+                        val badgeAccent = MaterialTheme.colorScheme.primary
+                        val darkTheme = MaterialTheme.infinityDomainColors.isDark
+                        Surface(
+                            shape = InfinityShapeTokens.XSmall,
+                            color = badgeAccent.copy(alpha = if (darkTheme) 0.16f else 0.10f),
+                            border = BorderStroke(0.5.dp, badgeAccent.copy(alpha = if (darkTheme) 0.30f else 0.24f)),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Palette,
+                                    contentDescription = null,
+                                    tint = badgeAccent,
+                                    modifier = Modifier.size(11.dp),
+                                )
+                                Text(
+                                    text = stringResource(Res.string.theater_studio_badge),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = badgeAccent,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(InfinitySpacing.Small))
+                    }
                     if (session.isPinned) {
                         Icon(
                             imageVector = Icons.Rounded.PushPin,
@@ -1516,6 +1559,7 @@ private fun HubAgentSessions(
     generation: Map<String, GenerationTaskSnapshot> = emptyMap(),
     selectedSessionId: String? = null,
     recentRemoteUpdatedSessionIds: Set<String> = emptySet(),
+    boundStudioSessionIds: Set<String> = emptySet(),
 ) {
     val guideColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
     val animationsEnabled = rememberAnimationsEnabled()
@@ -1573,6 +1617,7 @@ private fun HubAgentSessions(
                         generation = generation[session.id],
                         selected = session.id == selectedSessionId,
                         remoteUpdated = session.id in recentRemoteUpdatedSessionIds,
+                        isTheaterStudio = session.id in boundStudioSessionIds,
                         rowShape = RoundedCornerShape(10.dp),
                         horizontalPadding = 12.dp,
                         onOpen = { actions.onOpenChat(session.id) },

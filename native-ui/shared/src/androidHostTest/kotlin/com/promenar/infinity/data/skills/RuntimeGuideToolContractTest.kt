@@ -54,6 +54,7 @@ class RuntimeGuideToolContractTest {
                     java.lang.Integer.TYPE -> 0
                     java.lang.Long.TYPE -> 0L
                     String::class.java -> "test"
+                    kotlinx.coroutines.CoroutineScope::class.java -> kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Job().apply { cancel() })
                     else -> mockkClass(parameter.kotlin, relaxed = true)
                 }
             }.toTypedArray()

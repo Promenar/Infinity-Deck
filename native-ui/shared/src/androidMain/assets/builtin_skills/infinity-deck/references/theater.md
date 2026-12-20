@@ -59,12 +59,12 @@
 
 | 工具 | 用途 |
 |---|---|
-| `theater_query` | 查询房间、角色、人设、世界书、只读资料库与可用媒体。删除前用 `preview_delete` 核对目标与影响。 |
+| `theater_query` | 查询房间、角色、人设、世界书、场景资产、舞台媒体、只读资料库与可用媒体。删除前用 `preview_delete` 核对目标与影响。 |
 | `theater_room` | 创建房间。在未开演且未锁定的草稿中更新配置、开场、初始状态、席位和世界书绑定。开演后仍可按当前模式检查和迁移状态字段。 |
 | `theater_character` | 创建或更新角色库卡片。修改特定已开演房间的席位用 `theater_admin`。 |
 | `theater_persona` | 创建或更新玩家人设库条目。 |
 | `theater_lorebook` | 创建或更新世界书，按词条 ID 更新、删除条目。 |
-| `theater_media` | 用当前会话的工作区路径绑定媒体。库头像和库立绘同步至引用该库条目且沿用原头像或对应立绘槽的房间。房间头像与房间立绘覆盖只影响指定席位，主角头像可绑定玩家人设。 |
+| `theater_media` | 用当前会话的工作区路径绑定媒体。库头像、库立绘与库场景图同步至沿用默认资产的房间；房间覆盖与 `set_active_scene` 只影响指定房间，主角头像可绑定玩家人设。 |
 | `theater_admin` | 逐次审批。更新已开演房间或席位、设置在场、解绑世界书、切换模式与删除房间或库条目。 |
 
 ## 查询能力与精确参数
@@ -130,16 +130,22 @@
 
 试演先 `clone_as_draft` 克隆开场草稿，`include_portrait_overrides` 默认 true；支持已开演源房间，保留原房间，重新映射席位。`reset_to_draft` 逐次一次性审批，清理试演历史并回到开场。两项均遵守防剧透锁，工具不替用户解锁。房内章节恢复、微规则与手动关系管理由编排服务提供空闲态与并发保护入口。
 
+## 场景资产与舞台视觉画室
+
+场景库（`list_scenes` / `get_scene`）维护可复用的全局环境资产，支持多视角参考图与可选关联世界书；房间通过快照绑定场景（`list_room_scenes`），并将当前活跃场景作为舞台背景与画室默认参考。`bind_scene_image` 与 `bind_room_scene_image` 用工作区路径绑定场景视角图，`set_active_scene` 切换房间当前活跃场景，`list_stage_media` 按类型查询房间已生成的舞台图片或视频。
+
+剧场画室默认仅由用户手动触发（`MANUAL_ONLY`），不自动生图或生视频。当房间开启主持人建议（`HOST_SUGGEST`）时，常规幕后结算按条件开放 `propose_stage_media`，仅提交供用户手动确认的画面建议，绝不自动消耗额度；房间存在已绑定场景时，常规幕后结算同步开放 `set_active_scene`。
+
 ## 七个戏外工具的完整动作清单
 
 | 工具 / 风险 | `action` |
 |---|---|
-| `theater_query` / SAFE_READ | `capabilities`, `list_bookmarks`, `list_rooms`, `get_room`, `list_characters`, `get_character`, `list_personas`, `list_lorebooks`, `get_lorebook`, `probe_workspace_media`, `preview_delete`, `list_library_collections`, `list_collection_chapters`, `list_collection_characters` |
+| `theater_query` / SAFE_READ | `capabilities`, `list_bookmarks`, `list_rooms`, `get_room`, `list_characters`, `get_character`, `list_personas`, `list_lorebooks`, `get_lorebook`, `list_scenes`, `get_scene`, `list_room_scenes`, `list_stage_media`, `probe_workspace_media`, `preview_delete`, `list_library_collections`, `list_collection_chapters`, `list_collection_characters` |
 | `theater_character` / SESSION_STATE | `create`, `update` |
 | `theater_persona` / SESSION_STATE | `create`, `update` |
 | `theater_lorebook` / SESSION_STATE | `create`, `update`, `upsert_entries`, `remove_entries` |
 | `theater_room` / SESSION_STATE | `create`, `update_draft`, `add_participant`, `bind_lorebook`, `set_participant_presence`, `inspect_state_board`, `migrate_state_fields`, `clone_as_draft`, `create_bookmark` |
-| `theater_media` / SESSION_STATE | `bind_avatar`, `clear_avatar`, `bind_room_avatar`, `clear_room_avatar`, `bind_persona_avatar`, `clear_persona_avatar`, `bind_portrait`, `clear_portrait`, `bind_room_portrait_override`, `clear_room_portrait_override` |
+| `theater_media` / SESSION_STATE | `bind_avatar`, `clear_avatar`, `bind_room_avatar`, `clear_room_avatar`, `bind_persona_avatar`, `clear_persona_avatar`, `bind_portrait`, `clear_portrait`, `bind_room_portrait_override`, `clear_room_portrait_override`, `bind_scene_image`, `bind_room_scene_image`, `set_active_scene` |
 | `theater_admin` / AGENT_CONFIG | `delete_room`, `delete_character`, `delete_persona`, `delete_lorebook`, `update_started_room`, `update_room_participant`, `set_participant_presence`, `unbind_lorebook`, `reset_to_draft` |
 
 `theater_admin` 上列全部动作均逐次一次性审批，`oneShot=true`、`canRemember=false`，不可限时免批；普通模式与开发者模式均遵守该契约，子代理不能直接执行。
@@ -151,7 +157,7 @@
 | 阶段 | 工具 |
 |---|---|
 | 幕后规划 | `roll_dice`, `set_actor_presence`, `propose_next_speakers` |
-| 常规幕后结算 | `state_get`, `state_define`, `state_update`, `state_remove`, `relation_update`, `rule_upsert`, `rule_remove`, `set_actor_presence`, `propose_player_choices`, `submit_host_settlement` |
+| 常规幕后结算 | `state_get`, `state_define`, `state_update`, `state_remove`, `relation_update`, `rule_upsert`, `rule_remove`, `set_actor_presence`, `propose_player_choices`, `submit_host_settlement`（条件开放：`propose_stage_media`, `set_active_scene`） |
 | 世界结算 | `state_define`, `state_update`, `state_remove`, `relation_update`, `set_actor_presence` |
 | 公开角色 | `roll_dice`, `state_get`, `state_define`, `state_update`, `state_remove`, `set_expression` |
 | 角色私聊 | `roll_dice`, `state_get`, `state_define`, `state_update`, `state_remove`, `set_expression` |

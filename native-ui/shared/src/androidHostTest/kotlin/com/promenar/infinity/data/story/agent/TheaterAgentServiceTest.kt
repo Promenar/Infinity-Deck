@@ -772,11 +772,14 @@ class TheaterAgentServiceTest : StoryTestRoom() {
     @Test fun `媒体工具注册声明六种头像操作及三个目标参数`() {
         val tool = theaterTools(service()).single { it.name == "theater_media" }
         val properties = json(tool.parametersSchema).getValue("properties").jsonObject
-        assertThat(properties.keys).containsAtLeast("character_id", "room_id", "participant_id", "persona_id", "crop")
+        assertThat(properties.keys).containsAtLeast(
+            "character_id", "room_id", "participant_id", "persona_id", "crop", "scene_id", "binding_id", "view_label",
+        )
         val actions = properties.getValue("action").jsonObject.getValue("enum").jsonArray.map { it.jsonPrimitive.content }
         assertThat(actions).containsExactly(
             "bind_avatar", "clear_avatar", "bind_room_avatar", "clear_room_avatar", "bind_persona_avatar",
             "clear_persona_avatar", "bind_portrait", "clear_portrait", "bind_room_portrait_override", "clear_room_portrait_override",
+            "bind_scene_image", "bind_room_scene_image", "set_active_scene",
         )
     }
 

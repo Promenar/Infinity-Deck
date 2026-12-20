@@ -1137,6 +1137,7 @@ private fun ProtoV3DrawerBottomBar(active: TheaterInspectorTab) {
     val items = listOf(
         TheaterInspectorTab.STATE to (Icons.Rounded.Dashboard to "状态"),
         TheaterInspectorTab.CAST to (Icons.Rounded.Groups to "演员"),
+        TheaterInspectorTab.STUDIO to (Icons.Rounded.AutoAwesome to "画室"),
         TheaterInspectorTab.GRAPH to (Icons.Rounded.Hub to "图谱"),
         TheaterInspectorTab.SETTINGS to (Icons.Rounded.Tune to "设置"),
     )

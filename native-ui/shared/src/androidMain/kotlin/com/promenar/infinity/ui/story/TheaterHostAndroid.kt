@@ -14,10 +14,21 @@ internal actual fun rememberPlatformTheaterHost(): TheaterHostDependencies {
     LocalTheaterHostDependencies.current?.let { return it }
     val context = LocalContext.current
     val app = context.applicationContext as InfinityApplication
-    return remember(app) { buildAndroidTheaterHost(app) }
+    val openChatNavigator = LocalTheaterOpenChatNavigator.current
+    return remember(app, openChatNavigator) {
+        buildAndroidTheaterHost(
+            app = app,
+            openStudioSession = { studioSessionId, openProductionPanel ->
+                openChatNavigator?.invoke(studioSessionId, openProductionPanel)
+            },
+        )
+    }
 }
 
-internal fun buildAndroidTheaterHost(app: InfinityApplication): TheaterHostDependencies =
+internal fun buildAndroidTheaterHost(
+    app: InfinityApplication,
+    openStudioSession: (studioSessionId: String, openProductionPanel: Boolean) -> Unit = { _, _ -> },
+): TheaterHostDependencies =
     TheaterHostDependencies(
         catalog = app.storyCatalogRepository,
         roomManager = app.storyRoomManager,
@@ -40,4 +51,10 @@ internal fun buildAndroidTheaterHost(app: InfinityApplication): TheaterHostDepen
         stagingCacheDir = app.cacheDir,
         copyToClipboard = { text -> copyToClipboard(app, text) },
         inspectorPreferenceStore = app.theaterInspectorPreferenceStore,
+        studioActions = buildTheaterStudioActions(
+            bridge = app.theaterStudioBridge,
+            db = app.database,
+            openStudioSession = openStudioSession,
+            openExternalVideo = { false },
+        ),
     )

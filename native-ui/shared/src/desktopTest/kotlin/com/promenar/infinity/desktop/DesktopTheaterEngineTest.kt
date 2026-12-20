@@ -71,7 +71,7 @@ class DesktopTheaterEngineTest {
             assertThat(db.withReadSql("PRAGMA user_version") { rows ->
                 check(rows.step())
                 rows.getInt(0)
-            }).isEqualTo(42)
+            }).isEqualTo(43)
             val fingerprintCells = db.withReadSql("SELECT NULL, ?, CAST(? AS REAL), CAST(? AS REAL)", arrayOf("灯塔", 1.0, 0.12345678)) { rows ->
                 check(rows.step())
                 List(rows.columnCount, rows::getNullableString)

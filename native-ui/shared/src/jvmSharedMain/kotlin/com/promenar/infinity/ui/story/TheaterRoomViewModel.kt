@@ -24,7 +24,9 @@ import com.promenar.infinity.data.story.catalog.StoryPortraitAsset
 import com.promenar.infinity.data.story.catalog.StoryPortraitDisplayMode
 import com.promenar.infinity.data.story.catalog.StoryRoomManager
 import com.promenar.infinity.data.story.catalog.StoryRoomScenario
+import com.promenar.infinity.data.story.catalog.StoryRoomStudioConfig
 import com.promenar.infinity.data.story.catalog.StoryScheduling
+import com.promenar.infinity.data.story.catalog.StoryStageMediaPayload
 import com.promenar.infinity.data.story.catalog.playerSnapshot
 import com.promenar.infinity.data.story.catalog.profile
 import com.promenar.infinity.data.story.external.StoryExternalChapterItem
@@ -54,6 +56,8 @@ import com.promenar.infinity.data.story.storage.PlayerPersonaEntity
 import com.promenar.infinity.data.story.storage.StoryArtifactDao
 import com.promenar.infinity.data.story.storage.StoryRoomDao
 import com.promenar.infinity.data.story.storage.StoryRoomEntity
+import com.promenar.infinity.data.story.storage.StorySceneAssetEntity
+import com.promenar.infinity.data.story.storage.SessionSceneAssetEntity
 import com.promenar.infinity.domain.chat.DEFAULT_HISTORY_WINDOW_SIZE
 import com.promenar.infinity.domain.chat.HISTORY_WINDOW_PAGE_STEP
 import com.promenar.infinity.domain.chat.HistoryWindowState
@@ -81,7 +85,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 internal enum class TheaterComposerMode { PUBLIC, PRIVATE, NARRATOR }
-internal enum class TheaterInspectorTab { STATE, CAST, GRAPH, SETTINGS }
+internal enum class TheaterInspectorTab { STATE, CAST, STUDIO, GRAPH, SETTINGS }
 
 internal data class TheaterRoomUiState(
     val loading: Boolean = true,
@@ -97,6 +101,7 @@ internal data class TheaterRoomUiState(
     val settleWorldEffects: Boolean = false,
     val queuedSyncActions: List<TheaterQueuedSyncAction> = emptyList(),
     val libraryCharacters: List<CharacterCardEntity> = emptyList(),
+    val libraryScenes: List<StorySceneAssetEntity> = emptyList(),
     val libraryPersonas: List<PlayerPersonaEntity> = emptyList(),
     val libraryLorebooks: List<LorebookEntity> = emptyList(),
     val theaterDefaultModels: StoryDefaultModels = StoryDefaultModels(),
@@ -127,6 +132,7 @@ internal class TheaterRoomViewModel(
     private val persistScope: CoroutineScope? = null,
     private val loadPersistedDraft: suspend () -> String? = { roomDao.getSession(sessionId)?.draft },
     private val savePersistedDraft: suspend (String?) -> Unit = { raw -> roomDao.updateSessionDraft(sessionId, raw) },
+    private val studioActions: TheaterStudioActions = TheaterStudioActions(),
 ) : ViewModel() {
 
     private val cachedDraft = draftStore.get(sessionId)
@@ -172,7 +178,9 @@ internal class TheaterRoomViewModel(
         defaultModelsFlow,
         dailyAgents,
     ) { chars, personas, lorebooks, defaultModels, agents ->
-        LibraryInputs(chars, personas, lorebooks, defaultModels, agents)
+        LibraryInputs(chars, emptyList(), personas, lorebooks, defaultModels, agents)
+    }.combine(catalog.observeScenes()) { lib, scenes ->
+        lib.copy(scenes = scenes)
     }
 
     private val roomBackgroundFlow = backgroundStatusFlow
@@ -228,6 +236,7 @@ internal class TheaterRoomViewModel(
                 hasPresentHost,
             queuedSyncActions = filteredQueued,
             libraryCharacters = library.characters,
+            libraryScenes = library.scenes,
             libraryPersonas = library.personas,
             libraryLorebooks = library.lorebooks,
             theaterDefaultModels = library.defaultModels,
@@ -1713,6 +1722,186 @@ internal class TheaterRoomViewModel(
         }
     }
 
+    fun bindLibraryScene(sceneId: String, onSuccess: () -> Unit = {}, onError: (String) -> Unit) {
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) { catalog.bindSceneToRoom(sessionId, sceneId) }
+            }.onSuccess { onSuccess() }.onFailure { err ->
+                if (err is CancellationException) throw err
+                onError(err.message ?: err.javaClass.simpleName)
+            }
+        }
+    }
+
+    fun unbindRoomScene(bindingId: String, onSuccess: () -> Unit = {}, onError: (String) -> Unit) {
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) { catalog.unbindSceneFromRoom(sessionId, bindingId) }
+            }.onSuccess { onSuccess() }.onFailure { err ->
+                if (err is CancellationException) throw err
+                onError(err.message ?: err.javaClass.simpleName)
+            }
+        }
+    }
+
+    fun setActiveRoomScene(bindingId: String?, onError: (String) -> Unit) {
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) { catalog.setActiveRoomScene(sessionId, bindingId) }
+            }.onFailure { err ->
+                if (err is CancellationException) throw err
+                onError(err.message ?: err.javaClass.simpleName)
+            }
+        }
+    }
+
+    fun updateStudioConfig(config: StoryRoomStudioConfig, onError: (String) -> Unit) {
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) { catalog.updateStudioConfig(sessionId, config) }
+            }.onFailure { err ->
+                if (err is CancellationException) throw err
+                onError(err.message ?: err.javaClass.simpleName)
+            }
+        }
+    }
+
+    fun createAndBindStudioSession(agentId: String, onSuccess: (String) -> Unit = {}, onError: (String) -> Unit) {
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) { studioActions.createAndBindStudioSession(sessionId, agentId) }
+            }.onSuccess(onSuccess).onFailure { err ->
+                if (err is CancellationException) throw err
+                onError(err.message ?: err.javaClass.simpleName)
+            }
+        }
+    }
+
+    fun bindExistingStudioSession(studioSessionId: String, onSuccess: () -> Unit = {}, onError: (String) -> Unit) {
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) { studioActions.bindExistingStudioSession(sessionId, studioSessionId) }
+            }.onSuccess { onSuccess() }.onFailure { err ->
+                if (err is CancellationException) throw err
+                onError(err.message ?: err.javaClass.simpleName)
+            }
+        }
+    }
+
+    fun unbindStudioSession(onSuccess: () -> Unit = {}, onError: (String) -> Unit) {
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) { studioActions.unbindStudioSession(sessionId) }
+            }.onSuccess { onSuccess() }.onFailure { err ->
+                if (err is CancellationException) throw err
+                onError(err.message ?: err.javaClass.simpleName)
+            }
+        }
+    }
+
+    fun dispatchStageMedia(
+        request: TheaterStudioDispatchRequest,
+        onSuccess: (StoryStageMediaPayload) -> Unit = {},
+        onError: (String) -> Unit,
+    ) {
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) { studioActions.dispatchStageMedia(sessionId, request) }
+            }.onSuccess(onSuccess).onFailure { err ->
+                if (err is CancellationException) throw err
+                onError(err.message ?: err.javaClass.simpleName)
+            }
+        }
+    }
+
+    fun cancelStageMedia(mediaId: String, onError: (String) -> Unit) {
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) { studioActions.cancelStageMedia(sessionId, mediaId) }
+            }.onFailure { err ->
+                if (err is CancellationException) throw err
+                onError(err.message ?: err.javaClass.simpleName)
+            }
+        }
+    }
+
+    fun syncStageMediaFromStudio(mediaId: String, onError: (String) -> Unit) {
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) { studioActions.syncStageMediaFromStudio(sessionId, mediaId) }
+            }.onFailure { err ->
+                if (err is CancellationException) throw err
+                onError(err.message ?: err.javaClass.simpleName)
+            }
+        }
+    }
+
+    fun selectStageMediaCandidate(mediaId: String, onError: (String) -> Unit) {
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) { studioActions.selectStageMediaCandidate(sessionId, mediaId) }
+            }.onFailure { err ->
+                if (err is CancellationException) throw err
+                onError(err.message ?: err.javaClass.simpleName)
+            }
+        }
+    }
+
+    fun deleteStageMedia(mediaId: String, onError: (String) -> Unit) {
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) { studioActions.deleteStageMedia(sessionId, mediaId) }
+            }.onFailure { err ->
+                if (err is CancellationException) throw err
+                onError(err.message ?: err.javaClass.simpleName)
+            }
+        }
+    }
+
+    fun dismissMediaSuggestion(suggestionId: String, onError: (String) -> Unit) {
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) { studioActions.dismissMediaSuggestion(sessionId, suggestionId) }
+            }.onFailure { err ->
+                if (err is CancellationException) throw err
+                onError(err.message ?: err.javaClass.simpleName)
+            }
+        }
+    }
+
+    fun promoteStageMediaToScene(
+        mediaId: String,
+        sceneName: String,
+        writeBackToLibrary: Boolean,
+        onSuccess: (SessionSceneAssetEntity) -> Unit = {},
+        onError: (String) -> Unit,
+    ) {
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    studioActions.promoteStageMediaToScene(sessionId, mediaId, sceneName, writeBackToLibrary)
+                }
+            }.onSuccess(onSuccess).onFailure { err ->
+                if (err is CancellationException) throw err
+                onError(err.message ?: err.javaClass.simpleName)
+            }
+        }
+    }
+
+    fun exportToProduction(
+        onSuccess: (TheaterStudioProductionExportSummary) -> Unit,
+        onError: (String) -> Unit,
+    ) {
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) { studioActions.exportToProduction(sessionId) }
+            }.onSuccess(onSuccess).onFailure { err ->
+                if (err is CancellationException) throw err
+                onError(err.message ?: err.javaClass.simpleName)
+            }
+        }
+    }
+
     fun deleteRoom(onDeleted: () -> Unit) {
         roomDeleted = true
         draftPersistJob?.cancel()
@@ -1751,6 +1940,7 @@ internal class TheaterRoomViewModel(
 
     private data class LibraryInputs(
         val characters: List<CharacterCardEntity>,
+        val scenes: List<StorySceneAssetEntity>,
         val personas: List<PlayerPersonaEntity>,
         val lorebooks: List<LorebookEntity>,
         val defaultModels: StoryDefaultModels,
@@ -1781,6 +1971,7 @@ internal class TheaterRoomViewModel(
                     externalKnowledgeService = host.externalKnowledgeService,
                     draftStore = host.draftStore,
                     persistScope = host.draftPersistScope,
+                    studioActions = host.studioActions,
                 )
             }
         }

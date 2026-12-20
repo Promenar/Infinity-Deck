@@ -60,7 +60,7 @@ class StorySyncTurnTest : StoryTestRoom() {
         val groupId = checkNotNull(StorySyncTurnCodec.decode(rows.first().turnContext)).groupId
         assertNotEquals(rows.first().id, groupId)
         assertEquals(setOf(groupId), rows.mapNotNull { StorySyncTurnCodec.decode(it.turnContext)?.groupId }.toSet())
-        assertEquals(42, db.openHelper.readableDatabase.version)
+        assertEquals(43, db.openHelper.readableDatabase.version)
         assertEquals(room.headRevision + 1, rooms.getRoom(room.sessionId)?.headRevision)
     }
 

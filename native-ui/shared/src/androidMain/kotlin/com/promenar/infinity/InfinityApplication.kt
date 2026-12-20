@@ -3130,6 +3130,31 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
             catalog = storyCatalogRepository,
         )
     }
+    val theaterStudioBridge: com.promenar.infinity.data.story.studio.TheaterStudioBridge by lazy {
+        com.promenar.infinity.data.story.studio.TheaterStudioBridge(
+            db = database,
+            catalog = storyCatalogRepository,
+            mediaStore = workspaceMediaStore,
+            mediaResolver = workspaceMediaResolver,
+            productionRepository = productionRepository,
+            productionWorkspaceFiles = productionWorkspaceFiles,
+            chatStore = chatStore,
+            messageBridge = generationMessageManager,
+            coordinator = generationCoordinator,
+            loadAgent = { agentId -> agentRepository.getById(agentId) },
+            loadSession = ::loadGenerationSession,
+            ensureSessionWorkspace = { sid ->
+                val root = workspaceRepository.ensureSessionRoot(sid)
+                root.uuid to root.physicalRootPath
+            },
+            resolveDefaultModelId = {
+                val manager = ProviderManager.getInstance()
+                manager.summaryModelId.value.takeIf { it.isNotBlank() } ?: manager.getMainConfiguredModelId()
+            },
+            stagingCacheDir = cacheDir,
+            scope = generationScope,
+        )
+    }
     internal val theaterComposerDraftStore = com.promenar.infinity.ui.story.TheaterComposerDraftStore()
     internal val theaterDraftPersistScope: CoroutineScope get() = generationScope
 

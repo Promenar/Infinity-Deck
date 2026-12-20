@@ -782,6 +782,9 @@ private fun SharedChatRouteBody(
     }
     val openChatPage: (ChatPage) -> Unit = { page -> setChatPages(openChatPageRoot(page)) }
     val closeTopChatPage: () -> Unit = { setChatPages(popChatPage(restoreChatPages(chatPagesToken))) }
+    LaunchedEffect(sessionId, host.chatInspectorPreferenceStore) {
+        host.chatInspectorPreferenceStore.consumePendingOpenPage(sessionId)?.let(openChatPage)
+    }
     val hasGenerationInteraction = activeInteraction != null
     val activeOverlay = if (hasGenerationInteraction) null else restoreChatOverlay(activeOverlayToken)
     val notificationPermission = host.rememberNotificationPermission(chatViewModel)

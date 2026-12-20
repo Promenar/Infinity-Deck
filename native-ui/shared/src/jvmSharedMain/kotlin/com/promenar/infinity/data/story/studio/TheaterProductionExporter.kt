@@ -71,7 +71,7 @@ class TheaterProductionExporter(
         }
         val player = scope.room.playerSnapshot()
         val config = player.roomConfig.studio
-        val roomTitle = requireNotNull(db.sessionDao().getById(roomId)).title
+        val roomTitle = requireNotNull(db.storyRoomDao().getSession(roomId)) { "剧场房间会话不存在" }.title
         val scenes = db.storySceneAssetDao().listRoomScenes(roomId)
         val books = if (request.includeLorebooks) db.storyRoomDao().getLorebookBindings(roomId) else emptyList()
         val messages = access.projectMessages(scope).filterIsInstance<StoryMessageUi.Visible>()

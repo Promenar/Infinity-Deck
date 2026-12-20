@@ -10,6 +10,7 @@ internal sealed interface TheaterPaneTarget {
     data object CreateNovelRoom : TheaterPaneTarget
     data class EditCharacter(val cardId: String?) : TheaterPaneTarget
     data class EditLorebook(val bookId: String?) : TheaterPaneTarget
+    data class EditScene(val sceneId: String?) : TheaterPaneTarget
 }
 
 private val TheaterRoomRouteBase = NavDestinations.THEATER_ROOM.substringBefore('/')
@@ -17,6 +18,7 @@ private val TheaterCreateRoomRouteBase = NavDestinations.THEATER_CREATE_ROOM
 private val TheaterCreateNovelRoomRouteBase = NavDestinations.THEATER_CREATE_NOVEL_ROOM
 private val TheaterCharacterEditRouteBase = NavDestinations.THEATER_CHARACTER_EDIT.substringBefore('?')
 private val TheaterLorebookEditRouteBase = NavDestinations.THEATER_LOREBOOK_EDIT.substringBefore('?')
+private val TheaterSceneEditRouteBase = NavDestinations.THEATER_SCENE_EDIT.substringBefore('?')
 
 private val TheaterReclaimableRouteBases = setOf(
     TheaterRoomRouteBase,
@@ -24,6 +26,7 @@ private val TheaterReclaimableRouteBases = setOf(
     TheaterCreateNovelRoomRouteBase,
     TheaterCharacterEditRouteBase,
     TheaterLorebookEditRouteBase,
+    TheaterSceneEditRouteBase,
 )
 
 internal fun isTheaterPaneRoute(route: String): Boolean =
@@ -46,6 +49,9 @@ internal fun parseTheaterPaneTarget(route: String?): TheaterPaneTarget? {
         }
         path == TheaterLorebookEditRouteBase -> {
             TheaterPaneTarget.EditLorebook(extractQueryParam(query, "bookId"))
+        }
+        path == TheaterSceneEditRouteBase -> {
+            TheaterPaneTarget.EditScene(extractQueryParam(query, "sceneId"))
         }
         else -> null
     }

@@ -40,6 +40,7 @@ import com.promenar.infinity.data.story.orchestration.StoryRoomSnapshotService
 import com.promenar.infinity.data.story.orchestration.StoryTurnEmbedding
 import com.promenar.infinity.data.story.orchestration.resolveStoryDefaultChatModelId
 import com.promenar.infinity.data.story.retrieval.StoryRetrievalService
+import com.promenar.infinity.data.story.studio.TheaterStudioBridge
 import com.promenar.infinity.data.tailnet.TailnetConnectGate
 import com.promenar.infinity.data.tailnet.TailnetConnector
 import com.promenar.infinity.data.tailnet.TailnetPhase
@@ -53,6 +54,7 @@ import com.promenar.infinity.navigation.parseTheaterPaneTarget
 import com.promenar.infinity.platform.LocalKeyValueStoreFactory
 import com.promenar.infinity.platform.LocalPlatformUiActions
 import com.promenar.infinity.ui.chat.ChatInspectorPreferenceStore
+import com.promenar.infinity.ui.chat.ChatPage
 import com.promenar.infinity.ui.chat.LocalDesktopReadAloudCacheDir
 import com.promenar.infinity.ui.chat.LocalInspectorStripLiftStore
 import com.promenar.infinity.ui.theme.ThemePreferenceStore
@@ -86,6 +88,7 @@ private object DesktopDirectTailnetConnector : TailnetConnector {
 internal class DesktopTheaterRuntimeHost(
     private val graph: DesktopAppGraph,
     private val copyToClipboard: (String) -> Unit,
+    private val openChatSession: (String) -> Unit = {},
     private val embeddingHttp: HttpClient? = null,
 ) : AutoCloseable {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -250,6 +253,36 @@ internal class DesktopTheaterRuntimeHost(
 
     private val draftStore = TheaterComposerDraftStore()
 
+    private val studioBridge = TheaterStudioBridge(
+        db = graph.database,
+        catalog = catalog,
+        mediaStore = graph.s2WorkspaceFiles,
+        mediaResolver = graph.s2WorkspaceFiles,
+        productionRepository = graph.productionRepository,
+        productionWorkspaceFiles = graph.s2WorkspaceFiles,
+        chatStore = graph.wave2S2.store,
+        messageBridge = graph.wave2S2.messageBridge,
+        coordinator = graph.generationCoordinator,
+        loadAgent = { agentId -> graph.agentRepository.getById(agentId) },
+        loadSession = { id ->
+            if (!graph.database.sessionDao().existsById(id)) null
+            else {
+                graph.ensurePrivateRoot(id)
+                graph.sessionRepository.getById(id)
+            }
+        },
+        ensureSessionWorkspace = { sid ->
+            val root = graph.ensurePrivateRoot(sid)
+            root.uuid to root.physicalRootPath
+        },
+        resolveDefaultModelId = {
+            val manager = graph.providerManager
+            manager.summaryModelId.value.takeIf { it.isNotBlank() } ?: manager.getMainConfiguredModelId()
+        },
+        stagingCacheDir = graph.paths.cachesDir,
+        scope = scope,
+    )
+
     init {
         scope.coroutineContext[Job]?.invokeOnCompletion {
             if (ownedEmbeddingHttp.isInitialized()) ownedEmbeddingHttp.value.close()
@@ -290,6 +323,24 @@ internal class DesktopTheaterRuntimeHost(
         stagingCacheDir = graph.paths.cachesDir,
         copyToClipboard = copyToClipboard,
         inspectorPreferenceStore = graph.theaterInspectorPreferenceStore,
+        studioActions = buildTheaterStudioActions(
+            bridge = studioBridge,
+            db = graph.database,
+            openStudioSession = { studioSessionId, openProductionPanel ->
+                if (openProductionPanel) {
+                    graph.wave2S2.inspectorPreferences.requestOpenPage(studioSessionId, ChatPage.Production)
+                }
+                openChatSession(studioSessionId)
+            },
+            openExternalVideo = { file ->
+                runCatching {
+                    if (java.awt.Desktop.isDesktopSupported() && java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.OPEN)) {
+                        java.awt.Desktop.getDesktop().open(file)
+                        true
+                    } else false
+                }.getOrDefault(false)
+            },
+        ),
     )
 
     override fun close() {
@@ -300,14 +351,17 @@ internal class DesktopTheaterRuntimeHost(
 @Composable
 private fun ProvideDesktopTheaterHost(
     graph: DesktopAppGraph,
+    onOpenChatSession: (String) -> Unit = {},
     content: @Composable () -> Unit,
 ) {
     val uiActions = LocalPlatformUiActions.current
     val latestUiActions by rememberUpdatedState(uiActions)
+    val latestOpenChat by rememberUpdatedState(onOpenChatSession)
     val runtime = remember(graph) {
         DesktopTheaterRuntimeHost(
             graph = graph,
             copyToClipboard = { text -> latestUiActions.copyToClipboard(text) },
+            openChatSession = { sid -> latestOpenChat(sid) },
         )
     }
     DisposableEffect(runtime) {
@@ -339,6 +393,7 @@ fun DesktopTheaterWorkspaceHost(
     graph: DesktopAppGraph,
     initialRoomId: String? = null,
     onOpenDefaultModels: () -> Unit = {},
+    onOpenChatSession: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val graphKey = graph.paths.dataDir.path
@@ -346,7 +401,7 @@ fun DesktopTheaterWorkspaceHost(
     var detailRoute by rememberSaveable(graphKey) { mutableStateOf<String?>(null) }
     var narrowTargetRoute by rememberSaveable(graphKey) { mutableStateOf<String?>(null) }
 
-    ProvideDesktopTheaterHost(graph = graph) {
+    ProvideDesktopTheaterHost(graph = graph, onOpenChatSession = onOpenChatSession) {
         BoxWithConstraints(modifier = modifier.fillMaxSize()) {
             val widePane = maxWidth >= 680.dp
 
@@ -384,6 +439,7 @@ fun DesktopTheaterWorkspaceHost(
                     onCreateNovelRoom = { detailRoute = NavDestinations.THEATER_CREATE_NOVEL_ROOM },
                     onEditCharacter = { cardId -> detailRoute = NavDestinations.theaterCharacterEdit(cardId) },
                     onEditLorebook = { bookId -> detailRoute = NavDestinations.theaterLorebookEdit(bookId) },
+                    onEditScene = { sceneId -> detailRoute = NavDestinations.theaterSceneEdit(sceneId) },
                     onOpenDefaultModels = onOpenDefaultModels,
                     widePaneMode = true,
                 )
@@ -419,6 +475,7 @@ fun DesktopTheaterWorkspaceHost(
                             onCreateNovelRoom = { narrowTargetRoute = NavDestinations.THEATER_CREATE_NOVEL_ROOM },
                             onEditCharacter = { cardId -> narrowTargetRoute = NavDestinations.theaterCharacterEdit(cardId) },
                             onEditLorebook = { bookId -> narrowTargetRoute = NavDestinations.theaterLorebookEdit(bookId) },
+                            onEditScene = { sceneId -> narrowTargetRoute = NavDestinations.theaterSceneEdit(sceneId) },
                             onOpenDefaultModels = onOpenDefaultModels,
                             widePaneMode = false,
                         )
@@ -462,6 +519,12 @@ fun DesktopTheaterWorkspaceHost(
 
                             is TheaterPaneTarget.EditLorebook -> TheaterLorebookEditorScreen(
                                 bookId = target.bookId,
+                                onNavigateBack = { narrowTargetRoute = null },
+                                embeddedInWidePane = false,
+                            )
+
+                            is TheaterPaneTarget.EditScene -> TheaterSceneEditorScreen(
+                                sceneId = target.sceneId,
                                 onNavigateBack = { narrowTargetRoute = null },
                                 embeddedInWidePane = false,
                             )

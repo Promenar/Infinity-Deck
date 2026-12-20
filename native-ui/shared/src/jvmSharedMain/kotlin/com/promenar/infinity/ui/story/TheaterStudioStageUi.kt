@@ -1,0 +1,2465 @@
+package com.promenar.infinity.ui.story
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Animation
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.AutoStories
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.Landscape
+import androidx.compose.material.icons.rounded.LinkOff
+import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.SaveAlt
+import androidx.compose.material.icons.rounded.SmartToy
+import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.Theaters
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Wallpaper
+import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil3.compose.AsyncImage
+import com.promenar.infinity.data.local.db.entity.AgentEntity
+import com.promenar.infinity.data.story.catalog.StoryRoomStudioConfig
+import com.promenar.infinity.data.story.catalog.StoryStageMediaKind
+import com.promenar.infinity.data.story.catalog.StoryStageMediaPayload
+import com.promenar.infinity.data.story.catalog.StoryStageMediaStatus
+import com.promenar.infinity.data.story.catalog.StoryStudioTriggerMode
+import com.promenar.infinity.data.story.catalog.StoryMediaSuggestionPayload
+import com.promenar.infinity.data.story.catalog.manifest
+import com.promenar.infinity.data.story.catalog.profile
+import com.promenar.infinity.data.story.catalog.resolvePortrait
+import com.promenar.infinity.data.story.catalog.roomPortraitOverride
+import com.promenar.infinity.data.story.orchestration.StoryRoomSnapshot
+import com.promenar.infinity.data.story.storage.SessionParticipantEntity
+import com.promenar.infinity.data.story.storage.SessionSceneAssetEntity
+import com.promenar.infinity.data.story.storage.StorySceneAssetEntity
+import com.promenar.infinity.domain.media.MediaKind
+import com.promenar.infinity.domain.media.MediaRef
+import com.promenar.infinity.domain.media.MediaResolution
+import com.promenar.infinity.domain.media.MediaSource
+import com.promenar.infinity.platform.LocalPlatformCapabilities
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.common_btn_cancel
+import com.promenar.infinity.resources.shared_btn_delete
+import com.promenar.infinity.resources.shared_btn_save
+import com.promenar.infinity.resources.theater_scene_bind_room_action
+import com.promenar.infinity.resources.theater_scene_current_badge
+import com.promenar.infinity.resources.theater_scene_draw_new_action
+import com.promenar.infinity.resources.theater_scene_empty_room
+import com.promenar.infinity.resources.theater_scene_name_label
+import com.promenar.infinity.resources.theater_studio_action_animate
+import com.promenar.infinity.resources.theater_studio_action_reroll
+import com.promenar.infinity.resources.theater_studio_action_save_scene
+import com.promenar.infinity.resources.theater_studio_action_send_production
+import com.promenar.infinity.resources.theater_studio_action_set_backdrop
+import com.promenar.infinity.resources.theater_studio_aspect_16_9
+import com.promenar.infinity.resources.theater_studio_aspect_1_1
+import com.promenar.infinity.resources.theater_studio_aspect_3_2
+import com.promenar.infinity.resources.theater_studio_aspect_3_4
+import com.promenar.infinity.resources.theater_studio_aspect_4_3
+import com.promenar.infinity.resources.theater_studio_aspect_9_16
+import com.promenar.infinity.resources.theater_studio_aspect_subtitle
+import com.promenar.infinity.resources.theater_studio_aspect_title
+import com.promenar.infinity.resources.theater_studio_badge
+import com.promenar.infinity.resources.theater_studio_bind_action
+import com.promenar.infinity.resources.theater_studio_bind_title
+import com.promenar.infinity.resources.theater_studio_create_action
+import com.promenar.infinity.resources.theater_studio_dispatch_image
+import com.promenar.infinity.resources.theater_studio_dispatch_video
+import com.promenar.infinity.resources.theater_studio_duration_sec
+import com.promenar.infinity.resources.theater_studio_duration_title
+import com.promenar.infinity.resources.theater_studio_exporting_production
+import com.promenar.infinity.resources.theater_studio_failed_prefix
+import com.promenar.infinity.resources.theater_studio_filter_all
+import com.promenar.infinity.resources.theater_studio_filter_images
+import com.promenar.infinity.resources.theater_studio_filter_videos
+import com.promenar.infinity.resources.theater_studio_gallery_empty
+import com.promenar.infinity.resources.theater_studio_generating_elapsed
+import com.promenar.infinity.resources.theater_studio_generating_title
+import com.promenar.infinity.resources.theater_studio_generating_video_title
+import com.promenar.infinity.resources.theater_studio_handle_approval
+import com.promenar.infinity.resources.theater_studio_mode_image
+import com.promenar.infinity.resources.theater_studio_mode_video
+import com.promenar.infinity.resources.theater_studio_open_action
+import com.promenar.infinity.resources.theater_studio_pick_agent
+import com.promenar.infinity.resources.theater_studio_pick_existing
+import com.promenar.infinity.resources.theater_studio_prompt_label
+import com.promenar.infinity.resources.theater_studio_prompt_placeholder
+import com.promenar.infinity.resources.theater_studio_ready_count
+import com.promenar.infinity.resources.theater_studio_ready_empty
+import com.promenar.infinity.resources.theater_studio_ref_role_character
+import com.promenar.infinity.resources.theater_studio_ref_role_first_frame
+import com.promenar.infinity.resources.theater_studio_ref_role_keyframe
+import com.promenar.infinity.resources.theater_studio_ref_role_override
+import com.promenar.infinity.resources.theater_studio_ref_role_scene
+import com.promenar.infinity.resources.theater_studio_ref_role_scene_other
+import com.promenar.infinity.resources.theater_studio_refs_selected
+import com.promenar.infinity.resources.theater_studio_refs_title
+import com.promenar.infinity.resources.theater_studio_section_title
+import com.promenar.infinity.resources.theater_studio_send_production_cta
+import com.promenar.infinity.resources.theater_studio_sheet_image_title
+import com.promenar.infinity.resources.theater_studio_sheet_video_title
+import com.promenar.infinity.resources.theater_studio_style_empty
+import com.promenar.infinity.resources.theater_studio_style_hint
+import com.promenar.infinity.resources.theater_studio_style_title
+import com.promenar.infinity.resources.theater_studio_subtab_gallery
+import com.promenar.infinity.resources.theater_studio_subtab_scenes
+import com.promenar.infinity.resources.theater_studio_suggest_confirm
+import com.promenar.infinity.resources.theater_studio_suggest_image
+import com.promenar.infinity.resources.theater_studio_suggest_tweak
+import com.promenar.infinity.resources.theater_studio_suggest_video
+import com.promenar.infinity.resources.theater_studio_trigger_manual
+import com.promenar.infinity.resources.theater_studio_trigger_subtitle
+import com.promenar.infinity.resources.theater_studio_trigger_suggest
+import com.promenar.infinity.resources.theater_studio_trigger_title
+import com.promenar.infinity.resources.theater_studio_unbind_action
+import com.promenar.infinity.resources.theater_studio_unbound
+import com.promenar.infinity.resources.theater_studio_unbound_hint
+import com.promenar.infinity.resources.theater_studio_view_action
+import com.promenar.infinity.resources.theater_studio_waiting_approval
+import com.promenar.infinity.ui.chat.liveClockText
+import com.promenar.infinity.ui.common.BettboxListGroup
+import com.promenar.infinity.ui.common.InfinityBottomSheet
+import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonSize
+import com.promenar.infinity.ui.common.InfinityButtonVariant
+import com.promenar.infinity.ui.common.InfinityConfirmDialog
+import com.promenar.infinity.ui.common.InfinityDropdownMenu
+import com.promenar.infinity.ui.common.InfinityFilterChip
+import com.promenar.infinity.ui.common.InfinityIconButton
+import com.promenar.infinity.ui.common.InfinityIconButtonSize
+import com.promenar.infinity.ui.common.InfinityIconButtonVariant
+import com.promenar.infinity.ui.common.InfinityMenuDivider
+import com.promenar.infinity.ui.common.InfinityMenuItem
+import com.promenar.infinity.ui.common.InfinityMetaLine
+import com.promenar.infinity.ui.common.InfinitySegment
+import com.promenar.infinity.ui.common.InfinitySegmentedControl
+import com.promenar.infinity.ui.common.InfinitySettingsItem
+import com.promenar.infinity.ui.common.InfinityTextField
+import com.promenar.infinity.ui.common.infinityMenuHost
+import com.promenar.infinity.ui.common.infinityPointerHand
+import com.promenar.infinity.ui.media.FullscreenVideoDialog
+import com.promenar.infinity.ui.media.rememberMediaPlayerSession
+import com.promenar.infinity.ui.renderer.ImageLightboxGallery
+import com.promenar.infinity.ui.renderer.ImageLightboxPage
+import com.promenar.infinity.ui.theme.InfinityObsidianDialogContainer
+import com.promenar.infinity.ui.theme.InfinityPureBlack
+import com.promenar.infinity.ui.theme.InfinityPureWhite
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
+import com.promenar.infinity.ui.theme.InfinityTypography
+import com.promenar.infinity.ui.theme.infinityDomainColors
+import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.stringResource
+
+/** 舞台创作弹层的初始草稿参数（来自消息底栏、主持人建议条、图生视频或绘制新场景）。 */
+internal data class TheaterGenerateMediaSheetDraft(
+    val anchorMessageId: String,
+    val initialKind: StoryStageMediaKind = StoryStageMediaKind.IMAGE,
+    val initialPrompt: String = "",
+    val initialParticipantIds: List<String>? = null,
+    val initialSceneBindingIds: List<String>? = null,
+    val firstFrameMediaId: String? = null,
+    val suggestionId: String? = null,
+)
+
+internal enum class TheaterStudioSubTab { SCENES, GALLERY }
+internal enum class TheaterGalleryFilter { ALL, IMAGE, VIDEO }
+
+private val StudioAspectOptions: List<Pair<String, StringResource>> = listOf(
+    "16:9" to Res.string.theater_studio_aspect_16_9,
+    "3:2" to Res.string.theater_studio_aspect_3_2,
+    "4:3" to Res.string.theater_studio_aspect_4_3,
+    "1:1" to Res.string.theater_studio_aspect_1_1,
+    "3:4" to Res.string.theater_studio_aspect_3_4,
+    "9:16" to Res.string.theater_studio_aspect_9_16,
+)
+
+private val StudioDurationOptions: List<Int> = listOf(5, 6, 8, 10)
+
+/**
+ * 舞台顶部低饱和活跃场景氛围底图：
+ * 当房间存在带主图的当前活跃场景时，以 260dp 渐隐阅读护航蒙层铺设在时间线后方。
+ */
+@Composable
+internal fun TheaterStageSceneBackdrop(
+    activeScene: SessionSceneAssetEntity?,
+    modifier: Modifier = Modifier,
+) {
+    val imagePath = remember(activeScene?.manifestJson) {
+        activeScene?.manifest()?.primaryImagePath()?.takeIf(String::isNotBlank)
+    } ?: return
+    val file = remember(imagePath) { File(imagePath).takeIf(File::exists) } ?: return
+    val scheme = MaterialTheme.colorScheme
+    val dark = MaterialTheme.infinityDomainColors.isDark
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(260.dp),
+    ) {
+        AsyncImage(
+            model = file,
+            contentDescription = activeScene?.name,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize(),
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        0f to scheme.background.copy(alpha = if (dark) 0.56f else 0.72f),
+                        0.55f to scheme.background.copy(alpha = if (dark) 0.84f else 0.90f),
+                        1f to scheme.background,
+                    ),
+                ),
+        )
+    }
+}
+
+/** 微型语义角标（对齐已确认原型 ProtoMicroBadge，严格使用设计系统色彩与圆角）。 */
+@Composable
+internal fun TheaterStudioMicroBadge(
+    text: String,
+    icon: ImageVector? = null,
+    accent: Color = MaterialTheme.colorScheme.primary,
+    modifier: Modifier = Modifier,
+) {
+    val dark = MaterialTheme.infinityDomainColors.isDark
+    Surface(
+        modifier = modifier,
+        shape = InfinityShapeTokens.XSmall,
+        color = accent.copy(alpha = if (dark) 0.16f else 0.10f),
+        border = BorderStroke(0.5.dp, accent.copy(alpha = if (dark) 0.32f else 0.24f)),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            if (icon != null) {
+                Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(11.dp))
+            }
+            Text(
+                text = text,
+                style = InfinityTypography.labelSmall,
+                color = accent,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/**
+ * 单回合内嵌舞台电影画框块（严格遵循已确认原型 theater-studio-media-v1）：
+ * 支持多候选切换 `< 1/N >`、生成中同比例 16:9 骨架、审批待确认轻提示条、失败重试条、
+ * 图片大图查看与视频播放（Android 原生全屏 Media3 / macOS 外部播放器）。
+ */
+@Composable
+internal fun TheaterTurnStageMediaBlock(
+    items: List<StoryStageMediaPayload>,
+    resolveFile: suspend (studioSessionId: String, virtualPath: String) -> File?,
+    onSelectCandidate: (mediaId: String) -> Unit,
+    onOpenStudio: (studioSessionId: String) -> Unit,
+    onCancelTask: (mediaId: String) -> Unit,
+    onSyncTask: (mediaId: String) -> Unit,
+    onSetAsActiveScene: (StoryStageMediaPayload) -> Unit,
+    onSaveToSceneLibrary: (StoryStageMediaPayload) -> Unit,
+    onAnimateToVideo: (StoryStageMediaPayload) -> Unit,
+    onRegenerate: (StoryStageMediaPayload) -> Unit,
+    onExportToProduction: () -> Unit,
+    onDeleteMedia: (mediaId: String) -> Unit,
+    onOpenImageLightbox: (StoryStageMediaPayload) -> Unit,
+    onPlayVideo: (StoryStageMediaPayload, File) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (items.isEmpty()) return
+    val activeIdx = remember(items) {
+        items.indexOfFirst { it.selected }.takeIf { it >= 0 } ?: items.lastIndex
+    }
+    val current = items[activeIdx.coerceIn(0, items.lastIndex)]
+    val candidateTotal = items.size
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        when (current.status) {
+            StoryStageMediaStatus.QUEUED,
+            StoryStageMediaStatus.RUNNING,
+            StoryStageMediaStatus.WAITING_APPROVAL -> {
+                StageGeneratingSkeletonCard(
+                    media = current,
+                    onOpenStudio = { onOpenStudio(current.studioSessionId) },
+                    onCancel = { onCancelTask(current.id) },
+                )
+                if (current.status == StoryStageMediaStatus.WAITING_APPROVAL) {
+                    StageWaitingApprovalStrip(
+                        onOpenStudio = { onOpenStudio(current.studioSessionId) },
+                        onSync = { onSyncTask(current.id) },
+                    )
+                }
+            }
+
+            StoryStageMediaStatus.FAILED,
+            StoryStageMediaStatus.CANCELLED -> {
+                StageMediaFailedStrip(
+                    media = current,
+                    onRetry = { onRegenerate(current) },
+                    onDelete = { onDeleteMedia(current.id) },
+                )
+            }
+
+            StoryStageMediaStatus.COMPLETED -> {
+                val resolvedMediaFile by produceState<File?>(
+                    initialValue = null,
+                    current.studioSessionId,
+                    current.mediaPath,
+                ) {
+                    val path = current.mediaPath?.takeIf(String::isNotBlank)
+                    value = if (path != null) {
+                        withContext(Dispatchers.IO) { runCatching { resolveFile(current.studioSessionId, path) }.getOrNull() }
+                    } else null
+                }
+                val resolvedPosterFile by produceState<File?>(
+                    initialValue = null,
+                    current.studioSessionId,
+                    current.posterPath,
+                ) {
+                    val path = current.posterPath?.takeIf(String::isNotBlank)
+                    value = if (path != null) {
+                        withContext(Dispatchers.IO) { runCatching { resolveFile(current.studioSessionId, path) }.getOrNull() }
+                    } else null
+                }
+
+                StageCompletedCinemaFrame(
+                    media = current,
+                    mediaFile = resolvedMediaFile,
+                    posterFile = resolvedPosterFile,
+                    candidateIndex = activeIdx + 1,
+                    candidateTotal = candidateTotal,
+                    onPrevCandidate = {
+                        if (candidateTotal > 1) {
+                            val prev = items[(activeIdx - 1 + candidateTotal) % candidateTotal]
+                            onSelectCandidate(prev.id)
+                        }
+                    },
+                    onNextCandidate = {
+                        if (candidateTotal > 1) {
+                            val next = items[(activeIdx + 1) % candidateTotal]
+                            onSelectCandidate(next.id)
+                        }
+                    },
+                    onPrimaryTap = {
+                        if (current.kind == StoryStageMediaKind.VIDEO) {
+                            resolvedMediaFile?.let { onPlayVideo(current, it) }
+                        } else {
+                            onOpenImageLightbox(current)
+                        }
+                    },
+                    onSetAsActiveScene = { onSetAsActiveScene(current) },
+                    onSaveToSceneLibrary = { onSaveToSceneLibrary(current) },
+                    onAnimateToVideo = { onAnimateToVideo(current) },
+                    onRegenerate = { onRegenerate(current) },
+                    onOpenStudio = { onOpenStudio(current.studioSessionId) },
+                    onExportToProduction = onExportToProduction,
+                    onDelete = { onDeleteMedia(current.id) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun StageCompletedCinemaFrame(
+    media: StoryStageMediaPayload,
+    mediaFile: File?,
+    posterFile: File?,
+    candidateIndex: Int,
+    candidateTotal: Int,
+    onPrevCandidate: () -> Unit,
+    onNextCandidate: () -> Unit,
+    onPrimaryTap: () -> Unit,
+    onSetAsActiveScene: () -> Unit,
+    onSaveToSceneLibrary: () -> Unit,
+    onAnimateToVideo: () -> Unit,
+    onRegenerate: () -> Unit,
+    onOpenStudio: () -> Unit,
+    onExportToProduction: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val isVideo = media.kind == StoryStageMediaKind.VIDEO
+    val displayFile = if (isVideo) posterFile else mediaFile
+    val aspectRatio = remember(media.aspectRatio, media.width, media.height) {
+        resolveMediaFrameAspectRatio(media.aspectRatio, media.width, media.height)
+    }
+    var moreOpen by remember(media.id) { mutableStateOf(false) }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .aspectRatio(aspectRatio)
+            .clip(InfinityShapeTokens.Large)
+            .background(scheme.surfaceContainerHigh)
+            .border(0.75.dp, InfinityPureWhite.copy(alpha = 0.14f), InfinityShapeTokens.Large)
+            .infinityPointerHand()
+            .clickable(role = Role.Button, onClick = onPrimaryTap),
+    ) {
+        if (displayFile != null && displayFile.exists()) {
+            AsyncImage(
+                model = displayFile,
+                contentDescription = media.prompt.take(60),
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.linearGradient(
+                            listOf(
+                                scheme.surfaceContainerHigh,
+                                scheme.surfaceContainerHighest,
+                            ),
+                        ),
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = if (isVideo) Icons.Rounded.Movie else Icons.Rounded.Image,
+                    contentDescription = null,
+                    tint = scheme.onSurfaceVariant.copy(alpha = 0.45f),
+                    modifier = Modifier.size(34.dp),
+                )
+            }
+        }
+
+        // 顶部/底部微暗压边，保证角标与右下角轻浮条清晰可读
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        0f to InfinityPureBlack.copy(alpha = 0.28f),
+                        0.32f to Color.Transparent,
+                        0.68f to Color.Transparent,
+                        1f to InfinityPureBlack.copy(alpha = 0.56f),
+                    ),
+                ),
+        )
+
+        if (isVideo) {
+            Surface(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .size(46.dp),
+                shape = CircleShape,
+                color = InfinityPureBlack.copy(alpha = 0.58f),
+                border = BorderStroke(0.75.dp, InfinityPureWhite.copy(alpha = 0.28f)),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.PlayArrow,
+                        contentDescription = stringResource(Res.string.theater_studio_mode_video),
+                        tint = InfinityPureWhite,
+                        modifier = Modifier.size(26.dp),
+                    )
+                }
+            }
+        }
+
+        // 左上角：视频时长角标 + 多候选切换 < 1/N >
+        Row(
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (isVideo) {
+                val sec = media.durationSeconds
+                val badgeLabel = if (sec != null && sec > 0) {
+                    String.format("0:%02d", sec)
+                } else {
+                    stringResource(Res.string.theater_studio_mode_video)
+                }
+                Surface(
+                    shape = InfinityShapeTokens.Small,
+                    color = InfinityPureBlack.copy(alpha = 0.62f),
+                    border = BorderStroke(0.5.dp, InfinityPureWhite.copy(alpha = 0.18f)),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Movie,
+                            contentDescription = null,
+                            tint = InfinityPureWhite,
+                            modifier = Modifier.size(12.dp),
+                        )
+                        Text(
+                            text = badgeLabel,
+                            style = InfinityTypography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                            color = InfinityPureWhite,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+            if (candidateTotal > 1) {
+                Surface(
+                    shape = InfinityShapeTokens.Small,
+                    color = InfinityPureBlack.copy(alpha = 0.62f),
+                    border = BorderStroke(0.5.dp, InfinityPureWhite.copy(alpha = 0.18f)),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(22.dp)
+                                .clip(InfinityShapeTokens.XSmall)
+                                .clickable(role = Role.Button, onClick = onPrevCandidate),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(Icons.Rounded.ChevronLeft, contentDescription = null, tint = InfinityPureWhite, modifier = Modifier.size(15.dp))
+                        }
+                        Text(
+                            text = "$candidateIndex/$candidateTotal",
+                            style = InfinityTypography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                            color = InfinityPureWhite,
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(22.dp)
+                                .clip(InfinityShapeTokens.XSmall)
+                                .clickable(role = Role.Button, onClick = onNextCandidate),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = InfinityPureWhite, modifier = Modifier.size(15.dp))
+                        }
+                    }
+                }
+            }
+        }
+
+        // 右下角：克制半透明 4 图标轻浮条
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(8.dp),
+        ) {
+            Surface(
+                shape = InfinityShapeTokens.Small,
+                color = InfinityPureBlack.copy(alpha = 0.62f),
+                border = BorderStroke(0.5.dp, InfinityPureWhite.copy(alpha = 0.16f)),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    if (!isVideo) {
+                        StageOverlayIconAction(
+                            icon = Icons.Rounded.Wallpaper,
+                            contentDescription = stringResource(Res.string.theater_studio_action_set_backdrop),
+                            onClick = onSetAsActiveScene,
+                        )
+                        StageOverlayIconAction(
+                            icon = Icons.Rounded.Animation,
+                            contentDescription = stringResource(Res.string.theater_studio_action_animate),
+                            onClick = onAnimateToVideo,
+                        )
+                    }
+                    StageOverlayIconAction(
+                        icon = Icons.Rounded.Refresh,
+                        contentDescription = stringResource(Res.string.theater_studio_action_reroll),
+                        onClick = onRegenerate,
+                    )
+                    StageOverlayIconAction(
+                        icon = Icons.Rounded.MoreHoriz,
+                        contentDescription = stringResource(Res.string.theater_studio_view_action),
+                        onClick = { moreOpen = true },
+                    )
+                }
+            }
+            InfinityDropdownMenu(
+                expanded = moreOpen,
+                onDismissRequest = { moreOpen = false },
+                alignToAnchorEnd = true,
+                minWidth = 188.dp,
+            ) {
+                if (!isVideo) {
+                    InfinityMenuItem(
+                        leadingIcon = { Icon(Icons.Rounded.SaveAlt, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        text = { Text(stringResource(Res.string.theater_studio_action_save_scene)) },
+                        onClick = {
+                            moreOpen = false
+                            onSaveToSceneLibrary()
+                        },
+                    )
+                }
+                InfinityMenuItem(
+                    leadingIcon = { Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                    text = { Text(stringResource(Res.string.theater_studio_view_action)) },
+                    onClick = {
+                        moreOpen = false
+                        onOpenStudio()
+                    },
+                )
+                InfinityMenuItem(
+                    leadingIcon = { Icon(Icons.Rounded.Theaters, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                    text = { Text(stringResource(Res.string.theater_studio_action_send_production)) },
+                    onClick = {
+                        moreOpen = false
+                        onExportToProduction()
+                    },
+                )
+                InfinityMenuDivider()
+                InfinityMenuItem(
+                    leadingIcon = { Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                    text = { Text(stringResource(Res.string.shared_btn_delete)) },
+                    destructive = true,
+                    onClick = {
+                        moreOpen = false
+                        onDelete()
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun StageOverlayIconAction(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .size(28.dp)
+            .clip(InfinityShapeTokens.XSmall)
+            .infinityPointerHand()
+            .clickable(role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = InfinityPureWhite.copy(alpha = 0.92f),
+            modifier = Modifier.size(16.dp),
+        )
+    }
+}
+
+@Composable
+private fun StageGeneratingSkeletonCard(
+    media: StoryStageMediaPayload,
+    onOpenStudio: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val dark = MaterialTheme.infinityDomainColors.isDark
+    val startedAt = media.createdAt.takeIf { it > 0L } ?: System.currentTimeMillis()
+    val elapsedSec by produceState(initialValue = 0L, media.id, startedAt) {
+        while (true) {
+            value = ((System.currentTimeMillis() - startedAt).coerceAtLeast(0L)) / 1000L
+            delay(1000L)
+        }
+    }
+    val aspectRatio = remember(media.aspectRatio) { resolveMediaFrameAspectRatio(media.aspectRatio, null, null) }
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .aspectRatio(aspectRatio),
+        shape = InfinityShapeTokens.Large,
+        color = if (dark) InfinityObsidianDialogContainer else scheme.surfaceContainerHigh,
+        border = BorderStroke(0.75.dp, scheme.primary.copy(alpha = 0.24f)),
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(scheme.primary.copy(alpha = 0.16f), Color.Transparent),
+                        center = Offset(size.width * 0.5f, size.height * 0.44f),
+                        radius = size.width * 0.46f,
+                    ),
+                    radius = size.width * 0.46f,
+                    center = Offset(size.width * 0.5f, size.height * 0.44f),
+                )
+            }
+            Column(
+                modifier = Modifier.align(Alignment.Center),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(
+                    imageVector = if (media.kind == StoryStageMediaKind.VIDEO) Icons.Rounded.Movie else Icons.Rounded.Palette,
+                    contentDescription = null,
+                    tint = scheme.primary,
+                    modifier = Modifier.size(24.dp),
+                )
+                Text(
+                    text = stringResource(
+                        if (media.kind == StoryStageMediaKind.VIDEO) Res.string.theater_studio_generating_video_title
+                        else Res.string.theater_studio_generating_title,
+                    ),
+                    style = InfinityTypography.labelLarge,
+                    color = scheme.onSurface,
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .background(scheme.surface.copy(alpha = 0.72f))
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = stringResource(Res.string.theater_studio_generating_elapsed, liveClockText(elapsedSec)),
+                    style = InfinityTypography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                    color = scheme.primary,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                InfinityButton(
+                    text = stringResource(Res.string.theater_studio_view_action),
+                    icon = Icons.Rounded.OpenInNew,
+                    variant = InfinityButtonVariant.Subtle,
+                    size = InfinityButtonSize.Compact,
+                    onClick = onOpenStudio,
+                )
+                InfinityIconButton(
+                    icon = Icons.Rounded.Close,
+                    contentDescription = stringResource(Res.string.common_btn_cancel),
+                    variant = InfinityIconButtonVariant.Ghost,
+                    size = InfinityIconButtonSize.Compact,
+                    onClick = onCancel,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun StageWaitingApprovalStrip(
+    onOpenStudio: () -> Unit,
+    onSync: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val domain = MaterialTheme.infinityDomainColors
+    val dark = domain.isDark
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = InfinityShapeTokens.Medium,
+        color = domain.warning.copy(alpha = if (dark) 0.11f else 0.08f),
+        border = BorderStroke(0.75.dp, domain.warning.copy(alpha = if (dark) 0.30f else 0.25f)),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.WarningAmber,
+                contentDescription = null,
+                tint = domain.warning,
+                modifier = Modifier.size(16.dp),
+            )
+            Text(
+                text = stringResource(Res.string.theater_studio_waiting_approval),
+                style = InfinityTypography.bodySmall,
+                color = scheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            InfinityIconButton(
+                icon = Icons.Rounded.Sync,
+                contentDescription = stringResource(Res.string.theater_studio_action_reroll),
+                variant = InfinityIconButtonVariant.Ghost,
+                size = InfinityIconButtonSize.Compact,
+                onClick = onSync,
+            )
+            InfinityButton(
+                text = stringResource(Res.string.theater_studio_handle_approval),
+                variant = InfinityButtonVariant.AccentSurface,
+                size = InfinityButtonSize.Compact,
+                accentOverride = domain.warning,
+                onClick = onOpenStudio,
+            )
+        }
+    }
+}
+
+@Composable
+private fun StageMediaFailedStrip(
+    media: StoryStageMediaPayload,
+    onRetry: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val dark = MaterialTheme.infinityDomainColors.isDark
+    val detail = media.errorMessage?.takeIf(String::isNotBlank) ?: media.status.name.lowercase()
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = InfinityShapeTokens.Medium,
+        color = scheme.error.copy(alpha = if (dark) 0.11f else 0.07f),
+        border = BorderStroke(0.75.dp, scheme.error.copy(alpha = if (dark) 0.30f else 0.24f)),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.ErrorOutline,
+                contentDescription = null,
+                tint = scheme.error,
+                modifier = Modifier.size(16.dp),
+            )
+            Text(
+                text = stringResource(Res.string.theater_studio_failed_prefix, detail),
+                style = InfinityTypography.bodySmall,
+                color = scheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            InfinityButton(
+                text = stringResource(Res.string.theater_studio_action_reroll),
+                variant = InfinityButtonVariant.AccentSurface,
+                size = InfinityButtonSize.Compact,
+                accentOverride = scheme.error,
+                onClick = onRetry,
+            )
+            InfinityIconButton(
+                icon = Icons.Rounded.Close,
+                contentDescription = stringResource(Res.string.shared_btn_delete),
+                variant = InfinityIconButtonVariant.Ghost,
+                size = InfinityIconButtonSize.Compact,
+                onClick = onDelete,
+            )
+        }
+    }
+}
+
+/** 主持人可选绘制建议确认条（仅开启「主持人建议」后由主持人提出，绝不自动扣费）。 */
+@Composable
+internal fun TheaterMediaSuggestionStrip(
+    suggestion: StoryMediaSuggestionPayload,
+    onEdit: () -> Unit,
+    onConfirmGenerate: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (suggestion.dismissed) return
+    val scheme = MaterialTheme.colorScheme
+    val dark = MaterialTheme.infinityDomainColors.isDark
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = InfinityShapeTokens.Medium,
+        color = scheme.primary.copy(alpha = if (dark) 0.10f else 0.07f),
+        border = BorderStroke(0.65.dp, scheme.primary.copy(alpha = if (dark) 0.28f else 0.22f)),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.AutoAwesome,
+                contentDescription = null,
+                tint = scheme.primary,
+                modifier = Modifier.size(16.dp),
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(
+                        if (suggestion.kind == StoryStageMediaKind.VIDEO) Res.string.theater_studio_suggest_video
+                        else Res.string.theater_studio_suggest_image,
+                    ),
+                    style = InfinityTypography.labelSmall,
+                    color = scheme.primary,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = suggestion.title,
+                    style = InfinityTypography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                    color = scheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            InfinityButton(
+                text = stringResource(Res.string.theater_studio_suggest_tweak),
+                variant = InfinityButtonVariant.Surface,
+                size = InfinityButtonSize.Compact,
+                onClick = onEdit,
+            )
+            InfinityButton(
+                text = stringResource(Res.string.theater_studio_suggest_confirm),
+                variant = InfinityButtonVariant.Primary,
+                size = InfinityButtonSize.Compact,
+                onClick = onConfirmGenerate,
+            )
+            InfinityIconButton(
+                icon = Icons.Rounded.Close,
+                contentDescription = stringResource(Res.string.common_btn_cancel),
+                variant = InfinityIconButtonVariant.Ghost,
+                size = InfinityIconButtonSize.Compact,
+                onClick = onDismiss,
+            )
+        }
+    }
+}
+
+/**
+ * 轻量「绘制画面 / 生成片段」创作弹层（L2 富表单，内部枚举严格用贴合下拉选单，严禁嵌套第二层弹层）。
+ */
+@Composable
+internal fun TheaterGenerateMediaSheet(
+    show: Boolean,
+    draft: TheaterGenerateMediaSheetDraft?,
+    snapshot: StoryRoomSnapshot,
+    dailyAgents: List<AgentEntity>,
+    loadOrdinarySessions: suspend () -> List<TheaterStudioSessionOption>,
+    resolveFile: suspend (studioSessionId: String, virtualPath: String) -> File?,
+    onCreateAndBindStudio: (agentId: String, onDone: () -> Unit) -> Unit,
+    onBindExistingStudio: (studioSessionId: String, onDone: () -> Unit) -> Unit,
+    onDispatch: (TheaterStudioDispatchRequest) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    if (!show || draft == null) return
+    val scheme = MaterialTheme.colorScheme
+    val scope = rememberCoroutineScope()
+
+    var kind by remember(draft) { mutableStateOf(draft.initialKind) }
+    var prompt by remember(draft) { mutableStateOf(draft.initialPrompt) }
+    var aspectRatio by remember(draft, snapshot.studioConfig.defaultAspectRatio) {
+        mutableStateOf(snapshot.studioConfig.defaultAspectRatio.ifBlank { "16:9" })
+    }
+    var durationSeconds by remember(draft, snapshot.studioConfig.defaultVideoDurationSeconds) {
+        mutableIntStateOf(snapshot.studioConfig.defaultVideoDurationSeconds.coerceIn(5, 10))
+    }
+
+    val presentCharacters = remember(snapshot.participants) {
+        snapshot.participants.filter { it.kind == "CHARACTER" && it.presence == "PRESENT" && !it.profile().retired }
+    }
+    val selectedParticipantIds = remember(draft, presentCharacters) {
+        val initial = draft.initialParticipantIds
+            ?: presentCharacters.filter { it.resolvePortrait(null) != null || !it.avatarPath.isNullOrBlank() }.map { it.id }
+        mutableStateListOf<String>().apply { addAll(initial.distinct()) }
+    }
+    val selectedSceneIds = remember(draft, snapshot.activeSceneBindingId) {
+        val initial = draft.initialSceneBindingIds ?: listOfNotNull(snapshot.activeSceneBindingId)
+        mutableStateListOf<String>().apply { addAll(initial.distinct()) }
+    }
+    val completedImages = remember(snapshot.allStageMedia) {
+        snapshot.allStageMedia.filter {
+            it.kind == StoryStageMediaKind.IMAGE && it.status == StoryStageMediaStatus.COMPLETED && !it.mediaPath.isNullOrBlank()
+        }
+    }
+    var firstFrameMediaId by remember(draft) { mutableStateOf(draft.firstFrameMediaId) }
+    val selectedRefMediaIds = remember(draft) { mutableStateListOf<String>() }
+
+    var aspectMenuOpen by remember { mutableStateOf(false) }
+    var durationMenuOpen by remember { mutableStateOf(false) }
+    var bindingBusy by remember { mutableStateOf(false) }
+    var ordinarySessions by remember { mutableStateOf<List<TheaterStudioSessionOption>>(emptyList()) }
+    var bindAgentMenuOpen by remember { mutableStateOf(false) }
+    var bindSessionMenuOpen by remember { mutableStateOf(false) }
+
+    LaunchedEffect(show, snapshot.studioSessionId) {
+        if (show && snapshot.studioSessionId == null) {
+            ordinarySessions = withContext(Dispatchers.IO) { runCatching { loadOrdinarySessions() }.getOrDefault(emptyList()) }
+        }
+    }
+
+    val titleText = stringResource(
+        if (kind == StoryStageMediaKind.VIDEO) Res.string.theater_studio_sheet_video_title
+        else Res.string.theater_studio_sheet_image_title,
+    )
+    val studioTitle = snapshot.studioSessionTitle?.takeIf(String::isNotBlank)
+        ?: stringResource(Res.string.theater_studio_badge)
+
+    InfinityBottomSheet(
+        show = show,
+        onDismiss = onDismiss,
+        title = titleText,
+        titleTrailing = {
+            if (snapshot.studioSessionId != null) {
+                TheaterStudioMicroBadge(
+                    text = studioTitle,
+                    icon = Icons.Rounded.Palette,
+                )
+            }
+        },
+        scrollContent = false,
+        dragGesturesEnabled = false,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            if (snapshot.studioSessionId == null) {
+                // 未绑定画室时，在当前单层弹层内原地完成绑定（严禁套第二层弹层）
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = InfinityShapeTokens.Medium,
+                    color = scheme.surfaceContainerLow,
+                    border = BorderStroke(0.6.dp, scheme.outlineVariant.copy(alpha = 0.30f)),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            text = stringResource(Res.string.theater_studio_unbound_hint),
+                            style = InfinityTypography.bodyMedium,
+                            color = scheme.onSurface,
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Box(modifier = Modifier.weight(1f)) {
+                                InfinityButton(
+                                    text = stringResource(Res.string.theater_studio_create_action),
+                                    icon = Icons.Rounded.Add,
+                                    variant = InfinityButtonVariant.Primary,
+                                    size = InfinityButtonSize.Standard,
+                                    enabled = !bindingBusy && dailyAgents.isNotEmpty(),
+                                    modifier = Modifier.fillMaxWidth(),
+                                    onClick = {
+                                        if (dailyAgents.size == 1) {
+                                            bindingBusy = true
+                                            onCreateAndBindStudio(dailyAgents.first().id) { bindingBusy = false }
+                                        } else {
+                                            bindAgentMenuOpen = true
+                                        }
+                                    },
+                                )
+                                InfinityDropdownMenu(
+                                    expanded = bindAgentMenuOpen,
+                                    onDismissRequest = { bindAgentMenuOpen = false },
+                                    minWidth = 220.dp,
+                                ) {
+                                    dailyAgents.forEach { agent ->
+                                        InfinityMenuItem(
+                                            leadingIcon = { Icon(Icons.Rounded.SmartToy, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                                            text = { Text(agent.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                            onClick = {
+                                                bindAgentMenuOpen = false
+                                                bindingBusy = true
+                                                onCreateAndBindStudio(agent.id) { bindingBusy = false }
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                            if (ordinarySessions.isNotEmpty()) {
+                                Box(modifier = Modifier.weight(1f)) {
+                                    InfinityButton(
+                                        text = stringResource(Res.string.theater_studio_pick_existing),
+                                        icon = Icons.Rounded.Palette,
+                                        variant = InfinityButtonVariant.Surface,
+                                        size = InfinityButtonSize.Standard,
+                                        enabled = !bindingBusy,
+                                        modifier = Modifier.fillMaxWidth(),
+                                        onClick = { bindSessionMenuOpen = true },
+                                    )
+                                    InfinityDropdownMenu(
+                                        expanded = bindSessionMenuOpen,
+                                        onDismissRequest = { bindSessionMenuOpen = false },
+                                        alignToAnchorEnd = true,
+                                        minWidth = 220.dp,
+                                    ) {
+                                        ordinarySessions.take(12).forEach { opt ->
+                                            InfinityMenuItem(
+                                                leadingIcon = { Icon(Icons.Rounded.Palette, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                                                text = { Text(opt.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                                onClick = {
+                                                    bindSessionMenuOpen = false
+                                                    bindingBusy = true
+                                                    onBindExistingStudio(opt.sessionId) { bindingBusy = false }
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 顶部两段切换：插画 / 视频
+            InfinitySegmentedControl(
+                segments = listOf(
+                    InfinitySegment(StoryStageMediaKind.IMAGE, stringResource(Res.string.theater_studio_mode_image)),
+                    InfinitySegment(StoryStageMediaKind.VIDEO, stringResource(Res.string.theater_studio_mode_video)),
+                ),
+                selected = kind,
+                onSelect = { kind = it },
+                fillWidth = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            // 画面意图输入框
+            InfinityTextField(
+                value = prompt,
+                onValueChange = { prompt = it },
+                label = { Text(stringResource(Res.string.theater_studio_prompt_label)) },
+                placeholder = { Text(stringResource(Res.string.theater_studio_prompt_placeholder)) },
+                maxLines = 4,
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            // 参考资产勾选条
+            val totalSelectedRefs = selectedParticipantIds.size +
+                selectedSceneIds.size +
+                (if (kind == StoryStageMediaKind.VIDEO && firstFrameMediaId != null) 1 else 0) +
+                (if (kind == StoryStageMediaKind.IMAGE) selectedRefMediaIds.size else 0)
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(Res.string.theater_studio_refs_title),
+                        style = InfinityTypography.titleSmall,
+                        color = scheme.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = stringResource(Res.string.theater_studio_refs_selected, totalSelectedRefs),
+                        style = InfinityTypography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                        color = scheme.primary,
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    // 视频模式优先显示可用首帧候选
+                    if (kind == StoryStageMediaKind.VIDEO) {
+                        completedImages.take(4).forEach { img ->
+                            val isSelected = firstFrameMediaId == img.id
+                            val imgFile by produceState<File?>(null, img.studioSessionId, img.mediaPath) {
+                                val p = img.mediaPath ?: return@produceState
+                                value = withContext(Dispatchers.IO) { runCatching { resolveFile(img.studioSessionId, p) }.getOrNull() }
+                            }
+                            StudioReferenceAssetTile(
+                                title = img.prompt.take(8).ifBlank { stringResource(Res.string.theater_studio_mode_image) },
+                                roleTag = stringResource(Res.string.theater_studio_ref_role_first_frame),
+                                imageFile = imgFile,
+                                fallbackIcon = Icons.Rounded.Image,
+                                selected = isSelected,
+                                onClick = {
+                                    firstFrameMediaId = if (isSelected) null else img.id
+                                },
+                            )
+                        }
+                    }
+                    // 在场角色
+                    presentCharacters.forEach { seat ->
+                        val isSelected = seat.id in selectedParticipantIds
+                        val hasOverride = seat.roomPortraitOverride() != null
+                        val portraitPath = seat.resolvePortrait(null)?.path ?: seat.avatarPath
+                        val imgFile = remember(portraitPath) { portraitPath?.let(::File)?.takeIf(File::exists) }
+                        StudioReferenceAssetTile(
+                            title = seat.displayName,
+                            roleTag = stringResource(
+                                if (hasOverride) Res.string.theater_studio_ref_role_override
+                                else Res.string.theater_studio_ref_role_character,
+                            ),
+                            imageFile = imgFile,
+                            fallbackIcon = Icons.Rounded.SmartToy,
+                            selected = isSelected,
+                            onClick = {
+                                if (isSelected) selectedParticipantIds.remove(seat.id)
+                                else selectedParticipantIds.add(seat.id)
+                            },
+                        )
+                    }
+                    // 房间已绑定场景
+                    snapshot.scenes.forEach { scene ->
+                        val isSelected = scene.id in selectedSceneIds
+                        val isActiveScene = scene.id == snapshot.activeSceneBindingId
+                        val scenePath = remember(scene.manifestJson) { scene.manifest().primaryImagePath() }
+                        val imgFile = remember(scenePath) { scenePath?.let(::File)?.takeIf(File::exists) }
+                        StudioReferenceAssetTile(
+                            title = scene.name,
+                            roleTag = stringResource(
+                                if (isActiveScene) Res.string.theater_studio_ref_role_scene
+                                else Res.string.theater_studio_ref_role_scene_other,
+                            ),
+                            imageFile = imgFile,
+                            fallbackIcon = Icons.Rounded.Landscape,
+                            selected = isSelected,
+                            onClick = {
+                                if (isSelected) selectedSceneIds.remove(scene.id)
+                                else selectedSceneIds.add(scene.id)
+                            },
+                        )
+                    }
+                    // 插画模式可选已有舞台插画作风格参考
+                    if (kind == StoryStageMediaKind.IMAGE) {
+                        completedImages.take(3).forEach { img ->
+                            val isSelected = img.id in selectedRefMediaIds
+                            val imgFile by produceState<File?>(null, img.studioSessionId, img.mediaPath) {
+                                val p = img.mediaPath ?: return@produceState
+                                value = withContext(Dispatchers.IO) { runCatching { resolveFile(img.studioSessionId, p) }.getOrNull() }
+                            }
+                            StudioReferenceAssetTile(
+                                title = img.prompt.take(8).ifBlank { stringResource(Res.string.theater_studio_mode_image) },
+                                roleTag = stringResource(Res.string.theater_studio_ref_role_keyframe),
+                                imageFile = imgFile,
+                                fallbackIcon = Icons.Rounded.Image,
+                                selected = isSelected,
+                                onClick = {
+                                    if (isSelected) selectedRefMediaIds.remove(img.id)
+                                    else selectedRefMediaIds.add(img.id)
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 参数组（贴合下拉选单，绝不套第二层弹层）
+            BettboxListGroup(modifier = Modifier.fillMaxWidth()) {
+                Box(modifier = Modifier.infinityMenuHost(active = aspectMenuOpen)) {
+                    InfinitySettingsItem(
+                        title = stringResource(Res.string.theater_studio_aspect_title),
+                        icon = Icons.Rounded.Image,
+                        trailingContent = { StudioDropdownValueSlot(aspectRatio) },
+                        onClick = { aspectMenuOpen = true },
+                    )
+                    InfinityDropdownMenu(
+                        expanded = aspectMenuOpen,
+                        onDismissRequest = { aspectMenuOpen = false },
+                        alignToAnchorEnd = true,
+                        minWidth = 192.dp,
+                    ) {
+                        StudioAspectOptions.forEach { (ratio, labelRes) ->
+                            InfinityMenuItem(
+                                leadingIcon = { Icon(Icons.Rounded.Image, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                                text = { Text(stringResource(labelRes), maxLines = 1, softWrap = false) },
+                                selected = aspectRatio == ratio,
+                                onClick = {
+                                    aspectRatio = ratio
+                                    aspectMenuOpen = false
+                                },
+                            )
+                        }
+                    }
+                }
+                if (kind == StoryStageMediaKind.VIDEO) {
+                    HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.25f))
+                    Box(modifier = Modifier.infinityMenuHost(active = durationMenuOpen)) {
+                        InfinitySettingsItem(
+                            title = stringResource(Res.string.theater_studio_duration_title),
+                            icon = Icons.Rounded.Movie,
+                            trailingContent = {
+                                StudioDropdownValueSlot(stringResource(Res.string.theater_studio_duration_sec, durationSeconds))
+                            },
+                            onClick = { durationMenuOpen = true },
+                        )
+                        InfinityDropdownMenu(
+                            expanded = durationMenuOpen,
+                            onDismissRequest = { durationMenuOpen = false },
+                            alignToAnchorEnd = true,
+                            minWidth = 160.dp,
+                        ) {
+                            StudioDurationOptions.forEach { sec ->
+                                InfinityMenuItem(
+                                    leadingIcon = { Icon(Icons.Rounded.Movie, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                                    text = { Text(stringResource(Res.string.theater_studio_duration_sec, sec), maxLines = 1, softWrap = false) },
+                                    selected = durationSeconds == sec,
+                                    onClick = {
+                                        durationSeconds = sec
+                                        durationMenuOpen = false
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 底部唯一主按钮
+            InfinityButton(
+                text = stringResource(
+                    if (kind == StoryStageMediaKind.VIDEO) Res.string.theater_studio_dispatch_video
+                    else Res.string.theater_studio_dispatch_image,
+                ),
+                icon = if (kind == StoryStageMediaKind.VIDEO) Icons.Rounded.Movie else Icons.Rounded.AutoAwesome,
+                variant = InfinityButtonVariant.Primary,
+                size = InfinityButtonSize.Large,
+                enabled = snapshot.studioSessionId != null && !bindingBusy,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = {
+                    scope.launch {
+                        onDispatch(
+                            TheaterStudioDispatchRequest(
+                                anchorMessageId = draft.anchorMessageId,
+                                kind = kind,
+                                userPrompt = prompt.trim(),
+                                aspectRatio = aspectRatio,
+                                durationSeconds = if (kind == StoryStageMediaKind.VIDEO) durationSeconds else null,
+                                selectedParticipantIds = selectedParticipantIds.toList(),
+                                selectedSceneBindingIds = selectedSceneIds.toList(),
+                                selectedReferenceMediaIds = if (kind == StoryStageMediaKind.IMAGE) selectedRefMediaIds.toList() else emptyList(),
+                                firstFrameMediaId = if (kind == StoryStageMediaKind.VIDEO) firstFrameMediaId else null,
+                                suggestionId = draft.suggestionId,
+                            ),
+                        )
+                        onDismiss()
+                    }
+                },
+            )
+            Spacer(Modifier.height(4.dp))
+        }
+    }
+}
+
+@Composable
+private fun StudioReferenceAssetTile(
+    title: String,
+    roleTag: String,
+    imageFile: File?,
+    fallbackIcon: ImageVector,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val borderColor = if (selected) scheme.primary else scheme.outlineVariant.copy(alpha = 0.35f)
+    Surface(
+        modifier = Modifier
+            .width(86.dp)
+            .height(98.dp)
+            .infinityPointerHand()
+            .clickable(role = Role.Checkbox, onClick = onClick),
+        shape = InfinityShapeTokens.Medium,
+        color = scheme.surfaceContainerLow,
+        border = BorderStroke(if (selected) 1.5.dp else 0.6.dp, borderColor),
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(54.dp)
+                    .background(scheme.surfaceContainerHigh),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (imageFile != null && imageFile.exists()) {
+                    AsyncImage(
+                        model = imageFile,
+                        contentDescription = title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    Icon(
+                        imageVector = fallbackIcon,
+                        contentDescription = null,
+                        tint = scheme.onSurfaceVariant.copy(alpha = 0.55f),
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                if (selected) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(4.dp)
+                            .size(18.dp)
+                            .clip(CircleShape)
+                            .background(scheme.primary),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = null,
+                            tint = scheme.onPrimary,
+                            modifier = Modifier.size(12.dp),
+                        )
+                    }
+                }
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 6.dp, vertical = 5.dp),
+                verticalArrangement = Arrangement.spacedBy(1.dp),
+            ) {
+                Text(
+                    text = title,
+                    style = InfinityTypography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                    color = scheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = roleTag,
+                    style = InfinityTypography.labelSmall.copy(fontSize = 10.sp),
+                    color = if (selected) scheme.primary else scheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * 检视器「画室」页签（第 3 页签）：
+ * 顶部画室连接条 + 二级分段（场景 / 图集）+ 房间场景切换/绑定/绘制 + 2 列舞台图集 + 一键送入影视制作面板。
+ */
+@Composable
+internal fun TheaterInspectorStudioTab(
+    snapshot: StoryRoomSnapshot,
+    libraryScenes: List<StorySceneAssetEntity>,
+    exportingProduction: Boolean,
+    resolveFile: suspend (studioSessionId: String, virtualPath: String) -> File?,
+    onOpenBindStudio: () -> Unit,
+    onOpenStudioSession: (studioSessionId: String) -> Unit,
+    onSetActiveScene: (bindingId: String?) -> Unit,
+    onBindLibraryScene: (sceneId: String) -> Unit,
+    onUnbindRoomScene: (bindingId: String) -> Unit,
+    onRequestDrawNewScene: () -> Unit,
+    onOpenImageLightbox: (StoryStageMediaPayload) -> Unit,
+    onPlayVideo: (StoryStageMediaPayload, File) -> Unit,
+    onExportToProduction: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val domain = MaterialTheme.infinityDomainColors
+    val dark = domain.isDark
+    var subTab by rememberSaveable(snapshot.room.sessionId) { mutableStateOf(TheaterStudioSubTab.SCENES) }
+    var galleryFilter by rememberSaveable(snapshot.room.sessionId) { mutableStateOf(TheaterGalleryFilter.ALL) }
+    var bindSceneMenuOpen by remember { mutableStateOf(false) }
+
+    val completedMedia = remember(snapshot.allStageMedia) {
+        snapshot.allStageMedia.filter { it.status == StoryStageMediaStatus.COMPLETED }
+    }
+    val imageCount = remember(completedMedia) { completedMedia.count { it.kind == StoryStageMediaKind.IMAGE } }
+    val videoCount = remember(completedMedia) { completedMedia.count { it.kind == StoryStageMediaKind.VIDEO } }
+    val filteredGallery = remember(completedMedia, galleryFilter) {
+        when (galleryFilter) {
+            TheaterGalleryFilter.ALL -> completedMedia
+            TheaterGalleryFilter.IMAGE -> completedMedia.filter { it.kind == StoryStageMediaKind.IMAGE }
+            TheaterGalleryFilter.VIDEO -> completedMedia.filter { it.kind == StoryStageMediaKind.VIDEO }
+        }
+    }
+    val boundSourceSceneIds = remember(snapshot.scenes) {
+        snapshot.scenes.mapNotNullTo(hashSetOf()) { it.sourceSceneId }
+    }
+    val availableLibraryScenes = remember(libraryScenes, boundSourceSceneIds) {
+        libraryScenes.filter { it.id !in boundSourceSceneIds }
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        // 顶部画室连接状态条
+        val studioId = snapshot.studioSessionId
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = InfinityShapeTokens.Medium,
+            color = if (dark) scheme.surfaceContainerLow else scheme.surfaceContainerLowest,
+            border = BorderStroke(0.6.dp, scheme.outlineVariant.copy(alpha = if (dark) 0.25f else 0.45f)),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(if (studioId != null) domain.signalOn else scheme.outlineVariant),
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (studioId != null) {
+                            snapshot.studioSessionTitle?.takeIf(String::isNotBlank) ?: stringResource(Res.string.theater_studio_badge)
+                        } else {
+                            stringResource(Res.string.theater_studio_unbound)
+                        },
+                        style = InfinityTypography.titleSmall.copy(fontWeight = FontWeight.Medium),
+                        color = scheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = when {
+                            studioId == null -> stringResource(Res.string.theater_studio_unbound_hint)
+                            completedMedia.isNotEmpty() -> stringResource(Res.string.theater_studio_ready_count, completedMedia.size)
+                            else -> stringResource(Res.string.theater_studio_ready_empty)
+                        },
+                        style = InfinityTypography.labelSmall,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (studioId != null) {
+                    InfinityButton(
+                        text = stringResource(Res.string.theater_studio_open_action),
+                        icon = Icons.Rounded.OpenInNew,
+                        variant = InfinityButtonVariant.Surface,
+                        size = InfinityButtonSize.Compact,
+                        onClick = { onOpenStudioSession(studioId) },
+                    )
+                } else {
+                    InfinityButton(
+                        text = stringResource(Res.string.theater_studio_bind_action),
+                        icon = Icons.Rounded.Palette,
+                        variant = InfinityButtonVariant.Primary,
+                        size = InfinityButtonSize.Compact,
+                        onClick = onOpenBindStudio,
+                    )
+                }
+            }
+        }
+
+        // 二级分段：场景 / 图集
+        InfinitySegmentedControl(
+            segments = listOf(
+                InfinitySegment(
+                    TheaterStudioSubTab.SCENES,
+                    stringResource(Res.string.theater_studio_subtab_scenes),
+                    count = snapshot.scenes.size.takeIf { it > 0 },
+                ),
+                InfinitySegment(
+                    TheaterStudioSubTab.GALLERY,
+                    stringResource(Res.string.theater_studio_subtab_gallery),
+                    count = completedMedia.size.takeIf { it > 0 },
+                ),
+            ),
+            selected = subTab,
+            onSelect = { subTab = it },
+            fillWidth = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+
+        if (subTab == TheaterStudioSubTab.SCENES) {
+            if (snapshot.scenes.isEmpty()) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = InfinityShapeTokens.Medium,
+                    color = scheme.surfaceContainerLow.copy(alpha = 0.72f),
+                    border = BorderStroke(0.6.dp, scheme.outlineVariant.copy(alpha = 0.25f)),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 22.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Landscape,
+                            contentDescription = null,
+                            tint = scheme.onSurfaceVariant.copy(alpha = 0.55f),
+                            modifier = Modifier.size(24.dp),
+                        )
+                        Text(
+                            text = stringResource(Res.string.theater_scene_empty_room),
+                            style = InfinityTypography.bodySmall,
+                            color = scheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    snapshot.scenes.forEach { scene ->
+                        val isActive = scene.id == snapshot.activeSceneBindingId
+                        InspectorRoomSceneItemRow(
+                            scene = scene,
+                            active = isActive,
+                            onSelect = { onSetActiveScene(if (isActive) null else scene.id) },
+                            onUnbind = { onUnbindRoomScene(scene.id) },
+                        )
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(modifier = Modifier.weight(1f)) {
+                    InfinityButton(
+                        text = stringResource(Res.string.theater_scene_bind_room_action),
+                        icon = Icons.Rounded.Add,
+                        variant = InfinityButtonVariant.Surface,
+                        size = InfinityButtonSize.Standard,
+                        enabled = availableLibraryScenes.isNotEmpty(),
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = { bindSceneMenuOpen = true },
+                    )
+                    InfinityDropdownMenu(
+                        expanded = bindSceneMenuOpen,
+                        onDismissRequest = { bindSceneMenuOpen = false },
+                        minWidth = 216.dp,
+                    ) {
+                        availableLibraryScenes.forEach { libScene ->
+                            InfinityMenuItem(
+                                leadingIcon = { Icon(Icons.Rounded.Landscape, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                                text = { Text(libScene.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                onClick = {
+                                    bindSceneMenuOpen = false
+                                    onBindLibraryScene(libScene.id)
+                                },
+                            )
+                        }
+                    }
+                }
+                InfinityButton(
+                    text = stringResource(Res.string.theater_scene_draw_new_action),
+                    icon = Icons.Rounded.AutoAwesome,
+                    variant = InfinityButtonVariant.AccentSurface,
+                    size = InfinityButtonSize.Standard,
+                    modifier = Modifier.weight(1f),
+                    onClick = onRequestDrawNewScene,
+                )
+            }
+        } else {
+            // 图集筛选 + 双列电影缩略墙 + 一键送入影视制作面板
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                InfinityFilterChip(
+                    selected = galleryFilter == TheaterGalleryFilter.ALL,
+                    onClick = { galleryFilter = TheaterGalleryFilter.ALL },
+                    label = { Text(stringResource(Res.string.theater_studio_filter_all, completedMedia.size)) },
+                )
+                InfinityFilterChip(
+                    selected = galleryFilter == TheaterGalleryFilter.IMAGE,
+                    onClick = { galleryFilter = TheaterGalleryFilter.IMAGE },
+                    label = { Text(stringResource(Res.string.theater_studio_filter_images, imageCount)) },
+                )
+                InfinityFilterChip(
+                    selected = galleryFilter == TheaterGalleryFilter.VIDEO,
+                    onClick = { galleryFilter = TheaterGalleryFilter.VIDEO },
+                    label = { Text(stringResource(Res.string.theater_studio_filter_videos, videoCount)) },
+                )
+            }
+
+            if (filteredGallery.isEmpty()) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = InfinityShapeTokens.Medium,
+                    color = scheme.surfaceContainerLow.copy(alpha = 0.72f),
+                    border = BorderStroke(0.6.dp, scheme.outlineVariant.copy(alpha = 0.25f)),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 22.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Image,
+                            contentDescription = null,
+                            tint = scheme.onSurfaceVariant.copy(alpha = 0.55f),
+                            modifier = Modifier.size(24.dp),
+                        )
+                        Text(
+                            text = stringResource(Res.string.theater_studio_gallery_empty),
+                            style = InfinityTypography.bodySmall,
+                            color = scheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    filteredGallery.chunked(2).forEach { pair ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            pair.forEach { item ->
+                                InspectorGalleryThumbCard(
+                                    media = item,
+                                    resolveFile = resolveFile,
+                                    onOpenImage = { onOpenImageLightbox(item) },
+                                    onPlayVideo = { file -> onPlayVideo(item, file) },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                            if (pair.size == 1) {
+                                Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+            }
+
+            InfinityButton(
+                text = stringResource(
+                    if (exportingProduction) Res.string.theater_studio_exporting_production
+                    else Res.string.theater_studio_send_production_cta,
+                ),
+                icon = Icons.Rounded.Theaters,
+                variant = InfinityButtonVariant.Primary,
+                size = InfinityButtonSize.Large,
+                enabled = !exportingProduction && snapshot.studioSessionId != null,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = onExportToProduction,
+            )
+        }
+    }
+}
+
+@Composable
+private fun InspectorRoomSceneItemRow(
+    scene: SessionSceneAssetEntity,
+    active: Boolean,
+    onSelect: () -> Unit,
+    onUnbind: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val dark = MaterialTheme.infinityDomainColors.isDark
+    val imagePath = remember(scene.manifestJson) { scene.manifest().primaryImagePath() }
+    var menuOpen by remember(scene.id) { mutableStateOf(false) }
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(68.dp)
+            .infinityPointerHand()
+            .clickable(role = Role.Button, onClick = onSelect),
+        shape = InfinityShapeTokens.Medium,
+        color = if (active) scheme.primary.copy(alpha = if (dark) 0.12f else 0.08f) else scheme.surfaceContainerLow,
+        border = BorderStroke(
+            width = if (active) 1.dp else 0.6.dp,
+            color = if (active) scheme.primary.copy(alpha = 0.45f) else scheme.outlineVariant.copy(alpha = 0.25f),
+        ),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            TheaterSceneThumbnail(
+                imagePath = imagePath,
+                modifier = Modifier
+                    .width(74.dp)
+                    .fillMaxHeight()
+                    .clip(InfinityShapeTokens.Small),
+            )
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = scene.name,
+                        style = InfinityTypography.titleSmall.copy(fontWeight = FontWeight.Medium),
+                        color = scheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (active) {
+                        TheaterStudioMicroBadge(text = stringResource(Res.string.theater_scene_current_badge))
+                    }
+                }
+                val subtitle = scene.atmosphere.ifBlank { scene.description }
+                if (subtitle.isNotBlank()) {
+                    Text(
+                        text = subtitle,
+                        style = InfinityTypography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            if (active) {
+                Icon(Icons.Rounded.Check, contentDescription = null, tint = scheme.primary, modifier = Modifier.size(18.dp))
+            }
+            Box {
+                InfinityIconButton(
+                    icon = Icons.Rounded.MoreHoriz,
+                    contentDescription = stringResource(Res.string.theater_studio_unbind_action),
+                    variant = InfinityIconButtonVariant.Ghost,
+                    size = InfinityIconButtonSize.Compact,
+                    onClick = { menuOpen = true },
+                )
+                InfinityDropdownMenu(
+                    expanded = menuOpen,
+                    onDismissRequest = { menuOpen = false },
+                    alignToAnchorEnd = true,
+                    minWidth = 152.dp,
+                ) {
+                    InfinityMenuItem(
+                        leadingIcon = { Icon(Icons.Rounded.LinkOff, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        text = { Text(stringResource(Res.string.theater_studio_unbind_action)) },
+                        destructive = true,
+                        onClick = {
+                            menuOpen = false
+                            onUnbind()
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun InspectorGalleryThumbCard(
+    media: StoryStageMediaPayload,
+    resolveFile: suspend (studioSessionId: String, virtualPath: String) -> File?,
+    onOpenImage: () -> Unit,
+    onPlayVideo: (File) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val isVideo = media.kind == StoryStageMediaKind.VIDEO
+    val resolvedFile by produceState<File?>(null, media.studioSessionId, media.mediaPath, media.posterPath) {
+        val path = (if (isVideo) media.posterPath ?: media.mediaPath else media.mediaPath) ?: return@produceState
+        value = withContext(Dispatchers.IO) { runCatching { resolveFile(media.studioSessionId, path) }.getOrNull() }
+    }
+    val playableFile by produceState<File?>(null, media.studioSessionId, media.mediaPath, isVideo) {
+        if (!isVideo) return@produceState
+        val path = media.mediaPath ?: return@produceState
+        value = withContext(Dispatchers.IO) { runCatching { resolveFile(media.studioSessionId, path) }.getOrNull() }
+    }
+    val captionSegments = remember(media.prompt, media.durationSeconds, isVideo) {
+        val base = media.prompt.trim().take(12).ifBlank { if (isVideo) "视频片段" else "舞台插画" }
+        val sec = media.durationSeconds
+        if (isVideo && sec != null && sec > 0) listOf(base, "${sec}s") else listOf(base)
+    }
+    val caption = captionSegments.first()
+
+    Box(
+        modifier = modifier
+            .aspectRatio(16f / 10f)
+            .clip(InfinityShapeTokens.Medium)
+            .background(scheme.surfaceContainerHigh)
+            .border(0.6.dp, scheme.outlineVariant.copy(alpha = 0.30f), InfinityShapeTokens.Medium)
+            .infinityPointerHand()
+            .clickable(role = Role.Button) {
+                if (isVideo) {
+                    playableFile?.let(onPlayVideo)
+                } else {
+                    onOpenImage()
+                }
+            },
+    ) {
+        if (resolvedFile != null && resolvedFile!!.exists() && (!isVideo || !media.posterPath.isNullOrBlank())) {
+            AsyncImage(
+                model = resolvedFile,
+                contentDescription = caption,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            Icon(
+                imageVector = if (isVideo) Icons.Rounded.Movie else Icons.Rounded.Image,
+                contentDescription = null,
+                tint = scheme.onSurfaceVariant.copy(alpha = 0.5f),
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .size(22.dp),
+            )
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        0.45f to Color.Transparent,
+                        1f to InfinityPureBlack.copy(alpha = 0.68f),
+                    ),
+                ),
+        )
+        if (isVideo) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .background(InfinityPureBlack.copy(alpha = 0.56f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = InfinityPureWhite, modifier = Modifier.size(18.dp))
+            }
+        }
+        InfinityMetaLine(
+            segments = captionSegments,
+            style = InfinityTypography.labelSmall.copy(fontFeatureSettings = "tnum"),
+            color = InfinityPureWhite,
+            maxLines = 1,
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(horizontal = 8.dp, vertical = 5.dp),
+        )
+    }
+}
+
+/**
+ * 房间设置中的「视觉画室」分段（无冗余灰字脚注，闭合枚举严格用贴合下拉选单）。
+ */
+@Composable
+internal fun TheaterRoomSettingsStudioSection(
+    snapshot: StoryRoomSnapshot,
+    onOpenBindStudio: () -> Unit,
+    onUpdateStudioConfig: (StoryRoomStudioConfig) -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val config = snapshot.studioConfig
+    var aspectMenuOpen by remember { mutableStateOf(false) }
+    var triggerMenuOpen by remember { mutableStateOf(false) }
+    var styleDialogOpen by remember { mutableStateOf(false) }
+    var styleDraft by remember(config.styleAnchor) { mutableStateOf(config.styleAnchor) }
+
+    Text(
+        text = stringResource(Res.string.theater_studio_section_title),
+        style = MaterialTheme.typography.labelMedium,
+        color = scheme.primary,
+        fontWeight = FontWeight.SemiBold,
+    )
+    BettboxListGroup(modifier = Modifier.fillMaxWidth()) {
+        InfinitySettingsItem(
+            title = stringResource(Res.string.theater_studio_bind_title),
+            subtitle = snapshot.studioSessionTitle?.takeIf(String::isNotBlank)
+                ?: stringResource(Res.string.theater_studio_unbound),
+            icon = Icons.Rounded.Palette,
+            trailingContent = {
+                Icon(
+                    imageVector = Icons.Rounded.ChevronRight,
+                    contentDescription = null,
+                    tint = scheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                )
+            },
+            onClick = onOpenBindStudio,
+        )
+        HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.25f))
+        Box(modifier = Modifier.infinityMenuHost(active = aspectMenuOpen)) {
+            InfinitySettingsItem(
+                title = stringResource(Res.string.theater_studio_aspect_title),
+                subtitle = stringResource(Res.string.theater_studio_aspect_subtitle),
+                icon = Icons.Rounded.Image,
+                trailingContent = { StudioDropdownValueSlot(config.defaultAspectRatio) },
+                onClick = { aspectMenuOpen = true },
+            )
+            InfinityDropdownMenu(
+                expanded = aspectMenuOpen,
+                onDismissRequest = { aspectMenuOpen = false },
+                alignToAnchorEnd = true,
+                minWidth = 192.dp,
+            ) {
+                StudioAspectOptions.forEach { (ratio, labelRes) ->
+                    InfinityMenuItem(
+                        leadingIcon = { Icon(Icons.Rounded.Image, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        text = { Text(stringResource(labelRes), maxLines = 1, softWrap = false) },
+                        selected = config.defaultAspectRatio == ratio,
+                        onClick = {
+                            aspectMenuOpen = false
+                            onUpdateStudioConfig(config.copy(defaultAspectRatio = ratio))
+                        },
+                    )
+                }
+            }
+        }
+        HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.25f))
+        InfinitySettingsItem(
+            title = stringResource(Res.string.theater_studio_style_title),
+            subtitle = config.styleAnchor.ifBlank { stringResource(Res.string.theater_studio_style_empty) },
+            icon = Icons.Rounded.AutoStories,
+            trailingContent = {
+                Icon(
+                    imageVector = Icons.Rounded.ChevronRight,
+                    contentDescription = null,
+                    tint = scheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                )
+            },
+            onClick = {
+                styleDraft = config.styleAnchor
+                styleDialogOpen = true
+            },
+        )
+        HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.25f))
+        Box(modifier = Modifier.infinityMenuHost(active = triggerMenuOpen)) {
+            val triggerLabel = stringResource(
+                when (config.triggerMode) {
+                    StoryStudioTriggerMode.MANUAL_ONLY -> Res.string.theater_studio_trigger_manual
+                    StoryStudioTriggerMode.HOST_SUGGEST -> Res.string.theater_studio_trigger_suggest
+                },
+            )
+            InfinitySettingsItem(
+                title = stringResource(Res.string.theater_studio_trigger_title),
+                subtitle = stringResource(Res.string.theater_studio_trigger_subtitle),
+                icon = Icons.Rounded.Tune,
+                trailingContent = { StudioDropdownValueSlot(triggerLabel) },
+                onClick = { triggerMenuOpen = true },
+            )
+            InfinityDropdownMenu(
+                expanded = triggerMenuOpen,
+                onDismissRequest = { triggerMenuOpen = false },
+                alignToAnchorEnd = true,
+                minWidth = 220.dp,
+            ) {
+                InfinityMenuItem(
+                    leadingIcon = { Icon(Icons.Rounded.Tune, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                    text = { Text(stringResource(Res.string.theater_studio_trigger_manual), maxLines = 1, softWrap = false) },
+                    selected = config.triggerMode == StoryStudioTriggerMode.MANUAL_ONLY,
+                    onClick = {
+                        triggerMenuOpen = false
+                        onUpdateStudioConfig(config.copy(triggerMode = StoryStudioTriggerMode.MANUAL_ONLY))
+                    },
+                )
+                InfinityMenuItem(
+                    leadingIcon = { Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                    text = { Text(stringResource(Res.string.theater_studio_trigger_suggest), maxLines = 1, softWrap = false) },
+                    selected = config.triggerMode == StoryStudioTriggerMode.HOST_SUGGEST,
+                    onClick = {
+                        triggerMenuOpen = false
+                        onUpdateStudioConfig(config.copy(triggerMode = StoryStudioTriggerMode.HOST_SUGGEST))
+                    },
+                )
+            }
+        }
+    }
+
+    if (styleDialogOpen) {
+        InfinityConfirmDialog(
+            title = stringResource(Res.string.theater_studio_style_title),
+            message = "",
+            confirmText = stringResource(Res.string.shared_btn_save),
+            cancelText = stringResource(Res.string.common_btn_cancel),
+            onCancel = { styleDialogOpen = false },
+            onConfirm = {
+                onUpdateStudioConfig(config.copy(styleAnchor = styleDraft.trim()))
+                styleDialogOpen = false
+            },
+            content = {
+                InfinityTextField(
+                    value = styleDraft,
+                    onValueChange = { styleDraft = it },
+                    placeholder = { Text(stringResource(Res.string.theater_studio_style_hint)) },
+                    maxLines = 4,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+        )
+    }
+}
+
+/** 绑定 / 切换 / 新建房间画室会话的单层弹层（供检视器与房间设置共用）。 */
+@Composable
+internal fun TheaterBindStudioSheet(
+    show: Boolean,
+    snapshot: StoryRoomSnapshot,
+    dailyAgents: List<AgentEntity>,
+    loadOrdinarySessions: suspend () -> List<TheaterStudioSessionOption>,
+    onCreateAndBind: (agentId: String) -> Unit,
+    onBindExisting: (studioSessionId: String) -> Unit,
+    onUnbind: () -> Unit,
+    onOpenStudio: (studioSessionId: String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    if (!show) return
+    val scheme = MaterialTheme.colorScheme
+    var sessions by remember { mutableStateOf<List<TheaterStudioSessionOption>>(emptyList()) }
+    var selectedAgentId by remember(dailyAgents) { mutableStateOf(dailyAgents.firstOrNull()?.id) }
+    var agentMenuOpen by remember { mutableStateOf(false) }
+
+    LaunchedEffect(show) {
+        if (show) {
+            sessions = withContext(Dispatchers.IO) { runCatching { loadOrdinarySessions() }.getOrDefault(emptyList()) }
+        }
+    }
+
+    InfinityBottomSheet(
+        show = show,
+        onDismiss = onDismiss,
+        title = stringResource(Res.string.theater_studio_bind_title),
+        scrollContent = false,
+        dragGesturesEnabled = false,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            val currentStudioId = snapshot.studioSessionId
+            if (currentStudioId != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    InfinityButton(
+                        text = stringResource(Res.string.theater_studio_open_action),
+                        icon = Icons.Rounded.OpenInNew,
+                        variant = InfinityButtonVariant.Primary,
+                        size = InfinityButtonSize.Standard,
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            onDismiss()
+                            onOpenStudio(currentStudioId)
+                        },
+                    )
+                    InfinityButton(
+                        text = stringResource(Res.string.theater_studio_unbind_action),
+                        icon = Icons.Rounded.LinkOff,
+                        variant = InfinityButtonVariant.AccentSurface,
+                        accentOverride = scheme.error,
+                        size = InfinityButtonSize.Standard,
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            onUnbind()
+                            onDismiss()
+                        },
+                    )
+                }
+            }
+
+            if (dailyAgents.isNotEmpty()) {
+                val chosenAgent = dailyAgents.firstOrNull { it.id == selectedAgentId } ?: dailyAgents.first()
+                BettboxListGroup(modifier = Modifier.fillMaxWidth()) {
+                    Box(modifier = Modifier.infinityMenuHost(active = agentMenuOpen)) {
+                        InfinitySettingsItem(
+                            title = stringResource(Res.string.theater_studio_pick_agent),
+                            subtitle = chosenAgent.name,
+                            icon = Icons.Rounded.SmartToy,
+                            trailingContent = { StudioDropdownValueSlot(chosenAgent.name) },
+                            onClick = { agentMenuOpen = true },
+                        )
+                        InfinityDropdownMenu(
+                            expanded = agentMenuOpen,
+                            onDismissRequest = { agentMenuOpen = false },
+                            alignToAnchorEnd = true,
+                            minWidth = 220.dp,
+                        ) {
+                            dailyAgents.forEach { agent ->
+                                InfinityMenuItem(
+                                    leadingIcon = { Icon(Icons.Rounded.SmartToy, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                                    text = { Text(agent.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    selected = agent.id == chosenAgent.id,
+                                    onClick = {
+                                        selectedAgentId = agent.id
+                                        agentMenuOpen = false
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+                InfinityButton(
+                    text = stringResource(Res.string.theater_studio_create_action),
+                    icon = Icons.Rounded.Add,
+                    variant = if (currentStudioId == null) InfinityButtonVariant.Primary else InfinityButtonVariant.AccentSurface,
+                    size = InfinityButtonSize.Standard,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        onCreateAndBind(chosenAgent.id)
+                        onDismiss()
+                    },
+                )
+            }
+
+            if (sessions.isNotEmpty()) {
+                Text(
+                    text = stringResource(Res.string.theater_studio_pick_existing),
+                    style = InfinityTypography.labelMedium,
+                    color = scheme.primary,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                BettboxListGroup(modifier = Modifier.fillMaxWidth()) {
+                    sessions.take(20).forEachIndexed { idx, opt ->
+                        if (idx > 0) {
+                            HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.25f))
+                        }
+                        val isBound = opt.sessionId == currentStudioId
+                        InfinitySettingsItem(
+                            title = opt.title,
+                            subtitle = opt.agentName,
+                            icon = Icons.Rounded.Palette,
+                            trailingContent = if (isBound) {
+                                { Icon(Icons.Rounded.Check, contentDescription = null, tint = scheme.primary, modifier = Modifier.size(18.dp)) }
+                            } else null,
+                            onClick = {
+                                onBindExisting(opt.sessionId)
+                                onDismiss()
+                            },
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+        }
+    }
+}
+
+/** 将舞台插画保存/设为房间场景的简洁命名确认框。 */
+@Composable
+internal fun TheaterPromoteSceneDialog(
+    target: StoryStageMediaPayload?,
+    writeBackToLibrary: Boolean,
+    defaultName: String,
+    onConfirm: (name: String, writeBack: Boolean) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    if (target == null) return
+    var nameDraft by remember(target.id, defaultName) { mutableStateOf(defaultName) }
+    InfinityConfirmDialog(
+        title = stringResource(
+            if (writeBackToLibrary) Res.string.theater_studio_action_save_scene
+            else Res.string.theater_studio_action_set_backdrop,
+        ),
+        message = "",
+        confirmText = stringResource(Res.string.shared_btn_save),
+        cancelText = stringResource(Res.string.common_btn_cancel),
+        confirmEnabled = nameDraft.trim().isNotEmpty(),
+        onCancel = onDismiss,
+        onConfirm = {
+            onConfirm(nameDraft.trim(), writeBackToLibrary)
+            onDismiss()
+        },
+        content = {
+            InfinityTextField(
+                value = nameDraft,
+                onValueChange = { nameDraft = it },
+                label = { Text(stringResource(Res.string.theater_scene_name_label)) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        },
+    )
+}
+
+/** 舞台图片多图灯箱浮层（复用全站统一 ImageLightboxGallery）。 */
+@Composable
+internal fun TheaterStageMediaLightboxOverlay(
+    images: List<StoryStageMediaPayload>,
+    initialMediaId: String?,
+    resolveFile: suspend (studioSessionId: String, virtualPath: String) -> File?,
+    onDismiss: () -> Unit,
+) {
+    if (initialMediaId == null || images.isEmpty()) return
+    val resolvedPages by produceState<List<ImageLightboxPage>>(initialValue = emptyList(), images) {
+        value = withContext(Dispatchers.IO) {
+            images.mapNotNull { item ->
+                val path = item.mediaPath ?: return@mapNotNull null
+                val file = runCatching { resolveFile(item.studioSessionId, path) }.getOrNull()
+                    ?.takeIf(File::exists) ?: return@mapNotNull null
+                ImageLightboxPage(
+                    imageUrl = file.toURI().toString(),
+                    model = file,
+                )
+            }
+        }
+    }
+    if (resolvedPages.isEmpty()) return
+    val startIndex = remember(images, initialMediaId) {
+        images.indexOfFirst { it.id == initialMediaId }.coerceAtLeast(0)
+    }.coerceAtMost(resolvedPages.lastIndex)
+
+    ImageLightboxGallery(
+        pages = resolvedPages,
+        startIndex = startIndex,
+        onDismiss = onDismiss,
+    )
+}
+
+/** 舞台视频播放弹窗（Android 使用 Media3 全屏播放器；桌面端走系统外部播放器并在不可用时回退内置对话框）。 */
+@Composable
+internal fun TheaterStageVideoPlayerOverlay(
+    target: Pair<StoryStageMediaPayload, File>?,
+    onOpenExternalVideo: (File) -> Boolean,
+    onDismiss: () -> Unit,
+) {
+    val pair = target ?: return
+    val (media, file) = pair
+    val isDesktop = LocalPlatformCapabilities.current.isDesktop
+    LaunchedEffect(pair, isDesktop) {
+        if (isDesktop && onOpenExternalVideo(file)) {
+            onDismiss()
+        }
+    }
+    if (isDesktop) return
+    val available = remember(media.id, file.absolutePath) {
+        MediaResolution.Available(
+            ref = MediaRef(
+                path = media.mediaPath ?: file.name,
+                mimeType = media.mimeType ?: "video/mp4",
+                kind = MediaKind.VIDEO,
+                sizeBytes = file.length().coerceAtLeast(0L),
+                width = media.width,
+                height = media.height,
+                durationMs = media.durationSeconds?.times(1000L),
+            ),
+            source = MediaSource.LocalFile(file),
+        )
+    }
+    val playerSession = rememberMediaPlayerSession(available = available)
+    LaunchedEffect(playerSession) {
+        playerSession.play()
+    }
+    FullscreenVideoDialog(
+        session = playerSession,
+        onDismiss = onDismiss,
+    )
+}
+
+@Composable
+private fun StudioDropdownValueSlot(label: String) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+            color = scheme.onSurfaceVariant,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Icon(
+            imageVector = Icons.Rounded.ExpandMore,
+            contentDescription = null,
+            tint = scheme.onSurfaceVariant,
+            modifier = Modifier.size(18.dp),
+        )
+    }
+}
+
+private fun resolveMediaFrameAspectRatio(aspectRatio: String, width: Int?, height: Int?): Float {
+    if (width != null && height != null && width > 0 && height > 0) {
+        return (width.toFloat() / height.toFloat()).coerceIn(0.65f, 2.35f)
+    }
+    return when (aspectRatio.trim()) {
+        "3:2" -> 3f / 2f
+        "4:3" -> 4f / 3f
+        "1:1" -> 1f
+        "3:4" -> 3f / 4f
+        "9:16" -> 0.72f
+        "21:9" -> 21f / 9f
+        else -> 16f / 9f
+    }
+}

@@ -36,7 +36,7 @@ fun recordingModelPinnedPreview() {
     InfinityTheme(preferences = InfinityThemePreferences(mode = InfinityThemeMode.DARK, colorSource = InfinityColorSource.INFINITY)) {
         LocalModelsScreenContent(
             availableModels = listOf(model), engineEnabled = true, autoLoadOnStartup = true, onTogglePin = {},
-            mainSlot = SlotState(modelPath = model.filePath, modelName = model.fileName, isLoaded = true),
+            mainSlot = SlotState(modelPath = model.filePath, modelName = model.fileName, isLoaded = true, contextSize = 8192),
             formatFileSize = { "639 MB" },
             pinned = LocalModelRevision(model.filePath, RecordingModelPackage.sha256),
         )

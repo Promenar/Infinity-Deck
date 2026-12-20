@@ -84,11 +84,13 @@ import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardDoubleArrowLeft
 import androidx.compose.material.icons.rounded.KeyboardDoubleArrowRight
+import androidx.compose.material.icons.rounded.Landscape
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.OpenInFull
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.SpaceDashboard
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Visibility
@@ -240,6 +242,7 @@ import com.promenar.infinity.resources.theater_inspector_tab_cast
 import com.promenar.infinity.resources.theater_inspector_tab_graph
 import com.promenar.infinity.resources.theater_inspector_tab_settings
 import com.promenar.infinity.resources.theater_inspector_tab_state
+import com.promenar.infinity.resources.theater_inspector_tab_studio
 import com.promenar.infinity.resources.theater_list_pane_collapse_cd
 import com.promenar.infinity.resources.theater_list_pane_expand_cd
 import com.promenar.infinity.resources.theater_menu_clone_draft
@@ -281,18 +284,20 @@ import com.promenar.infinity.resources.theater_sync_queue_send_cd
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
-/** 剧场检视器四个页签的统一图标。 */
+/** 剧场检视器五个页签的统一图标。 */
 internal fun TheaterInspectorTab.stageIcon(): ImageVector = when (this) {
     TheaterInspectorTab.STATE -> Icons.Rounded.Dashboard
     TheaterInspectorTab.CAST -> Icons.Rounded.Groups
+    TheaterInspectorTab.STUDIO -> Icons.Rounded.Palette
     TheaterInspectorTab.GRAPH -> Icons.Rounded.Hub
     TheaterInspectorTab.SETTINGS -> Icons.Rounded.Tune
 }
 
-/** 剧场检视器四个页签的短标题资源。 */
+/** 剧场检视器五个页签的短标题资源。 */
 internal fun TheaterInspectorTab.stageLabelRes(): StringResource = when (this) {
     TheaterInspectorTab.STATE -> Res.string.theater_inspector_tab_state
     TheaterInspectorTab.CAST -> Res.string.theater_inspector_tab_cast
+    TheaterInspectorTab.STUDIO -> Res.string.theater_inspector_tab_studio
     TheaterInspectorTab.GRAPH -> Res.string.theater_inspector_tab_graph
     TheaterInspectorTab.SETTINGS -> Res.string.theater_inspector_tab_settings
 }
@@ -351,6 +356,7 @@ internal fun TheaterStageTopBar(
     onSelectScheduling: (StoryScheduling) -> Unit,
     onOpenLorebooksSettings: () -> Unit,
     onOpenExternalKnowledgeSettings: () -> Unit,
+    onOpenStudioInspector: () -> Unit = {},
     onTogglePerspective: () -> Unit,
     onLockTouch: () -> Unit,
     onOpenPortraitInspector: () -> Unit,
@@ -540,6 +546,37 @@ internal fun TheaterStageTopBar(
                                                             schedulingMenuOpen = false
                                                             onSelectScheduling(mode)
                                                         },
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        val activeScene = snapshot.scenes.firstOrNull { it.id == snapshot.activeSceneBindingId }
+                                        if (activeScene != null) {
+                                            metaSep()
+                                            Box(
+                                                modifier = Modifier
+                                                    .heightIn(min = 24.dp)
+                                                    .clickable(role = Role.Button, onClick = onOpenStudioInspector)
+                                                    .padding(top = 2.dp),
+                                                contentAlignment = Alignment.TopStart,
+                                            ) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.Landscape,
+                                                        contentDescription = null,
+                                                        tint = scheme.primary,
+                                                        modifier = Modifier.size(13.dp),
+                                                    )
+                                                    Text(
+                                                        text = activeScene.name,
+                                                        style = metaStyle,
+                                                        color = scheme.primary,
+                                                        maxLines = 1,
+                                                        softWrap = false,
                                                     )
                                                 }
                                             }

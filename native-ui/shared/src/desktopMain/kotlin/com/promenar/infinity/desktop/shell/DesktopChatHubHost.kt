@@ -168,6 +168,7 @@ fun DesktopChatHubHost(
                 deleteSessionWithWorktreeAction = { id, mode ->
                     announceDesktopKeptFiles(noticeController, graph.sessionManager.deleteSession(id, mode, removeWorktree = true))
                 },
+                boundStudioSessionIdsFlow = graph.storyCatalogRepository.observeBoundStudioSessionIds(),
             )
         },
     )

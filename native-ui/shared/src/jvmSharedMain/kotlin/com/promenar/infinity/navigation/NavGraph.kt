@@ -107,6 +107,7 @@ object NavDestinations {
     const val THEATER_CHARACTER_EDIT = "theater_character_edit?cardId={cardId}"
     const val THEATER_PERSONA_EDIT = "theater_persona_edit?personaId={personaId}"
     const val THEATER_LOREBOOK_EDIT = "theater_lorebook_edit?bookId={bookId}"
+    const val THEATER_SCENE_EDIT = "theater_scene_edit?sceneId={sceneId}"
 
     fun chatHero(sessionId: String) = "chat_hero/$sessionId"
     fun theaterRoom(sessionId: String) = "theater_room/${encodeRouteComponent(sessionId)}"
@@ -116,6 +117,8 @@ object NavDestinations {
         if (personaId == null) "theater_persona_edit" else "theater_persona_edit?personaId=${encodeRouteComponent(personaId)}"
     fun theaterLorebookEdit(bookId: String? = null) =
         if (bookId == null) "theater_lorebook_edit" else "theater_lorebook_edit?bookId=${encodeRouteComponent(bookId)}"
+    fun theaterSceneEdit(sceneId: String? = null) =
+        if (sceneId == null) "theater_scene_edit" else "theater_scene_edit?sceneId=${encodeRouteComponent(sceneId)}"
     fun agentEdit(agentId: String) = "agent_edit/$agentId"
     fun providerForm(providerId: String? = null) =
         if (providerId != null) "provider_form?providerId=$providerId" else "provider_form"
@@ -244,6 +247,7 @@ fun InfinityShellNavHost(
                 is TheaterPaneTarget.CreateNovelRoom,
                 is TheaterPaneTarget.EditCharacter,
                 is TheaterPaneTarget.EditLorebook,
+                is TheaterPaneTarget.EditScene,
                 -> {
                     mainTabs.theaterDetailRoute = route
                 }

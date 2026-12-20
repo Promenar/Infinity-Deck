@@ -94,6 +94,7 @@ fun DesktopTheaterHost(
     initialRoomId: String? = null,
     selectedRoomRequest: Pair<String, Int>? = null,
     onOpenDefaultModels: () -> Unit,
+    onOpenChatSession: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val activeRoomId = selectedRoomRequest?.first ?: initialRoomId
@@ -103,6 +104,7 @@ fun DesktopTheaterHost(
             graph = graph,
             initialRoomId = activeRoomId,
             onOpenDefaultModels = onOpenDefaultModels,
+            onOpenChatSession = onOpenChatSession,
             modifier = modifier,
         )
     }

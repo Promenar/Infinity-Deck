@@ -22,11 +22,14 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.consumeEach
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -51,6 +54,7 @@ class SessionListViewModel(
      */
     private val deleteSessionAction: (suspend (sessionId: String, retentionMode: SessionFileRetentionMode) -> Unit)? = null,
     private val deleteSessionWithWorktreeAction: (suspend (String, SessionFileRetentionMode) -> Unit)? = null,
+    boundStudioSessionIdsFlow: Flow<List<String>> = flowOf(emptyList()),
 ) : ViewModel() {
 
     private val sessionMutationMutex = Mutex()
@@ -69,6 +73,12 @@ class SessionListViewModel(
 
     /** 近期经局域网实时同步新增或更新的会话 ID，供对话列表渲染极轻背景提示。 */
     val recentRemoteUpdatedSessionIds: StateFlow<Set<String>> = store.recentRemoteUpdatedSessionIds
+
+    /** 当前被剧场房间绑定为「视觉画室」的普通会话 ID 集合，供列表渲染轻量微标。 */
+    val boundStudioSessionIds: StateFlow<Set<String>> = boundStudioSessionIdsFlow
+        .map { it.toSet() }
+        .catch { emit(emptySet()) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
 
     init {
         viewModelScope.launch {
@@ -216,6 +226,7 @@ class SessionListViewModel(
             globalRagConfig: () -> RagConfiguration = { RagConfiguration() },
             deleteSessionAction: (suspend (sessionId: String, retentionMode: SessionFileRetentionMode) -> Unit)? = null,
             deleteSessionWithWorktreeAction: (suspend (String, SessionFileRetentionMode) -> Unit)? = null,
+            boundStudioSessionIdsFlow: Flow<List<String>> = flowOf(emptyList()),
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 SessionListViewModel(
@@ -225,6 +236,7 @@ class SessionListViewModel(
                     globalRagConfig = globalRagConfig,
                     deleteSessionAction = deleteSessionAction,
                     deleteSessionWithWorktreeAction = deleteSessionWithWorktreeAction,
+                    boundStudioSessionIdsFlow = boundStudioSessionIdsFlow,
                 )
             }
         }

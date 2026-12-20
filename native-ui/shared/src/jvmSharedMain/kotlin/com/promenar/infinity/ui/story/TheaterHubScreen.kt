@@ -63,6 +63,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.Landscape
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Person
@@ -178,6 +179,7 @@ import com.promenar.infinity.resources.theater_action_new_character
 import com.promenar.infinity.resources.theater_action_new_lorebook
 import com.promenar.infinity.resources.theater_action_new_persona
 import com.promenar.infinity.resources.theater_action_new_room
+import com.promenar.infinity.resources.theater_action_new_scene
 import com.promenar.infinity.resources.theater_badge_default
 import com.promenar.infinity.resources.theater_badge_director
 import com.promenar.infinity.resources.theater_badge_has_secret
@@ -244,6 +246,7 @@ import com.promenar.infinity.resources.theater_section_personas
 import com.promenar.infinity.resources.theater_select_room_hint
 import com.promenar.infinity.resources.theater_tab_characters
 import com.promenar.infinity.resources.theater_tab_rooms
+import com.promenar.infinity.resources.theater_tab_scenes
 import com.promenar.infinity.resources.theater_tab_settings
 import com.promenar.infinity.resources.theater_title
 import org.jetbrains.compose.resources.stringResource
@@ -262,6 +265,7 @@ internal fun TheaterHubScreen(
     onCreateNovelRoom: () -> Unit = {},
     onEditCharacter: (String?) -> Unit,
     onEditLorebook: (String?) -> Unit,
+    onEditScene: (String?) -> Unit = {},
     onOpenDefaultModels: () -> Unit,
     widePaneMode: Boolean,
 ) {
@@ -312,6 +316,7 @@ internal fun TheaterHubScreen(
     val detailTarget = remember(detailRoute) { parseTheaterPaneTarget(detailRoute) }
     val selectedCharacterId = (detailTarget as? TheaterPaneTarget.EditCharacter)?.cardId
     val selectedLorebookId = (detailTarget as? TheaterPaneTarget.EditLorebook)?.bookId
+    val selectedSceneId = (detailTarget as? TheaterPaneTarget.EditScene)?.sceneId
 
     val pickCardFile = rememberTheaterSingleFilePicker(
         mimeTypes = listOf("image/png", "application/json", "*/*"),
@@ -412,6 +417,14 @@ internal fun TheaterHubScreen(
                             },
                         )
                         InfinityMenuItem(
+                            text = { Text(stringResource(Res.string.theater_action_new_scene)) },
+                            leadingIcon = { Icon(Icons.Rounded.Landscape, contentDescription = null, modifier = Modifier.size(20.dp)) },
+                            onClick = {
+                                addMenuExpanded = false
+                                onEditScene(null)
+                            },
+                        )
+                        InfinityMenuItem(
                             text = { Text(stringResource(Res.string.theater_action_new_lorebook)) },
                             leadingIcon = { Icon(Icons.AutoMirrored.Rounded.MenuBook, contentDescription = null, modifier = Modifier.size(20.dp)) },
                             onClick = {
@@ -464,6 +477,7 @@ internal fun TheaterHubScreen(
                     segments = listOf(
                         InfinitySegment(TheaterHubSubTab.ROOMS, stringResource(Res.string.theater_tab_rooms), count = state.totalRoomCount),
                         InfinitySegment(TheaterHubSubTab.CHARACTERS, stringResource(Res.string.theater_tab_characters), count = state.characters.size),
+                        InfinitySegment(TheaterHubSubTab.SCENES, stringResource(Res.string.theater_tab_scenes), count = state.totalSceneCount),
                         InfinitySegment(TheaterHubSubTab.SETTINGS, stringResource(Res.string.theater_tab_settings)),
                     ),
                     selected = state.subTab,
@@ -512,6 +526,17 @@ internal fun TheaterHubScreen(
                         selectedTag = state.selectedTag,
                         onSelectTag = vm::selectTag,
                         onEditCharacter = { onEditCharacter(it) },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+
+                    TheaterHubSubTab.SCENES -> TheaterScenesListPane(
+                        scenes = state.scenes,
+                        lorebooks = state.lorebooks,
+                        sceneRoomCounts = state.sceneRoomCounts,
+                        selectedLorebookId = state.selectedSceneLorebookId,
+                        onSelectLorebookId = vm::selectSceneLorebookFilter,
+                        selectedSceneId = if (widePaneMode) selectedSceneId else null,
+                        onEditScene = { onEditScene(it) },
                         modifier = Modifier.fillMaxSize(),
                     )
 
@@ -665,6 +690,11 @@ internal fun TheaterHubScreen(
                             )
                             is TheaterPaneTarget.EditLorebook -> TheaterLorebookEditorScreen(
                                 bookId = target.bookId,
+                                onNavigateBack = { onSelectDetailInPane(null) },
+                                embeddedInWidePane = true,
+                            )
+                            is TheaterPaneTarget.EditScene -> TheaterSceneEditorScreen(
+                                sceneId = target.sceneId,
                                 onNavigateBack = { onSelectDetailInPane(null) },
                                 embeddedInWidePane = true,
                             )

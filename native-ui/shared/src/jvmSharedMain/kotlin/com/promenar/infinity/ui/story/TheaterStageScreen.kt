@@ -103,7 +103,12 @@ import com.promenar.infinity.data.story.catalog.StoryPlayerInputMode
 import com.promenar.infinity.data.story.catalog.StoryPortraitAsset
 import com.promenar.infinity.data.story.catalog.StoryPortraitDisplayMode
 import com.promenar.infinity.data.story.catalog.StoryRoomScenario
+import com.promenar.infinity.data.story.catalog.StoryRoomStudioConfig
 import com.promenar.infinity.data.story.catalog.StoryScheduling
+import com.promenar.infinity.data.story.catalog.StoryStageMediaKind
+import com.promenar.infinity.data.story.catalog.StoryStageMediaPayload
+import com.promenar.infinity.data.story.catalog.StoryStageMediaStatus
+import com.promenar.infinity.data.story.catalog.StoryMediaSuggestionPayload
 import com.promenar.infinity.data.story.catalog.effectivePortraitManifest
 import com.promenar.infinity.data.story.catalog.effectivePortraitOverrideManifest
 import com.promenar.infinity.data.story.catalog.portraitDisplayModeOverride
@@ -200,6 +205,7 @@ import com.promenar.infinity.ui.theme.TouchLockUnlock
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import com.promenar.infinity.ui.wallpaper.ChatWallpaperLayer
 import com.promenar.infinity.ui.wallpaper.LocalChatWallpaperConfig
+import java.io.File
 import kotlin.math.abs
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.conflate
@@ -266,6 +272,9 @@ import com.promenar.infinity.resources.theater_state_field_deleted
 import com.promenar.infinity.resources.theater_state_field_saved
 import com.promenar.infinity.resources.theater_state_narrow_npc_done
 import com.promenar.infinity.resources.theater_state_perm_saved
+import com.promenar.infinity.resources.theater_studio_dispatched_notice
+import com.promenar.infinity.resources.theater_studio_export_done
+import com.promenar.infinity.resources.theater_studio_scene_saved_notice
 import com.promenar.infinity.resources.theater_sync_delete_message
 import com.promenar.infinity.resources.theater_sync_delete_title
 import com.promenar.infinity.resources.theater_sync_queue_blocked_trigger
@@ -810,6 +819,90 @@ internal fun TheaterRoomRoute(
                 )
             },
             onDeleteRoom = { vm.deleteRoom(onNavigateBack) },
+            loadOrdinarySessions = host.studioActions.loadOrdinarySessions,
+            resolveStudioMediaFile = host.studioActions.resolveWorkspaceMediaFile,
+            onOpenStudioSession = { studioId, openProduction ->
+                host.studioActions.openStudioSession(studioId, openProduction)
+            },
+            onOpenExternalVideo = host.studioActions.openExternalVideo,
+            onCreateAndBindStudio = { agentId, onDone ->
+                vm.createAndBindStudioSession(
+                    agentId = agentId,
+                    onSuccess = { onDone() },
+                    onError = { msg ->
+                        onDone()
+                        showError(msg)
+                    },
+                )
+            },
+            onBindExistingStudio = { studioId, onDone ->
+                vm.bindExistingStudioSession(
+                    studioSessionId = studioId,
+                    onSuccess = { onDone() },
+                    onError = { msg ->
+                        onDone()
+                        showError(msg)
+                    },
+                )
+            },
+            onUnbindStudio = {
+                vm.unbindStudioSession(onError = showError)
+            },
+            onUpdateStudioConfig = { cfg ->
+                vm.updateStudioConfig(cfg, showError)
+            },
+            onBindLibraryScene = { sceneId ->
+                vm.bindLibraryScene(sceneId, onError = showError)
+            },
+            onUnbindRoomScene = { bindingId ->
+                vm.unbindRoomScene(bindingId, onError = showError)
+            },
+            onSetActiveRoomScene = { bindingId ->
+                vm.setActiveRoomScene(bindingId, showError)
+            },
+            onDispatchStageMedia = { request ->
+                vm.dispatchStageMedia(
+                    request = request,
+                    onSuccess = { showSuccessRes(Res.string.theater_studio_dispatched_notice) },
+                    onError = showError,
+                )
+            },
+            onCancelStageMedia = { mediaId -> vm.cancelStageMedia(mediaId, showError) },
+            onSyncStageMedia = { mediaId -> vm.syncStageMediaFromStudio(mediaId, showError) },
+            onSelectStageMediaCandidate = { mediaId -> vm.selectStageMediaCandidate(mediaId, showError) },
+            onDeleteStageMedia = { mediaId -> vm.deleteStageMedia(mediaId, showError) },
+            onDismissMediaSuggestion = { suggestionId -> vm.dismissMediaSuggestion(suggestionId, showError) },
+            onPromoteStageMediaToScene = { mediaId, name, writeBack ->
+                vm.promoteStageMediaToScene(
+                    mediaId = mediaId,
+                    sceneName = name,
+                    writeBackToLibrary = writeBack,
+                    onSuccess = { showSuccessRes(Res.string.theater_studio_scene_saved_notice) },
+                    onError = showError,
+                )
+            },
+            onExportToProduction = { onDone ->
+                vm.exportToProduction(
+                    onSuccess = { summary ->
+                        onDone()
+                        routeScope.launch {
+                            showSuccess(
+                                getString(
+                                    Res.string.theater_studio_export_done,
+                                    summary.importedCharacters,
+                                    summary.importedScenes,
+                                    summary.importedMedia,
+                                ),
+                            )
+                        }
+                        host.studioActions.openStudioSession(summary.studioSessionId, true)
+                    },
+                    onError = { msg ->
+                        onDone()
+                        showError(msg)
+                    },
+                )
+            },
         )
 
         val stagePreviewFiles = stageDropPreview?.files.orEmpty()
@@ -935,6 +1028,25 @@ private fun TheaterStageScreen(
     onCloneRoomAsDraft: (newTitle: String, includePortraitOverrides: Boolean) -> Unit = { _, _ -> },
     onResetRoomToDraft: () -> Unit = {},
     onDeleteRoom: () -> Unit,
+    loadOrdinarySessions: suspend () -> List<TheaterStudioSessionOption> = { emptyList() },
+    resolveStudioMediaFile: suspend (String, String) -> File? = { _, _ -> null },
+    onOpenStudioSession: (studioSessionId: String, openProductionPanel: Boolean) -> Unit = { _, _ -> },
+    onOpenExternalVideo: (File) -> Boolean = { false },
+    onCreateAndBindStudio: (agentId: String, onDone: () -> Unit) -> Unit = { _, onDone -> onDone() },
+    onBindExistingStudio: (studioSessionId: String, onDone: () -> Unit) -> Unit = { _, onDone -> onDone() },
+    onUnbindStudio: () -> Unit = {},
+    onUpdateStudioConfig: (StoryRoomStudioConfig) -> Unit = {},
+    onBindLibraryScene: (String) -> Unit = {},
+    onUnbindRoomScene: (String) -> Unit = {},
+    onSetActiveRoomScene: (String?) -> Unit = {},
+    onDispatchStageMedia: (TheaterStudioDispatchRequest) -> Unit = {},
+    onCancelStageMedia: (String) -> Unit = {},
+    onSyncStageMedia: (String) -> Unit = {},
+    onSelectStageMediaCandidate: (String) -> Unit = {},
+    onDeleteStageMedia: (String) -> Unit = {},
+    onDismissMediaSuggestion: (String) -> Unit = {},
+    onPromoteStageMediaToScene: (mediaId: String, sceneName: String, writeBackToLibrary: Boolean) -> Unit = { _, _, _ -> },
+    onExportToProduction: (onDone: () -> Unit) -> Unit = { it() },
 ) {
     val snapshot = state.snapshot
     val sessionId = roomSessionId ?: snapshot?.room?.sessionId
@@ -998,6 +1110,27 @@ private fun TheaterStageScreen(
     var cloneRoomDialogOpen by remember(sessionId) { mutableStateOf(false) }
     var resetRoomConfirmOpen by remember(sessionId) { mutableStateOf(false) }
     var touchLocked by remember(sessionId) { mutableStateOf(false) }
+    var generateMediaDraft by remember(sessionId) { mutableStateOf<TheaterGenerateMediaSheetDraft?>(null) }
+    var bindStudioSheetOpen by remember(sessionId) { mutableStateOf(false) }
+    var promoteSceneTarget by remember(sessionId) { mutableStateOf<Pair<StoryStageMediaPayload, Boolean>?>(null) }
+    var stageImageLightboxMediaId by remember(sessionId) { mutableStateOf<String?>(null) }
+    var stageVideoPlayerTarget by remember(sessionId) { mutableStateOf<Pair<StoryStageMediaPayload, File>?>(null) }
+    var exportingProduction by remember(sessionId) { mutableStateOf(false) }
+
+    val activeScene = remember(snapshot?.scenes, snapshot?.activeSceneBindingId) {
+        snapshot?.scenes?.firstOrNull { it.id == snapshot.activeSceneBindingId }
+    }
+    val completedStageImages = remember(snapshot?.allStageMedia) {
+        snapshot?.allStageMedia.orEmpty().filter {
+            it.kind == StoryStageMediaKind.IMAGE && it.status == StoryStageMediaStatus.COMPLETED && !it.mediaPath.isNullOrBlank()
+        }
+    }
+    val triggerExportProduction: () -> Unit = {
+        if (!exportingProduction) {
+            exportingProduction = true
+            onExportToProduction { exportingProduction = false }
+        }
+    }
 
     // 统一三形态检视器状态（宽屏固定/覆盖卡 + 竖屏 93% 熏黑毛玻璃上滑抽屉共用）
     var inspectorOpen by rememberSaveable(sessionId) { mutableStateOf(false) }
@@ -1599,6 +1732,7 @@ private fun TheaterStageScreen(
                             tab = tabs[pageIndex],
                             isDirectorView = state.isDirectorView,
                             libraryCharacters = state.libraryCharacters,
+                            libraryScenes = state.libraryScenes,
                             libraryPersonas = state.libraryPersonas,
                             libraryLorebooks = state.libraryLorebooks,
                             theaterDefaultModels = state.theaterDefaultModels,
@@ -1657,6 +1791,28 @@ private fun TheaterStageScreen(
                             onClearRoomPortraitOverride = onClearRoomPortraitOverride,
                             onRequestCloneRoom = { cloneRoomDialogOpen = true },
                             onRequestResetRoom = { resetRoomConfirmOpen = true },
+                            exportingProduction = exportingProduction,
+                            resolveStudioMediaFile = resolveStudioMediaFile,
+                            onOpenBindStudio = { bindStudioSheetOpen = true },
+                            onOpenStudioSession = { studioId -> onOpenStudioSession(studioId, false) },
+                            onSetActiveRoomScene = onSetActiveRoomScene,
+                            onBindLibraryScene = onBindLibraryScene,
+                            onUnbindRoomScene = onUnbindRoomScene,
+                            onRequestDrawNewScene = {
+                                val anchorId = snapshot.room.activeHeadMessageId
+                                    ?: snapshot.timeline.filterIsInstance<StoryTimelineItem.Visible>().lastOrNull()?.messageId
+                                if (anchorId != null) {
+                                    generateMediaDraft = TheaterGenerateMediaSheetDraft(
+                                        anchorMessageId = anchorId,
+                                        initialKind = StoryStageMediaKind.IMAGE,
+                                        initialParticipantIds = emptyList(),
+                                    )
+                                }
+                            },
+                            onOpenStageImageLightbox = { media -> stageImageLightboxMediaId = media.id },
+                            onPlayStageVideo = { media, file -> stageVideoPlayerTarget = media to file },
+                            onExportToProduction = triggerExportProduction,
+                            onUpdateStudioConfig = onUpdateStudioConfig,
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
@@ -1704,6 +1860,7 @@ private fun TheaterStageScreen(
                             },
                             onOpenLorebooksSettings = { openSettingsSection(TheaterSettingsSectionTarget.LOREBOOKS) },
                             onOpenExternalKnowledgeSettings = { openSettingsSection(TheaterSettingsSectionTarget.EXTERNAL_KNOWLEDGE) },
+                            onOpenStudioInspector = { openInspectorAt(TheaterInspectorTab.STUDIO) },
                             onTogglePerspective = handleTogglePerspective,
                             onLockTouch = { touchLocked = true },
                             onOpenPortraitInspector = { openInspectorAt(effectiveInspectorTab) },
@@ -1743,6 +1900,12 @@ private fun TheaterStageScreen(
                                 config = wallpaperConfig,
                                 dark = wallpaperDark,
                                 modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                        if (activeScene != null) {
+                            TheaterStageSceneBackdrop(
+                                activeScene = activeScene,
+                                modifier = Modifier.align(Alignment.TopCenter),
                             )
                         }
                         if (ambientActive) {
@@ -1984,6 +2147,83 @@ private fun TheaterStageScreen(
                                                             ?: "$defaultActLabel #$nextIdx"
                                                         creatingBookmarkAnchor = item.messageId to defaultTitle
                                                     },
+                                                    stageMediaItems = snapshot?.stageMediaByAnchor?.get(item.messageId).orEmpty(),
+                                                    mediaSuggestion = snapshot?.mediaSuggestionsByAnchor?.get(item.messageId),
+                                                    resolveStudioMediaFile = resolveStudioMediaFile,
+                                                    onRequestDrawMedia = {
+                                                        generateMediaDraft = TheaterGenerateMediaSheetDraft(
+                                                            anchorMessageId = item.messageId,
+                                                            initialKind = StoryStageMediaKind.IMAGE,
+                                                        )
+                                                    },
+                                                    onSelectStageMediaCandidate = onSelectStageMediaCandidate,
+                                                    onOpenStudioSession = { studioId -> onOpenStudioSession(studioId, false) },
+                                                    onCancelStageMedia = onCancelStageMedia,
+                                                    onSyncStageMedia = onSyncStageMedia,
+                                                    onSetStageMediaAsScene = { media -> promoteSceneTarget = media to false },
+                                                    onSaveStageMediaToLibrary = { media -> promoteSceneTarget = media to true },
+                                                    onAnimateStageMedia = { media ->
+                                                        generateMediaDraft = TheaterGenerateMediaSheetDraft(
+                                                            anchorMessageId = item.messageId,
+                                                            initialKind = StoryStageMediaKind.VIDEO,
+                                                            initialPrompt = media.prompt,
+                                                            firstFrameMediaId = media.id,
+                                                        )
+                                                    },
+                                                    onRegenerateStageMedia = { media ->
+                                                        generateMediaDraft = TheaterGenerateMediaSheetDraft(
+                                                            anchorMessageId = item.messageId,
+                                                            initialKind = media.kind,
+                                                            initialPrompt = media.prompt,
+                                                            initialParticipantIds = media.participantIds.takeIf { it.isNotEmpty() },
+                                                            initialSceneBindingIds = listOfNotNull(media.sceneBindingId).takeIf { it.isNotEmpty() },
+                                                        )
+                                                    },
+                                                    onExportToProduction = triggerExportProduction,
+                                                    onDeleteStageMedia = onDeleteStageMedia,
+                                                    onOpenStageImageLightbox = { media -> stageImageLightboxMediaId = media.id },
+                                                    onPlayStageVideo = { media, file -> stageVideoPlayerTarget = media to file },
+                                                    onEditSuggestion = { suggestion ->
+                                                        generateMediaDraft = TheaterGenerateMediaSheetDraft(
+                                                            anchorMessageId = item.messageId,
+                                                            initialKind = suggestion.kind,
+                                                            initialPrompt = suggestion.prompt,
+                                                            initialParticipantIds = suggestion.participantIds.takeIf { it.isNotEmpty() },
+                                                            initialSceneBindingIds = listOfNotNull(suggestion.sceneBindingId).takeIf { it.isNotEmpty() },
+                                                            suggestionId = suggestion.id,
+                                                        )
+                                                    },
+                                                    onConfirmSuggestion = { suggestion ->
+                                                        if (snapshot?.studioSessionId == null) {
+                                                            generateMediaDraft = TheaterGenerateMediaSheetDraft(
+                                                                anchorMessageId = item.messageId,
+                                                                initialKind = suggestion.kind,
+                                                                initialPrompt = suggestion.prompt,
+                                                                initialParticipantIds = suggestion.participantIds.takeIf { it.isNotEmpty() },
+                                                                initialSceneBindingIds = listOfNotNull(suggestion.sceneBindingId).takeIf { it.isNotEmpty() },
+                                                                suggestionId = suggestion.id,
+                                                            )
+                                                        } else {
+                                                            val studioCfg = snapshot.studioConfig
+                                                            onDispatchStageMedia(
+                                                                TheaterStudioDispatchRequest(
+                                                                    anchorMessageId = item.messageId,
+                                                                    kind = suggestion.kind,
+                                                                    userPrompt = suggestion.prompt,
+                                                                    aspectRatio = studioCfg.defaultAspectRatio,
+                                                                    durationSeconds = if (suggestion.kind == StoryStageMediaKind.VIDEO) {
+                                                                        studioCfg.defaultVideoDurationSeconds
+                                                                    } else null,
+                                                                    selectedParticipantIds = suggestion.participantIds,
+                                                                    selectedSceneBindingIds = listOfNotNull(
+                                                                        suggestion.sceneBindingId ?: snapshot.activeSceneBindingId,
+                                                                    ),
+                                                                    suggestionId = suggestion.id,
+                                                                ),
+                                                            )
+                                                        }
+                                                    },
+                                                    onDismissSuggestion = { suggestion -> onDismissMediaSuggestion(suggestion.id) },
                                                 )
                                             }
                                         }
@@ -2715,4 +2955,60 @@ private fun TheaterStageScreen(
             onDismiss = { selectTextTarget = null },
         )
     }
+
+    if (snapshot != null) {
+        TheaterGenerateMediaSheet(
+            show = generateMediaDraft != null,
+            draft = generateMediaDraft,
+            snapshot = snapshot,
+            dailyAgents = state.dailyAgents,
+            loadOrdinarySessions = loadOrdinarySessions,
+            resolveFile = resolveStudioMediaFile,
+            onCreateAndBindStudio = onCreateAndBindStudio,
+            onBindExistingStudio = onBindExistingStudio,
+            onDispatch = onDispatchStageMedia,
+            onDismiss = { generateMediaDraft = null },
+        )
+
+        TheaterBindStudioSheet(
+            show = bindStudioSheetOpen,
+            snapshot = snapshot,
+            dailyAgents = state.dailyAgents,
+            loadOrdinarySessions = loadOrdinarySessions,
+            onCreateAndBind = { agentId -> onCreateAndBindStudio(agentId) {} },
+            onBindExisting = { studioId -> onBindExistingStudio(studioId) {} },
+            onUnbind = onUnbindStudio,
+            onOpenStudio = { studioId -> onOpenStudioSession(studioId, false) },
+            onDismiss = { bindStudioSheetOpen = false },
+        )
+    }
+
+    val activePromoteTarget = promoteSceneTarget
+    if (activePromoteTarget != null) {
+        val (media, writeBack) = activePromoteTarget
+        val defaultSceneName = activeScene?.name
+            ?: media.prompt.trim().take(16).ifBlank { snapshot?.session?.title.orEmpty().ifBlank { "舞台场景" } }
+        TheaterPromoteSceneDialog(
+            target = media,
+            writeBackToLibrary = writeBack,
+            defaultName = defaultSceneName,
+            onConfirm = { name, saveToLibrary ->
+                onPromoteStageMediaToScene(media.id, name, saveToLibrary)
+            },
+            onDismiss = { promoteSceneTarget = null },
+        )
+    }
+
+    TheaterStageMediaLightboxOverlay(
+        images = completedStageImages,
+        initialMediaId = stageImageLightboxMediaId,
+        resolveFile = resolveStudioMediaFile,
+        onDismiss = { stageImageLightboxMediaId = null },
+    )
+
+    TheaterStageVideoPlayerOverlay(
+        target = stageVideoPlayerTarget,
+        onOpenExternalVideo = onOpenExternalVideo,
+        onDismiss = { stageVideoPlayerTarget = null },
+    )
 }

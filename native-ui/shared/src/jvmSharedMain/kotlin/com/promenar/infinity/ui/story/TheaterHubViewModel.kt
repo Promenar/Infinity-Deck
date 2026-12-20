@@ -24,6 +24,7 @@ import com.promenar.infinity.data.story.storage.CharacterCardEntity
 import com.promenar.infinity.data.story.storage.LorebookEntity
 import com.promenar.infinity.data.story.storage.PlayerPersonaEntity
 import com.promenar.infinity.data.story.storage.StoryRoomEntity
+import com.promenar.infinity.data.story.storage.StorySceneAssetEntity
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -38,7 +39,7 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonPrimitive
 
-internal enum class TheaterHubSubTab { ROOMS, CHARACTERS, SETTINGS }
+internal enum class TheaterHubSubTab { ROOMS, CHARACTERS, SCENES, SETTINGS }
 
 internal data class PendingCharacterImport(
     val sourceBytes: ByteArray?,
@@ -63,6 +64,10 @@ internal data class TheaterHubUiState(
     val totalRoomCount: Int = 0,
     val characters: List<CharacterCardEntity> = emptyList(),
     val allCharacterTags: List<String> = emptyList(),
+    val scenes: List<StorySceneAssetEntity> = emptyList(),
+    val totalSceneCount: Int = 0,
+    val selectedSceneLorebookId: String? = null,
+    val sceneRoomCounts: Map<String, Int> = emptyMap(),
     val personas: List<PlayerPersonaEntity> = emptyList(),
     val lorebooks: List<LorebookEntity> = emptyList(),
     val lorebookRoomCounts: Map<String, Int> = emptyMap(),
@@ -85,6 +90,8 @@ internal class TheaterHubViewModel(
     private val searchQuery = MutableStateFlow("")
     private val selectedTag = MutableStateFlow<String?>(null)
     private val selectedLorebookKey = MutableStateFlow<String?>(null)
+    private val selectedSceneLorebookId = MutableStateFlow<String?>(null)
+    private val sceneRoomCounts = MutableStateFlow<Map<String, Int>>(emptyMap())
     private val dailyAgents = MutableStateFlow<List<AgentEntity>>(emptyList())
     private val pendingImport = MutableStateFlow<PendingCharacterImport?>(null)
     private val busy = MutableStateFlow(false)
@@ -92,11 +99,13 @@ internal class TheaterHubViewModel(
     private val baseData = combine(
         snapshotService.observeRoomsOverview(),
         catalog.observeCharacters(),
+        catalog.observeScenes(),
         catalog.observePersonas(),
         catalog.observeLorebooks(),
-        dailyAgents,
-    ) { rooms, characters, personas, lorebooks, agents ->
-        HubRawData(rooms, characters, personas, lorebooks, agents)
+    ) { rooms, characters, scenes, personas, lorebooks ->
+        HubRawData(rooms, characters, scenes, personas, lorebooks, emptyList())
+    }.combine(dailyAgents) { raw, agents ->
+        raw.copy(agents = agents)
     }
 
     private val uiFilters = combine(
@@ -104,9 +113,11 @@ internal class TheaterHubViewModel(
         searchQuery,
         selectedTag,
         selectedLorebookKey,
-        pendingImport,
-    ) { tab, query, tag, loreKey, pending ->
-        HubUiFilterState(tab, query, tag, loreKey, pending)
+        selectedSceneLorebookId,
+    ) { tab, query, tag, loreKey, sceneLoreId ->
+        HubUiFilterState(tab, query, tag, loreKey, sceneLoreId, null)
+    }.combine(pendingImport) { filter, pending ->
+        filter.copy(pending = pending)
     }
 
     val uiState: StateFlow<TheaterHubUiState> = combine(
@@ -114,7 +125,8 @@ internal class TheaterHubViewModel(
         uiFilters,
         defaultModelStore.state,
         busy,
-    ) { raw, filters, defaultModels, isBusy ->
+        sceneRoomCounts,
+    ) { raw, filters, defaultModels, isBusy, boundSceneCounts ->
         val q = filters.query.trim()
         val lorebookFilters = buildList {
             val seen = linkedSetOf<String>()
@@ -159,6 +171,14 @@ internal class TheaterHubViewModel(
                 tags.any { it.contains(q, ignoreCase = true) }
             tagOk && queryOk
         }
+        val filteredScenes = raw.scenes.filter { scene ->
+            val loreOk = filters.sceneLorebookId == null || scene.linkedLorebookId == filters.sceneLorebookId
+            val queryOk = q.isEmpty() ||
+                scene.name.contains(q, ignoreCase = true) ||
+                scene.atmosphere.contains(q, ignoreCase = true) ||
+                scene.description.contains(q, ignoreCase = true)
+            loreOk && queryOk
+        }
         val filteredPersonas = if (q.isEmpty()) raw.personas else raw.personas.filter {
             it.name.contains(q, ignoreCase = true) || it.description.contains(q, ignoreCase = true)
         }
@@ -175,6 +195,10 @@ internal class TheaterHubViewModel(
             totalRoomCount = raw.rooms.size,
             characters = filteredCharacters,
             allCharacterTags = allTags,
+            scenes = filteredScenes,
+            totalSceneCount = raw.scenes.size,
+            selectedSceneLorebookId = filters.sceneLorebookId,
+            sceneRoomCounts = boundSceneCounts,
             personas = filteredPersonas,
             lorebooks = filteredLorebooks,
             lorebookRoomCounts = lorebookRoomCounts,
@@ -187,6 +211,20 @@ internal class TheaterHubViewModel(
 
     init {
         refreshDailyAgents()
+        viewModelScope.launch {
+            combine(
+                catalog.observeScenes(),
+                snapshotService.observeRoomsOverview(),
+            ) { scenes, _ -> scenes.map { it.id } }.collect { sceneIds ->
+                sceneRoomCounts.value = withContext(Dispatchers.IO) {
+                    buildMap {
+                        for (sceneId in sceneIds) {
+                            put(sceneId, runCatching { catalog.countBoundRooms(sceneId) }.getOrDefault(0))
+                        }
+                    }
+                }
+            }
+        }
     }
 
     fun selectSubTab(tab: TheaterHubSubTab) {
@@ -203,6 +241,10 @@ internal class TheaterHubViewModel(
 
     fun selectLorebookFilter(key: String?) {
         selectedLorebookKey.value = if (key == null || selectedLorebookKey.value == key) null else key
+    }
+
+    fun selectSceneLorebookFilter(lorebookId: String?) {
+        selectedSceneLorebookId.value = if (lorebookId == null || selectedSceneLorebookId.value == lorebookId) null else lorebookId
     }
 
     fun setDefaultChatModel(modelId: String?) {
@@ -406,6 +448,7 @@ internal class TheaterHubViewModel(
     private data class HubRawData(
         val rooms: List<StoryRoomOverviewItem>,
         val characters: List<CharacterCardEntity>,
+        val scenes: List<StorySceneAssetEntity>,
         val personas: List<PlayerPersonaEntity>,
         val lorebooks: List<LorebookEntity>,
         val agents: List<AgentEntity>,
@@ -416,6 +459,7 @@ internal class TheaterHubViewModel(
         val query: String,
         val tag: String?,
         val loreKey: String?,
+        val sceneLorebookId: String?,
         val pending: PendingCharacterImport?,
     )
 

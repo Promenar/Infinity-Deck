@@ -76,6 +76,14 @@ fun MainTabScaffold(
                             onNavigateToSecondary(route)
                         }
                     },
+                    onEditScene = { sceneId ->
+                        val route = NavDestinations.theaterSceneEdit(sceneId)
+                        if (theaterWidePane) {
+                            state.theaterDetailRoute = route
+                        } else {
+                            onNavigateToSecondary(route)
+                        }
+                    },
                     onOpenDefaultModels = {
                         onNavigateToSecondary(NavDestinations.DEFAULT_MODELS)
                     },

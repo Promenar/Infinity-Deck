@@ -87,9 +87,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.promenar.infinity.data.model.Message
 import com.promenar.infinity.data.model.MessageRole
+import com.promenar.infinity.data.story.catalog.StoryMediaSuggestionPayload
 import com.promenar.infinity.data.story.catalog.StoryMood
 import com.promenar.infinity.data.story.catalog.StoryPortraitAsset
 import com.promenar.infinity.data.story.catalog.StoryPortraitDisplayMode
+import com.promenar.infinity.data.story.catalog.StoryStageMediaPayload
 import com.promenar.infinity.data.story.catalog.profile
 import com.promenar.infinity.data.story.orchestration.StoryLivePendingCommit
 import com.promenar.infinity.data.story.orchestration.StoryLiveStage
@@ -137,6 +139,7 @@ import com.promenar.infinity.ui.theme.forInput
 import com.promenar.infinity.ui.theme.forReading
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import com.promenar.infinity.ui.wallpaper.LocalChatWallpaperConfig
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -186,6 +189,7 @@ import com.promenar.infinity.resources.theater_room_empty_stage
 import com.promenar.infinity.resources.theater_source_intent_label
 import com.promenar.infinity.resources.theater_source_intent_toggle_cd
 import com.promenar.infinity.resources.theater_state_filter_player
+import com.promenar.infinity.resources.theater_studio_draw_action
 import com.promenar.infinity.resources.theater_sync_turn_eyebrow
 import org.jetbrains.compose.resources.stringResource
 
@@ -311,6 +315,25 @@ internal fun TheaterStageVisibleRow(
     onSettleWorldEffects: () -> Unit,
     onSwitchBranch: (targetMessageId: String, direction: Int) -> Unit,
     onCreateBookmark: (() -> Unit)? = null,
+    stageMediaItems: List<StoryStageMediaPayload> = emptyList(),
+    mediaSuggestion: StoryMediaSuggestionPayload? = null,
+    resolveStudioMediaFile: suspend (String, String) -> File? = { _, _ -> null },
+    onRequestDrawMedia: (() -> Unit)? = null,
+    onSelectStageMediaCandidate: (String) -> Unit = {},
+    onOpenStudioSession: (String) -> Unit = {},
+    onCancelStageMedia: (String) -> Unit = {},
+    onSyncStageMedia: (String) -> Unit = {},
+    onSetStageMediaAsScene: (StoryStageMediaPayload) -> Unit = {},
+    onSaveStageMediaToLibrary: (StoryStageMediaPayload) -> Unit = {},
+    onAnimateStageMedia: (StoryStageMediaPayload) -> Unit = {},
+    onRegenerateStageMedia: (StoryStageMediaPayload) -> Unit = {},
+    onExportToProduction: () -> Unit = {},
+    onDeleteStageMedia: (String) -> Unit = {},
+    onOpenStageImageLightbox: (StoryStageMediaPayload) -> Unit = {},
+    onPlayStageVideo: (StoryStageMediaPayload, File) -> Unit = { _, _ -> },
+    onEditSuggestion: (StoryMediaSuggestionPayload) -> Unit = {},
+    onConfirmSuggestion: (StoryMediaSuggestionPayload) -> Unit = {},
+    onDismissSuggestion: (StoryMediaSuggestionPayload) -> Unit = {},
 ) {
     val scheme = MaterialTheme.colorScheme
     val domain = MaterialTheme.infinityDomainColors
@@ -370,6 +393,27 @@ internal fun TheaterStageVisibleRow(
         }
     val bookmarkSaveLabel = stringResource(Res.string.theater_bookmarks_menu_save_action)
     val settleWorldLabel = stringResource(Res.string.theater_private_settle_action)
+    val drawMediaLabel = stringResource(Res.string.theater_studio_draw_action)
+    val drawMediaMenuBlock: (@Composable (dismiss: () -> Unit) -> Unit)? =
+        if (onRequestDrawMedia != null) {
+            { dismiss ->
+                InfinityMenuItem(
+                    text = { Text(drawMediaLabel) },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.AutoAwesome,
+                            contentDescription = null,
+                            tint = scheme.primary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    },
+                    onClick = {
+                        dismiss()
+                        onRequestDrawMedia()
+                    },
+                )
+            }
+        } else null
     val readAloudActionLabel = stringResource(
         when (readAloudPhase) {
             ReadAloudPhase.IDLE -> Res.string.chat_action_read_aloud
@@ -377,17 +421,27 @@ internal fun TheaterStageVisibleRow(
             ReadAloudPhase.PLAYING -> Res.string.chat_action_stop_read_aloud
         },
     )
-    val desktopBookmarkExtra = if (onCreateBookmark != null && !busy) {
-        listOf(
-            DesktopExtraContextAction(
-                id = "theater_bookmark",
-                label = bookmarkSaveLabel,
-                icon = Icons.Rounded.BookmarkAdd,
-                onClick = onCreateBookmark,
-            ),
-        )
-    } else {
-        emptyList()
+    val desktopBookmarkExtra = buildList {
+        if (onRequestDrawMedia != null) {
+            add(
+                DesktopExtraContextAction(
+                    id = "theater_draw_media",
+                    label = drawMediaLabel,
+                    icon = Icons.Rounded.AutoAwesome,
+                    onClick = onRequestDrawMedia,
+                ),
+            )
+        }
+        if (onCreateBookmark != null && !busy) {
+            add(
+                DesktopExtraContextAction(
+                    id = "theater_bookmark",
+                    label = bookmarkSaveLabel,
+                    icon = Icons.Rounded.BookmarkAdd,
+                    onClick = onCreateBookmark,
+                ),
+            )
+        }
     }
     val desktopActorExtras = buildList {
         addAll(desktopBookmarkExtra)
@@ -402,15 +456,51 @@ internal fun TheaterStageVisibleRow(
             )
         }
     }
-    val actorExtraMenu: (@Composable (dismiss: () -> Unit) -> Unit)? =
-        if (bookmarkMenuBlock != null || settleMenuBlock != null) {
+    val narratorExtraMenu: (@Composable (dismiss: () -> Unit) -> Unit)? =
+        if (drawMediaMenuBlock != null || bookmarkMenuBlock != null) {
             { dismiss ->
+                drawMediaMenuBlock?.invoke(dismiss)
+                bookmarkMenuBlock?.invoke(dismiss)
+            }
+        } else null
+    val actorExtraMenu: (@Composable (dismiss: () -> Unit) -> Unit)? =
+        if (drawMediaMenuBlock != null || bookmarkMenuBlock != null || settleMenuBlock != null) {
+            { dismiss ->
+                drawMediaMenuBlock?.invoke(dismiss)
                 bookmarkMenuBlock?.invoke(dismiss)
                 settleMenuBlock?.invoke(dismiss)
             }
         } else {
             null
         }
+    val stageMediaAndSuggestionBlock: @Composable () -> Unit = {
+        if (stageMediaItems.isNotEmpty()) {
+            TheaterTurnStageMediaBlock(
+                items = stageMediaItems,
+                resolveFile = resolveStudioMediaFile,
+                onSelectCandidate = onSelectStageMediaCandidate,
+                onOpenStudio = onOpenStudioSession,
+                onCancelTask = onCancelStageMedia,
+                onSyncTask = onSyncStageMedia,
+                onSetAsActiveScene = onSetStageMediaAsScene,
+                onSaveToSceneLibrary = onSaveStageMediaToLibrary,
+                onAnimateToVideo = onAnimateStageMedia,
+                onRegenerate = onRegenerateStageMedia,
+                onExportToProduction = onExportToProduction,
+                onDeleteMedia = onDeleteStageMedia,
+                onOpenImageLightbox = onOpenStageImageLightbox,
+                onPlayVideo = onPlayStageVideo,
+            )
+        }
+        if (mediaSuggestion != null && !mediaSuggestion.dismissed) {
+            TheaterMediaSuggestionStrip(
+                suggestion = mediaSuggestion,
+                onEdit = { onEditSuggestion(mediaSuggestion) },
+                onConfirmGenerate = { onConfirmSuggestion(mediaSuggestion) },
+                onDismiss = { onDismissSuggestion(mediaSuggestion) },
+            )
+        }
+    }
 
     if (item.syncGroupId != null && item.syncSegments.size >= 2) {
         Column(
@@ -537,7 +627,7 @@ internal fun TheaterStageVisibleRow(
                                 null
                             }
                         val combinedExtraMenu: (@Composable (dismiss: () -> Unit) -> Unit)? =
-                            if ((hasSourceIntent && item.canEdit && !busy) || bookmarkMenuBlock != null || settleMenuBlock != null) {
+                            if ((hasSourceIntent && item.canEdit && !busy) || drawMediaMenuBlock != null || bookmarkMenuBlock != null || settleMenuBlock != null) {
                                 { dismiss ->
                                     if (hasSourceIntent && item.canEdit && !busy) {
                                         InfinityMenuItem(
@@ -555,6 +645,7 @@ internal fun TheaterStageVisibleRow(
                                             },
                                         )
                                     }
+                                    drawMediaMenuBlock?.invoke(dismiss)
                                     bookmarkMenuBlock?.invoke(dismiss)
                                     settleMenuBlock?.invoke(dismiss)
                                 }
@@ -581,6 +672,7 @@ internal fun TheaterStageVisibleRow(
                                 onSwitchBranch = onSwitchBranch,
                             )
                         }
+                        stageMediaAndSuggestionBlock()
                     }
                 }
             }
@@ -701,32 +793,56 @@ internal fun TheaterStageVisibleRow(
                                 onEdit = if (item.canEdit && !busy) ({ isEditing = true }) else null,
                                 onRegenerate = if (item.canReroll && !busy) onReroll else null,
                                 onDelete = if (item.canDelete && !busy) onRequestDelete else null,
-                                extraMenuItems = bookmarkMenuBlock,
+                                extraMenuItems = narratorExtraMenu,
                                 timestamp = timestampText,
                             )
                         }
-                        if (item.canReroll) {
+                        if (stageMediaItems.isNotEmpty() || (mediaSuggestion != null && !mediaSuggestion.dismissed)) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                stageMediaAndSuggestionBlock()
+                            }
+                        }
+                        if (item.canReroll || onRequestDrawMedia != null) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(start = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
-                                Box(modifier = Modifier.weight(1f)) {
-                                    AssistantActionRow(
-                                        modelDisplayName = "",
-                                        timestamp = timestampText,
-                                        isGenerating = false,
-                                        onCopy = onCopy,
-                                        onReadAloud = onReadAloud,
-                                        readAloudPhase = readAloudPhase,
-                                        onRegenerate = if (!busy) onReroll else null,
-                                        onSelectText = if (item.content.isNotBlank()) onSelectText else null,
-                                        onEdit = if (item.canEdit && !busy) ({ isEditing = true }) else null,
-                                        onDelete = if (item.canDelete && !busy) onRequestDelete else null,
-                                        extraMenuItems = bookmarkMenuBlock,
-                                        animateVisibility = false,
+                                if (onRequestDrawMedia != null) {
+                                    InfinityButton(
+                                        text = drawMediaLabel,
+                                        icon = Icons.Rounded.AutoAwesome,
+                                        variant = InfinityButtonVariant.Subtle,
+                                        size = InfinityButtonSize.Compact,
+                                        onClick = onRequestDrawMedia,
                                     )
+                                }
+                                if (item.canReroll) {
+                                    Box(modifier = Modifier.weight(1f)) {
+                                        AssistantActionRow(
+                                            modelDisplayName = "",
+                                            timestamp = timestampText,
+                                            isGenerating = false,
+                                            onCopy = onCopy,
+                                            onReadAloud = onReadAloud,
+                                            readAloudPhase = readAloudPhase,
+                                            onRegenerate = if (!busy) onReroll else null,
+                                            onSelectText = if (item.content.isNotBlank()) onSelectText else null,
+                                            onEdit = if (item.canEdit && !busy) ({ isEditing = true }) else null,
+                                            onDelete = if (item.canDelete && !busy) onRequestDelete else null,
+                                            extraMenuItems = narratorExtraMenu,
+                                            animateVisibility = false,
+                                        )
+                                    }
+                                } else {
+                                    Spacer(Modifier.weight(1f))
                                 }
                                 if (totalBranches > 1) {
                                     Spacer(Modifier.width(4.dp))
@@ -963,11 +1079,23 @@ internal fun TheaterStageVisibleRow(
                                     }
                                 }
 
-                                // 1:1 复用智能体会话页 AssistantActionRow + 行内和谐融入分支切换
+                                stageMediaAndSuggestionBlock()
+
+                                // 1:1 复用智能体会话页 AssistantActionRow + 行内和谐融入绘制画面与分支切换
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
+                                    if (onRequestDrawMedia != null) {
+                                        InfinityButton(
+                                            text = drawMediaLabel,
+                                            icon = Icons.Rounded.AutoAwesome,
+                                            variant = InfinityButtonVariant.Subtle,
+                                            size = InfinityButtonSize.Compact,
+                                            onClick = onRequestDrawMedia,
+                                        )
+                                    }
                                     Box(modifier = Modifier.weight(1f)) {
                                         AssistantActionRow(
                                             modelDisplayName = "",

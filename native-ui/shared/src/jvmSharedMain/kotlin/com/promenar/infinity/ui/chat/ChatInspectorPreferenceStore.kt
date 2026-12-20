@@ -1,6 +1,7 @@
 package com.promenar.infinity.ui.chat
 
 import com.promenar.infinity.platform.KeyValueStore
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -26,6 +27,17 @@ class ChatInspectorPreferenceStore(
     private val lock = Any()
     private val json = Json { ignoreUnknownKeys = true }
     private var cache: LinkedHashMap<String, StoredInspectorEntry>? = null
+
+    /** 请求进入指定会话时自动打开某个面板页签（窄屏弹抽屉、宽屏停靠页签），消费一次后清除。 */
+    fun requestOpenPage(sessionId: String, page: ChatPage) {
+        if (sessionId.isBlank()) return
+        pendingOpenPages[sessionId] = page
+        record(sessionId, open = true, root = page)
+    }
+
+    /** 读取并消费一次跨页直达面板请求。 */
+    fun consumePendingOpenPage(sessionId: String): ChatPage? =
+        if (sessionId.isBlank()) null else pendingOpenPages.remove(sessionId)
 
     fun read(sessionId: String): SavedChatInspectorState? {
         if (sessionId.isBlank()) return null
@@ -125,5 +137,6 @@ class ChatInspectorPreferenceStore(
         const val PREFS_NAME = "infinity_ui_state"
         const val KEY_SESSION_STATES = "chat_inspector_session_states"
         const val DEFAULT_MAX_ENTRIES = 200
+        private val pendingOpenPages = ConcurrentHashMap<String, ChatPage>()
     }
 }

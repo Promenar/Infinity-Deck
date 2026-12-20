@@ -103,7 +103,9 @@ import com.promenar.infinity.data.story.external.StoryExternalCollectionCandidat
 import com.promenar.infinity.data.story.external.StoryExternalFileCandidate
 import com.promenar.infinity.data.story.catalog.StoryPortraitDisplayMode
 import com.promenar.infinity.data.story.catalog.StoryRoomScenario
+import com.promenar.infinity.data.story.catalog.StoryRoomStudioConfig
 import com.promenar.infinity.data.story.catalog.StoryScheduling
+import com.promenar.infinity.data.story.catalog.StoryStageMediaPayload
 import com.promenar.infinity.data.story.catalog.effectivePortraitManifest
 import com.promenar.infinity.data.story.catalog.effectivePortraitOverrideManifest
 import com.promenar.infinity.data.story.catalog.playerProfile
@@ -133,6 +135,7 @@ import com.promenar.infinity.data.story.storage.CharacterCardEntity
 import com.promenar.infinity.data.story.storage.LorebookEntity
 import com.promenar.infinity.data.story.storage.PlayerPersonaEntity
 import com.promenar.infinity.data.story.storage.SessionParticipantEntity
+import com.promenar.infinity.data.story.storage.StorySceneAssetEntity
 import com.promenar.infinity.navigation.InfinityPageStack
 import com.promenar.infinity.ui.chat.resolveModelDisplayName
 import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
@@ -225,6 +228,7 @@ import com.promenar.infinity.resources.theater_inspector_tab_cast
 import com.promenar.infinity.resources.theater_inspector_tab_graph
 import com.promenar.infinity.resources.theater_inspector_tab_settings
 import com.promenar.infinity.resources.theater_inspector_tab_state
+import com.promenar.infinity.resources.theater_inspector_tab_studio
 import com.promenar.infinity.resources.theater_lore_sem_failed
 import com.promenar.infinity.resources.theater_lore_sem_ready
 import com.promenar.infinity.resources.theater_lore_sem_running
@@ -374,6 +378,7 @@ internal fun TheaterInspectorTabContent(
     tab: TheaterInspectorTab,
     isDirectorView: Boolean,
     libraryCharacters: List<CharacterCardEntity>,
+    libraryScenes: List<StorySceneAssetEntity> = emptyList(),
     libraryPersonas: List<PlayerPersonaEntity>,
     libraryLorebooks: List<LorebookEntity>,
     theaterDefaultModels: StoryDefaultModels,
@@ -423,6 +428,18 @@ internal fun TheaterInspectorTabContent(
     onClearRoomPortraitOverride: (seatId: String, mood: StoryMood?) -> Unit = { _, _ -> },
     onRequestCloneRoom: () -> Unit = {},
     onRequestResetRoom: () -> Unit = {},
+    exportingProduction: Boolean = false,
+    resolveStudioMediaFile: suspend (String, String) -> File? = { _, _ -> null },
+    onOpenBindStudio: () -> Unit = {},
+    onOpenStudioSession: (String) -> Unit = {},
+    onSetActiveRoomScene: (String?) -> Unit = {},
+    onBindLibraryScene: (String) -> Unit = {},
+    onUnbindRoomScene: (String) -> Unit = {},
+    onRequestDrawNewScene: () -> Unit = {},
+    onOpenStageImageLightbox: (StoryStageMediaPayload) -> Unit = {},
+    onPlayStageVideo: (StoryStageMediaPayload, File) -> Unit = { _, _ -> },
+    onExportToProduction: () -> Unit = {},
+    onUpdateStudioConfig: (StoryRoomStudioConfig) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val palette = rememberTheaterObsidianPalette()
@@ -531,6 +548,22 @@ internal fun TheaterInspectorTabContent(
                         onAddGuestAgent = onAddGuestAgent,
                         modifier = Modifier.fillMaxSize(),
                     )
+                    TheaterInspectorTab.STUDIO -> TheaterInspectorStudioTab(
+                        snapshot = snapshot,
+                        libraryScenes = libraryScenes,
+                        exportingProduction = exportingProduction,
+                        resolveFile = resolveStudioMediaFile,
+                        onOpenBindStudio = onOpenBindStudio,
+                        onOpenStudioSession = onOpenStudioSession,
+                        onSetActiveScene = onSetActiveRoomScene,
+                        onBindLibraryScene = onBindLibraryScene,
+                        onUnbindRoomScene = onUnbindRoomScene,
+                        onRequestDrawNewScene = onRequestDrawNewScene,
+                        onOpenImageLightbox = onOpenStageImageLightbox,
+                        onPlayVideo = onPlayStageVideo,
+                        onExportToProduction = onExportToProduction,
+                        modifier = Modifier.fillMaxSize(),
+                    )
                     TheaterInspectorTab.GRAPH -> TheaterGraphTab(
                         snapshot = snapshot,
                         isDirectorView = isDirectorView,
@@ -568,6 +601,8 @@ internal fun TheaterInspectorTabContent(
                         onLoadCollectionChapters = onLoadCollectionChapters,
                         onRequestCloneRoom = onRequestCloneRoom,
                         onRequestResetRoom = onRequestResetRoom,
+                        onOpenBindStudio = onOpenBindStudio,
+                        onUpdateStudioConfig = onUpdateStudioConfig,
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
@@ -583,6 +618,7 @@ internal fun TheaterInspectorPanel(
     onSelectTab: (TheaterInspectorTab) -> Unit,
     isDirectorView: Boolean,
     libraryCharacters: List<CharacterCardEntity>,
+    libraryScenes: List<StorySceneAssetEntity> = emptyList(),
     libraryPersonas: List<PlayerPersonaEntity>,
     libraryLorebooks: List<LorebookEntity>,
     theaterDefaultModels: StoryDefaultModels,
@@ -625,6 +661,18 @@ internal fun TheaterInspectorPanel(
     onClearRoomPortraitOverride: (seatId: String, mood: StoryMood?) -> Unit = { _, _ -> },
     onRequestCloneRoom: () -> Unit = {},
     onRequestResetRoom: () -> Unit = {},
+    exportingProduction: Boolean = false,
+    resolveStudioMediaFile: suspend (String, String) -> File? = { _, _ -> null },
+    onOpenBindStudio: () -> Unit = {},
+    onOpenStudioSession: (String) -> Unit = {},
+    onSetActiveRoomScene: (String?) -> Unit = {},
+    onBindLibraryScene: (String) -> Unit = {},
+    onUnbindRoomScene: (String) -> Unit = {},
+    onRequestDrawNewScene: () -> Unit = {},
+    onOpenStageImageLightbox: (StoryStageMediaPayload) -> Unit = {},
+    onPlayStageVideo: (StoryStageMediaPayload, File) -> Unit = { _, _ -> },
+    onExportToProduction: () -> Unit = {},
+    onUpdateStudioConfig: (StoryRoomStudioConfig) -> Unit = {},
     docked: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
@@ -703,6 +751,7 @@ internal fun TheaterInspectorPanel(
                             segments = listOf(
                                 InfinitySegment(TheaterInspectorTab.STATE, stringResource(Res.string.theater_inspector_tab_state)),
                                 InfinitySegment(TheaterInspectorTab.CAST, stringResource(Res.string.theater_inspector_tab_cast)),
+                                InfinitySegment(TheaterInspectorTab.STUDIO, stringResource(Res.string.theater_inspector_tab_studio)),
                                 InfinitySegment(TheaterInspectorTab.GRAPH, stringResource(Res.string.theater_inspector_tab_graph)),
                                 InfinitySegment(TheaterInspectorTab.SETTINGS, stringResource(Res.string.theater_inspector_tab_settings)),
                             ),
@@ -770,6 +819,22 @@ internal fun TheaterInspectorPanel(
                                 onAddGuestAgent = onAddGuestAgent,
                                 modifier = Modifier.fillMaxSize(),
                             )
+                            TheaterInspectorTab.STUDIO -> TheaterInspectorStudioTab(
+                                snapshot = snapshot,
+                                libraryScenes = libraryScenes,
+                                exportingProduction = exportingProduction,
+                                resolveFile = resolveStudioMediaFile,
+                                onOpenBindStudio = onOpenBindStudio,
+                                onOpenStudioSession = onOpenStudioSession,
+                                onSetActiveScene = onSetActiveRoomScene,
+                                onBindLibraryScene = onBindLibraryScene,
+                                onUnbindRoomScene = onUnbindRoomScene,
+                                onRequestDrawNewScene = onRequestDrawNewScene,
+                                onOpenImageLightbox = onOpenStageImageLightbox,
+                                onPlayVideo = onPlayStageVideo,
+                                onExportToProduction = onExportToProduction,
+                                modifier = Modifier.fillMaxSize(),
+                            )
                             TheaterInspectorTab.GRAPH -> TheaterGraphTab(
                                 snapshot = snapshot,
                                 isDirectorView = isDirectorView,
@@ -805,6 +870,8 @@ internal fun TheaterInspectorPanel(
                                 onLoadCollectionChapters = onLoadCollectionChapters,
                                 onRequestCloneRoom = onRequestCloneRoom,
                                 onRequestResetRoom = onRequestResetRoom,
+                                onOpenBindStudio = onOpenBindStudio,
+                                onUpdateStudioConfig = onUpdateStudioConfig,
                                 modifier = Modifier.fillMaxSize(),
                             )
                         }
@@ -1935,6 +2002,8 @@ private fun TheaterRoomSettingsTab(
     onLoadCollectionChapters: suspend (String) -> List<StoryExternalChapterItem> = { emptyList() },
     onRequestCloneRoom: () -> Unit = {},
     onRequestResetRoom: () -> Unit = {},
+    onOpenBindStudio: () -> Unit = {},
+    onUpdateStudioConfig: (StoryRoomStudioConfig) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -2123,6 +2192,13 @@ private fun TheaterRoomSettingsTab(
                 )
             }
         }
+
+        // 0.35 视觉画室（绑定普通智能体会话、默认画幅、画风锚点与触发方式）
+        TheaterRoomSettingsStudioSection(
+            snapshot = snapshot,
+            onOpenBindStudio = onOpenBindStudio,
+            onUpdateStudioConfig = onUpdateStudioConfig,
+        )
 
         // 0.5 记忆、RAG 与自动压缩（取消 4K/16K/40K 强控，统一 RAG 召回条数与模型窗口占比自动压缩）
         Text(

@@ -647,6 +647,7 @@ internal fun DesktopAppRoot(
                                                     onOpenDefaultModels = {
                                                         dispatchSecondaryRoute(NavDestinations.DEFAULT_MODELS)
                                                     },
+                                                    onOpenChatSession = openChatSession,
                                                 )
 
                                                 DesktopWorkspace.LIBRARY -> DesktopLibraryHost(

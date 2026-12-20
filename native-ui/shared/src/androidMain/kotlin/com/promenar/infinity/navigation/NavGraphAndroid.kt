@@ -157,6 +157,7 @@ fun InfinityNavGraph(
             is TheaterPaneTarget.CreateNovelRoom,
             is TheaterPaneTarget.EditCharacter,
             is TheaterPaneTarget.EditLorebook,
+            is TheaterPaneTarget.EditScene,
             -> {
                 mainTabs.theaterDetailRoute = route
             }
@@ -168,7 +169,30 @@ fun InfinityNavGraph(
         { navigator -> hubPaneDestinations(navigator, navController, chatDestination, app) }
     }
 
+    val openTheaterStudioSession: (String, Boolean) -> Unit = remember(navController, app, mainTabs, hubThreePane) {
+        { studioSessionId, openProductionPanel ->
+            if (openProductionPanel) {
+                app.chatInspectorPreferenceStore.requestOpenPage(
+                    studioSessionId,
+                    com.promenar.infinity.ui.chat.ChatPage.Production,
+                )
+            }
+            if (hubThreePane) {
+                mainTabs.selectTab(AppTab.CHAT)
+                mainTabs.restoreHubStack(listOf(NavDestinations.chatHero(studioSessionId)))
+                navController.popBackStack(NavDestinations.MAIN_TAB_SCAFFOLD, inclusive = false)
+            } else {
+                navController.navigate(NavDestinations.chatHero(studioSessionId)) {
+                    launchSingleTop = true
+                }
+            }
+        }
+    }
+
     // 页面层级导航统一用视差推入：新页整页从右缘推入，旧页左移并压暗；返回反向。内屏同样按全宽推入。
+    CompositionLocalProvider(
+        com.promenar.infinity.ui.story.LocalTheaterOpenChatNavigator provides openTheaterStudioSession,
+    ) {
     AndroidQuickFinder(app, navController, mainTabs, startDestination) {
         composablePage(NavDestinations.RECORDING_SETUP) {
             com.promenar.infinity.recording.RecordingSetupPage(onFinish = {
@@ -433,6 +457,17 @@ fun InfinityNavGraph(
                 onNavigateBack = { navController.popBackStackFrom(backStackEntry) },
             )
         }
+
+        composablePage(
+            route = NavDestinations.THEATER_SCENE_EDIT,
+            arguments = listOf(navArgument("sceneId") { type = NavType.StringType; nullable = true; defaultValue = null }),
+        ) { backStackEntry ->
+            com.promenar.infinity.ui.story.TheaterSceneEditorScreen(
+                sceneId = backStackEntry.arguments?.getString("sceneId"),
+                onNavigateBack = { navController.popBackStackFrom(backStackEntry) },
+            )
+        }
+    }
     }
 }
 

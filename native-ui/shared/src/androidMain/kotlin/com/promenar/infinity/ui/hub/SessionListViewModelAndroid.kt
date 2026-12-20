@@ -31,5 +31,6 @@ fun SessionListViewModel.Companion.factory(application: Application): ViewModelP
                 )
             }
         },
+        boundStudioSessionIdsFlow = app.storyCatalogRepository.observeBoundStudioSessionIds(),
     )
 }

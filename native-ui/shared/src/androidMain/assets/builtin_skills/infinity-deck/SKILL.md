@@ -130,9 +130,11 @@ SSH 主机配置存在 `ssh_host_save`、`ssh_host_delete`、`ssh_host_install_k
 - `references/runtime-isolation.md`：四层隔离、挂载可见性、宿主桥参数与路径边界、离线画布。
 - `references/theater.md`：剧场角色分工、状态板可见域、模式与工具边界。
 
-## 云端生图
+## 云端生图与视频生成
 
 `generate_image` 使用云端默认图像模型，ComfyUI 独立可用。编辑时 `images` 传 1–16 个工作区 PNG/WebP/JPEG，`mask` 为首图同尺寸 PNG 蒙版。画板的 `INFINITY_IMAGE_ANNOTATION` 行给出原图、图层与 `kind`，据此选 `images`、`mask` 或 `markup`。后者是 GPT Image 2.5 的同尺寸透明 PNG 标注，与 `mask` 互斥。生成数量 `n` 为 1–4，尺寸与质量依模型而定，`gpt-image-2` 省略 `input_fidelity`。保存后按返回路径用 `![说明](路径)` 展示，查看用 `view_media`。
+
+`generate_video` 复用已配置的视频媒体通道（云端视频模型或 ComfyUI 队列模板）生成短视频，支持纯文本、首帧（`first_frame`）、尾帧（`last_frame`）、首尾帧或 1–8 张工作区参考图（`reference_images`），结果写入当前会话工作区。免审批。
 
 ## 创建与编辑技能
 

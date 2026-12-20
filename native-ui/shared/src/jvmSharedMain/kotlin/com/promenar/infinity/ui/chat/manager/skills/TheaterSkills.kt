@@ -25,13 +25,14 @@ private const val theaterOpeningGuide = "opening 只写开场叙事，正文严�
 
 internal fun theaterTools(service: TheaterAgentService): List<SkillDefinition> = listOf(
     TheaterSkill(service, "theater_query", ToolRisk.SAFE_READ,
-        "capabilities 从执行常量返回全部剧场能力与动作参数；list_bookmarks 仅返回当前视角可见存档点元数据。查询剧场房间、角色、人设、世界书、只读资料库合集、章节、切入点可见人物及当前会话媒体。房间按当前模式披露，房间锁定时只给安全摘要。删除前用 preview_delete，传 kind 和 id。",
+        "capabilities 从执行常量返回全部剧场能力与动作参数；list_bookmarks 仅返回当前视角可见存档点元数据。查询剧场房间、角色、人设、世界书、场景库（list_scenes/get_scene）、房间绑定场景（list_room_scenes）、舞台插画与视频产物（list_stage_media，kind 可选 image/video）、只读资料库合集、章节、切入点可见人物及当前会话媒体。房间按当前模式披露，房间锁定时只给安全摘要。删除前用 preview_delete，传 kind 和 id。",
         listOf("capabilities", "list_bookmarks", "list_rooms", "get_room", "list_characters", "get_character", "list_personas", "list_lorebooks",
+            "list_scenes", "get_scene", "list_room_scenes", "list_stage_media",
             "get_lorebook", "probe_workspace_media", "preview_delete",
             "list_library_collections", "list_collection_chapters", "list_collection_characters"),
-        fields("room_id", "character_id", "lorebook_id", "workspace_path", "keyword", "id", "collection_id", "cutoff_doc_id") + mapOf(
+        fields("room_id", "character_id", "lorebook_id", "scene_id", "workspace_path", "keyword", "id", "collection_id", "cutoff_doc_id") + mapOf(
             "offset" to integer, "cutoff_ordinal" to integer,
-            "kind" to enumSchema("room", "character", "persona", "lorebook"),
+            "kind" to enumSchema("room", "character", "persona", "lorebook", "image", "video"),
             "limit" to integer, "include_history" to boolean,
         )),
     TheaterSkill(service, "theater_character", ToolRisk.SESSION_STATE,
@@ -92,10 +93,12 @@ internal fun theaterTools(service: TheaterAgentService): List<SkillDefinition> =
             "bind_portrait 和 clear_portrait 修改角色库主立绘或七种情绪立绘之一，并同步至引用该卡且仍沿用对应库槽的房间席位。" +
             "省略 mood 时操作主立绘。房间直接使用同步后的库立绘和情绪差分。" +
             "bind_room_portrait_override 和 clear_room_portrait_override 只修改指定房间席位的多情绪临时换装包。省略 mood 绑定默认槽或清除整包；指定 mood 仅操作该情绪槽。解析仅限覆盖包内 mood -> neutral -> default -> first，set_expression 由 effectiveExpressionMoods 控制。" +
+            "bind_scene_image（传 scene_id、workspace_path、可选 view_label）与 bind_room_scene_image（传 room_id、binding_id、workspace_path、可选 view_label）为场景资产或房间场景绑定静态主图或视角图；set_active_scene（传 room_id、可选 binding_id）切换房间当前活跃场景。" +
             "crop 用于静态图裁切或动图封面。戏外主持人不可配置媒体。",
         listOf("bind_avatar", "clear_avatar", "bind_room_avatar", "clear_room_avatar", "bind_persona_avatar",
-            "clear_persona_avatar", "bind_portrait", "clear_portrait", "bind_room_portrait_override", "clear_room_portrait_override"),
-        fields("workspace_path", "character_id", "room_id", "participant_id", "persona_id") + mapOf(
+            "clear_persona_avatar", "bind_portrait", "clear_portrait", "bind_room_portrait_override", "clear_room_portrait_override",
+            "bind_scene_image", "bind_room_scene_image", "set_active_scene"),
+        fields("workspace_path", "character_id", "room_id", "participant_id", "persona_id", "scene_id", "binding_id", "view_label") + mapOf(
             "mood" to enumSchema(*StoryMood.entries.map { it.key }.toTypedArray()),
             "crop" to objectSchema(listOf("left", "top", "right", "bottom").associateWith { number },
                 "left", "top", "right", "bottom"),
