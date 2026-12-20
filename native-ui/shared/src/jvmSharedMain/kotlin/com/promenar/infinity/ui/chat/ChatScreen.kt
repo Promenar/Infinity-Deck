@@ -630,6 +630,7 @@ data class ChatScreenActions(
     val onBranchMessage: (String) -> Unit = {},
     val onEditUserMessage: (String, com.promenar.infinity.data.session.EditedUserMessagePayload) -> Unit = { _, _ -> },
     val onBranchWithEditMessage: (String, com.promenar.infinity.data.session.EditedUserMessagePayload) -> Unit = { _, _ -> },
+    val editAttachmentBridge: UserMessageEditAttachmentBridge? = null,
     /** 打开某轮回复的“本轮记忆”面板，参数为记忆状态所在的助手消息 ID。 */
     val onOpenTurnMemory: (String) -> Unit = {},
     val onApprove: (com.promenar.infinity.data.model.ApprovalRequest) -> Unit = {},
@@ -2120,6 +2121,7 @@ private fun ChatScreenContentBody(
                                 }
                             },
                             onBranchWithEdit = actions.onBranchWithEditMessage.takeIf { !uiState.isGenerating && !hasPendingApproval },
+                            editAttachmentBridge = actions.editAttachmentBridge.takeIf { !uiState.isGenerating && !hasPendingApproval },
                             onOpenTurnMemory = actions.onOpenTurnMemory.takeIf { uiState.session?.let { (it.ragOptions ?: RagOptions()).enableMemory } == true },
                             turnGraphStates = state.turnGraphStates,
                             failureActions = if (idx == pipelineGroups.lastIndex && !uiState.isGenerating) {

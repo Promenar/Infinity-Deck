@@ -12,6 +12,8 @@ import com.promenar.infinity.data.state.StateBoardEngine
 import com.promenar.infinity.data.state.StateField
 import com.promenar.infinity.data.story.access.allowsDirector
 import com.promenar.infinity.data.story.external.StoryExternalKnowledgeService
+import com.promenar.infinity.data.story.orchestration.STORY_CAST_ARCHIVE_SCOPE
+import com.promenar.infinity.data.story.orchestration.castArchiveItemKey
 import com.promenar.infinity.data.story.orchestration.initialRelationBaseline
 import com.promenar.infinity.data.story.orchestration.presenceSnapshot
 import com.promenar.infinity.data.story.orchestration.recordMessageOperation
@@ -25,6 +27,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import com.promenar.infinity.data.story.state.*
 import com.promenar.infinity.data.story.relation.*
+import com.promenar.infinity.data.story.retrieval.StoryArtifactKind
 import com.promenar.infinity.data.story.storage.*
 
 class StoryRoomManager(
@@ -64,7 +67,7 @@ class StoryRoomManager(
         val participants = draft.participants.mapIndexed { index, actor ->
             participant(id, storyId(), index, actor, now, "/participants/$index").withHostModel(roomConfig.hostModelId)
         }
-        validateCast(participants, draft.scheduling, draft.maxAutoReplies)
+        validateCast(participants.filter { it.isActiveOnBranch() }, draft.scheduling, draft.maxAutoReplies)
         val hostModel = roomConfig.hostModelId ?: participants.singleOrNull { it.kind == "GM" }?.modelId
         val profile = if (director) StoryPlayerSnapshot(name = "", description = "", secretNotes = "")
             else inline?.let { StoryPlayerSnapshot(it.name, it.description, it.secretNotes) } ?: player.toSnapshot()
@@ -268,15 +271,33 @@ class StoryRoomManager(
     suspend fun setActiveScene(sessionId: String, bindingId: String?, syncCast: Boolean = true): StoryRoomEntity =
         catalog.setActiveRoomScene(sessionId, bindingId, syncCast)
 
-    suspend fun addParticipant(sessionId: String, actor: StoryParticipantDraft): SessionParticipantEntity = db.runInDatabaseTransaction {
+    suspend fun addParticipant(
+        sessionId: String,
+        actor: StoryParticipantDraft,
+        anchorJoinToCurrentBranch: Boolean = false,
+    ): SessionParticipantEntity = db.runInDatabaseTransaction {
         val room = requireRoom(sessionId)
         val snapshot = room.playerSnapshot()
         val config = snapshot.roomConfig
         val all = rooms.getParticipants(sessionId)
         val order = (all.maxOfOrNull { it.sortIndex } ?: -1) + 1
-        val newActor = participant(sessionId, storyId(), order, actor, clock(), "/participant")
+        val now = clock()
+        val initialActor = participant(sessionId, storyId(), order, actor, now, "/participant")
             .withHostModel(config.hostModelId)
-        validateCast(all.filterNot { it.snapshot().retired } + newActor, room.scheduling(), room.maxAutoReplies)
+        validateCast(all.filter { it.isActiveOnBranch() } + initialActor, room.scheduling(), room.maxAutoReplies)
+        val anchor = room.activeHeadMessageId
+        val newActor = if (anchorJoinToCurrentBranch && initialActor.kind == "CHARACTER" && anchor != null &&
+            hasStartedStoryTurns(rooms.getMessages(sessionId))) {
+            val old = initialActor.snapshot()
+            val artifactId = saveCastArchiveEvent(sessionId, anchor,
+                StoryCastArchiveEvent(initialActor.id, initialActor.displayName, archived = false,
+                    archiveRevision = old.archiveRevision), now)
+            initialActor.copy(characterSnapshotJson = storySnapshotJson.encodeToString(old.copy(
+                archiveBaseline = StoryCastArchiveBaseline(archived = true,
+                    preArchivePresence = initialActor.presence, notYetJoined = true),
+                archiveArtifactId = artifactId,
+            )))
+        } else initialActor
         rooms.saveParticipant(newActor)
         catalog.refreshDraftOpeningPresence(room)
         val updated = if (newActor.kind == "GM" && newActor.modelId != config.hostModelId) {
@@ -284,6 +305,137 @@ class StoryRoomManager(
         } else room
         savePolicyChange(updated, clock())
         newActor
+    }
+
+    suspend fun archiveParticipant(
+        sessionId: String,
+        participantId: String,
+        reason: String = "",
+        updatedBy: String = "USER",
+        anchorMessageId: String? = null,
+    ): SessionParticipantEntity = changeCastArchive(sessionId, participantId, archived = true,
+        reason = reason, updatedBy = updatedBy, anchorMessageId = anchorMessageId)
+
+    suspend fun unarchiveParticipant(
+        sessionId: String,
+        participantId: String,
+        updatedBy: String = "USER",
+        anchorMessageId: String? = null,
+    ): SessionParticipantEntity = changeCastArchive(sessionId, participantId, archived = false,
+        reason = "", updatedBy = updatedBy, anchorMessageId = anchorMessageId)
+
+    private suspend fun changeCastArchive(
+        sessionId: String,
+        participantId: String,
+        archived: Boolean,
+        reason: String,
+        updatedBy: String,
+        anchorMessageId: String?,
+    ): SessionParticipantEntity = db.runInDatabaseTransaction {
+        require(updatedBy in setOf("USER", "GM")) { "归档操作者无效" }
+        val room = requireRoom(sessionId)
+        val cast = rooms.getParticipants(sessionId)
+        val seat = cast.firstOrNull { it.id == participantId && !it.snapshot().retired }
+            ?: throw StoryRoomValidationException("/participant_id", "席位不存在或已移除")
+        require(seat.kind == "CHARACTER") { "主持人席位不可退场归档或恢复" }
+        val active = cast.filter { it.isActiveOnBranch() }
+        if (archived) {
+            require(seat.isActiveOnBranch()) { "角色已归档或尚未加入当前分支" }
+            require(active.any { it.id != participantId && it.kind == "CHARACTER" && it.presence == "PRESENT" }) {
+                "剧场至少需保留 1 名在场活跃角色"
+            }
+        } else {
+            require(!seat.isActiveOnBranch()) { "角色已在当前分支活跃" }
+            require(active.size < 12) { "活跃卡司已达 12 人上限，请先将其他角色退场归档" }
+        }
+        val anchor = anchorMessageId ?: room.activeHeadMessageId
+        require(anchor == null || rooms.getMessage(sessionId, anchor) != null) { "归档锚点消息不存在或不属于当前房间" }
+        val now = clock()
+        val old = seat.snapshot()
+        val trimmedReason = reason.trim().take(160)
+        val baseline = old.archiveBaseline ?: StoryCastArchiveBaseline(
+            archived = false, preArchivePresence = if (archived) seat.presence else "PRESENT",
+        )
+        val snapshot = old.copy(
+            archived = archived,
+            archivedReason = trimmedReason,
+            archivedUpdatedBy = updatedBy.takeIf { archived },
+            notYetJoinedOnBranch = false,
+            absenceNote = if (archived) old.absenceNote else "",
+            absenceUpdatedBy = if (archived) old.absenceUpdatedBy else null,
+            archiveBaseline = baseline,
+        )
+        val candidate = seat.copy(
+            presence = if (archived) "ABSENT" else "PRESENT",
+            characterSnapshotJson = storySnapshotJson.encodeToString(snapshot),
+            updatedAt = now,
+        )
+        val nextCast = cast.map { if (it.id == participantId) candidate else it }.filter { it.isActiveOnBranch() }
+        validateCast(nextCast, room.scheduling(), room.maxAutoReplies)
+        val artifactId = anchor?.let {
+            saveCastArchiveEvent(sessionId, it, StoryCastArchiveEvent(
+                participantId, seat.displayName, archived, trimmedReason, updatedBy, old.archiveRevision,
+            ), now)
+        }
+        val updated = candidate.copy(
+            characterSnapshotJson = storySnapshotJson.encodeToString(snapshot.copy(archiveArtifactId = artifactId)),
+        )
+        rooms.saveParticipant(updated)
+        catalog.refreshDraftOpeningPresence(room)
+        savePolicyChange(room, now)
+        updated
+    }
+
+    private suspend fun saveCastArchiveEvent(
+        sessionId: String, anchorMessageId: String, event: StoryCastArchiveEvent, now: Long,
+    ): String {
+        val kind = StoryArtifactKind.CAST_ARCHIVE_EVENT.name
+        val itemKey = castArchiveItemKey(event.participantId)
+        val previous = artifacts.getWindowArtifacts(sessionId, kind, listOf(anchorMessageId))
+            .firstOrNull { it.scopeKey == STORY_CAST_ARCHIVE_SCOPE && it.itemKey == itemKey }
+        val id = previous?.id ?: storyId()
+        // 同一锚点只保留最新操作，复用产物标识和来源关系。
+        if (previous != null) check(artifacts.deleteArtifact(sessionId, id) == 1)
+        artifacts.insertArtifact(StoryArtifactEntity(
+            id = id, sessionId = sessionId, anchorMessageId = anchorMessageId,
+            kind = kind, scopeKey = STORY_CAST_ARCHIVE_SCOPE, itemKey = itemKey,
+            payloadJson = StoryCastArchiveEventCodec.encode(event), createdAt = now,
+        ), listOf(StoryArtifactSourceEntity(id, sessionId, anchorMessageId, 0)))
+        return id
+    }
+
+    suspend fun saveRoomActorToLibrary(sessionId: String, participantId: String): CharacterCardEntity =
+        catalog.changePortraitReferences {
+            val room = requireRoom(sessionId)
+            val seat = getCast(sessionId).firstOrNull { it.id == participantId }
+                ?: throw StoryRoomValidationException("/participant_id", "席位不存在或已移除")
+            require(seat.kind == "CHARACTER") { "主持人席位不可存入角色库" }
+            seat.characterCardId?.let { catalog.getCharacter(it) }?.let { return@changePortraitReferences it }
+
+            val now = clock()
+            val profile = seat.profile()
+            val card = catalog.saveCharacterRow(CharacterCardEntity(
+                id = storyId(), name = seat.displayName, avatarPath = seat.avatarPath,
+                description = profile.description, personality = profile.personality, scenario = profile.scenario,
+                messageExamples = profile.messageExamples, systemPrompt = profile.systemPrompt,
+                postHistoryInstructions = profile.postHistoryInstructions, secretNotes = seat.secretNotes,
+                modelId = seat.modelId, samplingJson = seat.samplingJson,
+                speechModelId = seat.speechModelId, voiceId = seat.voiceId,
+                createdAt = now, updatedAt = now,
+            ).withPortraitManifest(seat.effectivePortraitManifest()))
+            rooms.saveParticipant(seat.copy(characterCardId = card.id, updatedAt = now))
+            savePolicyChange(room, now)
+            card
+        }
+
+    suspend fun applyRoomProfileProposal(
+        sessionId: String, participantId: String, changes: List<StoryCastProfileFieldChange>,
+    ): SessionParticipantEntity = catalog.changePortraitReferences {
+        val seat = getCast(sessionId).firstOrNull { it.id == participantId }
+            ?: throw StoryRoomValidationException("/participant_id", "席位不存在或已移除")
+        require(seat.kind == "CHARACTER") { "主持人席位不支持角色人设提案" }
+        require(previewStoryCastProfileChanges(seat, changes).isNotEmpty()) { "提案没有有效的人设变更" }
+        updateParticipantInRoom(sessionId, participantId, buildStoryCastProfilePatch(seat, changes), writeBackToLibrary = false)
     }
 
     suspend fun editParticipant(sessionId: String, id: String, actor: StoryParticipantDraft): SessionParticipantEntity =
@@ -308,6 +460,13 @@ class StoryRoomManager(
                     absenceNote = oldSnapshot.absenceNote, absenceUpdatedBy = oldSnapshot.absenceUpdatedBy,
                     presenceRevision = oldSnapshot.presenceRevision, presenceBaseline = oldSnapshot.presenceBaseline,
                     presenceNoteArtifactId = oldSnapshot.presenceNoteArtifactId,
+                    archived = oldSnapshot.archived,
+                    archivedReason = oldSnapshot.archivedReason,
+                    archivedUpdatedBy = oldSnapshot.archivedUpdatedBy,
+                    notYetJoinedOnBranch = oldSnapshot.notYetJoinedOnBranch,
+                    archiveRevision = oldSnapshot.archiveRevision,
+                    archiveBaseline = oldSnapshot.archiveBaseline,
+                    archiveArtifactId = oldSnapshot.archiveArtifactId,
                     portraitManifest = oldSnapshot.portraitManifest,
                     roomPortraitOverride = oldSnapshot.roomPortraitOverride,
                     roomPortraitOverrideLabel = oldSnapshot.roomPortraitOverrideLabel,
@@ -352,6 +511,7 @@ class StoryRoomManager(
                 catalog.releaseAvatar(previous.avatarPath)
             }
             val old = previous.snapshot()
+            require(patch.present != true || previous.isActiveOnBranch()) { "请先恢复归档或尚未加入分支的角色" }
             val editedProfile = old.copy(
                 description = patch.description ?: old.description,
                 personality = patch.personality ?: old.personality,
@@ -538,7 +698,7 @@ class StoryRoomManager(
         val old = cast.find { it.id == id }
             ?: throw StoryRoomValidationException("/participant_id", "席位不存在或已移除")
         val next = change(room, old)
-        val remaining = cast.map { if (it.id == id) next else it }.filterNot { it.snapshot().retired }
+        val remaining = cast.map { if (it.id == id) next else it }.filter { it.isActiveOnBranch() }
         validateCast(remaining, room.scheduling(), room.maxAutoReplies)
         val updatedRoom = if (old.kind == "GM" && syncHostModel) {
             val snapshot = room.playerSnapshot()
@@ -811,6 +971,7 @@ class StoryRoomManager(
         defaultInputMode: StoryPlayerInputMode? = null,
         participationMode: StoryParticipationMode? = null,
         narrativeStyle: StoryNarrativeStyle? = null,
+        hostCastProposalsEnabled: Boolean? = null,
     ): StoryRoomEntity {
         val nested = db.isInPlatformDatabaseTransaction()
         val (room, ragChanged, changed) = try {
@@ -856,6 +1017,7 @@ class StoryRoomManager(
                     defaultInputMode = defaultInputMode ?: old.defaultInputMode,
                     participationMode = participationMode ?: old.participationMode,
                     narrativeStyle = narrativeStyle ?: old.narrativeStyle,
+                    hostCastProposalsEnabled = hostCastProposalsEnabled ?: old.hostCastProposalsEnabled,
                 ).normalized()
                 val now = clock()
                 val changedHosts = if (clearHostModel || hostModelId != null) {
@@ -914,7 +1076,7 @@ class StoryRoomManager(
             allowBackstageActions = allowBackstageActions ?: room.allowBackstageActions,
             allowSelfStateWrite = allowSelfStateWrite ?: room.allowSelfStateWrite,
         )
-        validateCast(getCast(sessionId), next.scheduling(), next.maxAutoReplies)
+        validateCast(getCast(sessionId).filter { it.isActiveOnBranch() }, next.scheduling(), next.maxAutoReplies)
         next
     }
 
@@ -1036,15 +1198,15 @@ class StoryRoomManager(
         }
     }
 
-    private fun validateCast(cast: List<SessionParticipantEntity>, scheduling: StoryScheduling, maxAutoReplies: Int) {
-        if (cast.size !in 1..12) throw StoryRoomValidationException("/participants", "剧场须有 1 至 12 名演员")
-        if (cast.none { it.presence == "PRESENT" }) {
+    private fun validateCast(activeCast: List<SessionParticipantEntity>, scheduling: StoryScheduling, maxAutoReplies: Int) {
+        if (activeCast.size !in 1..12) throw StoryRoomValidationException("/participants", "剧场须有 1 至 12 名演员")
+        if (activeCast.none { it.presence == "PRESENT" }) {
             throw StoryRoomValidationException("/participants", "剧场至少需保留 1 名在场演员")
         }
         if (maxAutoReplies !in 1..8) {
             throw StoryRoomValidationException("/max_auto_replies", "自动接力上限须为 1 至 8", JsonPrimitive(3))
         }
-        val gmCount = cast.count { it.kind == "GM" && it.presence == "PRESENT" }
+        val gmCount = activeCast.count { it.kind == "GM" && it.presence == "PRESENT" }
         if (gmCount > 1) throw StoryRoomValidationException("/participants", "剧场最多有一名在场主持人")
         if (scheduling == StoryScheduling.GM_LED && gmCount != 1) {
             throw StoryRoomValidationException("/scheduling", "主持人控场模式需要在场主持人", JsonPrimitive("MANUAL"))

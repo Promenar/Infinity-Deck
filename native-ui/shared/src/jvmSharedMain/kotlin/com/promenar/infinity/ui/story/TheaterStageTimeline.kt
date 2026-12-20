@@ -88,6 +88,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.promenar.infinity.data.model.Message
 import com.promenar.infinity.data.model.MessageRole
+import com.promenar.infinity.data.story.catalog.StoryCastProposalPayload
+import com.promenar.infinity.data.story.catalog.StoryCastProposalStatus
 import com.promenar.infinity.data.story.catalog.StoryMediaSuggestionPayload
 import com.promenar.infinity.data.story.catalog.StoryMood
 import com.promenar.infinity.data.story.catalog.StoryPortraitAsset
@@ -174,7 +176,6 @@ import com.promenar.infinity.resources.theater_live_backstage_compacting
 import com.promenar.infinity.resources.theater_live_backstage_planning
 import com.promenar.infinity.resources.theater_live_backstage_settlement
 import com.promenar.infinity.resources.theater_live_expanding_intent
-import com.promenar.infinity.resources.theater_msg_edit_hint
 import com.promenar.infinity.resources.theater_msg_edit_title
 import com.promenar.infinity.resources.theater_narrator_display_name
 import com.promenar.infinity.resources.theater_player_edit_hint_intent
@@ -320,6 +321,7 @@ internal fun TheaterStageVisibleRow(
     onCreateBookmark: (() -> Unit)? = null,
     stageMediaItems: List<StoryStageMediaPayload> = emptyList(),
     mediaSuggestion: StoryMediaSuggestionPayload? = null,
+    castProposals: List<StoryCastProposalPayload> = emptyList(),
     resolveStudioMediaFile: suspend (String, String) -> File? = { _, _ -> null },
     onRequestDrawMedia: (() -> Unit)? = null,
     onSelectStageMediaCandidate: (String) -> Unit = {},
@@ -337,6 +339,12 @@ internal fun TheaterStageVisibleRow(
     onEditSuggestion: (StoryMediaSuggestionPayload) -> Unit = {},
     onConfirmSuggestion: (StoryMediaSuggestionPayload) -> Unit = {},
     onDismissSuggestion: (StoryMediaSuggestionPayload) -> Unit = {},
+    onConfirmCastProposalDirect: (StoryCastProposalPayload) -> Unit = {},
+    onTweakCastProposal: (StoryCastProposalPayload) -> Unit = {},
+    onInspectCastProposalCard: (StoryCastProposalPayload) -> Unit = {},
+    onMarkCastProposalAbsentInstead: (StoryCastProposalPayload) -> Unit = {},
+    onReviewCastProposalDiff: (StoryCastProposalPayload) -> Unit = {},
+    onDismissCastProposal: (StoryCastProposalPayload) -> Unit = {},
 ) {
     val scheme = MaterialTheme.colorScheme
     val domain = MaterialTheme.infinityDomainColors
@@ -476,6 +484,9 @@ internal fun TheaterStageVisibleRow(
         } else {
             null
         }
+    val pendingCastProposals = remember(castProposals) {
+        castProposals.filter { it.status == StoryCastProposalStatus.PENDING }
+    }
     val stageMediaAndSuggestionBlock: @Composable () -> Unit = {
         if (stageMediaItems.isNotEmpty()) {
             TheaterTurnStageMediaBlock(
@@ -501,6 +512,18 @@ internal fun TheaterStageVisibleRow(
                 onEdit = { onEditSuggestion(mediaSuggestion) },
                 onConfirmGenerate = { onConfirmSuggestion(mediaSuggestion) },
                 onDismiss = { onDismissSuggestion(mediaSuggestion) },
+            )
+        }
+        pendingCastProposals.forEach { proposal ->
+            TheaterCastProposalStrip(
+                proposal = proposal,
+                busy = busy,
+                onConfirmDirect = { onConfirmCastProposalDirect(proposal) },
+                onTweakCreate = { onTweakCastProposal(proposal) },
+                onInspectLibraryCard = { onInspectCastProposalCard(proposal) },
+                onMarkAbsentInstead = { onMarkCastProposalAbsentInstead(proposal) },
+                onReviewProfileDiff = { onReviewCastProposalDiff(proposal) },
+                onDismiss = { onDismissCastProposal(proposal) },
             )
         }
     }
@@ -833,6 +856,9 @@ internal fun TheaterStageVisibleRow(
                                 )
                             }
                         }
+                        if (stageMediaItems.isNotEmpty() || (mediaSuggestion != null && !mediaSuggestion.dismissed) || pendingCastProposals.isNotEmpty()) {
+                            stageMediaAndSuggestionBlock()
+                        }
                     }
                 }
             }
@@ -957,7 +983,7 @@ internal fun TheaterStageVisibleRow(
                                 timestamp = timestampText,
                             )
                         }
-                        if (stageMediaItems.isNotEmpty() || (mediaSuggestion != null && !mediaSuggestion.dismissed)) {
+                        if (stageMediaItems.isNotEmpty() || (mediaSuggestion != null && !mediaSuggestion.dismissed) || pendingCastProposals.isNotEmpty()) {
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -1608,11 +1634,6 @@ private fun TheaterInlineMessageEditorCard(
                         .padding(horizontal = 12.dp, vertical = 10.dp),
                 )
             }
-            Text(
-                text = stringResource(Res.string.theater_msg_edit_hint),
-                style = InfinityTypography.bodySmall,
-                color = scheme.onSurfaceVariant,
-            )
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),

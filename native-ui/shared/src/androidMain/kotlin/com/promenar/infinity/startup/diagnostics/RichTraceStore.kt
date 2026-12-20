@@ -15,6 +15,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 
 /** 仅在导出快照事务内调用。SQL 先限制单列大小，避免把巨型字段复制到 CursorWindow。 */
 internal class RichTraceStore(
@@ -96,6 +97,7 @@ internal class RichTraceStore(
             val extObj = roomConfigObj?.get("externalKnowledge") as? JsonObject
             val gmOnlyExternalCount = ((extObj?.get("gmOnlyDocumentIds") as? JsonArray)?.size ?: 0) +
                 ((extObj?.get("gmOnlyFolderIds") as? JsonArray)?.size ?: 0)
+            val hostCastProposalsEnabled = (roomConfigObj?.get("hostCastProposalsEnabled") as? JsonPrimitive)?.booleanOrNull ?: true
             buildJsonObject {
                 put("event", "trace.story_room")
                 put("sessionId", DiagnosticRedactor.correlationId(session))
@@ -106,6 +108,7 @@ internal class RichTraceStore(
                 put("narrativeStyle", narrativeStyle)
                 put("sceneCastCount", sceneCastCount)
                 put("gmOnlyExternalCount", gmOnlyExternalCount)
+                put("hostCastProposalsEnabled", hostCastProposalsEnabled)
             }
         }
         val dice = query(
@@ -136,7 +139,7 @@ internal class RichTraceStore(
         val artifacts = query(
             """SELECT s.id, s.anchor_message_id, s.kind, ${bounded("payload_json", "s")}, s.created_at
                 FROM story_artifacts s JOIN active_story a ON a.id = s.anchor_message_id
-                WHERE s.session_id = ? AND s.kind IN ('CHAPTER_BOOKMARK', 'RELATION_SNAPSHOT', 'STAGE_MEDIA', 'MEDIA_SUGGESTION')
+                WHERE s.session_id = ? AND s.kind IN ('CHAPTER_BOOKMARK', 'RELATION_SNAPSHOT', 'STAGE_MEDIA', 'MEDIA_SUGGESTION', 'CAST_PROPOSAL', 'CAST_ARCHIVE_EVENT')
                 ORDER BY s.created_at DESC, s.id LIMIT 128""", session,
         ) {
             val kind = getString(2)
@@ -146,6 +149,8 @@ internal class RichTraceStore(
                     "CHAPTER_BOOKMARK" -> "trace.chapter_bookmark"
                     "RELATION_SNAPSHOT" -> "trace.relation_snapshot"
                     "STAGE_MEDIA" -> "trace.stage_media"
+                    "CAST_PROPOSAL" -> "trace.cast_proposal"
+                    "CAST_ARCHIVE_EVENT" -> "trace.cast_archive_event"
                     else -> "trace.media_suggestion"
                 })
                 put("id", DiagnosticRedactor.correlationId(getString(0)))

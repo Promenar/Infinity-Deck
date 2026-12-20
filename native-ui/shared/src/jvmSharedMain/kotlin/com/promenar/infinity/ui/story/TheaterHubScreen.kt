@@ -63,6 +63,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.ImageNotSupported
 import androidx.compose.material.icons.rounded.Landscape
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MoreVert
@@ -92,6 +93,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -128,6 +130,7 @@ import com.promenar.infinity.data.story.orchestration.StoryRoomOverviewItem
 import com.promenar.infinity.data.story.storage.CharacterCardEntity
 import com.promenar.infinity.data.story.storage.LorebookEntity
 import com.promenar.infinity.data.story.storage.PlayerPersonaEntity
+import com.promenar.infinity.desktop.dragdrop.DesktopTheaterDropPlan
 import com.promenar.infinity.desktop.dragdrop.classifyDesktopTheaterDrop
 import com.promenar.infinity.navigation.InfinityPageStack
 import com.promenar.infinity.navigation.TheaterPaneTarget
@@ -173,6 +176,11 @@ import com.promenar.infinity.ui.theme.infinityDomainColors
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.common_btn_cancel
 import com.promenar.infinity.resources.desktop_drop_notice_unsupported
+import com.promenar.infinity.resources.desktop_drop_pill_browser_image
+import com.promenar.infinity.resources.desktop_drop_pill_regular_images
+import com.promenar.infinity.resources.desktop_drop_theater_regular_image_hint
+import com.promenar.infinity.resources.desktop_drop_theater_regular_image_notice
+import com.promenar.infinity.resources.desktop_drop_theater_regular_image_title
 import com.promenar.infinity.resources.desktop_drop_pill_files
 import com.promenar.infinity.resources.desktop_drop_pill_images
 import com.promenar.infinity.resources.desktop_drop_theater_hub_hint
@@ -614,6 +622,12 @@ internal fun TheaterHubScreen(
                             }
                         }
                     }
+                    plan.regularImageFiles.isNotEmpty() -> {
+                        notice?.show(
+                            InfinityNoticeSeverity.INFO,
+                            getString(Res.string.desktop_drop_theater_regular_image_notice),
+                        )
+                    }
                     else -> notice?.show(InfinityNoticeSeverity.WARNING, getString(Res.string.desktop_drop_notice_unsupported))
                 }
             }
@@ -759,22 +773,41 @@ internal fun TheaterHubScreen(
             listPane(Modifier.fillMaxWidth())
         }
 
-        val hubPreviewFiles = hubDropPreview?.files.orEmpty()
-        val pngCount = hubPreviewFiles.count { !it.isDirectory && it.extension.equals("png", ignoreCase = true) }
-        val jsonCount = hubPreviewFiles.count { !it.isDirectory && it.extension.equals("json", ignoreCase = true) }
+        val hubPreviewPlan by produceState<DesktopTheaterDropPlan?>(null, hubDropPreview) {
+            val files = hubDropPreview?.files
+            value = if (files.isNullOrEmpty()) null else withContext(Dispatchers.IO) {
+                classifyDesktopTheaterDrop(files, acceptsPortraitDrop = false)
+            }
+        }
+        val pngCardCount = hubPreviewPlan?.characterCardPngFiles?.size ?: 0
+        val jsonCount = hubPreviewPlan?.characterOrLoreJsonFiles?.size ?: 0
+        val regularImageCount = hubPreviewPlan?.regularImageFiles?.size ?: 0
+        val hasBrowserRegularImage = hubDropPreview?.files == null && hubDropPreview?.hasImageFlavor == true
+        val onlyRegularImages = pngCardCount == 0 && jsonCount == 0 && (regularImageCount > 0 || hasBrowserRegularImage)
         val hubDropPills = buildList {
-            if (pngCount > 0) {
-                add(DesktopDropOverlayPill(Icons.Rounded.Image, stringResource(Res.string.desktop_drop_pill_images, pngCount), accent = true))
+            if (pngCardCount > 0) {
+                add(DesktopDropOverlayPill(Icons.Rounded.Image, stringResource(Res.string.desktop_drop_pill_images, pngCardCount), accent = true))
             }
             if (jsonCount > 0) {
                 add(DesktopDropOverlayPill(Icons.Rounded.AutoStories, stringResource(Res.string.desktop_drop_pill_files, jsonCount), accent = true))
             }
+            if (regularImageCount > 0) {
+                add(DesktopDropOverlayPill(Icons.Rounded.Image, stringResource(Res.string.desktop_drop_pill_regular_images, regularImageCount)))
+            } else if (hasBrowserRegularImage) {
+                add(DesktopDropOverlayPill(Icons.Rounded.Image, stringResource(Res.string.desktop_drop_pill_browser_image)))
+            }
         }
         DesktopDropOverlay(
             visible = hubDropPreview != null,
-            icon = Icons.Rounded.UploadFile,
-            title = stringResource(Res.string.desktop_drop_theater_hub_title),
-            subtitle = stringResource(Res.string.desktop_drop_theater_hub_hint),
+            icon = if (onlyRegularImages) Icons.Rounded.ImageNotSupported else Icons.Rounded.UploadFile,
+            title = stringResource(
+                if (onlyRegularImages) Res.string.desktop_drop_theater_regular_image_title
+                else Res.string.desktop_drop_theater_hub_title,
+            ),
+            subtitle = stringResource(
+                if (onlyRegularImages) Res.string.desktop_drop_theater_regular_image_hint
+                else Res.string.desktop_drop_theater_hub_hint,
+            ),
             pills = hubDropPills,
         )
     }

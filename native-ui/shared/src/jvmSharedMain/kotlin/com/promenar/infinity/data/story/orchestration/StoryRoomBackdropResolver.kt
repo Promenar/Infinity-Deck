@@ -8,6 +8,7 @@ import com.promenar.infinity.data.story.catalog.StoryPortraitAsset
 import com.promenar.infinity.data.story.catalog.StoryPortraitManifest
 import com.promenar.infinity.data.story.catalog.StoryPortraitMediaKind
 import com.promenar.infinity.data.story.catalog.effectivePortraitOverrideManifest
+import com.promenar.infinity.data.story.catalog.isActiveOnBranch
 import com.promenar.infinity.data.story.catalog.snapshot
 import com.promenar.infinity.data.story.storage.SessionParticipantEntity
 import com.promenar.infinity.data.story.storage.SessionSceneAssetEntity
@@ -42,8 +43,8 @@ internal suspend fun resolveStoryRoomBackdrop(
         .filter { it.kind != "GM" && (it.presence == "PRESENT" || (!hideAbsent && it.presence == "ABSENT")) }
         .sortedWith(compareBy<SessionParticipantEntity> { it.presence != "PRESENT" }
             .thenBy { it.sortIndex }.thenBy { it.id })
+        .filter { it.isActiveOnBranch() }
         .map { it to it.snapshot() }
-        .filterNot { (_, snapshot) -> snapshot.retired }
 
     val seen = HashSet<String>(MAX_BACKDROP_ITEMS)
     return buildList(MAX_BACKDROP_ITEMS) {

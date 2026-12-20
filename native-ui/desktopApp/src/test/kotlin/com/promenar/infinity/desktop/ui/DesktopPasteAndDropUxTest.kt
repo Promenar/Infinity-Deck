@@ -38,6 +38,7 @@ import java.awt.datatransfer.Transferable
 import java.awt.datatransfer.UnsupportedFlavorException
 import java.awt.image.BufferedImage
 import java.io.File
+import javax.imageio.ImageIO
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 
@@ -163,6 +164,86 @@ class DesktopPasteAndDropUxTest {
             assertThat(lastPreview).isNull()
         } finally {
             onUi { scene.close() }
+        }
+    }
+
+    @Test
+    fun `从剧场切回常规对话后拖入普通PNG仅命中对话且命令面板打开时屏蔽拖放`() {
+        DesktopVerificationSeeder.seedAndRun(temp) { graph, seed ->
+            val registry = DesktopDropRegistry()
+            val plainPng = File(temp, "plain-screenshot.png").also { file ->
+                ImageIO.write(BufferedImage(32, 24, BufferedImage.TYPE_INT_ARGB), "png", file)
+            }
+            var state by mutableStateOf(DesktopRootUiState(workspace = DesktopWorkspace.THEATER))
+            val scene = onUi {
+                ImageComposeScene(width = 1440, height = 900, density = Density(1f)) {
+                    CompositionLocalProvider(
+                        LocalDesktopReduceMotion provides true,
+                        LocalDesktopDropRegistry provides registry,
+                    ) {
+                        DesktopAppRoot(
+                            graph = graph,
+                            uiState = state,
+                            onUiStateChange = { state = it },
+                            bypassOnboarding = true,
+                            initialSessionId = seed.primarySessionId,
+                            initialTheaterRoomId = seed.primaryTheaterRoomId,
+                        )
+                    }
+                }
+            }
+            try {
+                // 先在剧场完成挂载，确保剧场舞台（priority=15）进入桌面保活集合。
+                awaitNode(scene, "剧场已注册拖放目标") { _ -> registry.hasActiveTarget() }
+                // 切回常规对话工作区，后台保活的剧场必须立即注销，绝不劫持对话拖放。
+                onUi { state = state.copy(workspace = DesktopWorkspace.CHAT) }
+                awaitTaggedNode(scene, UiTags.CHAT_INPUT)
+                assertThat(registry.hasActiveTarget()).isTrue()
+
+                onUi {
+                    registry.dispatchDragChanged(
+                        DesktopDropPreview(files = listOf(plainPng), hasImageFlavor = true),
+                    )
+                    scene.render(System.nanoTime()).close()
+                }
+                val overlay = awaitTaggedNode(scene, "desktop_drop_overlay")
+                val overlayTexts = onUi {
+                    collectNodes(overlay).flatMap { node ->
+                        node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text }
+                    }.toList()
+                }
+                assertThat(overlayTexts.any { it.contains("对话") || it.contains("纯会话") }).isTrue()
+                assertThat(overlayTexts.any { it.contains("角色卡") || it.contains("文件夹路径") }).isFalse()
+
+                onUi {
+                    assertThat(registry.dispatchDrop(listOf(plainPng))).isTrue()
+                    scene.render(System.nanoTime()).close()
+                }
+                // 拖入的普通 PNG 正常挂入对话输入框图片条，且不弹出剧场无角色卡文本块错误。
+                val attachedImageRemoveButton = awaitNode(scene, "对话拖入普通PNG后的移除图片按钮") { node ->
+                    node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().any { desc ->
+                        desc == "移除图片" || desc.equals("Remove image", ignoreCase = true)
+                    }
+                }
+                assertThat(attachedImageRemoveButton).isNotNull()
+                val allTexts = onUi {
+                    scene.semanticsOwners.asSequence()
+                        .flatMap { collectNodes(it.unmergedRootSemanticsNode) }
+                        .flatMap { it.config.getOrNull(SemanticsProperties.Text).orEmpty().asSequence() }
+                        .map { it.text }
+                        .toList()
+                }
+                assertThat(allTexts.any { it.contains("没有可用的角色卡文本块") }).isFalse()
+
+                // 打开 ⌘K 命令面板时屏蔽底层工作区拖放接收器。
+                onUi {
+                    state = state.copy(commandPaletteOpen = true)
+                    scene.render(System.nanoTime()).close()
+                }
+                awaitNode(scene, "命令面板遮挡下注销拖放目标") { _ -> !registry.hasActiveTarget() }
+            } finally {
+                onUi { scene.close() }
+            }
         }
     }
 

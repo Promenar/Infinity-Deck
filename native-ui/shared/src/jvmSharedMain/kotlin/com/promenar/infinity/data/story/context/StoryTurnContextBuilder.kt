@@ -16,6 +16,7 @@ import com.promenar.infinity.data.story.external.StoryExternalKnowledgeService
 import com.promenar.infinity.data.story.external.StoryExternalResult
 import com.promenar.infinity.data.story.external.referenceBlock
 import com.promenar.infinity.data.story.orchestration.StoryExternalStatus
+import com.promenar.infinity.data.story.catalog.isActiveOnBranch
 import com.promenar.infinity.data.story.catalog.snapshot
 import com.promenar.infinity.data.story.graph.StoryGraphProjection
 import com.promenar.infinity.data.story.graph.StoryGraphService
@@ -280,7 +281,7 @@ class StoryTurnContextBuilder(
 
     private fun formatCast(scope: StoryScope): String {
         val seats = scope.participants.values.sortedWith(compareBy({ it.sortIndex }, { it.displayName }))
-            .map { it to it.snapshot() }.filterNot { (_, snapshot) -> snapshot.retired }
+            .filter { it.isActiveOnBranch() }.map { it to it.snapshot() }
         fun publicText(text: String): String =
             scope.participants.keys.fold(text) { value, id -> value.replace(id, "", ignoreCase = true) }
 

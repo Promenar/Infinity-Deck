@@ -1,6 +1,7 @@
 package com.promenar.infinity.desktop.dragdrop
 
 import com.promenar.infinity.data.document.MAX_RAW_WORKSPACE_ATTACHMENT_BYTES
+import com.promenar.infinity.data.story.interop.SillyTavernPngCodec
 import java.io.File
 import java.io.IOException
 import java.nio.file.FileVisitResult
@@ -81,12 +82,14 @@ data class DesktopTheaterDropPlan(
     val portraitImageFiles: List<File>,
     val folderPathsToPaste: List<String>,
     val unsupportedCount: Int,
+    val regularImageFiles: List<File> = emptyList(),
 )
 
 fun classifyDesktopTheaterDrop(files: List<File>, acceptsPortraitDrop: Boolean): DesktopTheaterDropPlan {
     val json = mutableListOf<File>()
     val cards = mutableListOf<File>()
     val portraits = mutableListOf<File>()
+    val regularImages = mutableListOf<File>()
     val folders = mutableListOf<String>()
     var unsupported = 0
     for (file in files) {
@@ -97,11 +100,12 @@ fun classifyDesktopTheaterDrop(files: List<File>, acceptsPortraitDrop: Boolean):
             entry.attributes.isDirectory -> folders += entry.path.toString()
             extension == "json" -> json += file
             acceptsPortraitDrop && extension in portraitExtensions -> portraits += file
-            !acceptsPortraitDrop && extension == "png" -> cards += file
+            !acceptsPortraitDrop && extension == "png" && SillyTavernPngCodec.hasCharacterCardChunk(file) -> cards += file
+            !acceptsPortraitDrop && extension in chatImageExtensions -> regularImages += file
             else -> unsupported++
         }
     }
-    return DesktopTheaterDropPlan(json, cards, portraits, folders, unsupported)
+    return DesktopTheaterDropPlan(json, cards, portraits, folders, unsupported, regularImages)
 }
 
 data class DesktopLibraryDropPlan(

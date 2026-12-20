@@ -3,6 +3,7 @@ package com.promenar.infinity.startup.diagnostics
 import com.promenar.infinity.data.backup.BackupFailureDetail
 import com.promenar.infinity.data.backup.BackupFailureReason
 import com.promenar.infinity.data.story.agent.workspaceVirtualPath
+import com.promenar.infinity.data.story.catalog.STORY_CAST_PROFILE_PATCH_FIELDS
 import com.promenar.infinity.data.story.catalog.StoryStageMediaKind
 import com.promenar.infinity.data.story.catalog.StoryStageMediaStatus
 import com.promenar.infinity.data.story.orchestration.StoryHostEnd
@@ -69,6 +70,40 @@ object DiagnosticRedactor {
                 (payload["title"] as? JsonPrimitive)?.takeIf { it.isString }?.content
                     ?.let { put("title", AdbTraceRedactor.title(it)) }
                 put("dismissed", (payload["dismissed"] as? JsonPrimitive)?.booleanOrNull ?: false)
+            }
+            "CAST_PROPOSAL" -> buildJsonObject {
+                val id = (payload["id"] as? JsonPrimitive)?.takeIf { it.isString && it.content.isNotBlank() }
+                id?.let { put("id", correlationId(it.content)) }
+                val proposalKind = (payload["kind"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+                if (proposalKind in setOf("add_from_library", "create_room_actor", "archive_actor", "update_actor_profile")) {
+                    put("kind", proposalKind)
+                }
+                val status = (payload["status"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: "pending"
+                if (status in setOf("pending", "applied", "dismissed")) put("status", status)
+                (payload["actorName"] as? JsonPrimitive)?.takeIf { it.isString && it.content.isNotBlank() }?.content
+                    ?.let { put("actorName", AdbTraceRedactor.title(it)) }
+                (payload["characterCardId"] as? JsonPrimitive)?.takeIf { it.isString && it.content.isNotBlank() }?.content
+                    ?.let { put("characterCardId", correlationId(it)) }
+                (payload["targetParticipantId"] as? JsonPrimitive)?.takeIf { it.isString && it.content.isNotBlank() }?.content
+                    ?.let { put("targetParticipantId", correlationId(it)) }
+                (payload["appliedParticipantId"] as? JsonPrimitive)?.takeIf { it.isString && it.content.isNotBlank() }?.content
+                    ?.let { put("appliedParticipantId", correlationId(it)) }
+                val fields = (payload["profileChanges"] as? JsonArray).orEmpty().mapNotNull { item ->
+                    ((item as? JsonObject)?.get("field") as? JsonPrimitive)?.takeIf { it.isString }?.content
+                        ?.takeIf { it in STORY_CAST_PROFILE_PATCH_FIELDS }
+                }.distinct()
+                if (fields.isNotEmpty()) put("profileChangeFields", JsonArray(fields.map(::JsonPrimitive)))
+            }
+            "CAST_ARCHIVE_EVENT" -> buildJsonObject {
+                (payload["participantId"] as? JsonPrimitive)?.takeIf { it.isString && it.content.isNotBlank() }?.content
+                    ?.let { put("participantId", correlationId(it)) }
+                (payload["actorName"] as? JsonPrimitive)?.takeIf { it.isString && it.content.isNotBlank() }?.content
+                    ?.let { put("actorName", AdbTraceRedactor.title(it)) }
+                put("archived", (payload["archived"] as? JsonPrimitive)?.booleanOrNull ?: false)
+                val updatedBy = (payload["updatedBy"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: "USER"
+                if (updatedBy in setOf("USER", "GM")) put("updatedBy", updatedBy)
+                val reason = (payload["reason"] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
+                put("hasReason", reason.isNotBlank())
             }
             else -> JsonObject(emptyMap())
         }

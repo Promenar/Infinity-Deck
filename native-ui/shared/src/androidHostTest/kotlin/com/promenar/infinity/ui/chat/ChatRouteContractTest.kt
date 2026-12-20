@@ -184,9 +184,11 @@ class ChatRouteContractTest {
 
         assertThat(pipeline).contains("UiTags.CHAT_MESSAGE_EDIT")
         assertThat(pipeline).contains("UiTags.CHAT_USER_EDIT_CARD")
+        assertThat(pipeline).contains("UiTags.CHAT_USER_EDIT_ADD_ATTACHMENT")
         assertThat(pipeline).contains("UiTags.CHAT_USER_EDIT_INPUT")
         assertThat(pipeline).contains("UiTags.CHAT_USER_EDIT_CANCEL")
         assertThat(pipeline).contains("UiTags.CHAT_USER_EDIT_BRANCH")
         assertThat(pipeline).contains("UiTags.CHAT_USER_EDIT_SUBMIT")
+        assertThat(pipeline).doesNotContain("chat_edit_subsequent_turns_hint")
     }
 }

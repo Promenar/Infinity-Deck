@@ -76,6 +76,52 @@ class ChatMessageEditRegenerateTest {
     }
 
     @Test
+    fun `历史消息追加图片和文档时保留旧附件元数据且支持完整回滚与提交`() = runBlocking {
+        withSession { manager, messages, store, original, runtimeManager ->
+            val newImage = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jD1sAAAAASUVORK5CYII="
+            val newDocument = MessageDocumentAttachment("new-doc", "新文档.txt", "text/plain", "新增内容", 12, "new-hash", 2)
+            val images = original.userImages.orEmpty() + newImage
+            val documents = original.userDocuments.orEmpty() + newDocument
+            val references = original.userImageReferences.orEmpty() + listOf(null)
+            val annotations = original.userImageAnnotations.orEmpty() + listOf(null)
+            val payload = EditedUserMessagePayload("追加附件后的问题", userImages = images, userDocuments = documents)
+
+            fun assertAttachments(message: Message) {
+                assertThat(message.content).isEqualTo(payload.content)
+                assertThat(message.userImages).isEqualTo(images)
+                assertThat(message.userImageReferences).isEqualTo(references)
+                assertThat(message.userImageAnnotations).isEqualTo(annotations)
+                assertThat(message.userImageAnnotationContext).isEqualTo(original.userImageAnnotationContext)
+                assertThat(message.userDocuments).isEqualTo(documents)
+                assertThat(message.quotes).isEqualTo(original.quotes)
+            }
+
+            manager.stageUserMessageEditForRegeneration("session", original.id, payload)
+            val staged = requireNotNull(messages.getById(original.id))
+            assertAttachments(staged)
+            assertThat(staged.turnContext).isNull()
+            assertThat(store.getSession("session")?.messages?.first()).isEqualTo(staged)
+
+            manager.rollbackStagedUserMessageEditIfPresent("session", original.id)
+            assertThat(messages.getById(original.id)).isEqualTo(original)
+            assertThat(store.getSession("session")?.messages?.first()).isEqualTo(original)
+            assertThat(store.getSession("session")?.summary).isEqualTo("旧摘要")
+
+            manager.stageUserMessageEditForRegeneration("session", original.id, payload)
+            runtimeManager.persistModelInputs("session", original.id, mapOf("turnContext" to "新上下文"))
+            runtimeManager.commitStagedUserMessageEditIfPresent("session", original.id)
+            manager.rollbackStagedUserMessageEditIfPresent("session", original.id)
+
+            val committed = requireNotNull(messages.getById(original.id))
+            assertAttachments(committed)
+            assertThat(committed.turnContext).isEqualTo("新上下文")
+            assertThat(committed.isArchived).isFalse()
+            assertThat(store.getSession("session")?.messages?.first()).isEqualTo(committed)
+            assertThat(store.getSession("session")?.summary).isNull()
+        }
+    }
+
+    @Test
     fun `批量替换后续用户轮次时保留新回复并在同一删除事务中清除摘要`() = runBlocking {
         withSession { manager, messages, store, original, _ ->
             val laterUser = Message("later", MessageRole.USER, "后续问题", createdAt = 3)

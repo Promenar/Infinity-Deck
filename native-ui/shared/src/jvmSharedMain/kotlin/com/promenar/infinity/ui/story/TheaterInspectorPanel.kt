@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.AutoStories
+import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
@@ -49,11 +50,13 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Crop
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Person
@@ -61,6 +64,7 @@ import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.Summarize
 import androidx.compose.material.icons.rounded.SwapHoriz
@@ -111,6 +115,9 @@ import com.promenar.infinity.data.story.catalog.StoryScheduling
 import com.promenar.infinity.data.story.catalog.StoryStageMediaPayload
 import com.promenar.infinity.data.story.catalog.effectivePortraitManifest
 import com.promenar.infinity.data.story.catalog.effectivePortraitOverrideManifest
+import com.promenar.infinity.data.story.catalog.isActiveOnBranch
+import com.promenar.infinity.data.story.catalog.isArchivedOnBranch
+import com.promenar.infinity.data.story.catalog.isRoomOnlyActor
 import com.promenar.infinity.data.story.catalog.playerProfile
 import com.promenar.infinity.data.story.catalog.portraitDisplayModeOverride
 import com.promenar.infinity.data.story.catalog.profile
@@ -163,6 +170,8 @@ import com.promenar.infinity.ui.common.InfinitySegment
 import com.promenar.infinity.ui.common.InfinitySegmentedControl
 import com.promenar.infinity.ui.common.InfinitySlider
 import com.promenar.infinity.ui.common.InfinityStepperSetting
+import com.promenar.infinity.ui.common.InfinityStripActionButton
+import com.promenar.infinity.ui.common.InfinityStripActionTone
 import com.promenar.infinity.ui.common.InfinityTextField
 import com.promenar.infinity.ui.common.LocalInfinityHaptics
 import com.promenar.infinity.ui.common.horizontalFadingEdges
@@ -350,10 +359,24 @@ import com.promenar.infinity.resources.theater_toggle_choices_desc
 import com.promenar.infinity.resources.theater_toggle_choices_title
 import com.promenar.infinity.resources.theater_toggle_graph_desc
 import com.promenar.infinity.resources.theater_toggle_graph_title
+import com.promenar.infinity.resources.theater_toggle_host_cast_proposals_desc
+import com.promenar.infinity.resources.theater_toggle_host_cast_proposals_title
 import com.promenar.infinity.resources.theater_toggle_presence_iso_desc
 import com.promenar.infinity.resources.theater_toggle_presence_iso_title
 import com.promenar.infinity.resources.theater_toggle_rag_desc
 import com.promenar.infinity.resources.theater_toggle_rag_title
+import com.promenar.infinity.resources.theater_cast_active_quota
+import com.promenar.infinity.resources.theater_cast_archive_btn
+import com.promenar.infinity.resources.theater_cast_archive_confirm
+import com.promenar.infinity.resources.theater_cast_archive_dialog_message
+import com.promenar.infinity.resources.theater_cast_archive_dialog_title
+import com.promenar.infinity.resources.theater_cast_archive_reason_label
+import com.promenar.infinity.resources.theater_cast_archive_reason_placeholder
+import com.promenar.infinity.resources.theater_cast_archived_badge
+import com.promenar.infinity.resources.theater_cast_archived_section
+import com.promenar.infinity.resources.theater_cast_room_only_badge
+import com.promenar.infinity.resources.theater_cast_save_to_library
+import com.promenar.infinity.resources.theater_cast_unarchive_btn
 import org.jetbrains.compose.resources.stringResource
 
 internal data class TheaterRoomConfigPatch(
@@ -361,6 +384,7 @@ internal data class TheaterRoomConfigPatch(
     val graphEnabled: Boolean? = null,
     val quickChoicesEnabled: Boolean? = null,
     val presenceIsolationEnabled: Boolean? = null,
+    val hostCastProposalsEnabled: Boolean? = null,
     val ragTopK: Int? = null,
     val autoCompactionThreshold: Double? = null,
     val keepRecentMessages: Int? = null,
@@ -454,6 +478,9 @@ internal fun TheaterInspectorTabContent(
     onPlayStageVideo: (StoryStageMediaPayload, File) -> Unit = { _, _ -> },
     onExportToProduction: () -> Unit = {},
     onUpdateStudioConfig: (StoryRoomStudioConfig) -> Unit = {},
+    onArchiveParticipant: (participantId: String, reason: String) -> Unit = { _, _ -> },
+    onUnarchiveParticipant: (participantId: String) -> Unit = {},
+    onSaveRoomActorToLibrary: (participantId: String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val palette = rememberTheaterObsidianPalette()
@@ -461,7 +488,7 @@ internal fun TheaterInspectorTabContent(
     val persistedProviderModels by host.providerManager.providerModels.collectAsState()
     val providerModels = rememberMergedProviderModels(persistedProviderModels)
     val activeCast = remember(snapshot.participants) {
-        snapshot.participants.filterNot { it.profile().retired }
+        snapshot.participants.filterNot { it.profile().retired || it.profile().notYetJoinedOnBranch }
     }
     var editingSeatId by remember(snapshot.room.sessionId, tab) { mutableStateOf<String?>(null) }
     val editingSeat = editingSeatId?.let { id -> activeCast.firstOrNull { it.id == id } }
@@ -560,6 +587,9 @@ internal fun TheaterInspectorTabContent(
                         onEditSeat = { editingSeatId = it },
                         onTogglePresence = onTogglePresence,
                         onRemoveParticipant = onRemoveParticipant,
+                        onArchiveParticipant = onArchiveParticipant,
+                        onUnarchiveParticipant = onUnarchiveParticipant,
+                        onSaveRoomActorToLibrary = onSaveRoomActorToLibrary,
                         onAddCharacter = onAddCharacter,
                         onAddGuestAgent = onAddGuestAgent,
                         modifier = Modifier.fillMaxSize(),
@@ -692,6 +722,9 @@ internal fun TheaterInspectorPanel(
     onPlayStageVideo: (StoryStageMediaPayload, File) -> Unit = { _, _ -> },
     onExportToProduction: () -> Unit = {},
     onUpdateStudioConfig: (StoryRoomStudioConfig) -> Unit = {},
+    onArchiveParticipant: (participantId: String, reason: String) -> Unit = { _, _ -> },
+    onUnarchiveParticipant: (participantId: String) -> Unit = {},
+    onSaveRoomActorToLibrary: (participantId: String) -> Unit = {},
     docked: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
@@ -700,7 +733,7 @@ internal fun TheaterInspectorPanel(
     val persistedProviderModels by host.providerManager.providerModels.collectAsState()
     val providerModels = rememberMergedProviderModels(persistedProviderModels)
     val activeCast = remember(snapshot.participants) {
-        snapshot.participants.filterNot { it.profile().retired }
+        snapshot.participants.filterNot { it.profile().retired || it.profile().notYetJoinedOnBranch }
     }
     var editingSeatId by remember(snapshot.room.sessionId) { mutableStateOf<String?>(null) }
     val editingSeat = editingSeatId?.let { id -> activeCast.firstOrNull { it.id == id } }
@@ -836,6 +869,9 @@ internal fun TheaterInspectorPanel(
                                 onEditSeat = { editingSeatId = it },
                                 onTogglePresence = onTogglePresence,
                                 onRemoveParticipant = onRemoveParticipant,
+                                onArchiveParticipant = onArchiveParticipant,
+                                onUnarchiveParticipant = onUnarchiveParticipant,
+                                onSaveRoomActorToLibrary = onSaveRoomActorToLibrary,
                                 onAddCharacter = onAddCharacter,
                                 onAddGuestAgent = onAddGuestAgent,
                                 modifier = Modifier.fillMaxSize(),
@@ -922,6 +958,9 @@ private fun TheaterCastTab(
     onEditSeat: (String) -> Unit,
     onTogglePresence: (participantId: String, present: Boolean, note: String) -> Unit,
     onRemoveParticipant: (String) -> Unit,
+    onArchiveParticipant: (participantId: String, reason: String) -> Unit,
+    onUnarchiveParticipant: (participantId: String) -> Unit,
+    onSaveRoomActorToLibrary: (participantId: String) -> Unit,
     onAddCharacter: (String) -> Unit,
     onAddGuestAgent: (AgentEntity) -> Unit,
     modifier: Modifier = Modifier,
@@ -931,9 +970,15 @@ private fun TheaterCastTab(
     var pickerMode by remember { mutableStateOf<String?>(null) }
     var absentPromptSeat by remember { mutableStateOf<SessionParticipantEntity?>(null) }
     var absentNoteDraft by remember { mutableStateOf("") }
+    var archivePromptSeat by remember { mutableStateOf<SessionParticipantEntity?>(null) }
+    var archiveReasonDraft by remember { mutableStateOf("") }
+    var archivedExpanded by remember { mutableStateOf(true) }
 
-    val presentActors = remember(participants) { participants.filter { it.presence == "PRESENT" } }
-    val absentActors = remember(participants) { participants.filter { it.presence != "PRESENT" } }
+    val activeParticipants = remember(participants) { participants.filter { it.isActiveOnBranch() } }
+    val presentActors = remember(activeParticipants) { activeParticipants.filter { it.presence == "PRESENT" } }
+    val absentActors = remember(activeParticipants) { activeParticipants.filter { it.presence != "PRESENT" } }
+    val archivedActors = remember(participants) { participants.filter { it.isArchivedOnBranch() } }
+    val presentCharacterCount = remember(presentActors) { presentActors.count { it.kind == "CHARACTER" } }
 
     val roomModelDisplay = roomModelId?.takeIf(String::isNotBlank)
         ?.let { resolveModelDisplayName(it, providerModels).ifBlank { it } }
@@ -973,13 +1018,25 @@ private fun TheaterCastTab(
         ) {
             if (presentActors.isNotEmpty()) {
                 item(key = "cast-header-present") {
-                    Text(
-                        text = stringResource(Res.string.theater_cast_present_section, presentActors.size),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = scheme.primary,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(top = 2.dp),
-                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = stringResource(Res.string.theater_cast_present_section, presentActors.size),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = scheme.primary,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            text = stringResource(Res.string.theater_cast_active_quota, activeParticipants.size),
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                            color = scheme.onSurfaceVariant,
+                        )
+                    }
                 }
                 items(presentActors, key = { it.id }) { seat ->
                     TheaterCastActorCard(
@@ -988,7 +1045,8 @@ private fun TheaterCastTab(
                         theaterModelDisplay = theaterModelDisplay,
                         providerModels = providerModels,
                         canMarkAbsent = seat.kind != "GM" && presentActors.size > 1,
-                        canRemove = !hasStoryTurns && participants.size > 1 && presentActors.size > 1,
+                        canRemove = !hasStoryTurns && activeParticipants.size > 1 && presentActors.size > 1,
+                        canArchive = hasStoryTurns && seat.kind == "CHARACTER" && presentCharacterCount > 1,
                         palette = palette,
                         onEdit = { onEditSeat(seat.id) },
                         onMarkAbsent = {
@@ -997,6 +1055,11 @@ private fun TheaterCastTab(
                         },
                         onMarkPresent = { onTogglePresence(seat.id, true, "") },
                         onRemove = { onRemoveParticipant(seat.id) },
+                        onArchive = {
+                            archiveReasonDraft = ""
+                            archivePromptSeat = seat
+                        },
+                        onSaveToLibrary = { onSaveRoomActorToLibrary(seat.id) },
                     )
                 }
             }
@@ -1018,13 +1081,64 @@ private fun TheaterCastTab(
                         theaterModelDisplay = theaterModelDisplay,
                         providerModels = providerModels,
                         canMarkAbsent = false,
-                        canRemove = !hasStoryTurns && participants.size > 1,
+                        canRemove = !hasStoryTurns && activeParticipants.size > 1,
+                        canArchive = hasStoryTurns && seat.kind == "CHARACTER" && presentCharacterCount >= 1,
                         palette = palette,
                         onEdit = { onEditSeat(seat.id) },
                         onMarkAbsent = {},
                         onMarkPresent = { onTogglePresence(seat.id, true, "") },
                         onRemove = { onRemoveParticipant(seat.id) },
+                        onArchive = {
+                            archiveReasonDraft = ""
+                            archivePromptSeat = seat
+                        },
+                        onSaveToLibrary = { onSaveRoomActorToLibrary(seat.id) },
                     )
+                }
+            }
+
+            if (archivedActors.isNotEmpty()) {
+                item(key = "cast-header-archived") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 6.dp)
+                            .clip(InfinityShapeTokens.Small)
+                            .clickable(role = Role.Button) { archivedExpanded = !archivedExpanded }
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Inventory2,
+                            contentDescription = null,
+                            tint = scheme.onSurfaceVariant,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Text(
+                            text = stringResource(Res.string.theater_cast_archived_section, archivedActors.size),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = scheme.onSurfaceVariant,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Icon(
+                            imageVector = if (archivedExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                            contentDescription = null,
+                            tint = scheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+                if (archivedExpanded) {
+                    items(archivedActors, key = { "archived-${it.id}" }) { seat ->
+                        TheaterArchivedActorCard(
+                            seat = seat,
+                            palette = palette,
+                            canRestore = activeParticipants.size < 12,
+                            onRestore = { onUnarchiveParticipant(seat.id) },
+                        )
+                    }
                 }
             }
 
@@ -1109,6 +1223,109 @@ private fun TheaterCastTab(
             },
         )
     }
+
+    val seatToArchive = archivePromptSeat
+    if (seatToArchive != null) {
+        InfinityConfirmDialog(
+            title = stringResource(Res.string.theater_cast_archive_dialog_title, seatToArchive.displayName),
+            message = stringResource(Res.string.theater_cast_archive_dialog_message),
+            confirmText = stringResource(Res.string.theater_cast_archive_confirm),
+            onConfirm = {
+                onArchiveParticipant(seatToArchive.id, archiveReasonDraft.trim())
+                archivePromptSeat = null
+            },
+            onCancel = { archivePromptSeat = null },
+            content = {
+                InfinityTextField(
+                    value = archiveReasonDraft,
+                    onValueChange = { archiveReasonDraft = it.take(160) },
+                    label = { Text(stringResource(Res.string.theater_cast_archive_reason_label)) },
+                    placeholder = { Text(stringResource(Res.string.theater_cast_archive_reason_placeholder)) },
+                    singleLine = true,
+                    compact = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+        )
+    }
+}
+
+@Composable
+private fun TheaterArchivedActorCard(
+    seat: SessionParticipantEntity,
+    palette: TheaterObsidianPalette,
+    canRestore: Boolean,
+    onRestore: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val domain = MaterialTheme.infinityDomainColors
+    val profile = remember(seat.characterSnapshotJson) { seat.profile() }
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .alpha(0.78f),
+        shape = InfinityShapeTokens.Large,
+        color = palette.card,
+        border = BorderStroke(0.75.dp, palette.hairline),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            TheaterActorAvatar(
+                name = seat.displayName,
+                avatarPath = seat.avatarPath,
+                avatarColor = profile.avatarColor,
+                seed = seat.id,
+                isGm = false,
+                size = 34.dp,
+            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Text(
+                        text = seat.displayName,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = scheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    TheaterTagBadge(
+                        text = stringResource(Res.string.theater_cast_archived_badge),
+                        accent = domain.warning,
+                    )
+                }
+                if (profile.archivedReason.isNotBlank()) {
+                    Text(
+                        text = profile.archivedReason,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            InfinityStripActionButton(
+                text = stringResource(Res.string.theater_cast_unarchive_btn),
+                icon = Icons.Rounded.Restore,
+                tone = InfinityStripActionTone.Primary,
+                accentOverride = scheme.primary,
+                enabled = canRestore,
+                onClick = onRestore,
+            )
+        }
+    }
 }
 
 @Composable
@@ -1119,11 +1336,14 @@ private fun TheaterCastActorCard(
     providerModels: List<ModelInfo>,
     canMarkAbsent: Boolean,
     canRemove: Boolean,
+    canArchive: Boolean,
     palette: TheaterObsidianPalette,
     onEdit: () -> Unit,
     onMarkAbsent: () -> Unit,
     onMarkPresent: () -> Unit,
     onRemove: () -> Unit,
+    onArchive: () -> Unit,
+    onSaveToLibrary: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
     val domain = MaterialTheme.infinityDomainColors
@@ -1192,6 +1412,12 @@ private fun TheaterCastActorCard(
                                 ),
                                 accent = if (isAbsent) domain.warning else scheme.primary,
                             )
+                            if (seat.isRoomOnlyActor()) {
+                                TheaterTagBadge(
+                                    text = stringResource(Res.string.theater_cast_room_only_badge),
+                                    accent = scheme.primary,
+                                )
+                            }
                         }
                     }
                     Row(
@@ -1212,6 +1438,14 @@ private fun TheaterCastActorCard(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
+                }
+                if (seat.isRoomOnlyActor()) {
+                    InfinityStripActionButton(
+                        text = stringResource(Res.string.theater_cast_save_to_library),
+                        icon = Icons.Rounded.BookmarkAdd,
+                        tone = InfinityStripActionTone.Secondary,
+                        onClick = onSaveToLibrary,
+                    )
                 }
                 InfinityIconButton(
                     onClick = onEdit,
@@ -1272,6 +1506,13 @@ private fun TheaterCastActorCard(
                     InfinityButton(
                         text = stringResource(Res.string.theater_cast_remove),
                         onClick = onRemove,
+                        variant = InfinityButtonVariant.Subtle,
+                        size = InfinityButtonSize.Compact,
+                    )
+                } else if (canArchive) {
+                    InfinityButton(
+                        text = stringResource(Res.string.theater_cast_archive_btn),
+                        onClick = onArchive,
                         variant = InfinityButtonVariant.Subtle,
                         size = InfinityButtonSize.Compact,
                     )
@@ -2319,6 +2560,13 @@ private fun TheaterRoomSettingsTab(
                 subtitle = stringResource(Res.string.theater_toggle_presence_iso_desc),
                 checked = config.presenceIsolationEnabled,
                 onCheckedChange = { onUpdateRoomConfig(TheaterRoomConfigPatch(presenceIsolationEnabled = it)) },
+            )
+            InfinityGroupDivider()
+            TheaterRoomConfigSwitchRow(
+                title = stringResource(Res.string.theater_toggle_host_cast_proposals_title),
+                subtitle = stringResource(Res.string.theater_toggle_host_cast_proposals_desc),
+                checked = config.hostCastProposalsEnabled,
+                onCheckedChange = { onUpdateRoomConfig(TheaterRoomConfigPatch(hostCastProposalsEnabled = it)) },
             )
         }
 
@@ -3411,7 +3659,7 @@ private fun TheaterGraphTab(
     var summaryExpanded by remember(summary?.text) { mutableStateOf(false) }
     val playerProfile = remember(snapshot.room.playerSnapshotJson) { snapshot.room.playerProfile() }
     val activeCast = remember(snapshot.participants) {
-        snapshot.participants.filterNot { it.profile().retired }
+        snapshot.participants.filter { it.isActiveOnBranch() }
     }
     val playerSubtitle = stringResource(Res.string.theater_state_filter_player)
     val presentLabel = stringResource(Res.string.theater_cast_present)

@@ -458,6 +458,12 @@ data class BackgroundGenerationWarning(
 data class BackgroundServiceStoppedError(val taskId: String, val message: String)
 data class NotificationPermissionRequest(val taskId: String)
 
+data class EditedAttachmentPreparationResult(
+    val imageDataUrls: List<String> = emptyList(),
+    val documents: List<MessageDocumentAttachment> = emptyList(),
+    val errorMessage: String? = null,
+)
+
 /**
  * 等待通知权限裁决的待发送轮次：仅当 [BackgroundGenerationPolicy.REQUIRES_PERMISSION] 时暂存，
  * 取得系统权限结果后再按授权/拒绝恢复为后台或仅前台生成。
@@ -1588,6 +1594,51 @@ class ChatViewModel(
     }
 
     private suspend fun importDocuments(selectedSessionId: String?, uris: List<PlatformChatUri>) {
+        val (imported, importError) = readDocumentsForSession(selectedSessionId, uris)
+        if (_currentSessionId.value != selectedSessionId) return
+        addDraftDocuments(imported)
+        _error.value = importError
+    }
+
+    /** 为历史消息编辑准备附件，结果由调用方合并到该消息的编辑状态。 */
+    suspend fun prepareAttachmentsForMessageEdit(
+        imageUris: List<PlatformChatUri> = emptyList(),
+        documentUris: List<PlatformChatUri> = emptyList(),
+    ): EditedAttachmentPreparationResult {
+        val selectedSessionId = _currentSessionId.value
+        val converted = withContext(Dispatchers.IO) {
+            imageUris.map { uri ->
+                try {
+                    uriToDataUrl(uri)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    null
+                }
+            }
+        }
+        val imageError = if (converted.any { it == null }) stringResourceResolver(Res.string.chat_image_read_failed) else null
+        val (documents, documentError) = if (documentUris.isEmpty()) {
+            emptyList<MessageDocumentAttachment>() to null
+        } else {
+            documentImportMutex.withLock {
+                readDocumentsForSession(selectedSessionId, documentUris)
+            }
+        }
+        if (_currentSessionId.value != selectedSessionId) {
+            return EditedAttachmentPreparationResult(errorMessage = "当前会话已切换，请重试。")
+        }
+        return EditedAttachmentPreparationResult(
+            imageDataUrls = converted.filterNotNull(),
+            documents = documents,
+            errorMessage = listOfNotNull(imageError, documentError).joinToString(" ").ifEmpty { null },
+        )
+    }
+
+    private suspend fun readDocumentsForSession(
+        selectedSessionId: String?,
+        uris: List<PlatformChatUri>,
+    ): Pair<List<MessageDocumentAttachment>, String?> {
         val session = selectedSessionId?.let { store.getSession(it) }
             ?: uiState.value.session?.takeIf { it.id == selectedSessionId }
         val sessionId = session?.id ?: selectedSessionId
@@ -1618,9 +1669,7 @@ class ChatViewModel(
                 }
             }
         }
-        if (_currentSessionId.value != selectedSessionId) return
-        addDraftDocuments(imported)
-        _error.value = importError
+        return imported to importError
     }
 
     private suspend fun importRawToWorkspace(sessionId: String, uri: PlatformChatUri): RawWorkspaceImport {

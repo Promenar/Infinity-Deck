@@ -18,7 +18,9 @@ import com.promenar.infinity.data.story.catalog.StoryExternalKnowledgeConfig
 import com.promenar.infinity.data.story.catalog.StoryIntentPov
 import com.promenar.infinity.data.story.catalog.StoryMood
 import com.promenar.infinity.data.story.catalog.StoryNarrativeStyle
+import com.promenar.infinity.data.story.catalog.StoryParticipantDraft
 import com.promenar.infinity.data.story.catalog.StoryParticipantPatch
+import com.promenar.infinity.data.story.catalog.StoryCastProposalPayload
 import com.promenar.infinity.data.story.catalog.StoryPerspective
 import com.promenar.infinity.data.story.catalog.StoryPlayerInputMode
 import com.promenar.infinity.data.story.catalog.StoryPortraitAsset
@@ -28,6 +30,7 @@ import com.promenar.infinity.data.story.catalog.StoryRoomScenario
 import com.promenar.infinity.data.story.catalog.StoryRoomStudioConfig
 import com.promenar.infinity.data.story.catalog.StoryScheduling
 import com.promenar.infinity.data.story.catalog.StoryStageMediaPayload
+import com.promenar.infinity.data.story.catalog.isActiveOnBranch
 import com.promenar.infinity.data.story.catalog.isDirectorParticipation
 import com.promenar.infinity.data.story.catalog.playerSnapshot
 import com.promenar.infinity.data.story.catalog.profile
@@ -217,7 +220,7 @@ internal class TheaterRoomViewModel(
         }
         val effectiveAutoRelay = composer.narratorAutoRelayOverride ?: isDirectorMode
         val presentSeats = snapshot?.participants.orEmpty()
-            .filter { it.presence == "PRESENT" && !it.profile().retired }
+            .filter { it.presence == "PRESENT" && it.isActiveOnBranch() }
         val validIds = presentSeats.mapTo(hashSetOf()) { it.id }
         val hasPresentHost = presentSeats.any { it.kind == "GM" }
         val filteredTargets = if (isDirectorMode) {
@@ -386,7 +389,7 @@ internal class TheaterRoomViewModel(
             settleWorldEffects.value = false
         } else if (privateTargetIds.value.isEmpty()) {
             val present = uiState.value.snapshot?.participants.orEmpty()
-                .filter { it.presence == "PRESENT" && !it.profile().retired }
+                .filter { it.presence == "PRESENT" && it.isActiveOnBranch() }
             val firstPresent = present.firstOrNull { it.kind == "CHARACTER" } ?: present.firstOrNull()
             firstPresent?.let { privateTargetIds.value = setOf(it.id) }
         }
@@ -776,6 +779,7 @@ internal class TheaterRoomViewModel(
         graphEnabled: Boolean? = null,
         quickChoicesEnabled: Boolean? = null,
         presenceIsolationEnabled: Boolean? = null,
+        hostCastProposalsEnabled: Boolean? = null,
         onError: (String) -> Unit = {},
         ragTopK: Int? = null,
         autoCompactionThreshold: Double? = null,
@@ -803,6 +807,7 @@ internal class TheaterRoomViewModel(
                         graphEnabled = graphEnabled,
                         quickChoicesEnabled = quickChoicesEnabled,
                         presenceIsolationEnabled = presenceIsolationEnabled,
+                        hostCastProposalsEnabled = hostCastProposalsEnabled,
                         ragTopK = ragTopK,
                         autoCompactionThreshold = autoCompactionThreshold,
                         keepRecentMessages = keepRecentMessages,
@@ -1945,6 +1950,121 @@ internal class TheaterRoomViewModel(
             runCatching {
                 withContext(Dispatchers.IO) { studioActions.dismissMediaSuggestion(sessionId, suggestionId) }
             }.onFailure { err ->
+                if (err is CancellationException) throw err
+                onError(err.message ?: err.javaClass.simpleName)
+            }
+        }
+    }
+
+    fun archiveParticipant(
+        participantId: String,
+        reason: String,
+        onSuccess: (String) -> Unit = {},
+        onError: (String) -> Unit,
+    ) {
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    roomManager.archiveParticipant(sessionId, participantId, reason = reason, updatedBy = "USER")
+                }
+            }.onSuccess { seat ->
+                onSuccess(seat.displayName)
+            }.onFailure { err ->
+                if (err is CancellationException) throw err
+                onError(err.message ?: err.javaClass.simpleName)
+            }
+        }
+    }
+
+    fun unarchiveParticipant(
+        participantId: String,
+        onSuccess: (String) -> Unit = {},
+        onError: (String) -> Unit,
+    ) {
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    roomManager.unarchiveParticipant(sessionId, participantId, updatedBy = "USER")
+                }
+            }.onSuccess { seat ->
+                onSuccess(seat.displayName)
+            }.onFailure { err ->
+                if (err is CancellationException) throw err
+                onError(err.message ?: err.javaClass.simpleName)
+            }
+        }
+    }
+
+    fun saveRoomActorToLibrary(
+        participantId: String,
+        onSuccess: (String) -> Unit = {},
+        onError: (String) -> Unit,
+    ) {
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    roomManager.saveRoomActorToLibrary(sessionId, participantId)
+                }
+            }.onSuccess { card ->
+                onSuccess(card.name)
+            }.onFailure { err ->
+                if (err is CancellationException) throw err
+                onError(err.message ?: err.javaClass.simpleName)
+            }
+        }
+    }
+
+    fun confirmCastProposal(
+        proposalId: String,
+        overrideDraft: StoryParticipantDraft? = null,
+        saveToLibrary: Boolean = false,
+        onSuccess: (StoryCastProposalPayload) -> Unit = {},
+        onError: (String) -> Unit,
+    ) {
+        viewModelScope.launch {
+            runCatching {
+                orchestrator.runInApplication {
+                    confirmCastProposal(
+                        sessionId = sessionId,
+                        proposalId = proposalId,
+                        overrideDraft = overrideDraft,
+                        saveToLibrary = saveToLibrary,
+                    )
+                }
+            }.onSuccess(onSuccess).onFailure { err ->
+                if (err is CancellationException) throw err
+                onError(err.message ?: err.javaClass.simpleName)
+            }
+        }
+    }
+
+    fun dismissCastProposal(
+        proposalId: String,
+        onError: (String) -> Unit,
+    ) {
+        viewModelScope.launch {
+            runCatching {
+                orchestrator.runInApplication {
+                    dismissCastProposal(sessionId = sessionId, proposalId = proposalId)
+                }
+            }.onFailure { err ->
+                if (err is CancellationException) throw err
+                onError(err.message ?: err.javaClass.simpleName)
+            }
+        }
+    }
+
+    fun markCastProposalAbsentInstead(
+        proposalId: String,
+        onSuccess: (StoryCastProposalPayload) -> Unit = {},
+        onError: (String) -> Unit,
+    ) {
+        viewModelScope.launch {
+            runCatching {
+                orchestrator.runInApplication {
+                    markCastProposalAbsentInstead(sessionId = sessionId, proposalId = proposalId)
+                }
+            }.onSuccess(onSuccess).onFailure { err ->
                 if (err is CancellationException) throw err
                 onError(err.message ?: err.javaClass.simpleName)
             }

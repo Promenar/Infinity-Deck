@@ -9,6 +9,18 @@ import com.promenar.infinity.data.local.db.InfinityDatabase
 import com.promenar.infinity.data.local.db.entity.MessageEntity
 import com.promenar.infinity.data.remote.protocol.ProtocolMessage
 import com.promenar.infinity.data.story.access.*
+import com.promenar.infinity.data.story.catalog.StoryActorKind
+import com.promenar.infinity.data.story.catalog.StoryCastProposalKind
+import com.promenar.infinity.data.story.catalog.StoryCastProposalPayload
+import com.promenar.infinity.data.story.catalog.StoryCastProposalStatus
+import com.promenar.infinity.data.story.catalog.StoryParticipantDraft
+import com.promenar.infinity.data.story.catalog.StoryParticipantPatch
+import com.promenar.infinity.data.story.catalog.isActiveOnBranch
+import com.promenar.infinity.data.story.catalog.portraitManifest
+import com.promenar.infinity.data.story.lore.StoryJson
+import com.promenar.infinity.data.story.lore.storyObject
+import com.promenar.infinity.data.story.lore.storyString
+import com.promenar.infinity.data.story.storage.CharacterCardEntity
 import com.promenar.infinity.data.story.catalog.StoryRoomManager
 import com.promenar.infinity.data.story.catalog.StoryMood
 import com.promenar.infinity.data.story.catalog.StoryPortraitAsset
@@ -803,6 +815,97 @@ class StoryRoomOrchestrator(
         mutateManagerData(sessionId, "RESET_TO_DRAFT") {
             requireRoomManager().resetRoomToDraft(sessionId, allowWhenSpoilerLocked)
         }
+
+    suspend fun confirmCastProposal(
+        sessionId: String, proposalId: String, overrideDraft: StoryParticipantDraft? = null, saveToLibrary: Boolean = false,
+    ): StoryCastProposalPayload = mutateManagerData(sessionId, "CONFIRM_CAST_PROPOSAL") {
+        val manager = requireRoomManager()
+        val (_, proposal) = store.requirePendingCastProposal(sessionId, proposalId)
+        suspend fun activeTarget(): SessionParticipantEntity {
+            return requireNotNull(manager.getCast(sessionId).activeCharacterSeats()
+                .firstOrNull { it.id == proposal.targetParticipantId }) { "目标角色已退场或尚未加入当前分支" }
+        }
+        when (proposal.kind) {
+            StoryCastProposalKind.ADD_FROM_LIBRARY -> db.runInDatabaseTransaction {
+                val card = requireNotNull(proposal.characterCardId?.let { db.characterCardDao().getById(it) }) {
+                    "角色库中的角色卡已删除"
+                }
+                require(manager.getCast(sessionId).activeCharacterSeats().none { it.characterCardId == card.id }) {
+                    "该角色卡已在当前分支活跃"
+                }
+                val seat = manager.addParticipant(sessionId, card.toCastProposalDraft(), anchorJoinToCurrentBranch = true)
+                store.updateCastProposalStatus(sessionId, proposalId, StoryCastProposalStatus.APPLIED, seat.id)
+            }
+            StoryCastProposalKind.CREATE_ROOM_ACTOR -> {
+                val created = db.runInDatabaseTransaction {
+                    // 入库采用独立媒体引用事务，先保存席位标识，失败后可重试同一席位。
+                    proposal.appliedParticipantId?.let { existingId ->
+                        require(manager.getCast(sessionId).activeCharacterSeats().any { it.id == existingId }) {
+                            "提案已创建的角色不在当前分支"
+                        }
+                        return@runInDatabaseTransaction proposal
+                    }
+                    val draft = (overrideDraft ?: StoryParticipantDraft(
+                        name = proposal.actorName, description = proposal.description, personality = proposal.personality,
+                        scenario = proposal.scenario, messageExamples = proposal.messageExamples,
+                    )).copy(kind = StoryActorKind.CHARACTER, characterCardId = null, sourceAgentId = null, saveToLibrary = false)
+                    require(manager.getCast(sessionId).none {
+                        (it.kind == "GM" || it.isActiveOnBranch()) && it.displayName.trim().equals(draft.name.trim(), ignoreCase = true)
+                    }) { "角色名称不能与活跃角色或主持人重名" }
+                    val seat = manager.addParticipant(sessionId, draft.copy(name = draft.name.trim()), anchorJoinToCurrentBranch = true)
+                    store.updateCastProposalStatus(sessionId, proposalId,
+                        if (saveToLibrary) StoryCastProposalStatus.PENDING else StoryCastProposalStatus.APPLIED, seat.id)
+                }
+                if (created.status == StoryCastProposalStatus.APPLIED) created
+                else withContext(NonCancellable) {
+                    val seatId = requireNotNull(created.appliedParticipantId) { "提案已创建的角色席位不存在" }
+                    if (saveToLibrary) manager.saveRoomActorToLibrary(sessionId, seatId)
+                    store.updateCastProposalStatus(sessionId, proposalId, StoryCastProposalStatus.APPLIED, seatId)
+                }
+            }
+            StoryCastProposalKind.ARCHIVE_ACTOR -> db.runInDatabaseTransaction {
+                manager.archiveParticipant(sessionId, activeTarget().id, reason = proposal.reason, updatedBy = "GM")
+                store.updateCastProposalStatus(sessionId, proposalId, StoryCastProposalStatus.APPLIED)
+            }
+            StoryCastProposalKind.UPDATE_ACTOR_PROFILE -> withContext(NonCancellable) {
+                manager.applyRoomProfileProposal(sessionId, activeTarget().id, proposal.profileChanges)
+                store.updateCastProposalStatus(sessionId, proposalId, StoryCastProposalStatus.APPLIED)
+            }
+        }
+    }
+
+    suspend fun dismissCastProposal(sessionId: String, proposalId: String): StoryCastProposalPayload =
+        mutateRoomData(sessionId, "DISMISS_CAST_PROPOSAL") {
+            store.updateCastProposalStatus(sessionId, proposalId, StoryCastProposalStatus.DISMISSED)
+        }
+
+    suspend fun markCastProposalAbsentInstead(sessionId: String, proposalId: String): StoryCastProposalPayload =
+        mutateManagerData(sessionId, "CAST_PROPOSAL_ABSENT_INSTEAD") {
+            val (_, proposal) = store.requirePendingCastProposal(sessionId, proposalId)
+            require(proposal.kind == StoryCastProposalKind.ARCHIVE_ACTOR) { "仅退场归档提案支持改为暂离" }
+            val manager = requireRoomManager()
+            val seat = requireNotNull(manager.getCast(sessionId).activeCharacterSeats()
+                .firstOrNull { it.id == proposal.targetParticipantId }) { "目标角色已退场或尚未加入当前分支" }
+            withContext(NonCancellable) {
+                manager.updateParticipantInRoom(sessionId, seat.id,
+                    StoryParticipantPatch(present = false, absenceNote = proposal.reason, absenceUpdatedBy = "GM"))
+                store.updateCastProposalStatus(sessionId, proposalId, StoryCastProposalStatus.DISMISSED)
+            }
+        }
+
+    // 沿用角色库转席位草稿的字段映射，保留卡片完整人设及媒体引用。
+    private fun CharacterCardEntity.toCastProposalDraft(): StoryParticipantDraft {
+        val raw = StoryJson.decode(rawSpecJson).storyObject()
+        return StoryParticipantDraft(
+            name = name, characterCardId = id, avatarPath = avatarPath,
+            description = description, personality = personality, scenario = scenario,
+            messageExamples = messageExamples, postHistoryInstructions = postHistoryInstructions,
+            prompt = systemPrompt, secretNotes = secretNotes, modelId = modelId,
+            samplingJson = samplingJson, speechModelId = speechModelId, voiceId = voiceId,
+            avatarIcon = raw?.get("avatarIcon").storyString(), avatarColor = raw?.get("avatarColor").storyString(),
+            portraitManifest = portraitManifest(),
+        )
+    }
 
     private fun requireRoomManager(): StoryRoomManager = checkNotNull(roomManager) { "当前编排服务未配置房间管理器" }
 
@@ -1641,6 +1744,14 @@ class StoryRoomOrchestrator(
                         (directorParticipation || branch.room.allowBackstageActions && !publicOnlyPlanning)
                     val scope = access.withSpeaker(branch, StoryReader.Gm, listOf("GM").takeIf { backstage })
                     val config = scope.room.playerSnapshot().roomConfig
+                    val libraryCandidates = if (stage == StoryHostStage.SETTLEMENT && world == null && config.hostCastProposalsEnabled) {
+                        val activeCardIds = scope.participants.values.toList().activeCharacterSeats().mapNotNullTo(hashSetOf()) { it.characterCardId }
+                        db.characterCardDao().getAll().filter { it.id !in activeCardIds }
+                            .sortedByDescending { it.updatedAt }.take(24).map { card ->
+                                StoryLibraryCandidate(card.id, card.name,
+                                    card.descriptionShort.ifBlank { card.description.lineSequence().firstOrNull().orEmpty() }.trim().take(80))
+                            }
+                    } else emptyList()
                     val tools = StoryToolContext(host, scope.participants.values.toList(), null,
                         allowBackstageActions = scope.room.allowBackstageActions && !publicOnlyPlanning, gmRelay = stage == StoryHostStage.PLANNING,
                         remainingReplies = remaining, quickChoicesEnabled = config.quickChoicesEnabled && !directorParticipation,
@@ -1650,7 +1761,8 @@ class StoryRoomOrchestrator(
                         boundScenes = db.storySceneAssetDao().listRoomScenes(sessionId),
                         activeSceneBindingId = scope.room.activeSceneBindingId,
                         isDirectorParticipation = directorParticipation, narrativeStyle = config.narrativeStyle,
-                        sceneCastMap = config.sceneCastMap)
+                        sceneCastMap = config.sceneCastMap, hostCastProposalsEnabled = config.hostCastProposalsEnabled,
+                        libraryCandidates = libraryCandidates)
                     val cue = directorCue ?: branch.activeChain.lastOrNull {
                         it.role == "user" && it.content.isNotBlank()
                     }?.takeIf { it.storyAuthorKind == "DIRECTOR" }?.content
@@ -1723,7 +1835,8 @@ class StoryRoomOrchestrator(
             val pending = effects.buffer
             if (pending.dice.isEmpty() && pending.board == pending.initialBoard &&
                 pending.presenceChanges.isEmpty() && pending.quickChoices.isEmpty() && pending.relationUpdates.isEmpty() &&
-                !pending.ruleReceiptRequired && pending.mediaSuggestion == null && pending.activeSceneBindingId == null) return
+                !pending.ruleReceiptRequired && pending.mediaSuggestion == null && pending.activeSceneBindingId == null &&
+                pending.castProposals.isEmpty()) return
             val anchor = message("", "GM", effects.scope.activeHeadMessageId, null, effects.actor.id)
             phase(StoryOrchestratorPhase.COMMITTING)
             lease = store.commit(lease, anchor, effects.actor, pending, effects.scope,

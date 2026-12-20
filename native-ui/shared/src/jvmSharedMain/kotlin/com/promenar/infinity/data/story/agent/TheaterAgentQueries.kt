@@ -234,6 +234,7 @@ internal class TheaterAgentQueries(
         put("graph_enabled", config.graphEnabled)
         put("quick_choices_enabled", config.quickChoicesEnabled)
         put("presence_isolation_enabled", config.presenceIsolationEnabled)
+        put("host_cast_proposals_enabled", config.hostCastProposalsEnabled)
         putJsonObject("scenario") {
             val scenario = snapshot.scenario
             put("current_act", scenario.currentAct)
@@ -302,7 +303,8 @@ internal class TheaterAgentQueries(
         val session = rooms.getSession(id) ?: theaterFailure("剧场房间不存在", TheaterError.NOT_FOUND)
         val viewer = viewer(room)
         val director = viewer == StoryReader.Director
-        val participants = manager.getCast(id).map { it.withoutHostProfile() }.map { seat ->
+        val participants = manager.getCast(id).filterNot { it.profile().notYetJoinedOnBranch }
+            .map { it.withoutHostProfile() }.map { seat ->
             val profile = seat.snapshot()
             buildJsonObject {
                 put("id", seat.id)
@@ -317,6 +319,11 @@ internal class TheaterAgentQueries(
                     val override = seat.effectivePortraitOverrideManifest()
                     put("has_portrait_override", override != null)
                     put("override_moods", JsonArray(override?.expressions?.keys.orEmpty().filter { StoryMood.fromKey(it) != null }.sorted().map(::JsonPrimitive)))
+                    put("archived", seat.isArchivedOnBranch())
+                    put("room_only", seat.isRoomOnlyActor())
+                    if (seat.isArchivedOnBranch() && profile.archivedReason.isNotBlank()) {
+                        put("archived_reason", profile.archivedReason)
+                    }
                 }
                 put("present", seat.presence == "PRESENT")
                 put("description", profile.description)
@@ -592,7 +599,7 @@ internal fun theaterCapabilities(): JsonObject = buildJsonObject {
     }
     putJsonObject("branching_and_bookmarks") {
         put("bookmark_kind", "CHAPTER_BOOKMARK")
-        put("behavior", "分支自动回滚状态板、在场与关系；命名章节存档点无损软回滚，保留原分支并静默还原剧本快照，查询仅元数据")
+        put("behavior", "分支自动回滚状态板、在场、关系与角色退场归档状态；命名章节存档点无损软回滚，保留原分支并静默还原剧本快照，查询仅元数据")
     }
     putJsonObject("relations_and_graph") {
         put("snapshot_kind", "RELATION_SNAPSHOT"); put("min_attitude", -100); put("max_attitude", 100)
@@ -611,11 +618,12 @@ internal fun theaterCapabilities(): JsonObject = buildJsonObject {
         }
         put("theater_admin_once", strings(ToolExecutionTargets.theaterAdminActions))
         put("native_stages", JsonObject(storyNativeStageTools.mapValues { (stage, names) ->
-            strings(if (stage == "settlement") names + studioSettlementActions else names)
+            strings(if (stage == "settlement") names + studioSettlementActions + "propose_cast_change" else names)
         }))
         putJsonObject("conditional_native_tools") {
             put("propose_stage_media", "常规主持结算且开启 HOST_SUGGEST")
             put("set_active_scene", "常规主持结算且房间存在已绑定场景")
+            put("propose_cast_change", "常规主持结算且开启主持人角色变动提案（默认开启）")
         }
     }
     put("unsupported_non_goals", strings(listOf("任意脚本引擎", "绕过防剧透锁", "戏外主持人人设、立绘、头像", "角色卡使用 PLAYER_PRIVATE", "旁白席位或私聊旁白")))

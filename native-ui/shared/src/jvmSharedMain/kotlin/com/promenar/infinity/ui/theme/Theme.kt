@@ -11,12 +11,19 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import com.promenar.infinity.platform.LocalPlatformCapabilities
 import com.promenar.infinity.platform.LocalPlatformHaptics
 import com.promenar.infinity.platform.PlatformSystemBarEffect
@@ -242,4 +249,16 @@ fun InfinityPureDarkTheme(content: @Composable () -> Unit) {
 
 private object SilentHapticFeedback : HapticFeedback {
     override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) = Unit
+}
+
+/** 光学左渐隐雾带的 2dp 左侧微光轴（归属主题表面原语，避免业务层散落自定义绘制）。 */
+internal fun Modifier.infinityOpticalLeftRail(
+    brush: Brush,
+    width: Dp = 2.dp,
+): Modifier = drawBehind {
+    drawRect(
+        brush = brush,
+        topLeft = Offset.Zero,
+        size = Size(width.toPx(), size.height),
+    )
 }

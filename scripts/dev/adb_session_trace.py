@@ -274,13 +274,15 @@ def text_lines(rows):
         elif event == "trace.relation_snapshot":
             yield "双向关系快照 · " + json.dumps(row.get("relations", []), ensure_ascii=False)
         elif event == "trace.story_room":
+            proposals_flag = "开" if row.get("hostCastProposalsEnabled", True) else "关"
             yield (f"剧场房间 · 模式 {row.get('participationMode') or 'ROLEPLAY'}"
                    f" · 文体 {row.get('narrativeStyle') or 'RPG_DIALOGUE'}"
                    f" · 画室 {row.get('studioSessionId') or '无'}"
                    f" · 活跃场景 {row.get('activeSceneBindingId') or '无'}"
                    f" · 已绑场景 {row.get('boundSceneCount', 0)}"
                    f" · 场景演员组 {row.get('sceneCastCount', 0)}"
-                   f" · 仅主持资料 {row.get('gmOnlyExternalCount', 0)}")
+                   f" · 仅主持资料 {row.get('gmOnlyExternalCount', 0)}"
+                   f" · 角色提案 {proposals_flag}")
         elif event == "trace.stage_media":
             yield (f"舞台媒体 · {row.get('id', '')} · {row.get('kind', '')} · {row.get('status', '')}"
                    f" · 锚点 {row.get('anchorMessageId', '')} · 已选 {row.get('selected')}"
@@ -288,6 +290,15 @@ def text_lines(rows):
         elif event == "trace.media_suggestion":
             yield (f"舞台媒体建议 · {row.get('id', '')} · {row.get('kind', '')}"
                    f" · {row.get('title', '')} · 已忽略 {row.get('dismissed')}")
+        elif event == "trace.cast_proposal":
+            fields = row.get("profileChangeFields") or []
+            suffix = f" · 字段 {','.join(fields)}" if fields else ""
+            yield (f"角色变动提案 · {row.get('id', '')} · {row.get('kind', '')} · {row.get('status', '')}"
+                   f" · {row.get('actorName', '')}{suffix}")
+        elif event == "trace.cast_archive_event":
+            action = "退场归档" if row.get("archived") else "恢复活跃"
+            yield (f"角色分支归档 · {row.get('participantId', '')} · {row.get('actorName', '')}"
+                   f" · {action} · 来源 {row.get('updatedBy', '')}")
         elif event == "trace.end":
             yield f"消息 {row.get('turnCount', 0)} 条 · 游标 {row.get('nextBeforeMessageId') or '无'}"
         elif event == "theater.message_operation" and row.get("operation") in MESSAGE_OPERATIONS:

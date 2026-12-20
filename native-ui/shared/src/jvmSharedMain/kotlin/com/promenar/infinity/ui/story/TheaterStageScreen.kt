@@ -51,6 +51,8 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.ImageNotSupported
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.MaterialTheme
@@ -65,6 +67,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -95,8 +98,11 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.promenar.infinity.data.local.db.entity.AgentEntity
 import com.promenar.infinity.data.mediagen.cloud.ProviderCloudMediaModelSource
 import com.promenar.infinity.data.story.access.key
+import com.promenar.infinity.data.story.catalog.StoryCastProposalKind
+import com.promenar.infinity.data.story.catalog.StoryCastProposalPayload
 import com.promenar.infinity.data.story.catalog.StoryExternalKnowledgeConfig
 import com.promenar.infinity.data.story.catalog.StoryMood
+import com.promenar.infinity.data.story.catalog.StoryParticipantDraft
 import com.promenar.infinity.data.story.catalog.StoryParticipantPatch
 import com.promenar.infinity.data.story.catalog.StoryPerspective
 import com.promenar.infinity.data.story.catalog.StoryPlayerInputMode
@@ -111,6 +117,7 @@ import com.promenar.infinity.data.story.catalog.StoryStageMediaStatus
 import com.promenar.infinity.data.story.catalog.StoryMediaSuggestionPayload
 import com.promenar.infinity.data.story.catalog.effectivePortraitManifest
 import com.promenar.infinity.data.story.catalog.effectivePortraitOverrideManifest
+import com.promenar.infinity.data.story.catalog.isActiveOnBranch
 import com.promenar.infinity.data.story.catalog.portraitDisplayModeOverride
 import com.promenar.infinity.data.story.catalog.profile
 import com.promenar.infinity.data.story.catalog.resolvePortrait
@@ -133,15 +140,28 @@ import com.promenar.infinity.data.story.state.StoryStateTarget
 import com.promenar.infinity.data.story.storage.SessionParticipantEntity
 import com.promenar.infinity.data.story.storage.SessionSceneAssetEntity
 import com.promenar.infinity.data.story.studio.TheaterChapterCompileRequest
+import com.promenar.infinity.desktop.dragdrop.DesktopTheaterDropPlan
 import com.promenar.infinity.desktop.dragdrop.appendDroppedPathsToDraft
 import com.promenar.infinity.desktop.dragdrop.classifyDesktopTheaterDrop
 import com.promenar.infinity.domain.generation.GenerationFailureCode
+import com.promenar.infinity.resources.theater_cast_archived_notice
+import com.promenar.infinity.resources.theater_cast_proposal_applied_absent
+import com.promenar.infinity.resources.theater_cast_proposal_applied_archive
+import com.promenar.infinity.resources.theater_cast_proposal_applied_join
+import com.promenar.infinity.resources.theater_cast_proposal_applied_profile
+import com.promenar.infinity.resources.theater_cast_saved_to_library_notice
+import com.promenar.infinity.resources.theater_cast_unarchived_notice
 import com.promenar.infinity.resources.desktop_drop_notice_paths_pasted
 import com.promenar.infinity.resources.desktop_drop_notice_unsupported
+import com.promenar.infinity.resources.desktop_drop_pill_browser_image
 import com.promenar.infinity.resources.desktop_drop_pill_files
 import com.promenar.infinity.resources.desktop_drop_pill_folders
+import com.promenar.infinity.resources.desktop_drop_pill_regular_images
 import com.promenar.infinity.resources.desktop_drop_theater_hub_hint
 import com.promenar.infinity.resources.desktop_drop_theater_hub_title
+import com.promenar.infinity.resources.desktop_drop_theater_regular_image_hint
+import com.promenar.infinity.resources.desktop_drop_theater_regular_image_notice
+import com.promenar.infinity.resources.desktop_drop_theater_regular_image_title
 import com.promenar.infinity.resources.desktop_drop_theater_stage_hint
 import com.promenar.infinity.resources.desktop_drop_theater_stage_title
 import com.promenar.infinity.ui.common.DesktopDropOverlay
@@ -421,6 +441,10 @@ internal fun TheaterRoomRoute(
                     cardDropImporter(importFiles)
                     handled = true
                 }
+                if (!handled && plan.regularImageFiles.isNotEmpty()) {
+                    notice?.show(InfinityNoticeSeverity.INFO, getString(Res.string.desktop_drop_theater_regular_image_notice))
+                    handled = true
+                }
                 if (!handled) {
                     notice?.show(InfinityNoticeSeverity.WARNING, getString(Res.string.desktop_drop_notice_unsupported))
                 }
@@ -553,6 +577,28 @@ internal fun TheaterRoomRoute(
                 )
             },
             onRemoveParticipant = { id -> vm.removeParticipant(id, showError) },
+            onArchiveParticipant = { id, reason ->
+                vm.archiveParticipant(
+                    participantId = id,
+                    reason = reason,
+                    onSuccess = { name -> showSuccessResArg(Res.string.theater_cast_archived_notice, name) },
+                    onError = showError,
+                )
+            },
+            onUnarchiveParticipant = { id ->
+                vm.unarchiveParticipant(
+                    participantId = id,
+                    onSuccess = { name -> showSuccessResArg(Res.string.theater_cast_unarchived_notice, name) },
+                    onError = showError,
+                )
+            },
+            onSaveRoomActorToLibrary = { id ->
+                vm.saveRoomActorToLibrary(
+                    participantId = id,
+                    onSuccess = { name -> showSuccessResArg(Res.string.theater_cast_saved_to_library_notice, name) },
+                    onError = showError,
+                )
+            },
             onAddCharacter = { cardId -> vm.addCharacterFromLibrary(cardId, onError = showError) },
             onAddGuestAgent = { agent -> vm.addGuestAgent(agent, showError) },
             onAddManualStateField = { target, key, label, type, rawValue, maxVal, unit, listItems, visibility ->
@@ -676,6 +722,7 @@ internal fun TheaterRoomRoute(
                     graphEnabled = patch.graphEnabled,
                     quickChoicesEnabled = patch.quickChoicesEnabled,
                     presenceIsolationEnabled = patch.presenceIsolationEnabled,
+                    hostCastProposalsEnabled = patch.hostCastProposalsEnabled,
                     ragTopK = patch.ragTopK,
                     autoCompactionThreshold = patch.autoCompactionThreshold,
                     keepRecentMessages = patch.keepRecentMessages,
@@ -901,6 +948,33 @@ internal fun TheaterRoomRoute(
             onSelectStageMediaCandidate = { mediaId -> vm.selectStageMediaCandidate(mediaId, showError) },
             onDeleteStageMedia = { mediaId -> vm.deleteStageMedia(mediaId, showError) },
             onDismissMediaSuggestion = { suggestionId -> vm.dismissMediaSuggestion(suggestionId, showError) },
+            onConfirmCastProposal = { proposal, overrideDraft, saveToLibrary ->
+                vm.confirmCastProposal(
+                    proposalId = proposal.id,
+                    overrideDraft = overrideDraft,
+                    saveToLibrary = saveToLibrary,
+                    onSuccess = { applied ->
+                        val label = overrideDraft?.name?.trim()?.takeIf(String::isNotBlank) ?: applied.actorName
+                        val noticeRes = when (applied.kind) {
+                            StoryCastProposalKind.CREATE_ROOM_ACTOR,
+                            StoryCastProposalKind.ADD_FROM_LIBRARY,
+                            -> Res.string.theater_cast_proposal_applied_join
+                            StoryCastProposalKind.ARCHIVE_ACTOR -> Res.string.theater_cast_proposal_applied_archive
+                            StoryCastProposalKind.UPDATE_ACTOR_PROFILE -> Res.string.theater_cast_proposal_applied_profile
+                        }
+                        showSuccessResArg(noticeRes, label)
+                    },
+                    onError = showError,
+                )
+            },
+            onDismissCastProposal = { proposalId -> vm.dismissCastProposal(proposalId, showError) },
+            onMarkCastProposalAbsentInstead = { proposal ->
+                vm.markCastProposalAbsentInstead(
+                    proposalId = proposal.id,
+                    onSuccess = { showSuccessResArg(Res.string.theater_cast_proposal_applied_absent, proposal.actorName) },
+                    onError = showError,
+                )
+            },
             onPromoteStageMediaToScene = { mediaId, name, writeBack ->
                 vm.promoteStageMediaToScene(
                     mediaId = mediaId,
@@ -934,12 +1008,19 @@ internal fun TheaterRoomRoute(
             },
         )
 
-        val stagePreviewFiles = stageDropPreview?.files.orEmpty()
-        val folderCount = stagePreviewFiles.count { it.isDirectory }
-        val cardFileCount = stagePreviewFiles.count {
-            !it.isDirectory && (it.extension.equals("png", ignoreCase = true) || it.extension.equals("json", ignoreCase = true))
+        val stagePreviewPlan by produceState<DesktopTheaterDropPlan?>(null, stageDropPreview) {
+            val files = stageDropPreview?.files
+            value = if (files.isNullOrEmpty()) null else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                classifyDesktopTheaterDrop(files, acceptsPortraitDrop = false)
+            }
         }
+        val folderCount = stagePreviewPlan?.folderPathsToPaste?.size ?: 0
+        val cardFileCount = (stagePreviewPlan?.characterCardPngFiles?.size ?: 0) +
+            (stagePreviewPlan?.characterOrLoreJsonFiles?.size ?: 0)
+        val regularImageCount = stagePreviewPlan?.regularImageFiles?.size ?: 0
+        val hasBrowserRegularImage = stageDropPreview?.files == null && stageDropPreview?.hasImageFlavor == true
         val showHubImportHint = cardFileCount > 0 && folderCount == 0 && cardDropImporter != null
+        val showRegularImageHint = folderCount == 0 && !showHubImportHint && (regularImageCount > 0 || hasBrowserRegularImage)
         val stageDropPills = buildList {
             if (folderCount > 0) {
                 add(DesktopDropOverlayPill(Icons.Rounded.Folder, stringResource(Res.string.desktop_drop_pill_folders, folderCount), accent = true))
@@ -947,17 +1028,32 @@ internal fun TheaterRoomRoute(
             if (cardFileCount > 0 && cardDropImporter != null) {
                 add(DesktopDropOverlayPill(Icons.Rounded.UploadFile, stringResource(Res.string.desktop_drop_pill_files, cardFileCount), accent = true))
             }
+            if (regularImageCount > 0) {
+                add(DesktopDropOverlayPill(Icons.Rounded.Image, stringResource(Res.string.desktop_drop_pill_regular_images, regularImageCount)))
+            } else if (hasBrowserRegularImage) {
+                add(DesktopDropOverlayPill(Icons.Rounded.Image, stringResource(Res.string.desktop_drop_pill_browser_image)))
+            }
         }
         DesktopDropOverlay(
             visible = stageDropPreview != null,
-            icon = if (showHubImportHint) Icons.Rounded.UploadFile else Icons.Rounded.Folder,
+            icon = when {
+                showRegularImageHint -> Icons.Rounded.ImageNotSupported
+                showHubImportHint -> Icons.Rounded.UploadFile
+                else -> Icons.Rounded.Folder
+            },
             title = stringResource(
-                if (showHubImportHint) Res.string.desktop_drop_theater_hub_title
-                else Res.string.desktop_drop_theater_stage_title,
+                when {
+                    showRegularImageHint -> Res.string.desktop_drop_theater_regular_image_title
+                    showHubImportHint -> Res.string.desktop_drop_theater_hub_title
+                    else -> Res.string.desktop_drop_theater_stage_title
+                },
             ),
             subtitle = stringResource(
-                if (showHubImportHint) Res.string.desktop_drop_theater_hub_hint
-                else Res.string.desktop_drop_theater_stage_hint,
+                when {
+                    showRegularImageHint -> Res.string.desktop_drop_theater_regular_image_hint
+                    showHubImportHint -> Res.string.desktop_drop_theater_hub_hint
+                    else -> Res.string.desktop_drop_theater_stage_hint
+                },
             ),
             pills = stageDropPills,
         )
@@ -1020,6 +1116,9 @@ private fun TheaterStageScreen(
     onTogglePresence: (participantId: String, present: Boolean, note: String) -> Unit,
     onUpdateParticipantInRoom: (participantId: String, patch: StoryParticipantPatch, writeBackToLibrary: Boolean, onDone: () -> Unit) -> Unit,
     onRemoveParticipant: (String) -> Unit,
+    onArchiveParticipant: (participantId: String, reason: String) -> Unit = { _, _ -> },
+    onUnarchiveParticipant: (participantId: String) -> Unit = {},
+    onSaveRoomActorToLibrary: (participantId: String) -> Unit = {},
     onAddCharacter: (String) -> Unit,
     onAddGuestAgent: (AgentEntity) -> Unit,
     onAddManualStateField: (StoryStateTarget, String, String, String, String, Double?, String?, List<String>?, StoryStateFieldVisibility) -> Unit,
@@ -1077,6 +1176,9 @@ private fun TheaterStageScreen(
     onSelectStageMediaCandidate: (String) -> Unit = {},
     onDeleteStageMedia: (String) -> Unit = {},
     onDismissMediaSuggestion: (String) -> Unit = {},
+    onConfirmCastProposal: (proposal: StoryCastProposalPayload, overrideDraft: StoryParticipantDraft?, saveToLibrary: Boolean) -> Unit = { _, _, _ -> },
+    onDismissCastProposal: (String) -> Unit = {},
+    onMarkCastProposalAbsentInstead: (StoryCastProposalPayload) -> Unit = {},
     onPromoteStageMediaToScene: (mediaId: String, sceneName: String, writeBackToLibrary: Boolean) -> Unit = { _, _, _ -> },
     onExportToProduction: (onDone: () -> Unit) -> Unit = { it() },
 ) {
@@ -1112,7 +1214,7 @@ private fun TheaterStageScreen(
         snapshot?.participants.orEmpty().associateBy { it.id }
     }
     val presentActors = remember(snapshot?.participants) {
-        snapshot?.participants.orEmpty().filter { it.presence == "PRESENT" && !it.profile().retired }
+        snapshot?.participants.orEmpty().filter { it.presence == "PRESENT" && it.isActiveOnBranch() }
     }
     val hasPresentHost = remember(presentActors) { presentActors.any { it.kind == "GM" } }
     val actorMoods = snapshot?.actorMoods.orEmpty()
@@ -1131,6 +1233,9 @@ private fun TheaterStageScreen(
     var manualFocusActorId by remember(sessionId) { mutableStateOf<String?>(null) }
     var lightboxTarget by remember { mutableStateOf<Pair<SessionParticipantEntity, String?>?>(null) }
     var unlockConfirmOpen by remember { mutableStateOf(false) }
+    var reviewDiffProposal by remember { mutableStateOf<StoryCastProposalPayload?>(null) }
+    var tweakCastProposal by remember { mutableStateOf<StoryCastProposalPayload?>(null) }
+    var inspectLibraryProposal by remember { mutableStateOf<StoryCastProposalPayload?>(null) }
     var renameDialogOpen by remember { mutableStateOf(false) }
     var renameDraft by remember(sessionId) { mutableStateOf("") }
     var deleteRoomConfirmOpen by remember { mutableStateOf(false) }
@@ -1788,6 +1893,9 @@ private fun TheaterStageScreen(
                             onTogglePresence = onTogglePresence,
                             onUpdateParticipantInRoom = onUpdateParticipantInRoom,
                             onRemoveParticipant = onRemoveParticipant,
+                            onArchiveParticipant = onArchiveParticipant,
+                            onUnarchiveParticipant = onUnarchiveParticipant,
+                            onSaveRoomActorToLibrary = onSaveRoomActorToLibrary,
                             onAddCharacter = onAddCharacter,
                             onAddGuestAgent = onAddGuestAgent,
                             onAddManualStateField = onAddManualStateField,
@@ -2205,6 +2313,7 @@ private fun TheaterStageScreen(
                                                     },
                                                     stageMediaItems = snapshot?.stageMediaByAnchor?.get(item.messageId).orEmpty(),
                                                     mediaSuggestion = snapshot?.mediaSuggestionsByAnchor?.get(item.messageId),
+                                                    castProposals = snapshot?.castProposalsByAnchor?.get(item.messageId).orEmpty(),
                                                     resolveStudioMediaFile = resolveStudioMediaFile,
                                                     onRequestDrawMedia = {
                                                         generateMediaDraft = TheaterGenerateMediaSheetDraft(
@@ -2280,6 +2389,22 @@ private fun TheaterStageScreen(
                                                         }
                                                     },
                                                     onDismissSuggestion = { suggestion -> onDismissMediaSuggestion(suggestion.id) },
+                                                    onConfirmCastProposalDirect = { proposal ->
+                                                        onConfirmCastProposal(proposal, null, false)
+                                                    },
+                                                    onTweakCastProposal = { proposal ->
+                                                        tweakCastProposal = proposal
+                                                    },
+                                                    onInspectCastProposalCard = { proposal ->
+                                                        inspectLibraryProposal = proposal
+                                                    },
+                                                    onMarkCastProposalAbsentInstead = onMarkCastProposalAbsentInstead,
+                                                    onReviewCastProposalDiff = { proposal ->
+                                                        reviewDiffProposal = proposal
+                                                    },
+                                                    onDismissCastProposal = { proposal ->
+                                                        onDismissCastProposal(proposal.id)
+                                                    },
                                                 )
                                             }
                                         }
@@ -3016,6 +3141,37 @@ private fun TheaterStageScreen(
     }
 
     if (snapshot != null) {
+        TheaterCastProfileDiffSheet(
+            proposal = reviewDiffProposal,
+            targetSeat = reviewDiffProposal?.targetParticipantId?.let { participantsById[it] },
+            onDismiss = { reviewDiffProposal = null },
+            onConfirmApply = { proposal ->
+                reviewDiffProposal = null
+                onConfirmCastProposal(proposal, null, false)
+            },
+        )
+
+        TheaterCastProposalTweakSheet(
+            proposal = tweakCastProposal,
+            onDismiss = { tweakCastProposal = null },
+            onConfirmCreate = { proposal, draft, saveToLibrary ->
+                tweakCastProposal = null
+                onConfirmCastProposal(proposal, draft, saveToLibrary)
+            },
+        )
+
+        TheaterCastLibraryPreviewSheet(
+            proposal = inspectLibraryProposal,
+            card = inspectLibraryProposal?.characterCardId?.let { cardId ->
+                state.libraryCharacters.firstOrNull { it.id == cardId }
+            },
+            onDismiss = { inspectLibraryProposal = null },
+            onConfirmJoin = { proposal ->
+                inspectLibraryProposal = null
+                onConfirmCastProposal(proposal, null, false)
+            },
+        )
+
         TheaterGenerateMediaSheet(
             show = generateMediaDraft != null,
             draft = generateMediaDraft,

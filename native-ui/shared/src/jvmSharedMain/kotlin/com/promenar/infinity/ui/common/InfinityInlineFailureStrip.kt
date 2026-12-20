@@ -53,9 +53,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -85,6 +82,7 @@ import com.promenar.infinity.ui.theme.InfinityPureWhite
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.InfinityTypography
 import com.promenar.infinity.ui.theme.infinityDomainColors
+import com.promenar.infinity.ui.theme.infinityOpticalLeftRail
 import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
@@ -210,13 +208,7 @@ fun InfinityOpticalVeilContainer(
                 .fillMaxWidth()
                 .clip(OpticalVeilShape)
                 .background(veilBrush)
-                .drawBehind {
-                    drawRect(
-                        brush = railBrush,
-                        topLeft = Offset.Zero,
-                        size = Size(2.dp.toPx(), size.height),
-                    )
-                },
+                .infinityOpticalLeftRail(railBrush),
         ) {
             Column(
                 modifier = Modifier

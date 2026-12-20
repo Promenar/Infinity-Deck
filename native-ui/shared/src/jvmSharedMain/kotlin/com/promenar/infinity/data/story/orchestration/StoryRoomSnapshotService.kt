@@ -158,6 +158,7 @@ data class StoryRoomSnapshot(
     val narrativeStyle: StoryNarrativeStyle = roomConfig.narrativeStyle,
     val isDirectorParticipation: Boolean = participationMode == StoryParticipationMode.DIRECTOR,
     val sceneCastMap: Map<String, List<String>> = roomConfig.sceneCastMap,
+    val castProposalsByAnchor: Map<String, List<StoryCastProposalPayload>> = emptyMap(),
 )
 
 internal data class StoryRoomSnapshotWindow(val limit: Int, val snapshot: StoryRoomSnapshot?)
@@ -202,7 +203,7 @@ class StoryRoomSnapshotService(
                             StoryReader.Director
                         } else StoryReader.Player
                         val scope = access.openScope(session.id, viewer, StoryReader.Player)
-                        val cast = scope.participants.values.filterNot { it.snapshot().retired }.map { it.withoutHostProfile() }
+                        val cast = scope.participants.values.filter { it.isActiveOnBranch() }.map { it.withoutHostProfile() }
                         val availableCast = cast.filter { it.presence == "PRESENT" }
                         val bindings = rooms.getLorebookBindings(session.id).mapNotNull { it.forViewer(scope) }
                         StoryRoomOverviewItem(session.id, session.title, availableCast
@@ -558,8 +559,24 @@ class StoryRoomSnapshotService(
             .filter(::visibleMedia).mapNotNull { row ->
                 StoryMediaSuggestionCodec.decode(row.payloadJson)?.let { row.anchorMessageId to it }
             }.distinctBy { it.first }.toMap()
+        val castProposals = artifacts.getArtifacts(sessionId, StoryArtifactKind.CAST_PROPOSAL.name)
+            .filter { row ->
+                row.anchorMessageId in scope.activeAncestorIds &&
+                    scope.access.isVisibleToReader(row.visibleToJson, viewer) &&
+                    (row.anchorMessageId in readableIds || row.anchorMessageId in effectTargets)
+            }.mapNotNull { row ->
+                StoryCastProposalCodec.decode(row.payloadJson)?.let { (effectTargets[row.anchorMessageId] ?: row.anchorMessageId) to it }
+            }.groupBy({ it.first }, { it.second }).mapValues { (_, proposals) ->
+                proposals.sortedWith(compareBy<StoryCastProposalPayload> { it.createdAt }.thenBy { it.id })
+            }
+        val cast = scope.participants.values
+        val projectedCast = if (cast.any { it.snapshot().archiveBaseline != null }) {
+            val archiveHistory = StoryCastArchiveHistory(scope.activeChain,
+                artifacts.getArtifacts(sessionId, StoryArtifactKind.CAST_ARCHIVE_EVENT.name))
+            cast.map { archiveHistory.projectSeat(it, scope.activeChain.lastOrNull()?.id) }
+        } else cast.toList()
         val snapshot = StoryRoomSnapshot(presentedRoom, session.copy(lastMessage = visiblePreview(scope)),
-            scope.participants.values.map { it.forViewer(viewer) }, bindings,
+            projectedCast.map { it.forViewer(viewer) }, bindings,
             timeline, projectBoard(scope), if (config.graphEnabled) projectGraph(scope) else emptyGraph,
             hasStoryTurns = hasStartedStoryTurns(all.filter { row ->
                 if (groups[row] != null || StorySyncTurnCodec.isReply(row.turnContext)) representative(row) != null else true
@@ -593,6 +610,7 @@ class StoryRoomSnapshotService(
             stageMediaByAnchor = stageMedia.groupBy({ it.first }, { it.second }),
             allStageMedia = stageMedia.map { it.second },
             mediaSuggestionsByAnchor = suggestions,
+            castProposalsByAnchor = castProposals,
             contextUsage = cachedUsage ?: contextUsage.estimate(
                 access.withSpeaker(scope, StoryReader.Player, null), session.modelId, gateway,
             ),

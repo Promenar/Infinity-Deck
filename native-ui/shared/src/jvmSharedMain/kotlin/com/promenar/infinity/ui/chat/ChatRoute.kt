@@ -108,6 +108,8 @@ import com.promenar.infinity.resources.chat_title_new
 import com.promenar.infinity.resources.chat_undo_delete_count
 import com.promenar.infinity.resources.chat_undo_delete_with_memory
 import com.promenar.infinity.resources.common_btn_confirm
+import com.promenar.infinity.resources.desktop_drop_chat_edit_hint
+import com.promenar.infinity.resources.desktop_drop_chat_edit_title
 import com.promenar.infinity.resources.desktop_drop_chat_pure_hint
 import com.promenar.infinity.resources.desktop_drop_chat_pure_title
 import com.promenar.infinity.resources.desktop_drop_chat_hint
@@ -825,6 +827,50 @@ private fun SharedChatRouteBody(
         }
     }
 
+    var pendingEditAttachmentCallback by remember(sessionId) {
+        mutableStateOf<Pair<(List<String>, List<com.promenar.infinity.data.model.MessageDocumentAttachment>, String?) -> Unit, (Boolean) -> Unit>?>(null)
+    }
+    val launchEditImagePicker = host.rememberImagePicker { pickedUris ->
+        val callback = pendingEditAttachmentCallback
+        pendingEditAttachmentCallback = null
+        if (callback == null || pickedUris.isEmpty()) return@rememberImagePicker
+        val (onResult, onBusyChange) = callback
+        scope.launch {
+            onBusyChange(true)
+            try {
+                val prepared = chatViewModel.prepareAttachmentsForMessageEdit(
+                    imageUris = pickedUris.map(::parsePlatformChatUri),
+                )
+                onResult(prepared.imageDataUrls, prepared.documents, prepared.errorMessage)
+            } finally {
+                onBusyChange(false)
+            }
+        }
+    }
+    val launchEditDocumentPicker = host.rememberDocumentPicker { pickedUris ->
+        val callback = pendingEditAttachmentCallback
+        pendingEditAttachmentCallback = null
+        if (callback == null || pickedUris.isEmpty()) return@rememberDocumentPicker
+        val (onResult, onBusyChange) = callback
+        scope.launch {
+            onBusyChange(true)
+            try {
+                val prepared = if (platformCapabilities.isDesktop) {
+                    val selection = desktopAttachmentSelection(emptyList(), pickedUris)
+                    chatViewModel.prepareAttachmentsForMessageEdit(
+                        imageUris = selection.images.map(::parsePlatformChatUri),
+                        documentUris = selection.documents,
+                    )
+                } else {
+                    chatViewModel.prepareAttachmentsForMessageEdit(documentUris = pickedUris)
+                }
+                onResult(prepared.imageDataUrls, prepared.documents, prepared.errorMessage)
+            } finally {
+                onBusyChange(false)
+            }
+        }
+    }
+
     LaunchedEffect(draftConsumptionEpoch) {
         if (draftConsumptionEpoch > 0L) selectedImageUriStrings = emptyList()
     }
@@ -1191,6 +1237,98 @@ private fun SharedChatRouteBody(
 
                 val dropEnabled = activeOverlay == null && annotationTarget == null && !pickingWorkspace && !showSecretGitHubLogin
                 val dropScope = key(sessionId, boundWorkspaceId, workspaceRefresh) { rememberCoroutineScope() }
+                var activeEditDropReceiver by remember(sessionId) {
+                    mutableStateOf<Triple<String, (List<String>, List<com.promenar.infinity.data.model.MessageDocumentAttachment>, List<String>, String?) -> Unit, (Boolean) -> Unit>?>(null)
+                }
+                val editAttachmentBridge = remember(
+                    sessionId,
+                    chatViewModel,
+                    launchEditImagePicker,
+                    launchEditDocumentPicker,
+                    scope,
+                ) {
+                    UserMessageEditAttachmentBridge(
+                        onPickImages = { onResult, onBusyChange ->
+                            pendingEditAttachmentCallback = onResult to onBusyChange
+                            launchEditImagePicker()
+                        },
+                        onPickDocuments = { onResult, onBusyChange ->
+                            pendingEditAttachmentCallback = onResult to onBusyChange
+                            launchEditDocumentPicker()
+                        },
+                        onPasteImages = { pasted, onResult, onBusyChange ->
+                            if (pasted.isEmpty()) return@UserMessageEditAttachmentBridge
+                            scope.launch {
+                                onBusyChange(true)
+                                try {
+                                    val prepared = chatViewModel.prepareAttachmentsForMessageEdit(imageUris = pasted)
+                                    onResult(prepared.imageDataUrls, prepared.documents, prepared.errorMessage)
+                                } finally {
+                                    onBusyChange(false)
+                                }
+                            }
+                        },
+                        onRegisterDropTarget = { messageId, onDropPrepared, onBusyChange ->
+                            val entry = Triple(messageId, onDropPrepared, onBusyChange)
+                            activeEditDropReceiver = entry
+                            {
+                                if (activeEditDropReceiver?.first == messageId) {
+                                    activeEditDropReceiver = null
+                                }
+                            }
+                        },
+                    )
+                }
+                val receiveFilesForActiveEdit: (List<File>, File?) -> Boolean = { droppedFiles, workspace ->
+                    val receiver = activeEditDropReceiver
+                    if (receiver == null) {
+                        false
+                    } else {
+                        val (_, onDropPrepared, onBusyChange) = receiver
+                        dropScope.launch {
+                            onBusyChange(true)
+                            try {
+                                val plan = withContext(Dispatchers.IO) {
+                                    classifyDesktopChatDrop(
+                                        files = droppedFiles,
+                                        activeWorkspaceRoot = workspace,
+                                        toolsEnabled = latestToolsEnabled,
+                                    )
+                                }
+                                val prepared = chatViewModel.prepareAttachmentsForMessageEdit(
+                                    imageUris = plan.imageFiles.map(::fileToPlatformChatUri),
+                                    documentUris = plan.externalFiles.map(::fileToPlatformChatUri),
+                                )
+                                val pathsToPaste = buildList {
+                                    addAll(plan.folderPathsToPaste)
+                                    addAll(plan.workspaceFilePathsToPaste)
+                                    addAll(plan.oversizedExternalPathsToPaste)
+                                }
+                                onDropPrepared(prepared.imageDataUrls, prepared.documents, pathsToPaste, prepared.errorMessage)
+                                when {
+                                    plan.oversizedExternalPathsToPaste.isNotEmpty() -> showNotice(
+                                        InfinityNoticeSeverity.INFO,
+                                        getString(Res.string.desktop_drop_notice_oversized_paths, plan.oversizedExternalPathsToPaste.size),
+                                        null, null, null,
+                                    )
+                                    pathsToPaste.isNotEmpty() && plan.imageFiles.isEmpty() && plan.externalFiles.isEmpty() -> showNotice(
+                                        InfinityNoticeSeverity.SUCCESS,
+                                        getString(Res.string.desktop_drop_notice_paths_pasted, pathsToPaste.size),
+                                        null, null, null,
+                                    )
+                                    plan.imageFiles.isEmpty() && plan.externalFiles.isEmpty() && pathsToPaste.isEmpty() -> showNotice(
+                                        InfinityNoticeSeverity.WARNING,
+                                        getString(Res.string.desktop_drop_notice_unsupported),
+                                        null, null, null,
+                                    )
+                                }
+                            } finally {
+                                onBusyChange(false)
+                            }
+                        }
+                        true
+                    }
+                }
                 val receiveFiles: (List<File>, File?) -> Boolean = { droppedFiles, workspace ->
                     dropScope.launch {
                         val plan = withContext(Dispatchers.IO) {
@@ -1260,7 +1398,13 @@ private fun SharedChatRouteBody(
                     enabled = dropEnabled,
                     priority = 10,
                     onDragChanged = { desktopDropPreview = it },
-                    onDrop = { receiveFiles(it, latestWorkspaceDir) },
+                    onDrop = { droppedFiles ->
+                        if (activeEditDropReceiver != null) {
+                            receiveFilesForActiveEdit(droppedFiles, latestWorkspaceDir)
+                        } else {
+                            receiveFiles(droppedFiles, latestWorkspaceDir)
+                        }
+                    },
                 )
 
                 val previewPlan by produceState<com.promenar.infinity.desktop.dragdrop.DesktopChatDropPlan?>(
@@ -1277,12 +1421,15 @@ private fun SharedChatRouteBody(
                     previewPlan!!.externalFiles.isEmpty() &&
                     previewPlan!!.folderPathsToPaste.isEmpty() &&
                     previewPlan!!.oversizedExternalPathsToPaste.isEmpty()
+                val isEditingHistoryMessage = activeEditDropReceiver != null
                 val dropTitle = when {
+                    isEditingHistoryMessage -> stringResource(Res.string.desktop_drop_chat_edit_title)
                     onlyWorkspaceRefs -> stringResource(Res.string.desktop_drop_chat_workspace_title)
                     !toolsEnabled -> stringResource(Res.string.desktop_drop_chat_pure_title)
                     else -> stringResource(Res.string.desktop_drop_chat_title)
                 }
                 val dropSubtitle = when {
+                    isEditingHistoryMessage -> stringResource(Res.string.desktop_drop_chat_edit_hint)
                     onlyWorkspaceRefs -> stringResource(Res.string.desktop_drop_chat_workspace_hint)
                     !toolsEnabled -> stringResource(Res.string.desktop_drop_chat_pure_hint)
                     else -> stringResource(Res.string.desktop_drop_chat_hint)
@@ -1436,6 +1583,7 @@ private fun SharedChatRouteBody(
                             )
                         },
                         onBranchWithEditMessage = { messageId, payload -> launchBranch(messageId, payload) },
+                        editAttachmentBridge = editAttachmentBridge,
                         onApprove = { request -> chatViewModel.approveRequest(request) },
                         onApproveAll = chatViewModel::approveAllRequests,
                         onApproveTimed = chatViewModel::approveWithTimedGrant,

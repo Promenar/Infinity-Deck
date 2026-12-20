@@ -5,14 +5,28 @@ import com.promenar.infinity.data.document.DesktopRawAttachmentReader
 import com.promenar.infinity.data.document.DocumentReadRejectReason
 import com.promenar.infinity.data.document.MAX_RAW_WORKSPACE_ATTACHMENT_BYTES
 import com.promenar.infinity.data.document.RawAttachmentReadResult
+import com.promenar.infinity.data.story.interop.CardSpecVersion
+import com.promenar.infinity.data.story.interop.ExportableCharacterCard
+import com.promenar.infinity.data.story.interop.SillyTavernCardCodec
+import com.promenar.infinity.data.story.interop.SillyTavernPngCodec
 import com.promenar.infinity.infra.util.Sha256Utils
 import kotlinx.coroutines.test.runTest
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.awt.image.BufferedImage
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.DataOutputStream
 import java.io.File
+import java.io.IOException
+import java.io.InputStream
 import java.io.RandomAccessFile
 import java.nio.file.Files
+import java.util.Base64
+import java.util.zip.CRC32
+import java.util.zip.DeflaterOutputStream
+import javax.imageio.ImageIO
 
 class DesktopDropClassifierTest {
     @get:Rule val temp = TemporaryFolder()
@@ -111,25 +125,81 @@ class DesktopDropClassifierTest {
 
     @Test fun `剧场大厅接收角色卡而编辑器接收立绘`() {
         val directory = temp.newFolder("story folder")
-        val json = file(temp.root, "lore.JSON")
-        val png = file(temp.root, "character.png")
-        val jpg = file(temp.root, "portrait.jpg")
+        val json = temp.newFile("lore.JSON").apply { writeText("{}") }
+        val cardPng = temp.newFile("character.png").apply {
+            writeBytes(SillyTavernPngCodec.writeCardToPng(png(), ExportableCharacterCard("信使")))
+        }
+        val regularPng = temp.newFile("photo.PNG").apply { writeBytes(png()) }
+        val jpg = temp.newFile("portrait.jpg").apply {
+            check(ImageIO.write(BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB), "jpg", this))
+        }
         val unsupported = file(temp.root, "script.md")
-        val files = listOf(directory, json, png, jpg, unsupported)
+        val files = listOf(directory, json, cardPng, regularPng, jpg, unsupported)
 
         val hub = classifyDesktopTheaterDrop(files, acceptsPortraitDrop = false)
         assertThat(hub.characterOrLoreJsonFiles).containsExactly(json)
-        assertThat(hub.characterCardPngFiles).containsExactly(png)
+        assertThat(hub.characterCardPngFiles).containsExactly(cardPng)
         assertThat(hub.portraitImageFiles).isEmpty()
+        assertThat(hub.regularImageFiles).containsExactly(regularPng, jpg).inOrder()
         assertThat(hub.folderPathsToPaste).containsExactly(directory.canonicalPath)
-        assertThat(hub.unsupportedCount).isEqualTo(2)
+        assertThat(hub.unsupportedCount).isEqualTo(1)
 
         val editor = classifyDesktopTheaterDrop(files, acceptsPortraitDrop = true)
         assertThat(editor.characterOrLoreJsonFiles).containsExactly(json)
         assertThat(editor.characterCardPngFiles).isEmpty()
-        assertThat(editor.portraitImageFiles).containsExactly(png, jpg).inOrder()
+        assertThat(editor.portraitImageFiles).containsExactly(cardPng, regularPng, jpg).inOrder()
+        assertThat(editor.regularImageFiles).isEmpty()
         assertThat(editor.folderPathsToPaste).containsExactly(directory.canonicalPath)
         assertThat(editor.unsupportedCount).isEqualTo(1)
+    }
+
+    @Test fun `PNG 角色卡探测支持三种文本块且只匹配完整关键字`() {
+        val v3 = cardPayload(CardSpecVersion.V3)
+        val v2 = cardPayload(CardSpecVersion.V2)
+        val ccv3 = pngChunk("tEXt", "ccv3\u0000".toByteArray() + v3)
+        val chara = pngChunk("tEXt", "chara\u0000".toByteArray() + v2)
+        val compressed = pngChunk("zTXt", "ccv3\u0000\u0000".toByteArray() + deflate(v3))
+        val international = pngChunk("iTXt", "chara\u0000\u0000\u0000\u0000\u0000".toByteArray() + v2)
+        for ((index, chunk) in listOf(ccv3, chara, compressed, international).withIndex()) {
+            val bytes = png(chunk)
+            val file = temp.newFile("card-$index.png").apply { writeBytes(bytes) }
+            assertThat(SillyTavernPngCodec.hasCharacterCardChunk(file)).isTrue()
+            assertThat(SillyTavernPngCodec.hasCharacterCardChunk(ByteArrayInputStream(bytes))).isTrue()
+        }
+        val normal = temp.newFile("normal.png").apply { writeBytes(png()) }
+        assertThat(SillyTavernPngCodec.hasCharacterCardChunk(normal)).isFalse()
+        val unrelated = png(
+            pngChunk("tEXt", "ccv3-extra\u0000chara".toByteArray()),
+            pngChunk("tEXt", "Comment\u0000ccv3".toByteArray()),
+        )
+        assertThat(SillyTavernPngCodec.hasCharacterCardChunk(ByteArrayInputStream(unrelated))).isFalse()
+    }
+
+    @Test fun `PNG 角色卡探测拒绝无效文件截断和超限块`() {
+        val invalid = file(temp.root, "invalid.png")
+        assertThat(SillyTavernPngCodec.hasCharacterCardChunk(invalid)).isFalse()
+        assertThat(SillyTavernPngCodec.hasCharacterCardChunk(File(temp.root, "missing.png"))).isFalse()
+        assertThat(SillyTavernPngCodec.hasCharacterCardChunk(temp.root)).isFalse()
+        val card = pngChunk("tEXt", "chara\u0000".toByteArray() + cardPayload(CardSpecVersion.V2))
+        val truncated = pngPrefix() + pngBytes {
+            writeInt(20)
+            writeBytes("tEXt")
+            writeBytes("chara")
+        }
+        val filler = pngChunk("tEXt", "Title\u0000".toByteArray())
+        val oversized = pngPrefix() + pngBytes {
+            writeInt(32 shl 20)
+            writeBytes("tEXt")
+            writeBytes("chara\u0000")
+        }
+        val tooManyChunks = png(*Array(2046) { filler }, card)
+        for (bytes in listOf(truncated, oversized, tooManyChunks)) {
+            assertThat(SillyTavernPngCodec.hasCharacterCardChunk(ByteArrayInputStream(bytes))).isFalse()
+        }
+        val unreadable = object : InputStream() {
+            override fun read(): Int = throw IOException("读取失败")
+        }
+        assertThat(SillyTavernPngCodec.hasCharacterCardChunk(unreadable)).isFalse()
     }
 
     @Test fun `资料库递归排除隐藏条目并在 200 个常规文件时报告截断`() {
@@ -156,4 +226,35 @@ class DesktopDropClassifierTest {
         parentFile.mkdirs()
         writeText("内容")
     }
+
+    private fun cardPayload(version: CardSpecVersion): ByteArray = Base64.getEncoder().encode(
+        SillyTavernCardCodec.encode(ExportableCharacterCard("信使"), version).toByteArray(),
+    )
+
+    private fun png(vararg metadata: ByteArray): ByteArray = ByteArrayOutputStream().apply {
+        write(pngPrefix())
+        metadata.forEach { write(it) }
+        write(pngChunk("IEND", byteArrayOf()))
+    }.toByteArray()
+
+    private fun pngPrefix(): ByteArray = byteArrayOf(-119, 80, 78, 71, 13, 10, 26, 10) +
+        pngChunk("IHDR", pngBytes {
+            writeInt(1)
+            writeInt(1)
+            write(byteArrayOf(8, 0, 0, 0, 0))
+        }) + pngChunk("IDAT", deflate(byteArrayOf(0, 42)))
+
+    private fun pngChunk(type: String, data: ByteArray): ByteArray = pngBytes {
+        val checked = type.toByteArray(Charsets.US_ASCII) + data
+        writeInt(data.size)
+        write(checked)
+        writeInt(CRC32().apply { update(checked) }.value.toInt())
+    }
+
+    private fun deflate(data: ByteArray): ByteArray = ByteArrayOutputStream().also { output ->
+        DeflaterOutputStream(output).use { it.write(data) }
+    }.toByteArray()
+
+    private fun pngBytes(write: DataOutputStream.() -> Unit): ByteArray =
+        ByteArrayOutputStream().also { DataOutputStream(it).use(write) }.toByteArray()
 }

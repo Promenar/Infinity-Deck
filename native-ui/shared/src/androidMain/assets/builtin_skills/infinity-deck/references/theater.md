@@ -125,7 +125,7 @@
 
 ## 分支、章节存档点、双向关系与试演
 
-分支切换自动回滚状态板、在场与关系。当前头的手动关系合并先冻结已有后代的关系快照，保留原分支；开场基线供克隆与重置使用。`create_bookmark` 将命名章节存档点保存为 `CHAPTER_BOOKMARK`，`message_id` 缺省用活跃头；支持草稿与已开演房间。恢复是无损软回滚，保留原分支，静默还原剧本与关系快照；查询只返回名称、备注、消息锚点等可见元数据。
+分支切换自动回滚状态板、在场、关系与角色退场归档状态。活跃卡司上限 12 人按当前分支活跃席位统计，已开演角色支持分支级退场归档以释放名额，切回早期分支或恢复章节存档点时自动恢复活跃；仅本房新建的角色席位可随时一键存入全局角色库。当前头的手动关系合并先冻结已有后代的关系快照，保留原分支；开场基线供克隆与重置使用。`create_bookmark` 将命名章节存档点保存为 `CHAPTER_BOOKMARK`，`message_id` 缺省用活跃头；支持草稿与已开演房间。恢复是无损软回滚，保留原分支，静默还原剧本与关系快照；查询只返回名称、备注、消息锚点等可见元数据。
 
 双向关系使用 `RELATION_SNAPSHOT` 快照，每条有向边包含 `from_id`、`to_id`、`label`、`attitude`、可选 `note`、`visibility`；反向边独立。态度 -100..100，禁止自环，最多 512 条。关系与剧情知识图谱并行：关系用于显式人物态度，知识图谱用于剧情事实与证据检索。私有关系归属起点，`PLAYER_PRIVATE` 仅可归属 PLAYER，`ACTOR_PLAYER` / `ACTOR_SECRET` 归属角色，均按可见域隔离。
 
@@ -142,6 +142,8 @@
 `theater_query(action="export_transcript")` 按书签区间（`from_bookmark_id` / `to_bookmark_id`）或最近条数（`recent_limit` 1–200，仅同时省略起止书签时生效）导出当前活跃分支的干净实录（防剧透锁开启时拒绝；默认 `include_director_cues=false` 自动过滤戏外 `DIRECTOR` 导演指令，`include_director_cues=true` 仅未锁定上帝视角/导演模式生效；`include_state_delta` 默认 `true`），供绑定协作者智能体会话直接整编为小说章节正文。
 
 剧场画室默认仅由用户手动触发（`MANUAL_ONLY`），不自动生图或生视频。当房间开启主持人建议（`HOST_SUGGEST`）时，常规幕后结算按条件开放 `propose_stage_media`，仅提交供用户手动确认的画面建议，绝不自动消耗额度；房间存在已绑定场景时，常规幕后结算同步开放房内 `set_active_scene(scene_id)`（传绑定 ID 或唯一场景名，无 `sync_cast` 参数，已配置演员组时自动同步）。
+
+当房间开启主持人角色变动提案（`host_cast_proposals_enabled`，所有房间默认开启，可在房间设置关闭）时，常规幕后结算按条件开放 `propose_cast_change`：主持人仅提出供用户点击确认的提案，支持从角色库拉入（`add_from_library`）、仅本房新建席位（`create_room_actor`，默认不写入全局角色库）、分支级退场归档（`archive_actor`）与仅本房人设修订（`update_actor_profile`，不改写全局角色库），单回合最多 2 条且严禁为一次性路人龙套建角。
 
 ## 七个戏外工具的完整动作清单
 
@@ -164,14 +166,14 @@
 | 阶段 | 工具 |
 |---|---|
 | 幕后规划 | `roll_dice`, `set_actor_presence`, `propose_next_speakers` |
-| 常规幕后结算 | `state_get`, `state_define`, `state_update`, `state_remove`, `relation_update`, `rule_upsert`, `rule_remove`, `set_actor_presence`, `propose_player_choices`, `submit_host_settlement`（条件开放：`propose_stage_media`, `set_active_scene`） |
+| 常规幕后结算 | `state_get`, `state_define`, `state_update`, `state_remove`, `relation_update`, `rule_upsert`, `rule_remove`, `set_actor_presence`, `propose_player_choices`, `submit_host_settlement`（条件开放：`propose_stage_media`, `set_active_scene`, `propose_cast_change`） |
 | 世界结算 | `state_define`, `state_update`, `state_remove`, `relation_update`, `set_actor_presence` |
 | 公开角色 | `roll_dice`, `state_get`, `state_define`, `state_update`, `state_remove`, `set_expression` |
 | 角色私聊 | `roll_dice`, `state_get`, `state_define`, `state_update`, `state_remove`, `set_expression` |
 | 主持人定向私聊 | `roll_dice`, `state_get`, `state_define`, `state_update`, `state_remove`, `get_actor_presence` |
 | 公开旁白 | 无工具。 |
 
-`submit_host_settlement.actions[].tool` 固定包含 `state_define`、`state_update`、`state_remove`、`relation_update`、`rule_upsert`、`rule_remove`、`set_actor_presence`、`propose_player_choices`（导演模式下强制关闭 `propose_player_choices` 且结算 `target` 不含 `PLAYER`），并按条件开放 `propose_stage_media`（`HOST_SUGGEST`）与 `set_active_scene`（房间已绑定场景）。同批只选批量提交或直接单项调用一种方式；非法动作整批拒绝，受限的最终降级仅按明确回执处理。
+`submit_host_settlement.actions[].tool` 固定包含 `state_define`、`state_update`、`state_remove`、`relation_update`、`rule_upsert`、`rule_remove`、`set_actor_presence`、`propose_player_choices`（导演模式下强制关闭 `propose_player_choices` 且结算 `target` 不含 `PLAYER`），并按条件开放 `propose_stage_media`（`HOST_SUGGEST`）、`set_active_scene`（房间已绑定场景）与 `propose_cast_change`（默认开启，仅提议需用户确认）。同批只选批量提交或直接单项调用一种方式；非法动作整批拒绝，受限的最终降级仅按明确回执处理。
 
 ## 不支持的边界
 

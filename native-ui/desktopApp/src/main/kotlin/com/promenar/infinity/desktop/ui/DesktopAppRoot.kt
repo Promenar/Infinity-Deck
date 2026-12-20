@@ -91,6 +91,7 @@ import com.promenar.infinity.desktop.DesktopAppGraph
 import com.promenar.infinity.desktop.DesktopKeepAliveSnapshot
 import com.promenar.infinity.desktop.shell.DesktopChatHubHost
 import com.promenar.infinity.ui.chat.LocalConversationForeground
+import com.promenar.infinity.ui.common.LocalDesktopDropRegistry
 import com.promenar.infinity.desktop.shell.DesktopFirstChatOnboardingEffect
 import com.promenar.infinity.desktop.shell.DesktopFullPaneDestination
 import com.promenar.infinity.desktop.shell.DesktopFullPaneOverlayHost
@@ -598,89 +599,100 @@ internal fun DesktopAppRoot(
                                 mountedPrimaryWorkspaces = mountedPrimaryWorkspaces + effectiveWorkspace
                             }
 
+                            val rootDropRegistry = LocalDesktopDropRegistry.current
+                            val topModalBlocksDrop = uiState.commandPaletteOpen ||
+                                showQuitDialog ||
+                                showRealtimeQrDialog ||
+                                realtimeSyncStatus.activePairing != null
+
                             // 四大核心容器（对话/剧场/资料/设置）按首次访问懒挂载并常驻保活：
-                            // 非活跃层保持组合与 ViewModel/滚动/草稿状态，但跳过布局放置以零绘制、零事件透传实现桌面秒切。
+                            // 非活跃层保持组合与 ViewModel/滚动/草稿状态，但跳过布局放置并置空拖放注册表，
+                            // 以零绘制、零事件透传且杜绝后台工作区劫持窗口拖放的方式实现桌面秒切。
                             primaryWorkspaces.forEach { workspace ->
                                 if (workspace in mountedPrimaryWorkspaces) {
                                     key(workspace) {
                                         val isActive = activeOverlay == null && effectiveWorkspace == workspace
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .zIndex(if (isActive) 1f else 0f)
-                                                .layout { measurable, constraints ->
-                                                    val placeable = measurable.measure(constraints)
-                                                    layout(placeable.width, placeable.height) {
-                                                        if (isActive) placeable.place(0, 0)
-                                                    }
-                                                },
+                                        CompositionLocalProvider(
+                                            LocalDesktopDropRegistry provides rootDropRegistry.takeIf { isActive && !topModalBlocksDrop },
                                         ) {
-                                            when (workspace) {
-                                                DesktopWorkspace.CHAT -> CompositionLocalProvider(
-                                                    LocalConversationForeground provides (isActive && !uiState.commandPaletteOpen),
-                                                ) {
-                                                    DesktopChatHubHost(
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .zIndex(if (isActive) 1f else 0f)
+                                                    .layout { measurable, constraints ->
+                                                        val placeable = measurable.measure(constraints)
+                                                        layout(placeable.width, placeable.height) {
+                                                            if (isActive) placeable.place(0, 0)
+                                                        }
+                                                    },
+                                            ) {
+                                                when (workspace) {
+                                                    DesktopWorkspace.CHAT -> CompositionLocalProvider(
+                                                        LocalConversationForeground provides (isActive && !uiState.commandPaletteOpen),
+                                                    ) {
+                                                        DesktopChatHubHost(
+                                                            graph = graph,
+                                                            mainTabsState = mainTabsState,
+                                                            initialSessionId = initialSessionId,
+                                                            openSessionRequest = openSessionRequest,
+                                                            createNewChatTrigger = createNewChatTrigger + localNewChatSeq,
+                                                            onOpenSettingsRoute = dispatchSecondaryRoute,
+                                                            onOpenLibraryDocument = { docId, _ ->
+                                                                fullPaneDestination = DesktopFullPaneDestination.LibraryDocument(docId)
+                                                            },
+                                                            onOpenKnowledgeGraph = { query ->
+                                                                fullPaneDestination = DesktopFullPaneDestination.KnowledgeGraph(
+                                                                    query.takeIf { it.isNotBlank() },
+                                                                )
+                                                            },
+                                                            onOpenRemotePage = { sessionId ->
+                                                                fullPaneDestination = DesktopFullPaneDestination.RemotePage(sessionId)
+                                                            },
+                                                        )
+                                                    }
+
+                                                    DesktopWorkspace.THEATER -> DesktopTheaterHost(
+                                                        graph = graph,
+                                                        initialRoomId = initialTheaterRoomId,
+                                                        selectedRoomRequest = openTheaterRoomRequest,
+                                                        onOpenDefaultModels = {
+                                                            dispatchSecondaryRoute(NavDestinations.DEFAULT_MODELS)
+                                                        },
+                                                        onOpenChatSession = openChatSession,
+                                                    )
+
+                                                    DesktopWorkspace.LIBRARY -> DesktopLibraryHost(
                                                         graph = graph,
                                                         mainTabsState = mainTabsState,
-                                                        initialSessionId = initialSessionId,
-                                                        openSessionRequest = openSessionRequest,
-                                                        createNewChatTrigger = createNewChatTrigger + localNewChatSeq,
-                                                        onOpenSettingsRoute = dispatchSecondaryRoute,
-                                                        onOpenLibraryDocument = { docId, _ ->
-                                                            fullPaneDestination = DesktopFullPaneDestination.LibraryDocument(docId)
+                                                        onNavigateToSecondary = dispatchSecondaryRoute,
+                                                        onOpenSession = openChatSession,
+                                                        onOpenRecording = openRecordingWithDoc,
+                                                    )
+
+                                                    DesktopWorkspace.SETTINGS -> DesktopSettingsHost(
+                                                        graph = graph,
+                                                        themePreferenceStore = themeStore,
+                                                        mainTabsState = mainTabsState,
+                                                        externalRouteRequest = openSettingsRouteRequest,
+                                                        keepAliveSnapshot = keepAliveSnapshot,
+                                                        onOpenSession = openChatSession,
+                                                        onOpenLibraryMemory = {
+                                                            openDesktopLibraryMemoryRoot(mainTabsState)
+                                                            fullPaneDestination = null
+                                                            onUiStateChange(uiState.copy(workspace = DesktopWorkspace.LIBRARY))
                                                         },
                                                         onOpenKnowledgeGraph = { query ->
-                                                            fullPaneDestination = DesktopFullPaneDestination.KnowledgeGraph(
-                                                                query.takeIf { it.isNotBlank() },
-                                                            )
+                                                            fullPaneDestination = DesktopFullPaneDestination.KnowledgeGraph(query)
                                                         },
-                                                        onOpenRemotePage = { sessionId ->
-                                                            fullPaneDestination = DesktopFullPaneDestination.RemotePage(sessionId)
+                                                        onOpenSshTerminal = { alias ->
+                                                            fullPaneDestination = DesktopFullPaneDestination.SshTerminal(alias)
                                                         },
                                                     )
+
+                                                    DesktopWorkspace.RECORDING,
+                                                    DesktopWorkspace.SYNC,
+                                                    -> Unit
                                                 }
-
-                                                DesktopWorkspace.THEATER -> DesktopTheaterHost(
-                                                    graph = graph,
-                                                    initialRoomId = initialTheaterRoomId,
-                                                    selectedRoomRequest = openTheaterRoomRequest,
-                                                    onOpenDefaultModels = {
-                                                        dispatchSecondaryRoute(NavDestinations.DEFAULT_MODELS)
-                                                    },
-                                                    onOpenChatSession = openChatSession,
-                                                )
-
-                                                DesktopWorkspace.LIBRARY -> DesktopLibraryHost(
-                                                    graph = graph,
-                                                    mainTabsState = mainTabsState,
-                                                    onNavigateToSecondary = dispatchSecondaryRoute,
-                                                    onOpenSession = openChatSession,
-                                                    onOpenRecording = openRecordingWithDoc,
-                                                )
-
-                                                DesktopWorkspace.SETTINGS -> DesktopSettingsHost(
-                                                    graph = graph,
-                                                    themePreferenceStore = themeStore,
-                                                    mainTabsState = mainTabsState,
-                                                    externalRouteRequest = openSettingsRouteRequest,
-                                                    keepAliveSnapshot = keepAliveSnapshot,
-                                                    onOpenSession = openChatSession,
-                                                    onOpenLibraryMemory = {
-                                                        openDesktopLibraryMemoryRoot(mainTabsState)
-                                                        fullPaneDestination = null
-                                                        onUiStateChange(uiState.copy(workspace = DesktopWorkspace.LIBRARY))
-                                                    },
-                                                    onOpenKnowledgeGraph = { query ->
-                                                        fullPaneDestination = DesktopFullPaneDestination.KnowledgeGraph(query)
-                                                    },
-                                                    onOpenSshTerminal = { alias ->
-                                                        fullPaneDestination = DesktopFullPaneDestination.SshTerminal(alias)
-                                                    },
-                                                )
-
-                                                DesktopWorkspace.RECORDING,
-                                                DesktopWorkspace.SYNC,
-                                                -> Unit
                                             }
                                         }
                                     }
@@ -689,34 +701,42 @@ internal fun DesktopAppRoot(
 
                             // 录音页持有音频采集硬件生命周期，仅在激活时挂载，退出即释放硬件资源。
                             if (activeOverlay == null && uiState.workspace == DesktopWorkspace.RECORDING) {
-                                Box(Modifier.fillMaxSize().zIndex(2f).background(scheme.background)) {
-                                    DesktopRecordingHost(
-                                        graph = graph,
-                                        incomingDocumentId = incomingRecordingDocId,
-                                        incomingRevision = incomingRecordingRev,
-                                        onBack = {
-                                            onUiStateChange(uiState.copy(workspace = DesktopWorkspace.LIBRARY))
-                                        },
-                                        onOpenDefaultModels = {
-                                            dispatchSecondaryRoute(NavDestinations.DEFAULT_MODELS)
-                                        },
-                                        onOpenLocalModels = {
-                                            dispatchSecondaryRoute(NavDestinations.LOCAL_MODELS)
-                                        },
-                                    )
+                                CompositionLocalProvider(
+                                    LocalDesktopDropRegistry provides rootDropRegistry.takeIf { !topModalBlocksDrop },
+                                ) {
+                                    Box(Modifier.fillMaxSize().zIndex(2f).background(scheme.background)) {
+                                        DesktopRecordingHost(
+                                            graph = graph,
+                                            incomingDocumentId = incomingRecordingDocId,
+                                            incomingRevision = incomingRecordingRev,
+                                            onBack = {
+                                                onUiStateChange(uiState.copy(workspace = DesktopWorkspace.LIBRARY))
+                                            },
+                                            onOpenDefaultModels = {
+                                                dispatchSecondaryRoute(NavDestinations.DEFAULT_MODELS)
+                                            },
+                                            onOpenLocalModels = {
+                                                dispatchSecondaryRoute(NavDestinations.LOCAL_MODELS)
+                                            },
+                                        )
+                                    }
                                 }
                             }
 
                             if (activeOverlay != null) {
-                                Box(Modifier.fillMaxSize().zIndex(3f).background(scheme.background)) {
-                                    DesktopFullPaneOverlayHost(
-                                        graph = graph,
-                                        destination = activeOverlay,
-                                        onBack = { fullPaneDestination = null },
-                                        onOpenSettingsRoute = dispatchSecondaryRoute,
-                                        onOpenSession = openChatSession,
-                                        onOpenRecording = openRecordingWithDoc,
-                                    )
+                                CompositionLocalProvider(
+                                    LocalDesktopDropRegistry provides rootDropRegistry.takeIf { !topModalBlocksDrop },
+                                ) {
+                                    Box(Modifier.fillMaxSize().zIndex(3f).background(scheme.background)) {
+                                        DesktopFullPaneOverlayHost(
+                                            graph = graph,
+                                            destination = activeOverlay,
+                                            onBack = { fullPaneDestination = null },
+                                            onOpenSettingsRoute = dispatchSecondaryRoute,
+                                            onOpenSession = openChatSession,
+                                            onOpenRecording = openRecordingWithDoc,
+                                        )
+                                    }
                                 }
                             }
                         }

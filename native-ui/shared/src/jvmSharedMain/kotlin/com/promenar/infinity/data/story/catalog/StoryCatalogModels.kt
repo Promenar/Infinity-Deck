@@ -122,6 +122,7 @@ data class StoryRoomConfig(
     val participationMode: StoryParticipationMode = StoryParticipationMode.ROLEPLAY,
     val narrativeStyle: StoryNarrativeStyle = StoryNarrativeStyle.RPG_DIALOGUE,
     val sceneCastMap: Map<String, List<String>> = emptyMap(),
+    val hostCastProposalsEnabled: Boolean = true,
 ) {
     internal fun normalized() = copy(
         ragTopK = ragTopK.coerceIn(0, 20),
@@ -240,6 +241,23 @@ internal data class StoryActorSnapshot(
     val roomPortraitOverride: StoryPortraitAsset? = null,
     val roomPortraitOverrideLabel: String? = null,
     val roomPortraitOverrideManifest: StoryPortraitManifest? = null,
+    val archived: Boolean = false,
+    val archivedReason: String = "",
+    val archivedUpdatedBy: String? = null,
+    val notYetJoinedOnBranch: Boolean = false,
+    val archiveRevision: Long = 0,
+    val archiveBaseline: StoryCastArchiveBaseline? = null,
+    val archiveArtifactId: String? = null,
+)
+
+@Serializable
+internal data class StoryCastArchiveBaseline(
+    val archived: Boolean,
+    val reason: String = "",
+    val updatedBy: String? = null,
+    val preArchivePresence: String = "PRESENT",
+    val notYetJoined: Boolean = false,
+    val inheritedArtifactId: String? = null,
 )
 
 @Serializable
@@ -273,6 +291,17 @@ internal fun StoryParticipantDraft.snapshot() =
 
 internal fun SessionParticipantEntity.snapshot(): StoryActorSnapshot =
     storySnapshotJson.decodeFromString(characterSnapshotJson)
+
+fun SessionParticipantEntity.isActiveOnBranch(): Boolean = with(snapshot()) {
+    !retired && !archived && !notYetJoinedOnBranch
+}
+
+fun SessionParticipantEntity.isArchivedOnBranch(): Boolean = with(snapshot()) {
+    !retired && archived && !notYetJoinedOnBranch
+}
+
+fun SessionParticipantEntity.isRoomOnlyActor(): Boolean =
+    kind == "CHARACTER" && characterCardId == null && sourceAgentId == null
 
 internal val SessionParticipantEntity.storyDisplayName: String
     get() = if (kind == "GM") STORY_HOST_DISPLAY_NAME else displayName
@@ -309,12 +338,16 @@ internal data class StoryParticipantProfile(
     val retired: Boolean,
     val absenceNote: String,
     val absenceUpdatedBy: String?,
+    val archived: Boolean = false,
+    val archivedReason: String = "",
+    val archivedUpdatedBy: String? = null,
+    val notYetJoinedOnBranch: Boolean = false,
 )
 
 internal fun SessionParticipantEntity.profile(): StoryParticipantProfile = snapshot().let {
     StoryParticipantProfile(it.description, it.personality, it.scenario, it.messageExamples,
         it.postHistoryInstructions, it.systemPrompt, it.avatarIcon, it.avatarColor, it.retired,
-        it.absenceNote, it.absenceUpdatedBy)
+        it.absenceNote, it.absenceUpdatedBy, it.archived, it.archivedReason, it.archivedUpdatedBy, it.notYetJoinedOnBranch)
 }
 
 internal data class StoryPlayerProfile(val name: String, val description: String, val secretNotes: String)

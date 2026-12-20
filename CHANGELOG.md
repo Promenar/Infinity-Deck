@@ -14,6 +14,19 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.143.0-beta] - 2026-12-21
+
+- **剧场主持人动态角色管理提案与分支级时间线归档（Android + macOS 共享，Room 保持 v43 零迁移）**：
+  - **提案只建议、经用户确认落地**：在 `StoryRoomConfig` 新增 `hostCastProposalsEnabled`（全房间默认开启，支持房间设置按需开关）与 `StoryArtifactKind.CAST_PROPOSAL` / `CAST_ARCHIVE_EVENT`；主持人可通过原生工具 `propose_cast_change` 或结算载荷提出四类角色变动建议（从角色库拉入、创建仅本房角色、退场归档、本房档案修订），单回合限 2 条并带去重与龙套禁令。舞台流内复用 `InfinityOpticalVeilContainer` 呈现紧凑提案条，支持预览/微调/单层 Diff 对比确认与改标暂离。
+  - **分支时间线级角色归档与自动复活**：新增 `StoryCastArchiveHistory` 与 `StoryRoomManager` 归档/请回能力，已开演房间的角色移除统一升级为分支级归档（释放 `12` 位活跃席位上限，退入检视器可折叠「已退场」区随时一键请回）；切换至更早分支或恢复早期章节书签时，归档角色自动复活，由主持人中途拉入的新角色在更早分支自然隐藏。
+  - **仅本房角色与全局库隔离**：主持人新建的剧情角色默认标记「仅本房」（`characterCardId = null`），不污染全局角色库，随时可在检视器一键「存入角色库」；本房档案修订仅更新房间快照，绝不改写全局角色卡；同步补齐实时同步（`StoryDomainApplier`）、剧场智能体查询（`TheaterAgentQueries`）、内置剧场说明书（`references/theater.md`）与 ADB 脱敏诊断桥覆盖。
+- **会话历史消息编辑支持新增附件与精简界面（Android + macOS 共享）**：
+  - 在 `ChatViewModel` 抽离独立于底部草稿区的编辑态附件准备入口 `prepareAttachmentsForMessageEdit`（沿用图片编码与工作区大文件自动落盘规则，贯通就地重新生成与新建分支并生成）。
+  - 在 `UserMessageInlineEditorCard` 标题行尾新增紧凑「添加附件」按钮（移动端紧贴展开 `InfinityDropdownMenu` 选图片/文档；macOS 桌面端直开统一多选文件器，同步支持编辑框 `⌘V` / 右键贴图与窗口拖放直达正在编辑的消息），并清理 `UserMessageInlineEditorCard` 与 `TheaterInlineMessageEditorCard` 中的冗余说明文本。
+- **macOS 桌面端跨工作区拖放路由隔离与剧场普通 PNG 识别修复**：
+  - 修复 `DesktopAppRoot` 后台保活工作区（尤其是高优先级剧场舞台 `priority = 15`）持续占位 `LocalDesktopDropRegistry` 导致切回常规智能体会话后拖入文件无浮层响应且误触发剧场角色卡报错的问题；改为按活跃工作区与顶层弹窗遮挡态动态下发拖放注册表。
+  - 在 `SillyTavernPngCodec` 新增轻量只读 PNG 块头探测 `hasCharacterCardChunk`（跳过像素解压，仅识别 `ccv3`/`chara` 关键字），`DesktopDropClassifier` 将普通非角色卡图片独立归类为 `regularImageFiles`；剧场大厅与舞台拖入普通图片时悬停与松手均给出清晰引导，不再误报「PNG 没有可用的角色卡文本块」。
+
 ## [0.142.0-beta] - 2026-12-20
 
 - **全站内联状态 / 失败 / 建议 / 警示条带统一升级为沉浸式「光学左渐隐雾带」（Android + macOS 共享）**：

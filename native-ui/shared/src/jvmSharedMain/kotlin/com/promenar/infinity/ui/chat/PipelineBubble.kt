@@ -12,11 +12,15 @@ import com.promenar.infinity.resources.chat_action_regenerate
 import com.promenar.infinity.resources.chat_action_resend
 import com.promenar.infinity.resources.chat_action_select_text
 import com.promenar.infinity.resources.chat_action_stop_read_aloud
+import com.promenar.infinity.resources.chat_cd_add_image
 import com.promenar.infinity.resources.chat_cd_attached_image
 import com.promenar.infinity.resources.chat_cd_remove_document
 import com.promenar.infinity.resources.chat_cd_remove_image
 import com.promenar.infinity.resources.chat_cd_tool_image
 import com.promenar.infinity.resources.chat_context_compacted_title
+import com.promenar.infinity.resources.chat_edit_add_attachment
+import com.promenar.infinity.resources.chat_edit_adding_attachments
+import com.promenar.infinity.resources.chat_menu_attach_document
 import com.promenar.infinity.resources.chat_runtime_handoff_device_switched
 import com.promenar.infinity.resources.chat_runtime_handoff_mode_switched
 import com.promenar.infinity.resources.chat_runtime_handoff_platform_transition
@@ -27,7 +31,6 @@ import com.promenar.infinity.resources.chat_runtime_label_macos
 import com.promenar.infinity.resources.chat_edit_branch_and_generate
 import com.promenar.infinity.resources.chat_edit_message_title
 import com.promenar.infinity.resources.chat_edit_regenerate_here
-import com.promenar.infinity.resources.chat_edit_subsequent_turns_hint
 import com.promenar.infinity.resources.chat_failure_code_meta
 import com.promenar.infinity.resources.chat_failure_copied
 import com.promenar.infinity.resources.chat_failure_copy_raw
@@ -194,13 +197,23 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
+import com.promenar.infinity.desktop.dragdrop.appendDroppedPathsToDraft
+import com.promenar.infinity.platform.LocalPlatformCapabilities
+import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonSize
+import com.promenar.infinity.ui.common.InfinityButtonVariant
+import com.promenar.infinity.ui.common.InfinityNoticeSeverity
 import com.promenar.infinity.ui.common.InlineEditorKeyAction
+import com.promenar.infinity.ui.common.LocalInfinityNoticeController
+import com.promenar.infinity.ui.common.desktopEditablePasteContextMenu
 import com.promenar.infinity.ui.common.infinityContextClickable
 import com.promenar.infinity.ui.common.infinityImeSafeKeyEvent
 import com.promenar.infinity.ui.common.resolveInlineEditorKeyAction
@@ -441,6 +454,7 @@ fun PipelineBubble(
     subsequentUserTurns: Int = 0,
     onEditUserMessage: ((String, EditedUserMessagePayload) -> Unit)? = null,
     onBranchWithEdit: ((String, EditedUserMessagePayload) -> Unit)? = null,
+    editAttachmentBridge: UserMessageEditAttachmentBridge? = null,
     modifier: Modifier = Modifier,
     hasRagContent: Boolean = false,
     onMessageContentChange: ((String, String) -> Unit)? = null,
@@ -509,6 +523,7 @@ fun PipelineBubble(
                     onBranch = onBranch?.let { handler -> { handler(msg.id) } },
                     onEditSubmit = onEditUserMessage?.let { handler -> { payload -> handler(msg.id, payload) } },
                     onBranchWithEdit = onBranchWithEdit?.let { handler -> { payload -> handler(msg.id, payload) } },
+                    editAttachmentBridge = editAttachmentBridge,
                 )
             }
         } else {
@@ -523,6 +538,7 @@ fun PipelineBubble(
                 onBranch = onBranch?.let { handler -> { handler(msg.id) } },
                 onEditSubmit = onEditUserMessage?.let { handler -> { payload -> handler(msg.id, payload) } },
                 onBranchWithEdit = onBranchWithEdit?.let { handler -> { payload -> handler(msg.id, payload) } },
+                editAttachmentBridge = editAttachmentBridge,
             )
         }
         return
@@ -2832,6 +2848,7 @@ fun UserMessageBubble(
     onBranch: (() -> Unit)? = null,
     onEditSubmit: ((EditedUserMessagePayload) -> Unit)? = null,
     onBranchWithEdit: ((EditedUserMessagePayload) -> Unit)? = null,
+    editAttachmentBridge: UserMessageEditAttachmentBridge? = null,
     extraMenuItems: (@Composable (dismiss: () -> Unit) -> Unit)? = null,
     topStrip: (@Composable ColumnScope.() -> Unit)? = null,
     borderOverride: BorderStroke? = null,
@@ -2877,6 +2894,7 @@ fun UserMessageBubble(
                 message = message,
                 fontSize = fontSize,
                 subsequentUserTurns = subsequentUserTurns,
+                editAttachmentBridge = editAttachmentBridge,
                 onCancel = { isEditing = false },
                 onSubmit = { payload ->
                     isEditing = false
@@ -3038,16 +3056,50 @@ fun UserMessageBubble(
     )
 }
 
+/**
+ * 历史用户消息内联编辑态的附件桥接器：
+ * 复用会话顶层图片/文件选择器、桌面剪贴板贴图编码与窗口拖放路由，绝不污染底部草稿栏。
+ */
+@Immutable
+class UserMessageEditAttachmentBridge(
+    val onPickImages: (
+        onResult: (images: List<String>, documents: List<MessageDocumentAttachment>, error: String?) -> Unit,
+        onBusyChange: (Boolean) -> Unit,
+    ) -> Unit,
+    val onPickDocuments: (
+        onResult: (images: List<String>, documents: List<MessageDocumentAttachment>, error: String?) -> Unit,
+        onBusyChange: (Boolean) -> Unit,
+    ) -> Unit,
+    val onPasteImages: ((
+        uris: List<PlatformChatUri>,
+        onResult: (images: List<String>, documents: List<MessageDocumentAttachment>, error: String?) -> Unit,
+        onBusyChange: (Boolean) -> Unit,
+    ) -> Unit)? = null,
+    val onRegisterDropTarget: ((
+        messageId: String,
+        onDropPrepared: (
+            images: List<String>,
+            documents: List<MessageDocumentAttachment>,
+            pathsToPaste: List<String>,
+            error: String?,
+        ) -> Unit,
+        onBusyChange: (Boolean) -> Unit,
+    ) -> (() -> Unit))? = null,
+)
+
 @Composable
 private fun UserMessageInlineEditorCard(
     message: Message,
     fontSize: Int,
     subsequentUserTurns: Int,
+    editAttachmentBridge: UserMessageEditAttachmentBridge?,
     onCancel: () -> Unit,
     onSubmit: (EditedUserMessagePayload) -> Unit,
     onBranchAndGenerate: ((EditedUserMessagePayload) -> Unit)?,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val isDesktop = LocalPlatformCapabilities.current.isDesktop
+    val noticeController = LocalInfinityNoticeController.current
     val focusRequester = remember { FocusRequester() }
     var fieldValue by remember(message.id) {
         mutableStateOf(TextFieldValue(text = message.content, selection = TextRange(message.content.length)))
@@ -3055,6 +3107,37 @@ private fun UserMessageInlineEditorCard(
     var retainedImages by remember(message.id) { mutableStateOf(message.userImages.orEmpty()) }
     var retainedDocuments by remember(message.id) { mutableStateOf(message.userDocuments.orEmpty()) }
     var retainedQuotes by remember(message.id) { mutableStateOf(message.quotes.orEmpty()) }
+    var isAddingAttachments by remember(message.id) { mutableStateOf(false) }
+    var showAttachmentMenu by remember(message.id) { mutableStateOf(false) }
+
+    val mergePreparedAttachments: (List<String>, List<MessageDocumentAttachment>, String?) -> Unit = { newImages, newDocs, error ->
+        if (newImages.isNotEmpty()) {
+            retainedImages = (retainedImages + newImages).distinct()
+        }
+        if (newDocs.isNotEmpty()) {
+            retainedDocuments = (retainedDocuments + newDocs).distinctBy { it.id }
+        }
+        if (!error.isNullOrBlank()) {
+            noticeController?.show(InfinityNoticeSeverity.WARNING, error)
+        }
+    }
+    val latestMergePrepared by rememberUpdatedState(mergePreparedAttachments)
+    val latestFieldValue by rememberUpdatedState(fieldValue)
+
+    DisposableEffect(message.id, editAttachmentBridge) {
+        val unregister = editAttachmentBridge?.onRegisterDropTarget?.invoke(
+            message.id,
+            { newImages, newDocs, pathsToPaste, error ->
+                latestMergePrepared(newImages, newDocs, error)
+                if (pathsToPaste.isNotEmpty()) {
+                    val merged = appendDroppedPathsToDraft(latestFieldValue.text, pathsToPaste)
+                    fieldValue = TextFieldValue(text = merged, selection = TextRange(merged.length))
+                }
+            },
+            { busy -> isAddingAttachments = busy },
+        )
+        onDispose { unregister?.invoke() }
+    }
 
     LaunchedEffect(message.id) {
         focusRequester.requestFocus()
@@ -3064,6 +3147,7 @@ private fun UserMessageInlineEditorCard(
         retainedImages.isNotEmpty() ||
         retainedDocuments.isNotEmpty() ||
         retainedQuotes.isNotEmpty()
+    val canSubmitNow = hasAnyPayload && !isAddingAttachments
 
     fun buildPayload() = EditedUserMessagePayload(
         content = fieldValue.text,
@@ -3085,21 +3169,135 @@ private fun UserMessageInlineEditorCard(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Edit,
-                    contentDescription = null,
-                    tint = scheme.primary,
-                    modifier = Modifier.size(16.dp),
-                )
-                Text(
-                    text = stringResource(Res.string.chat_edit_message_title),
-                    style = InfinityTypography.labelLarge,
-                    fontWeight = FontWeight.Medium,
-                    color = scheme.onSurface,
-                )
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Edit,
+                        contentDescription = null,
+                        tint = scheme.primary,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Text(
+                        text = stringResource(Res.string.chat_edit_message_title),
+                        style = InfinityTypography.labelLarge,
+                        fontWeight = FontWeight.Medium,
+                        color = scheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (editAttachmentBridge != null) {
+                    Box {
+                        if (isAddingAttachments) {
+                            Surface(
+                                shape = CircleShape,
+                                color = scheme.surfaceContainerLowest,
+                                border = BorderStroke(0.55.dp, scheme.outlineVariant),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    InfinityCircularProgressIndicator(
+                                        modifier = Modifier.size(14.dp),
+                                        strokeWidth = 2.dp,
+                                    )
+                                    Text(
+                                        text = stringResource(Res.string.chat_edit_adding_attachments),
+                                        style = InfinityTypography.labelMedium,
+                                        color = scheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        } else {
+                            InfinityButton(
+                                text = stringResource(Res.string.chat_edit_add_attachment),
+                                onClick = {
+                                    if (isDesktop) {
+                                        editAttachmentBridge.onPickDocuments(
+                                            { imgs, docs, err -> latestMergePrepared(imgs, docs, err) },
+                                            { busy -> isAddingAttachments = busy },
+                                        )
+                                    } else {
+                                        showAttachmentMenu = true
+                                    }
+                                },
+                                variant = InfinityButtonVariant.Subtle,
+                                size = InfinityButtonSize.Compact,
+                                icon = Icons.Rounded.AttachFile,
+                                trailingIcon = if (!isDesktop) Icons.Rounded.ExpandMore else null,
+                                modifier = Modifier.testTag(UiTags.CHAT_USER_EDIT_ADD_ATTACHMENT),
+                            )
+                        }
+                        if (!isDesktop) {
+                            InfinityDropdownMenu(
+                                expanded = showAttachmentMenu,
+                                onDismissRequest = { showAttachmentMenu = false },
+                            ) {
+                                com.promenar.infinity.ui.common.InfinityMenuItem(
+                                    text = {
+                                        Text(
+                                            text = stringResource(Res.string.chat_cd_add_image),
+                                            style = InfinityTypography.bodyMedium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Image,
+                                            contentDescription = null,
+                                            tint = scheme.onSurfaceVariant,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    },
+                                    onClick = {
+                                        showAttachmentMenu = false
+                                        editAttachmentBridge.onPickImages(
+                                            { imgs, docs, err -> latestMergePrepared(imgs, docs, err) },
+                                            { busy -> isAddingAttachments = busy },
+                                        )
+                                    },
+                                )
+                                com.promenar.infinity.ui.common.InfinityMenuItem(
+                                    text = {
+                                        Text(
+                                            text = stringResource(Res.string.chat_menu_attach_document),
+                                            style = InfinityTypography.bodyMedium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Description,
+                                            contentDescription = null,
+                                            tint = scheme.onSurfaceVariant,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    },
+                                    onClick = {
+                                        showAttachmentMenu = false
+                                        editAttachmentBridge.onPickDocuments(
+                                            { imgs, docs, err -> latestMergePrepared(imgs, docs, err) },
+                                            { busy -> isAddingAttachments = busy },
+                                        )
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
             if (retainedImages.isNotEmpty() || retainedDocuments.isNotEmpty()) {
@@ -3180,75 +3378,98 @@ private fun UserMessageInlineEditorCard(
                 )
             }
 
+            val pasteImagesCallback = editAttachmentBridge?.onPasteImages
             Surface(
                 shape = InfinityShapeTokens.Field,
                 color = scheme.surfaceContainerLowest,
                 border = BorderStroke(0.5.dp, scheme.outlineVariant),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                BasicTextField(
-                    value = fieldValue,
-                    onValueChange = { fieldValue = it },
-                    textStyle = InfinityTypography.bodyLarge.copy(
-                        fontSize = fontSize.sp,
-                        lineHeight = (fontSize * 1.5).sp,
-                        color = scheme.onSurface,
-                    ).forInput(),
-                    cursorBrush = SolidColor(scheme.primary),
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 68.dp, max = 220.dp)
-                        .focusRequester(focusRequester)
-                        .infinityImeSafeKeyEvent { keyEvent ->
-                            when (
-                                resolveInlineEditorKeyAction(
-                                    key = keyEvent.key,
-                                    type = keyEvent.type,
-                                    isShiftPressed = keyEvent.isShiftPressed,
-                                    isCtrlPressed = keyEvent.isCtrlPressed,
-                                    isAltPressed = keyEvent.isAltPressed,
-                                    isMetaPressed = keyEvent.isMetaPressed,
-                                    isComposing = fieldValue.composition != null,
-                                    canSubmit = hasAnyPayload,
-                                )
-                            ) {
-                                InlineEditorKeyAction.CANCEL -> {
-                                    onCancel()
-                                    true
+                        .desktopEditablePasteContextMenu(
+                            enabled = isDesktop,
+                            allowImages = pasteImagesCallback != null,
+                            onPasteImages = pasteImagesCallback?.let { handler ->
+                                { pasted ->
+                                    handler(
+                                        pasted,
+                                        { imgs, docs, err -> latestMergePrepared(imgs, docs, err) },
+                                        { busy -> isAddingAttachments = busy },
+                                    )
                                 }
-                                InlineEditorKeyAction.SUBMIT -> {
-                                    onSubmit(buildPayload())
-                                    true
+                            },
+                            onPasteText = { pasted ->
+                                val current = latestFieldValue
+                                val start = current.selection.min.coerceIn(0, current.text.length)
+                                val end = current.selection.max.coerceIn(start, current.text.length)
+                                val merged = buildString(current.text.length - (end - start) + pasted.length) {
+                                    append(current.text, 0, start)
+                                    append(pasted)
+                                    append(current.text, end, current.text.length)
                                 }
-                                InlineEditorKeyAction.CONSUME_NOOP -> true
-                                InlineEditorKeyAction.PASS_THROUGH -> false
-                            }
-                        }
-                        .padding(horizontal = 12.dp, vertical = 10.dp)
-                        .testTag(UiTags.CHAT_USER_EDIT_INPUT),
-                )
-            }
-
-            if (subsequentUserTurns > 0) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(InfinityShapeTokens.Medium)
-                        .background(scheme.surfaceContainer)
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                                fieldValue = TextFieldValue(text = merged, selection = TextRange(start + pasted.length))
+                            },
+                        ),
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Info,
-                        contentDescription = null,
-                        tint = scheme.onSurfaceVariant,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Text(
-                        text = stringResource(Res.string.chat_edit_subsequent_turns_hint, subsequentUserTurns).keepCjkTailTogether(),
-                        style = InfinityTypography.bodySmall.forReading(),
-                        color = scheme.onSurfaceVariant,
+                    BasicTextField(
+                        value = fieldValue,
+                        onValueChange = { fieldValue = it },
+                        textStyle = InfinityTypography.bodyLarge.copy(
+                            fontSize = fontSize.sp,
+                            lineHeight = (fontSize * 1.5).sp,
+                            color = scheme.onSurface,
+                        ).forInput(),
+                        cursorBrush = SolidColor(scheme.primary),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 68.dp, max = 220.dp)
+                            .focusRequester(focusRequester)
+                            .infinityImeSafeKeyEvent { keyEvent ->
+                                val isComposing = fieldValue.composition != null
+                                if (isDesktop && !isComposing && pasteImagesCallback != null &&
+                                    keyEvent.type == KeyEventType.KeyDown &&
+                                    (keyEvent.isMetaPressed || keyEvent.isCtrlPressed) &&
+                                    !keyEvent.isShiftPressed && !keyEvent.isAltPressed &&
+                                    keyEvent.key == Key.V
+                                ) {
+                                    val pastedImages = readPlatformClipboardImages()
+                                    if (pastedImages.isNotEmpty()) {
+                                        pasteImagesCallback(
+                                            pastedImages,
+                                            { imgs, docs, err -> latestMergePrepared(imgs, docs, err) },
+                                            { busy -> isAddingAttachments = busy },
+                                        )
+                                        return@infinityImeSafeKeyEvent true
+                                    }
+                                }
+                                when (
+                                    resolveInlineEditorKeyAction(
+                                        key = keyEvent.key,
+                                        type = keyEvent.type,
+                                        isShiftPressed = keyEvent.isShiftPressed,
+                                        isCtrlPressed = keyEvent.isCtrlPressed,
+                                        isAltPressed = keyEvent.isAltPressed,
+                                        isMetaPressed = keyEvent.isMetaPressed,
+                                        isComposing = isComposing,
+                                        canSubmit = canSubmitNow,
+                                    )
+                                ) {
+                                    InlineEditorKeyAction.CANCEL -> {
+                                        onCancel()
+                                        true
+                                    }
+                                    InlineEditorKeyAction.SUBMIT -> {
+                                        onSubmit(buildPayload())
+                                        true
+                                    }
+                                    InlineEditorKeyAction.CONSUME_NOOP -> true
+                                    InlineEditorKeyAction.PASS_THROUGH -> false
+                                }
+                            }
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                            .testTag(UiTags.CHAT_USER_EDIT_INPUT),
                     )
                 }
             }
@@ -3271,7 +3492,7 @@ private fun UserMessageInlineEditorCard(
                         onClick = { onBranchAndGenerate(buildPayload()) },
                         tone = InfinityPillTone.NEUTRAL,
                         icon = Icons.Rounded.ForkRight,
-                        enabled = hasAnyPayload,
+                        enabled = canSubmitNow,
                         modifier = Modifier.testTag(UiTags.CHAT_USER_EDIT_BRANCH),
                     )
                 }
@@ -3282,7 +3503,7 @@ private fun UserMessageInlineEditorCard(
                     onClick = { onSubmit(buildPayload()) },
                     tone = InfinityPillTone.PRIMARY,
                     icon = Icons.Rounded.Refresh,
-                    enabled = hasAnyPayload,
+                    enabled = canSubmitNow,
                     modifier = Modifier.testTag(UiTags.CHAT_USER_EDIT_SUBMIT),
                 )
             }

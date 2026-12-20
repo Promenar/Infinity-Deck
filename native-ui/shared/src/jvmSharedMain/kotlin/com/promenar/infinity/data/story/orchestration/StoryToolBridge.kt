@@ -10,6 +10,13 @@ import com.promenar.infinity.data.state.StateInputException
 import com.promenar.infinity.data.state.StateValueNormalizer
 import com.promenar.infinity.data.story.access.StoryAccessPolicy
 import com.promenar.infinity.data.story.access.StoryReader
+import com.promenar.infinity.data.story.catalog.StoryCastProposalKind
+import com.promenar.infinity.data.story.catalog.StoryCastProposalPayload
+import com.promenar.infinity.data.story.catalog.StoryCastProfileFieldChange
+import com.promenar.infinity.data.story.catalog.StoryProfilePatchMode
+import com.promenar.infinity.data.story.catalog.STORY_CAST_PROFILE_PATCH_FIELDS
+import com.promenar.infinity.data.story.catalog.previewStoryCastProfileChanges
+import com.promenar.infinity.data.story.catalog.isActiveOnBranch
 import com.promenar.infinity.data.story.catalog.StoryMood
 import com.promenar.infinity.data.story.catalog.StoryNarrativeStyle
 import com.promenar.infinity.data.story.catalog.StoryMediaSuggestionPayload
@@ -35,6 +42,8 @@ import kotlinx.serialization.json.*
 
 internal enum class StoryHostStage { PLANNING, SETTLEMENT }
 
+internal data class StoryLibraryCandidate(val id: String, val name: String, val summary: String)
+
 internal data class StoryToolContext(
     val actor: SessionParticipantEntity,
     val cast: List<SessionParticipantEntity>,
@@ -55,6 +64,8 @@ internal data class StoryToolContext(
     val isDirectorParticipation: Boolean = false,
     val narrativeStyle: StoryNarrativeStyle = StoryNarrativeStyle.RPG_DIALOGUE,
     val sceneCastMap: Map<String, List<String>> = emptyMap(),
+    val hostCastProposalsEnabled: Boolean = false,
+    val libraryCandidates: List<StoryLibraryCandidate> = emptyList(),
 ) {
     val availableExpressionMoods: Set<String> = if (actor.kind == "GM") emptySet()
         else actor.effectiveExpressionMoods().filterTo(linkedSetOf()) { it != StoryMood.NEUTRAL.key && StoryMood.fromKey(it) != null }
@@ -72,6 +83,7 @@ internal data class StoryToolContext(
     )
     val canManagePresence: Boolean = isGm && audience == null
     val canPropose = gmRelay && isGm && audience == null
+    val canProposeCastChange: Boolean = crossLaneHostSettlement && hostCastProposalsEnabled
     val canSuggestStageMedia = crossLaneHostSettlement && studioTriggerMode == StoryStudioTriggerMode.HOST_SUGGEST
     val canSetActiveScene = crossLaneHostSettlement && boundScenes.any { it.sessionId == actor.sessionId }
 
@@ -118,6 +130,7 @@ internal class StoryToolBuffer(
     var expressionMood: String? = null
     var quickChoices: List<StoryQuickChoice> = emptyList()
     var mediaSuggestion: StoryMediaSuggestionPayload? = null
+    val castProposals: MutableList<StoryCastProposalPayload> = mutableListOf()
     var activeSceneBindingId: String? = null
     val presenceChanges: MutableList<StoryPendingPresenceChange> = mutableListOf()
 
@@ -127,6 +140,8 @@ internal class StoryToolBuffer(
         board = snapshot.board
         quickChoices = snapshot.quickChoices
         mediaSuggestion = snapshot.mediaSuggestion
+        castProposals.clear()
+        castProposals.addAll(snapshot.castProposals)
         activeSceneBindingId = snapshot.activeSceneBindingId
         narrationCue = snapshot.narrationCue
         ruleReceiptRequired = snapshot.ruleReceiptRequired
@@ -222,6 +237,7 @@ class StoryToolBridge(
             readPresenceTool.takeIf { context.isGm && context.audience != null },
             context.availableExpressionMoods.takeIf { it.isNotEmpty() }?.let(::expressionTool),
             mediaSuggestionTool.takeIf { context.canSuggestStageMedia },
+            castProposalTool.takeIf { context.canProposeCastChange },
             activeSceneTool.takeIf { context.canSetActiveScene },
             if (context.crossLaneHostSettlement) settlementTool(context) else null,
         )).filter { tool ->
@@ -230,7 +246,7 @@ class StoryToolBridge(
                 context.worldSettlement != null -> name in worldSettlementTools
                 context.hostStage == StoryHostStage.PLANNING -> name in planningTools
                 context.hostStage == StoryHostStage.SETTLEMENT ->
-                    name in settlementActions || name in studioSettlementActions || name == SETTLEMENT_TOOL ||
+                    name in settlementActions || name in studioSettlementActions || name in castSettlementActions || name == SETTLEMENT_TOOL ||
                         (context.crossLaneHostSettlement && name == "state_get")
                 !context.isGm && context.hasGm && !context.allowSelfStateWrite -> name !in stateWriteTools
                 else -> true
@@ -343,7 +359,8 @@ class StoryToolBridge(
         }
 
         val acceptedActions = calls.indices.filter {
-            (calls[it].name in settlementActions || calls[it].name in studioSettlementActions) && receipts[it].ok
+            (calls[it].name in settlementActions || calls[it].name in studioSettlementActions ||
+                calls[it].name in castSettlementActions) && receipts[it].ok
         }
         val firstFailure = receipts.indexOfFirst { !it.ok }
         if (firstFailure >= 0 && acceptedActions.isEmpty()) return rejectBatch(firstFailure, receipts[firstFailure])
@@ -367,6 +384,7 @@ class StoryToolBridge(
         when (name) {
             "propose_player_choices" -> choices(buffer, args)
             "propose_stage_media" -> suggestMedia(ctx, buffer, args)
+            "propose_cast_change" -> proposeCastChange(ctx, buffer, args)
             "set_active_scene" -> setActiveScene(ctx, buffer, args)
             "roll_dice" -> roll(ctx, buffer, callKey, args)
             PLAN_TOOL -> plan(ctx, buffer, args)
@@ -428,6 +446,10 @@ class StoryToolBridge(
             put("accepted_actions", accepted)
             buffer.mediaSuggestion?.let {
                 put("media_suggestion", "已附带舞台媒体建议，等待用户手动确认。")
+            }
+            if (buffer.castProposals.isNotEmpty()) {
+                put("cast_proposals_count", buffer.castProposals.size)
+                put("cast_proposals_notice", "已附带角色变动提案，等待用户手动确认。")
             }
             buffer.activeSceneBindingId?.let {
                 put("active_scene_binding_id", it)
@@ -617,6 +639,118 @@ class StoryToolBridge(
         return success(buildJsonObject {
             put("message", "已附带舞台媒体建议，等待用户手动确认。")
         })
+    }
+
+    private fun proposeCastChange(ctx: StoryToolContext, buffer: StoryToolBuffer, args: JsonObject): StoryToolReceipt {
+        if (buffer.castProposals.size >= 2) {
+            return rejected(StoryToolCode.ACTION_LIMIT_EXCEEDED, reason = "单回合最多提出 2 条角色变动提案。")
+        }
+        val action = args.stringAt("action")
+        val reason = castProposalText(args.stringAt("reason"), "/reason", 160, singleLine = true)
+        val now = clock()
+        val active = ctx.cast.activeCharacterSeats()
+        fun targetSeat(): SessionParticipantEntity {
+            val supplied = args.stringAt("participant_id").trim()
+            return active.firstOrNull { it.id == supplied }
+                ?: StoryCharacterNameMatch(active, supplied).seat
+                ?: invalidAt("/participant_id", "请选择活跃角色席位 ID 或唯一精确名称。")
+        }
+        val proposal = when (action) {
+            "add_from_library" -> {
+                args.onlyFields("", "action", "reason", "character_card_id")
+                val supplied = args.stringAt("character_card_id").trim()
+                val card = ctx.libraryCandidates.singleOrNull { it.id == supplied }
+                    ?: ctx.libraryCandidates.singleOrNull { it.name.trim() == supplied }
+                    ?: invalidAt("/character_card_id", "请选择角色库候选中的卡片 ID 或唯一精确名称。")
+                if (active.any { it.characterCardId == card.id }) {
+                    invalidAt("/character_card_id", "该角色卡已在当前分支活跃。")
+                }
+                StoryCastProposalPayload(storyId(), StoryCastProposalKind.ADD_FROM_LIBRARY, reason = reason,
+                    characterCardId = card.id, actorName = card.name, description = card.summary,
+                    createdAt = now, updatedAt = now)
+            }
+            "create_room_actor" -> {
+                args.onlyFields("", "action", "reason", "actor_name", "description", "personality", "scenario", "message_examples")
+                val name = castProposalText(args.stringAt("actor_name"), "/actor_name", 40, singleLine = true)
+                if (ctx.cast.any { (it.kind == "GM" || it.isActiveOnBranch()) &&
+                        it.displayName.trim().equals(name, ignoreCase = true) }) {
+                    invalidAt("/actor_name", "角色名称不能与活跃角色或主持人重名。")
+                }
+                val description = castProposalText(args.stringAt("description"), "/description", 1200)
+                fun optionalProfile(field: String, max: Int): String {
+                    val value = args.optionalStringAt(field).orEmpty().trim()
+                    if (value.codePointCount(0, value.length) > max) invalidAt("/$field", "内容最多 $max 字。")
+                    return value
+                }
+                StoryCastProposalPayload(storyId(), StoryCastProposalKind.CREATE_ROOM_ACTOR, reason = reason,
+                    actorName = name, description = description, personality = optionalProfile("personality", 800),
+                    scenario = optionalProfile("scenario", 800), messageExamples = optionalProfile("message_examples", 1200),
+                    createdAt = now, updatedAt = now)
+            }
+            "archive_actor" -> {
+                args.onlyFields("", "action", "reason", "participant_id")
+                val seat = targetSeat()
+                if (buffer.effectiveCast(active).none { it.id != seat.id && it.isAvailable() }) {
+                    invalidAt("/participant_id", "归档后至少需保留 1 名其他在场活跃角色。")
+                }
+                StoryCastProposalPayload(storyId(), StoryCastProposalKind.ARCHIVE_ACTOR, reason = reason,
+                    targetParticipantId = seat.id, actorName = seat.displayName, createdAt = now, updatedAt = now)
+            }
+            "update_actor_profile" -> {
+                args.onlyFields("", "action", "reason", "participant_id", "profile_changes")
+                val seat = targetSeat()
+                if (args.arrayAt("profile_changes").size !in 1..4) {
+                    invalidAt("/profile_changes", "请填写 1～4 项人设变更。")
+                }
+                val changes = args.objectListAt("profile_changes") { item, path ->
+                    item.onlyFields(path, "field", "mode", "content")
+                    val field = item.stringAt("field", path)
+                    if (field !in STORY_CAST_PROFILE_PATCH_FIELDS) invalidAt("$path/field", "请选择支持的人设字段。")
+                    val mode = when (item.stringAt("mode", path)) {
+                        "append" -> StoryProfilePatchMode.APPEND
+                        "replace" -> StoryProfilePatchMode.REPLACE
+                        else -> invalidAt("$path/mode", "请选择 append 或 replace。")
+                    }
+                    StoryCastProfileFieldChange(field, mode,
+                        castProposalText(item.stringAt("content", path), "$path/content", 1200))
+                }
+                val diffs = previewStoryCastProfileChanges(seat, changes).groupBy { it.field }
+                if (diffs.values.none { it.first().before != it.last().after }) {
+                    invalidAt("/profile_changes", "提案必须包含真实的人设变更。")
+                }
+                StoryCastProposalPayload(storyId(), StoryCastProposalKind.UPDATE_ACTOR_PROFILE, reason = reason,
+                    targetParticipantId = seat.id, actorName = seat.displayName, profileChanges = changes,
+                    createdAt = now, updatedAt = now)
+            }
+            else -> invalidAt("/action", "请选择支持的角色变动动作。")
+        }
+        val resolvedTexts = JsonArray(listOfNotNull(proposal.characterCardId, proposal.targetParticipantId,
+            proposal.actorName, proposal.description).map(::JsonPrimitive))
+        if (ctx.publicEffectGuard?.let { resolvedTexts.exposesPrivateText(it) } == true) {
+            buffer.unsafeSettlementOutput = true
+            return rejected(StoryToolCode.PRIVATE_WORLD_TEXT)
+        }
+        if (buffer.castProposals.any { existing ->
+                existing.kind == proposal.kind && when (proposal.kind) {
+                    StoryCastProposalKind.ADD_FROM_LIBRARY -> existing.characterCardId == proposal.characterCardId
+                    StoryCastProposalKind.CREATE_ROOM_ACTOR -> existing.actorName.trim().equals(proposal.actorName.trim(), ignoreCase = true)
+                    else -> existing.targetParticipantId == proposal.targetParticipantId
+                }
+            }) {
+            invalidAt("/action", "本回合已提出相同的角色变动建议。")
+        }
+        buffer.castProposals += proposal
+        return success(buildJsonObject { put("message", "已附带角色变动提案，等待用户手动确认。") })
+    }
+
+    private fun castProposalText(value: String, path: String, max: Int, singleLine: Boolean = false): String {
+        val trimmed = value.trim()
+        if (trimmed.codePointCount(0, trimmed.length) !in 1..max ||
+            singleLine && value.any { it.isISOControl() || it == '\u2028' || it == '\u2029' }) {
+            val line = if (singleLine) "单行" else ""
+            invalidAt(path, "请填写 1～$max 字的${line}内容。")
+        }
+        return trimmed
     }
 
     private fun choices(buffer: StoryToolBuffer, args: JsonObject): StoryToolReceipt {
@@ -1179,6 +1313,30 @@ class StoryToolBridge(
         }""", "title", "prompt",
     )
 
+    private val castProposalTool = tool(
+        "propose_cast_change", "提出供用户手动确认的角色变动建议，单回合最多 2 条。仅限核心人物登场、彻底退场或重大人设变化。" +
+            "add_from_library 填 character_card_id；create_room_actor 填 actor_name、description；" +
+            "archive_actor 填 participant_id；update_actor_profile 填 participant_id、profile_changes。", """{
+            "action":{"type":"string","enum":["add_from_library","create_room_actor","archive_actor","update_actor_profile"]},
+            "reason":{"type":"string","minLength":1,"maxLength":160,"description":"单行公开剧情理由"},
+            "character_card_id":{"type":"string","description":"角色库候选 ID 或唯一精确名称"},
+            "participant_id":{"type":"string","description":"活跃角色席位 ID 或唯一精确名称"},
+            "actor_name":{"type":"string","minLength":1,"maxLength":40,"description":"新角色单行名称"},
+            "description":{"type":"string","minLength":1,"maxLength":1200,"description":"新角色简介"},
+            "personality":{"type":"string","maxLength":800,"description":"新角色性格"},
+            "scenario":{"type":"string","maxLength":800,"description":"新角色当前剧情情境"},
+            "message_examples":{"type":"string","maxLength":1200,"description":"新角色示例台词"},
+            "profile_changes":{"type":"array","minItems":1,"maxItems":4,"items":{
+                "type":"object","additionalProperties":false,"required":["field","mode","content"],
+                "properties":{
+                    "field":{"type":"string","enum":["description","personality","scenario","messageExamples"]},
+                    "mode":{"type":"string","enum":["append","replace"]},
+                    "content":{"type":"string","minLength":1,"maxLength":1200}
+                }
+            }}
+        }""", "action", "reason",
+    )
+
     private val activeSceneTool = tool(
         "set_active_scene", "将当前房间的已绑定场景切换为活跃场景。",
         """{"scene_id":{"type":"string","description":"当前已绑定场景 ID 或唯一精确名称"}}""", "scene_id",
@@ -1189,6 +1347,7 @@ class StoryToolBridge(
             presenceTool, relationTool, ruleUpsertTool, ruleRemoveTool,
             choicesTool.takeIf { context.quickChoicesEnabled && !context.isDirectorParticipation },
             mediaSuggestionTool.takeIf { context.canSuggestStageMedia },
+            castProposalTool.takeIf { context.canProposeCastChange },
             activeSceneTool.takeIf { context.canSetActiveScene },
         )
 
@@ -1217,6 +1376,12 @@ class StoryToolBridge(
                 put("description", "微规则模板类型或舞台媒体类型。")
             }
         }
+        if (context.canProposeCastChange) {
+            argumentProperties["participant_id"] = buildJsonObject {
+                put("type", "string")
+                put("description", "在场变更或角色变动提案的活跃角色席位 ID 或唯一精确名称。")
+            }
+        }
         val required = buildList {
             add("state_define：target、title、fields，可选 visibility")
             add("state_update: target、operations")
@@ -1228,6 +1393,7 @@ class StoryToolBridge(
             if (context.quickChoicesEnabled && !context.isDirectorParticipation) add("propose_player_choices: choices")
             if (context.canSuggestStageMedia) add("propose_stage_media: title、prompt，可选 kind、scene_id、participant_ids")
             if (context.canSetActiveScene) add("set_active_scene: scene_id")
+            if (context.canProposeCastChange) add("propose_cast_change: action、reason 及对应动作参数")
         }.joinToString("；")
         return tool(SETTLEMENT_TOOL, "按顺序提交幕后结算并结束阶段。空 actions 表示无变更，可附带 narration_cue 供公开旁白描写。", buildJsonObject {
             putJsonObject("narration_cue") {
@@ -1404,6 +1570,7 @@ internal val planningTools = setOf("roll_dice", "set_actor_presence", PLAN_TOOL)
 internal val worldSettlementTools = stateWriteTools + setOf("set_actor_presence", "relation_update")
 internal val settlementActions = worldSettlementTools + setOf("propose_player_choices", "rule_upsert", "rule_remove")
 internal val studioSettlementActions = setOf("propose_stage_media", "set_active_scene")
+internal val castSettlementActions = setOf("propose_cast_change")
 internal val storyStateUpdateOps = StateBoardEngine.SUPPORTED_OPS + "add"
 internal val stateUpdateOps = storyStateUpdateOps
 internal val hostSettlementTools = settlementActions + setOf(SETTLEMENT_TOOL, "state_get")

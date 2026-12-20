@@ -4,10 +4,13 @@ import com.promenar.infinity.data.local.db.InfinityDatabase
 import com.promenar.infinity.data.local.db.executeBoundSql
 import com.promenar.infinity.data.local.db.withReadSql
 import com.promenar.infinity.data.story.catalog.STORY_PORTRAIT_EXTENSION
+import com.promenar.infinity.data.story.catalog.StoryCastArchiveEventCodec
+import com.promenar.infinity.data.story.catalog.StoryCastProposalCodec
 import com.promenar.infinity.data.story.catalog.StoryStageMediaCodec
 import com.promenar.infinity.data.story.catalog.StorySceneManifest
 import com.promenar.infinity.data.story.catalog.storySnapshotJson
 import com.promenar.infinity.data.story.catalog.StoryMediaSuggestionCodec
+import com.promenar.infinity.data.story.orchestration.castArchiveItemKey
 import com.promenar.infinity.data.story.agent.workspaceVirtualPath
 import com.promenar.infinity.data.story.retrieval.ArtifactEnvelope
 import com.promenar.infinity.data.story.storage.validateStoryAuthor
@@ -357,6 +360,14 @@ private fun Mutation.storyTurn(): StoryTurn {
                     val payload = requireNotNull(StoryMediaSuggestionCodec.decode(row["payloadJson"].requiredText())) { "主持人建议载荷无效" }
                     require(payload.id == row["itemKey"].textValue()) { "主持人建议标识不一致" }
                 }
+                "CAST_PROPOSAL" -> {
+                    val payload = requireNotNull(StoryCastProposalCodec.decode(row["payloadJson"].requiredText())) { "角色变动提案载荷无效" }
+                    require(payload.id == row["itemKey"].textValue()) { "角色变动提案标识不一致" }
+                }
+                "CAST_ARCHIVE_EVENT" -> {
+                    val payload = requireNotNull(StoryCastArchiveEventCodec.decode(row["payloadJson"].requiredText())) { "角色退场归档载荷无效" }
+                    require(castArchiveItemKey(payload.participantId) == row["itemKey"].textValue()) { "角色退场归档标识不一致" }
+                }
             }
         }
     require(dice.map { it["callKey"].requiredText() }.distinct().size == dice.size &&
@@ -412,7 +423,7 @@ class StoryTurnDomainApplier : DomainApplier {
         value.turn?.let { turnTable.upsert(db, it, immutable = true) }
         value.board?.let { boardTable.upsert(db, it, immutable = true) }
         value.dice.forEach { diceTable.upsert(db, it, immutable = true) }
-        val mutableKinds = setOf("STAGE_MEDIA", "MEDIA_SUGGESTION")
+        val mutableKinds = setOf("STAGE_MEDIA", "MEDIA_SUGGESTION", "CAST_PROPOSAL", "CAST_ARCHIVE_EVENT")
         val receivedStudioIds = value.artifacts.filter { it["kind"].textValue() in mutableKinds }
             .mapTo(hashSetOf()) { it["id"].requiredText() }
         val localStudioRows = artifactTable.related(db, "anchor_message_id", value.id)

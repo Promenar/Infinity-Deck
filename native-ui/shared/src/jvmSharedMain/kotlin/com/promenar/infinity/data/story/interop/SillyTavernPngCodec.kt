@@ -6,6 +6,8 @@ import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.EOFException
+import java.io.File
+import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.util.Base64
@@ -14,6 +16,60 @@ import java.util.zip.DataFormatException
 import java.util.zip.Inflater
 
 object SillyTavernPngCodec {
+    /** 仅探测角色卡关键字，命中即返回，不解压图像或角色卡内容，也不关闭调用方的流。 */
+    fun hasCharacterCardChunk(png: InputStream): Boolean {
+        val input = DataInputStream(png)
+        try {
+            val signature = ByteArray(SIGNATURE.size).also(input::readFully)
+            if (!signature.contentEquals(SIGNATURE)) return false
+            var bytes = SIGNATURE.size.toLong()
+            repeat(MAX_CHUNKS) { index ->
+                val length = input.readInt().toLong() and 0xffff_ffffL
+                bytes += 12L + length
+                if (bytes > MAX_PNG_BYTES) return false
+                val typeBytes = ByteArray(4).also(input::readFully)
+                val type = typeBytes.toString(Charsets.US_ASCII)
+                if (!type.all { it in 'A'..'Z' || it in 'a'..'z' } || type[2] !in 'A'..'Z') return false
+                if (index == 0 && type != "IHDR") return false
+                if (type == "IHDR" && (index != 0 || length != 13L)) return false
+                if (type == "IEND") return false
+
+                var remaining = length + 4L
+                if (type in TEXT_TYPES) {
+                    val chunk = ChunkInput(input, length.toInt(), typeBytes)
+                    val prefix = chunk.keywordPrefix()
+                    if (prefix.lastOrNull() == 0.toByte()) {
+                        val key = prefix.decodeToString(0, prefix.size - 1)
+                        if (key == "ccv3" || key == "chara") return true
+                    }
+                    remaining = chunk.remaining + 4L
+                }
+                while (remaining > 0L) {
+                    val skipped = input.skip(remaining)
+                    if (skipped > 0L) {
+                        remaining -= skipped
+                    } else {
+                        if (input.read() == -1) return false
+                        remaining--
+                    }
+                }
+            }
+        } catch (_: IOException) {
+            return false
+        } catch (_: SecurityException) {
+            return false
+        }
+        return false
+    }
+
+    fun hasCharacterCardChunk(file: File): Boolean = try {
+        file.isFile && file.inputStream().use { hasCharacterCardChunk(it) }
+    } catch (_: IOException) {
+        false
+    } catch (_: SecurityException) {
+        false
+    }
+
     fun readCardFromPng(png: ByteArray): ImportedCharacterCard = readCardFromPng(ByteArrayInputStream(png))
 
     fun readCardFromPng(png: InputStream): ImportedCharacterCard {

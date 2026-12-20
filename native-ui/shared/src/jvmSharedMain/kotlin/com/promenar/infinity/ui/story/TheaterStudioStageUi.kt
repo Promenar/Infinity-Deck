@@ -91,6 +91,7 @@ import com.promenar.infinity.data.story.catalog.StoryStageMediaKind
 import com.promenar.infinity.data.story.catalog.StoryStageMediaPayload
 import com.promenar.infinity.data.story.catalog.StoryStageMediaStatus
 import com.promenar.infinity.data.story.catalog.StoryStudioTriggerMode
+import com.promenar.infinity.data.story.catalog.isActiveOnBranch
 import com.promenar.infinity.data.story.catalog.StoryMediaSuggestionPayload
 import com.promenar.infinity.data.story.catalog.manifest
 import com.promenar.infinity.data.story.catalog.profile
@@ -1052,7 +1053,7 @@ internal fun TheaterGenerateMediaSheet(
     }
 
     val presentCharacters = remember(snapshot.participants) {
-        snapshot.participants.filter { it.kind == "CHARACTER" && it.presence == "PRESENT" && !it.profile().retired }
+        snapshot.participants.filter { it.kind == "CHARACTER" && it.presence == "PRESENT" && it.isActiveOnBranch() }
     }
     val selectedParticipantIds = remember(draft, presentCharacters) {
         val initial = draft.initialParticipantIds
@@ -1700,7 +1701,7 @@ internal fun TheaterInspectorStudioTab(
             } else {
                 val activeCharactersById = remember(snapshot.participants) {
                     snapshot.participants
-                        .filter { it.kind == "CHARACTER" && !it.profile().retired }
+                        .filter { it.kind == "CHARACTER" && it.isActiveOnBranch() }
                         .associateBy { it.id }
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2401,7 +2402,7 @@ internal fun TheaterSceneCastPickerSheet(
     if (scene == null) return
     val scheme = MaterialTheme.colorScheme
     val characters = remember(participants) {
-        participants.filter { it.kind == "CHARACTER" && !it.profile().retired }
+        participants.filter { it.kind == "CHARACTER" && it.isActiveOnBranch() }
     }
     val selectedIds = remember(scene.id, initialSelectedIds) {
         mutableStateListOf<String>().apply { addAll(initialSelectedIds) }

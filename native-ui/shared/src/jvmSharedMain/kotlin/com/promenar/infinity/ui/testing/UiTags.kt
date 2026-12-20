@@ -100,6 +100,7 @@ object UiTags {
     const val CHAT_MESSAGE_BRANCH = "chat_message_branch"
     const val CHAT_MESSAGE_EDIT = "chat_message_edit"
     const val CHAT_USER_EDIT_CARD = "chat_user_edit_card"
+    const val CHAT_USER_EDIT_ADD_ATTACHMENT = "chat_user_edit_add_attachment"
     const val CHAT_USER_EDIT_INPUT = "chat_user_edit_input"
     const val CHAT_USER_EDIT_CANCEL = "chat_user_edit_cancel"
     const val CHAT_USER_EDIT_BRANCH = "chat_user_edit_branch"

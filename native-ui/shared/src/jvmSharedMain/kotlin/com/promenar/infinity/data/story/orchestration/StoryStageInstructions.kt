@@ -104,6 +104,7 @@ internal fun hostInstruction(stage: StoryHostStage, tools: StoryToolContext): St
                 if (tools.quickChoicesEnabled && !tools.isDirectorParticipation) append("、propose_player_choices")
                 if (tools.canSetActiveScene) append("、set_active_scene")
                 if (tools.canSuggestStageMedia) append("、propose_stage_media")
+                if (tools.canProposeCastChange) append("、propose_cast_change")
                 append("。每批使用一种提交方式。结算成功即结束，公开外在变化由旁白描写。")
                 if (tools.canSetActiveScene) {
                     val scenes = JsonArray(tools.boundScenes.filter { it.sessionId == tools.actor.sessionId }.map {
@@ -118,6 +119,19 @@ internal fun hostInstruction(stage: StoryHostStage, tools: StoryToolContext): St
                 }
                 if (tools.canSuggestStageMedia) {
                     append("仅在转场、核心角色登场或高潮时刻，通过 propose_stage_media 提出供用户手动确认的画面建议。画面只包含可公开的场景与在场角色。")
+                }
+                if (tools.canProposeCastChange) {
+                    append("仅当新出场角色正式成为需要独立记忆与多轮对话的核心人物（create_room_actor / add_from_library）、已有角色完成当前剧情弧线彻底退场（archive_actor，短期暂离仍用 set_actor_presence）、或角色经历重大身份揭露/性格转折需修订本房人设（update_actor_profile，仅作用于当前房间）时，才通过 propose_cast_change 提出供用户手动确认的建议。严禁为一次性路人、龙套、背景侍卫或短暂提及的配角提议建角；无明确变动需要时不要调用，单回合最多 2 条。")
+                    if (tools.libraryCandidates.isNotEmpty()) {
+                        val candidates = JsonArray(tools.libraryCandidates.take(24).map { candidate ->
+                            buildJsonObject {
+                                put("card_id", candidate.id)
+                                put("name", candidate.name)
+                                put("summary", candidate.summary)
+                            }
+                        })
+                        append("角色库候选（未加入当前分支，优先使用 add_from_library 拉入）：$candidates")
+                    }
                 }
             } else {
                 append("仅调用已开放的结算工具，并按世界结算要求返回可公开的外在后果。")

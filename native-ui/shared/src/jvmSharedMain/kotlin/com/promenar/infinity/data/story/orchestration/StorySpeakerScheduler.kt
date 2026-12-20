@@ -3,7 +3,7 @@ package com.promenar.infinity.data.story.orchestration
 import com.promenar.infinity.data.local.db.entity.MessageEntity
 import com.promenar.infinity.data.remote.protocol.ProtocolMessage
 import com.promenar.infinity.data.story.access.StoryReader
-import com.promenar.infinity.data.story.catalog.snapshot
+import com.promenar.infinity.data.story.catalog.isActiveOnBranch
 import com.promenar.infinity.data.story.catalog.storyDisplayName
 import com.promenar.infinity.data.story.storage.SessionParticipantEntity
 import com.promenar.infinity.data.story.storage.StoryVisibilityCodec
@@ -167,9 +167,9 @@ internal fun StoryToolBuffer.skipsAllCharacters(): Boolean =
 private val directDialogue = Regex("""「[^「」]*」|『[^『』]*』|“[^“”]*”|"[^"]*"""")
 
 internal fun List<SessionParticipantEntity>.activeCharacterSeats() =
-    filter { it.kind == "CHARACTER" && !it.snapshot().retired }
+    filter { it.kind == "CHARACTER" && it.isActiveOnBranch() }
 
-internal fun SessionParticipantEntity.isAvailable(): Boolean = presence == "PRESENT" && !snapshot().retired
+internal fun SessionParticipantEntity.isAvailable(): Boolean = presence == "PRESENT" && isActiveOnBranch()
 internal fun SessionParticipantEntity.reader(): StoryReader =
     if (kind == "GM") StoryReader.Gm else StoryReader.Character(id)
 internal fun presentGm(cast: Collection<SessionParticipantEntity>) =

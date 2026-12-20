@@ -11,6 +11,9 @@ import com.promenar.infinity.data.story.access.StoryReader
 import com.promenar.infinity.data.story.access.StoryScope
 import com.promenar.infinity.data.story.access.allowsDirector
 import kotlinx.serialization.Serializable
+import com.promenar.infinity.data.story.catalog.StoryCastProposalCodec
+import com.promenar.infinity.data.story.catalog.StoryCastProposalPayload
+import com.promenar.infinity.data.story.catalog.StoryCastProposalStatus
 import com.promenar.infinity.data.story.catalog.StoryRoomScenario
 import com.promenar.infinity.data.story.catalog.StoryStageMediaPayload
 import com.promenar.infinity.data.story.catalog.StoryStageMediaCodec
@@ -111,6 +114,68 @@ internal class StoryRunStore(
             val payload = requireNotNull(StoryMediaSuggestionCodec.decode(row.payloadJson)) { "主持人建议数据无效" }
             payload.copy(dismissed = true).also { updateStudioArtifact(row, StoryMediaSuggestionCodec.encode(it)) }
         }
+
+    internal suspend fun upsertCastProposalArtifact(
+        sessionId: String, anchorMessageId: String, payload: StoryCastProposalPayload,
+    ): StoryCastProposalPayload = db.runInDatabaseTransaction {
+        require(payload.id.isNotBlank()) { "角色变动提案标识不能为空" }
+        val anchor = requireNotNull(rooms.getMessage(sessionId, anchorMessageId)) { "角色变动提案的消息不存在或跨房间" }
+        require(anchor.visibleToJson == null) { "角色变动提案须锚定公开消息" }
+        val previous = getCastProposalArtifact(sessionId, payload.id)
+        if (previous != null) {
+            require(previous.first.anchorMessageId == anchorMessageId) { "角色变动提案不能跨消息移动" }
+            if (previous.second.status != StoryCastProposalStatus.PENDING || previous.second.appliedParticipantId != null) {
+                return@runInDatabaseTransaction previous.second
+            }
+        }
+        val now = clock()
+        val saved = payload.copy(createdAt = previous?.second?.createdAt ?: payload.createdAt.takeIf { it > 0 } ?: now,
+            updatedAt = payload.updatedAt.takeIf { it > 0 } ?: now)
+        if (previous == null) {
+            val id = storyId()
+            artifacts.insertArtifact(StoryArtifactEntity(
+                id, sessionId, anchorMessageId, StoryArtifactKind.CAST_PROPOSAL.name, "CAST_PROPOSAL", saved.id,
+                visibleToJson = null, payloadJson = StoryCastProposalCodec.encode(saved), createdAt = saved.createdAt,
+            ), listOf(StoryArtifactSourceEntity(id, sessionId, anchorMessageId, 0)))
+        } else {
+            updateStudioArtifact(previous.first, StoryCastProposalCodec.encode(saved))
+        }
+        saved
+    }
+
+    internal suspend fun getCastProposalArtifact(
+        sessionId: String, proposalId: String,
+    ): Pair<StoryArtifactEntity, StoryCastProposalPayload>? {
+        val row = artifacts.getArtifacts(sessionId, StoryArtifactKind.CAST_PROPOSAL.name)
+            .firstOrNull { it.scopeKey == "CAST_PROPOSAL" && it.itemKey == proposalId } ?: return null
+        val payload = StoryCastProposalCodec.decode(row.payloadJson)?.takeIf { it.id == proposalId } ?: return null
+        return row to payload
+    }
+
+    internal suspend fun requirePendingCastProposal(
+        sessionId: String, proposalId: String,
+    ): Pair<StoryArtifactEntity, StoryCastProposalPayload> {
+        val (row, payload) = requireNotNull(getCastProposalArtifact(sessionId, proposalId)) { "角色变动提案不存在" }
+        require(payload.status == StoryCastProposalStatus.PENDING) { "角色变动提案已处理" }
+        val scope = access.openScope(sessionId, currentViewer(room(sessionId)), StoryReader.Player)
+        val anchor = scope.messagesById[row.anchorMessageId]
+        require(anchor != null && anchor.visibleToJson == null && row.visibleToJson == null &&
+            scope.knows(anchor, scope.viewer)) { "角色变动提案不在当前可见分支" }
+        return row to payload
+    }
+
+    internal suspend fun updateCastProposalStatus(
+        sessionId: String, proposalId: String, status: StoryCastProposalStatus, appliedParticipantId: String? = null,
+    ): StoryCastProposalPayload = db.runInDatabaseTransaction {
+        val (row, payload) = requirePendingCastProposal(sessionId, proposalId)
+        val now = clock()
+        val saved = payload.copy(status = status, appliedParticipantId = appliedParticipantId ?: payload.appliedParticipantId,
+            updatedAt = maxOf(now, payload.updatedAt + 1))
+        updateStudioArtifact(row, StoryCastProposalCodec.encode(saved))
+        val room = room(sessionId)
+        check(rooms.updateRoom(room.copy(updatedAt = maxOf(room.updatedAt, now))) == 1)
+        saved
+    }
 
     private suspend fun putStudioArtifact(
         sessionId: String, anchorMessageId: String, kind: StoryArtifactKind, itemId: String, payload: String, createdAt: Long,
@@ -723,6 +788,14 @@ internal class StoryRunStore(
                 next = room(lease.sessionId)
             }
         }
+        if (buffer != null && buffer.castProposals.isNotEmpty()) {
+            check(actor?.kind == "GM" && scope?.speaker == StoryReader.Gm &&
+                scope.outputAudience == null && message.visibleToJson == null)
+            check(room.playerSnapshot().roomConfig.hostCastProposalsEnabled)
+            buffer.castProposals.forEach { proposal ->
+                upsertCastProposalArtifact(lease.sessionId, message.id, proposal)
+            }
+        }
         persisted.copy(
             expectedHeadRevision = next.headRevision, expectedPolicyRevision = next.policyRevision,
             committedSteps = persisted.committedSteps + 1,
@@ -969,12 +1042,18 @@ internal class StoryRunStore(
         val history = if (cast.any { it.kind != "GM" && it.snapshot().presenceBaseline != null }) {
             StoryPresenceHistory(chain, artifacts.getArtifacts(sessionId, "PRESENCE_EVENT"))
         } else null
-        return cast.map { seat ->
+        val headId = chain.lastOrNull()?.id
+        val presenceCast = cast.map { seat ->
             when {
                 seat.kind == "GM" && !seat.snapshot().retired -> seat.copy(presence = "PRESENT")
-                history != null -> history.projectSeat(seat, chain.lastOrNull()?.id)
+                history != null -> history.projectSeat(seat, headId)
                 else -> seat
             }
+        }
+        if (cast.none { it.kind != "GM" && it.snapshot().archiveBaseline != null }) return presenceCast
+        val archiveHistory = StoryCastArchiveHistory(chain, artifacts.getArtifacts(sessionId, StoryArtifactKind.CAST_ARCHIVE_EVENT.name))
+        return presenceCast.map { seat ->
+            if (seat.kind == "GM") seat else archiveHistory.projectSeat(seat, headId)
         }
     }
 
