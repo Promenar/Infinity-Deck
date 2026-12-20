@@ -23,6 +23,9 @@ import com.promenar.infinity.data.story.orchestration.storyStateUpdateOps
 import com.promenar.infinity.domain.tool.ToolExecutionTargets
 import com.promenar.infinity.data.story.storage.CharacterCardEntity
 import com.promenar.infinity.data.story.storage.StoryRoomEntity
+import com.promenar.infinity.data.story.storage.StorySceneAssetEntity
+import com.promenar.infinity.data.story.retrieval.StoryArtifactKind
+import com.promenar.infinity.data.story.orchestration.studioSettlementActions
 import kotlinx.serialization.json.*
 
 internal class TheaterAgentQueries(
@@ -88,6 +91,15 @@ internal class TheaterAgentQueries(
                         put("has_avatar", persona.avatarPath != null)
                     }
                 })
+            "list_scenes" -> results(catalog.listScenes().filter { scene ->
+                scene.name.contains(keyword, true) || scene.atmosphere.contains(keyword, true) ||
+                    scene.description.contains(keyword, true) || scene.sceneTags().any { it.contains(keyword, true) }
+            }.take(limit).map { scene -> sceneSummary(scene, detail = false) })
+            "get_scene" -> sceneSummary(catalog.getScene(args.required("scene_id"))
+                ?: theaterFailure("场景不存在", TheaterError.NOT_FOUND), detail = true)
+            "list_room_scenes" -> listRoomScenes(args.required("room_id"))
+            "list_stage_media" -> listStageMedia(args.required("room_id"),
+                args.enum("kind", StoryStageMediaKind.entries), limit)
             "list_lorebooks" -> results(db.lorebookDao().getAll().filter { it.name.contains(keyword, true) }
                 .take(limit).map { book ->
                     buildJsonObject { put("id", book.id); put("name", book.name); put("description", book.description) }
@@ -96,6 +108,99 @@ internal class TheaterAgentQueries(
             "preview_delete" -> previewDelete(args.required("kind"), args.required("id"))
             else -> theaterFailure("不支持的剧场查询")
         }
+    }
+
+    private fun StorySceneAssetEntity.sceneTags(): List<String> =
+        runCatching { Json.decodeFromString<List<String>>(tagsJson) }.getOrDefault(emptyList())
+
+    private fun StoryPortraitAsset?.imageMetadata() = buildJsonObject {
+        put("has_image", this@imageMetadata?.path?.isNotBlank() == true)
+        this@imageMetadata?.let {
+            put("width", it.width)
+            put("height", it.height)
+        }
+    }
+
+    private fun StorySceneManifest.imageFields() = buildJsonObject {
+        put("default_image", default.imageMetadata())
+        put("views", JsonArray(views.map { view ->
+            buildJsonObject {
+                put("id", view.id)
+                put("label", view.label)
+                view.asset.imageMetadata().forEach { (key, value) -> put(key, value) }
+            }
+        }))
+    }
+
+    private suspend fun sceneSummary(scene: StorySceneAssetEntity, detail: Boolean): JsonObject {
+        val manifest = scene.manifest()
+        val boundRooms = catalog.countBoundRooms(scene.id)
+        return buildJsonObject {
+            put("id", scene.id)
+            put("name", scene.name)
+            put("atmosphere", scene.atmosphere)
+            put("tags", JsonArray(scene.sceneTags().map(::JsonPrimitive)))
+            put("linked_lorebook_id", scene.linkedLorebookId)
+            put("view_count", manifest.views.size)
+            put("bound_room_count", boundRooms)
+            if (detail) {
+                put("description", scene.description)
+                put("created_at", scene.createdAt)
+                put("updated_at", scene.updatedAt)
+                manifest.imageFields().forEach { (key, value) -> put(key, value) }
+            }
+        }
+    }
+
+    private suspend fun listRoomScenes(id: String): JsonObject {
+        val room = rooms.getRoom(id) ?: theaterFailure("剧场房间不存在", TheaterError.NOT_FOUND)
+        val scenes = catalog.listRoomScenes(id)
+        return buildJsonObject {
+            put("room_id", id)
+            put("active_scene_binding_id", room.activeSceneBindingId)
+            put("items", JsonArray(scenes.map { binding ->
+                buildJsonObject {
+                    put("id", binding.id)
+                    put("source_scene_id", binding.sourceSceneId)
+                    put("name", binding.name)
+                    put("description", binding.description)
+                    put("atmosphere", binding.atmosphere)
+                    put("active", binding.id == room.activeSceneBindingId)
+                    binding.manifest().imageFields().forEach { (key, value) -> put(key, value) }
+                }
+            }))
+        }
+    }
+
+    private suspend fun listStageMedia(id: String, kind: StoryStageMediaKind?, limit: Int): JsonObject {
+        val room = rooms.getRoom(id) ?: theaterFailure("剧场房间不存在", TheaterError.NOT_FOUND)
+        // 防剧透锁定时沿用剧场查询的安全摘要边界。
+        if (room.spoilerLocked) return results(emptyList())
+        val viewer = viewer(room)
+        val scope = access.openScope(id, viewer, StoryReader.Player)
+        val visible = db.storyArtifactDao().getArtifacts(id, StoryArtifactKind.STAGE_MEDIA.name).mapNotNull { row ->
+            val anchor = scope.messagesById[row.anchorMessageId] ?: return@mapNotNull null
+            if (!scope.knows(anchor, viewer) || !scope.access.isVisibleToReader(anchor.visibleToJson, viewer) ||
+                !scope.access.isVisibleToReader(row.visibleToJson, viewer)) return@mapNotNull null
+            val payload = StoryStageMediaCodec.decode(row.payloadJson) ?: return@mapNotNull null
+            if (kind != null && payload.kind != kind) return@mapNotNull null
+            row.anchorMessageId to payload
+        }.sortedWith(compareByDescending<Pair<String, StoryStageMediaPayload>> { it.second.createdAt }.thenBy { it.second.id })
+        return results(visible.take(limit).map { (anchorId, payload) ->
+            buildJsonObject {
+                put("id", payload.id)
+                put("anchor_message_id", anchorId)
+                put("kind", payload.kind.name.lowercase())
+                put("status", payload.status.name.lowercase())
+                put("prompt", payload.prompt)
+                put("aspect_ratio", payload.aspectRatio)
+                put("duration_seconds", payload.durationSeconds)
+                put("studio_session_id", payload.studioSessionId)
+                put("media_path", payload.mediaPath?.let { runCatching { workspaceVirtualPath(it) }.getOrNull() })
+                put("selected", payload.selected)
+                put("created_at", payload.createdAt)
+            }
+        })
     }
 
     private fun roomSummary(session: SessionEntity, room: StoryRoomEntity) = buildJsonObject {
@@ -403,7 +508,13 @@ internal fun theaterCapabilities(): JsonObject = buildJsonObject {
             put("arguments_by_action", JsonObject(actions.mapValues { strings(it.value.sorted()) }))
         }
         put("theater_admin_once", strings(ToolExecutionTargets.theaterAdminActions))
-        put("native_stages", JsonObject(storyNativeStageTools.mapValues { strings(it.value) }))
+        put("native_stages", JsonObject(storyNativeStageTools.mapValues { (stage, names) ->
+            strings(if (stage == "settlement") names + studioSettlementActions else names)
+        }))
+        putJsonObject("conditional_native_tools") {
+            put("propose_stage_media", "常规主持结算且开启 HOST_SUGGEST")
+            put("set_active_scene", "常规主持结算且房间存在已绑定场景")
+        }
     }
     put("unsupported_non_goals", strings(listOf("任意脚本引擎", "绕过防剧透锁", "戏外主持人人设、立绘、头像", "角色卡使用 PLAYER_PRIVATE", "旁白席位或私聊旁白")))
 }

@@ -82,7 +82,22 @@ internal fun hostInstruction(stage: StoryHostStage, tools: StoryToolContext): St
                 append("时间、地点、天气与公共危机写入 shared。主角属性、库存、随身空间和系统数值写入 PLAYER。角色状态写入对应席位。默认 ACTOR_PLAYER，主角、该角色与主持人可见，其他角色与旁白不可见。ACTOR_SECRET 仅该角色与主持可见，PUBLIC 是全员可见的外在状态，GM_ONLY 仅主持可见。")
                 append("无需 narration_cue 时，也可以在同一个响应中直接调用所需的单项工具：state_define、state_update、state_remove、relation_update、rule_upsert、rule_remove、set_actor_presence")
                 if (tools.quickChoicesEnabled) append("、propose_player_choices")
+                if (tools.canSetActiveScene) append("、set_active_scene")
+                if (tools.canSuggestStageMedia) append("、propose_stage_media")
                 append("。每批使用一种提交方式。结算成功即结束，公开外在变化由旁白描写。")
+                if (tools.canSetActiveScene) {
+                    val scenes = JsonArray(tools.boundScenes.filter { it.sessionId == tools.actor.sessionId }.map {
+                        buildJsonObject {
+                            put("scene_id", it.id)
+                            put("name", it.name)
+                            put("active", it.id == tools.activeSceneBindingId)
+                        }
+                    })
+                    append("已绑定场景：$scenes。剧情转场时用 set_active_scene 切换至相应场景。")
+                }
+                if (tools.canSuggestStageMedia) {
+                    append("仅在转场、核心角色登场或高潮时刻，通过 propose_stage_media 提出供用户手动确认的画面建议。画面只包含可公开的场景与在场角色。")
+                }
             } else {
                 append("仅调用已开放的结算工具，并按世界结算要求返回可公开的外在后果。")
             }

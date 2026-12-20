@@ -82,6 +82,19 @@ internal class RichTraceStore(
     fun storySnapshotRecords(session: String): List<JsonObject> {
         // 本地脱敏轨迹遵循既有渠道策略，受发行限制时连私密锚点元数据也不输出。
         if (theaterSessionId == null || !allowText) return emptyList()
+        val room = query(
+            """SELECT r.studio_session_id, r.active_scene_binding_id,
+                (SELECT COUNT(*) FROM session_scene_assets s WHERE s.session_id = r.session_id)
+                FROM story_rooms r WHERE r.session_id = ?""", session,
+        ) {
+            buildJsonObject {
+                put("event", "trace.story_room")
+                put("sessionId", DiagnosticRedactor.correlationId(session))
+                put("studioSessionId", getString(0)?.let(DiagnosticRedactor::correlationId))
+                put("activeSceneBindingId", getString(1)?.let(DiagnosticRedactor::correlationId))
+                put("boundSceneCount", getInt(2))
+            }
+        }
         val dice = query(
             """SELECT d.id, d.anchor_message_id, d.call_key, d.actor_kind, d.participant_id,
                 ${bounded("input_json", "d")}, ${bounded("result_json", "d")}, d.visible_to_json, d.created_at,
@@ -110,13 +123,18 @@ internal class RichTraceStore(
         val artifacts = query(
             """SELECT s.id, s.anchor_message_id, s.kind, ${bounded("payload_json", "s")}, s.created_at
                 FROM story_artifacts s JOIN active_story a ON a.id = s.anchor_message_id
-                WHERE s.session_id = ? AND s.kind IN ('CHAPTER_BOOKMARK', 'RELATION_SNAPSHOT')
+                WHERE s.session_id = ? AND s.kind IN ('CHAPTER_BOOKMARK', 'RELATION_SNAPSHOT', 'STAGE_MEDIA', 'MEDIA_SUGGESTION')
                 ORDER BY s.created_at DESC, s.id LIMIT 128""", session,
         ) {
             val kind = getString(2)
             val payload = traceJson(getString(3), deadline) as? JsonObject
             buildJsonObject {
-                put("event", if (kind == "CHAPTER_BOOKMARK") "trace.chapter_bookmark" else "trace.relation_snapshot")
+                put("event", when (kind) {
+                    "CHAPTER_BOOKMARK" -> "trace.chapter_bookmark"
+                    "RELATION_SNAPSHOT" -> "trace.relation_snapshot"
+                    "STAGE_MEDIA" -> "trace.stage_media"
+                    else -> "trace.media_suggestion"
+                })
                 put("id", DiagnosticRedactor.correlationId(getString(0)))
                 put("anchorMessageId", DiagnosticRedactor.correlationId(getString(1)))
                 put("createdAt", getLong(4))
@@ -125,7 +143,7 @@ internal class RichTraceStore(
             }
         }
         val safeAnchors = snapshotSafeAnchors(session)
-        return (dice + artifacts).filter { row ->
+        val anchored = (dice + artifacts).filter { row ->
             (row["anchorMessageId"] as? JsonPrimitive)?.content in safeAnchors
         }.map { row ->
             val cleaned = RichTraceRedaction(AdbRedactionBudget.DETAIL, deadline).structure(row) as JsonObject
@@ -134,6 +152,7 @@ internal class RichTraceStore(
                 JsonObject(cleaned + ("isSecret" to JsonPrimitive(row["isSecret"] == JsonPrimitive(true))))
             } else cleaned
         }
+        return room + anchored
     }
 
     private fun snapshotSafeAnchors(session: String): Set<String> = query(

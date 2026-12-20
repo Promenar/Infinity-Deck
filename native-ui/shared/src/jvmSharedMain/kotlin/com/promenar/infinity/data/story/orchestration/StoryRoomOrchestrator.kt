@@ -1555,7 +1555,10 @@ class StoryRoomOrchestrator(
                 require(scope.outputAudience == null || actor.reader().key in scope.outputAudience) { "发言席位须在私聊受众中" }
                 val config = scope.room.playerSnapshot().roomConfig
                 val tools = StoryToolContext(actor, scope.participants.values.toList(), scope.outputAudience,
-                    scope.room.allowSelfStateWrite, quickChoicesEnabled = false, publicEffectGuard = publicGuard)
+                    scope.room.allowSelfStateWrite, quickChoicesEnabled = false, publicEffectGuard = publicGuard,
+                    studioTriggerMode = config.studio.triggerMode,
+                    boundScenes = db.storySceneAssetDao().listRoomScenes(sessionId),
+                    activeSceneBindingId = scope.room.activeSceneBindingId)
                 PreparedStep(scope, tools, StoryToolBuffer(privateBoard ?: store.boardFor(scope)), speakerModel(actor, config),
                     actorInstruction(actor, scope.outputAudienceNames(), replacement != null, config, continuation), actor.samplingJson)
             } ?: return null
@@ -1611,7 +1614,10 @@ class StoryRoomOrchestrator(
                         allowBackstageActions = scope.room.allowBackstageActions && !publicOnlyPlanning, gmRelay = stage == StoryHostStage.PLANNING,
                         remainingReplies = remaining, quickChoicesEnabled = config.quickChoicesEnabled,
                         worldSettlement = world, hostStage = stage, backstagePlanning = backstage, publicEffectGuard = publicGuard,
-                        relationEdges = if (stage == StoryHostStage.SETTLEMENT) StoryRelationService(db, clock).read(scope, forContext = true, hostPhase = true) else emptyList())
+                        relationEdges = if (stage == StoryHostStage.SETTLEMENT) StoryRelationService(db, clock).read(scope, forContext = true, hostPhase = true) else emptyList(),
+                        studioTriggerMode = config.studio.triggerMode,
+                        boundScenes = db.storySceneAssetDao().listRoomScenes(sessionId),
+                        activeSceneBindingId = scope.room.activeSceneBindingId)
                     val guidance = hostInstruction(stage, tools) + world?.let { "\n\n" + it.instruction() }.orEmpty() +
                         storyContinuationInstruction.withNewParagraphIf(continuation) +
                         if (stage == StoryHostStage.SETTLEMENT && world == null) store.latestRuleSummary(scope).takeIf(String::isNotBlank)
@@ -1677,7 +1683,8 @@ class StoryRoomOrchestrator(
         private suspend fun commitHostEffects(effects: HostEffects, triggeringPublicInputs: List<String> = emptyList()) {
             val pending = effects.buffer
             if (pending.dice.isEmpty() && pending.board == pending.initialBoard &&
-                pending.presenceChanges.isEmpty() && pending.quickChoices.isEmpty() && pending.relationUpdates.isEmpty() && !pending.ruleReceiptRequired) return
+                pending.presenceChanges.isEmpty() && pending.quickChoices.isEmpty() && pending.relationUpdates.isEmpty() &&
+                !pending.ruleReceiptRequired && pending.mediaSuggestion == null && pending.activeSceneBindingId == null) return
             val anchor = message("", "GM", effects.scope.activeHeadMessageId, null, effects.actor.id)
             phase(StoryOrchestratorPhase.COMMITTING)
             lease = store.commit(lease, anchor, effects.actor, pending, effects.scope,

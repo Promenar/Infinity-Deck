@@ -11,6 +11,11 @@ import com.promenar.infinity.data.state.StateValueNormalizer
 import com.promenar.infinity.data.story.access.StoryAccessPolicy
 import com.promenar.infinity.data.story.access.StoryReader
 import com.promenar.infinity.data.story.catalog.StoryMood
+import com.promenar.infinity.data.story.catalog.StoryMediaSuggestionPayload
+import com.promenar.infinity.data.story.catalog.StoryStageMediaKind
+import com.promenar.infinity.data.story.catalog.StoryStudioTriggerMode
+import com.promenar.infinity.data.story.catalog.storyId
+import com.promenar.infinity.data.story.storage.SessionSceneAssetEntity
 import com.promenar.infinity.data.story.catalog.effectiveExpressionMoods
 import com.promenar.infinity.data.story.catalog.parseStoryStateRule
 import com.promenar.infinity.data.story.relation.*
@@ -43,6 +48,9 @@ internal data class StoryToolContext(
     val backstagePlanning: Boolean = false,
     val publicEffectGuard: StoryWorldSettlement? = worldSettlement,
     val relationEdges: List<StoryRelationEdge> = emptyList(),
+    val studioTriggerMode: StoryStudioTriggerMode = StoryStudioTriggerMode.MANUAL_ONLY,
+    val boundScenes: List<SessionSceneAssetEntity> = emptyList(),
+    val activeSceneBindingId: String? = null,
 ) {
     val availableExpressionMoods: Set<String> = if (actor.kind == "GM") emptySet()
         else actor.effectiveExpressionMoods().filterTo(linkedSetOf()) { it != StoryMood.NEUTRAL.key && StoryMood.fromKey(it) != null }
@@ -60,6 +68,8 @@ internal data class StoryToolContext(
     )
     val canManagePresence: Boolean = isGm && audience == null
     val canPropose = gmRelay && isGm && audience == null
+    val canSuggestStageMedia = crossLaneHostSettlement && studioTriggerMode == StoryStudioTriggerMode.HOST_SUGGEST
+    val canSetActiveScene = crossLaneHostSettlement && boundScenes.any { it.sessionId == actor.sessionId }
 
     fun permits(acl: StoryFieldAcl): Boolean {
         if (acl.visibility == StoryVisibility.PUBLIC && acl.visibleTo == null) return true
@@ -103,6 +113,8 @@ internal class StoryToolBuffer(
     val explicitlyEditedFields = mutableSetOf<String>()
     var expressionMood: String? = null
     var quickChoices: List<StoryQuickChoice> = emptyList()
+    var mediaSuggestion: StoryMediaSuggestionPayload? = null
+    var activeSceneBindingId: String? = null
     val presenceChanges: MutableList<StoryPendingPresenceChange> = mutableListOf()
 
     fun settlementSnapshot() = StoryToolBuffer(board).also { it.applySettlement(this) }
@@ -110,6 +122,8 @@ internal class StoryToolBuffer(
     fun applySettlement(snapshot: StoryToolBuffer) {
         board = snapshot.board
         quickChoices = snapshot.quickChoices
+        mediaSuggestion = snapshot.mediaSuggestion
+        activeSceneBindingId = snapshot.activeSceneBindingId
         narrationCue = snapshot.narrationCue
         ruleReceiptRequired = snapshot.ruleReceiptRequired
         rulePublicSummary = snapshot.rulePublicSummary
@@ -203,16 +217,17 @@ class StoryToolBridge(
             presenceTool.takeIf { context.canManagePresence },
             readPresenceTool.takeIf { context.isGm && context.audience != null },
             context.availableExpressionMoods.takeIf { it.isNotEmpty() }?.let(::expressionTool),
-            if (context.hostStage == StoryHostStage.SETTLEMENT && context.worldSettlement == null && context.canManagePresence) {
-                settlementTool(context.quickChoicesEnabled)
-            } else null,
+            mediaSuggestionTool.takeIf { context.canSuggestStageMedia },
+            activeSceneTool.takeIf { context.canSetActiveScene },
+            if (context.crossLaneHostSettlement) settlementTool(context) else null,
         )).filter { tool ->
             val name = tool.function.name
             when {
                 context.worldSettlement != null -> name in worldSettlementTools
                 context.hostStage == StoryHostStage.PLANNING -> name in planningTools
                 context.hostStage == StoryHostStage.SETTLEMENT ->
-                    name in settlementActions || name == SETTLEMENT_TOOL || (context.crossLaneHostSettlement && name == "state_get")
+                    name in settlementActions || name in studioSettlementActions || name == SETTLEMENT_TOOL ||
+                        (context.crossLaneHostSettlement && name == "state_get")
                 !context.isGm && context.hasGm && !context.allowSelfStateWrite -> name !in stateWriteTools
                 else -> true
             }
@@ -323,7 +338,9 @@ class StoryToolBridge(
             receipts += result
         }
 
-        val acceptedActions = calls.indices.filter { calls[it].name in settlementActions && receipts[it].ok }
+        val acceptedActions = calls.indices.filter {
+            (calls[it].name in settlementActions || calls[it].name in studioSettlementActions) && receipts[it].ok
+        }
         val firstFailure = receipts.indexOfFirst { !it.ok }
         if (firstFailure >= 0 && acceptedActions.isEmpty()) return rejectBatch(firstFailure, receipts[firstFailure])
         buffer.applySettlement(snapshot)
@@ -345,6 +362,8 @@ class StoryToolBridge(
         val args = normalizeSettlementArguments(name, rawArgs)
         when (name) {
             "propose_player_choices" -> choices(buffer, args)
+            "propose_stage_media" -> suggestMedia(ctx, buffer, args)
+            "set_active_scene" -> setActiveScene(ctx, buffer, args)
             "roll_dice" -> roll(ctx, buffer, callKey, args)
             PLAN_TOOL -> plan(ctx, buffer, args)
             "set_actor_presence" -> presence(ctx, buffer, args, allowPartial)
@@ -385,7 +404,7 @@ class StoryToolBridge(
             firstFailure = failure
             ""
         }
-        val available = settlementActionTools(ctx.quickChoicesEnabled).mapTo(hashSetOf()) { it.function.name }
+        val available = settlementActionTools(ctx).mapTo(hashSetOf()) { it.function.name }
         var accepted = 0
         for ((index, element) in actions.withIndex()) {
             val result = executeBundledAction(ctx, snapshot, element, index, available, allowPartial)
@@ -401,10 +420,17 @@ class StoryToolBridge(
         }
         if (firstFailure != null && accepted == 0) return firstFailure
         buffer.applySettlement(snapshot)
+        val data = buildJsonObject {
+            put("accepted_actions", accepted)
+            buffer.mediaSuggestion?.let {
+                put("media_suggestion", "已附带舞台媒体建议，等待用户手动确认。")
+            }
+            buffer.activeSceneBindingId?.let { put("active_scene_binding_id", it) }
+        }
         return if (firstFailure == null) {
-            success(buildJsonObject { put("accepted_actions", accepted) }, terminal = true)
+            success(data, terminal = true)
         } else {
-            success(buildJsonObject {}).withSettlementCounts(accepted, actions.size - accepted)
+            success(data).withSettlementCounts(accepted, actions.size - accepted)
         }
     }
 
@@ -528,6 +554,44 @@ class StoryToolBridge(
         if (!ctx.crossLaneHostSettlement || buffer.board.rules.none { it.id == id }) return stateUnavailable("/rule_id")
         buffer.board = StoryStateRuleEngine.removeRule(buffer.board, id)
         return success(buildJsonObject { put("rule_id", id) })
+    }
+
+    private fun resolveScene(ctx: StoryToolContext, supplied: String): SessionSceneAssetEntity {
+        val scenes = ctx.boundScenes.filter { it.sessionId == ctx.actor.sessionId }
+        return scenes.firstOrNull { it.id == supplied } ?: scenes.singleOrNull { it.name == supplied }
+            ?: invalidAt("/scene_id", "请使用当前房间已绑定的场景 ID 或唯一精确名称。")
+    }
+
+    private fun setActiveScene(ctx: StoryToolContext, buffer: StoryToolBuffer, args: JsonObject): StoryToolReceipt {
+        args.onlyFields("", "scene_id")
+        val scene = resolveScene(ctx, args.stringAt("scene_id"))
+        buffer.activeSceneBindingId = scene.id
+        return success(buildJsonObject { put("active_scene_binding_id", scene.id) })
+    }
+
+    private fun suggestMedia(ctx: StoryToolContext, buffer: StoryToolBuffer, args: JsonObject): StoryToolReceipt {
+        args.onlyFields("", "kind", "title", "prompt", "scene_id", "participant_ids")
+        val kind = when (args.optionalStringAt("kind") ?: "image") {
+            "image" -> StoryStageMediaKind.IMAGE
+            "video" -> StoryStageMediaKind.VIDEO
+            else -> invalidAt("/kind", "请填写 image 或 video。")
+        }
+        val title = args.stringAt("title").trim()
+        if (title.codePointCount(0, title.length) !in 1..24 || title.any { it.isISOControl() || it == '\u2028' || it == '\u2029' }) {
+            invalidAt("/title", "请填写 1～24 字的单行标题。")
+        }
+        val prompt = args.stringAt("prompt").trim()
+        if (prompt.codePointCount(0, prompt.length) !in 1..1200) invalidAt("/prompt", "请填写 1～1200 字的画面描述。")
+        val sceneId = args.optionalStringAt("scene_id")?.let { resolveScene(ctx, it).id }
+        val present = buffer.effectiveCast(ctx.cast).activeCharacterSeats().filter { it.isAvailable() }.mapTo(hashSetOf()) { it.id }
+        val participantIds = if (args["participant_ids"] == null || args["participant_ids"] == JsonNull) emptyList()
+            else args.arrayAt("participant_ids").mapIndexed { index, item -> item.stringAt("/participant_ids/$index") }
+                .filter { it in present }.distinct()
+        buffer.mediaSuggestion = StoryMediaSuggestionPayload(storyId(), kind, title, prompt,
+            sceneBindingId = sceneId, participantIds = participantIds, createdAt = clock())
+        return success(buildJsonObject {
+            put("message", "已附带舞台媒体建议，等待用户手动确认。")
+        })
     }
 
     private fun choices(buffer: StoryToolBuffer, args: JsonObject): StoryToolReceipt {
@@ -1080,11 +1144,31 @@ class StoryToolBridge(
         "participant_id", "presence",
     )
 
-    private fun settlementActionTools(choicesEnabled: Boolean): List<ProtocolTool> =
-        stateTools.filter { it.function.name in stateWriteTools } + listOfNotNull(presenceTool, relationTool, ruleUpsertTool, ruleRemoveTool, choicesTool.takeIf { choicesEnabled })
+    private val mediaSuggestionTool = tool(
+        "propose_stage_media", "提出供用户手动确认的舞台媒体建议。", """{
+            "kind":{"type":"string","enum":["image","video"],"default":"image"},
+            "title":{"type":"string","minLength":1,"maxLength":24,"description":"简短单行标题"},
+            "prompt":{"type":"string","minLength":1,"maxLength":1200,"description":"公开画面的具体构图与氛围"},
+            "scene_id":{"type":"string","description":"当前已绑定场景 ID 或唯一精确名称"},
+            "participant_ids":{"type":"array","items":{"type":"string"}}
+        }""", "title", "prompt",
+    )
 
-    private fun settlementTool(choicesEnabled: Boolean): ProtocolTool {
-        val actions = settlementActionTools(choicesEnabled)
+    private val activeSceneTool = tool(
+        "set_active_scene", "将当前房间的已绑定场景切换为活跃场景。",
+        """{"scene_id":{"type":"string","description":"当前已绑定场景 ID 或唯一精确名称"}}""", "scene_id",
+    )
+
+    private fun settlementActionTools(context: StoryToolContext): List<ProtocolTool> =
+        stateTools.filter { it.function.name in stateWriteTools } + listOfNotNull(
+            presenceTool, relationTool, ruleUpsertTool, ruleRemoveTool,
+            choicesTool.takeIf { context.quickChoicesEnabled },
+            mediaSuggestionTool.takeIf { context.canSuggestStageMedia },
+            activeSceneTool.takeIf { context.canSetActiveScene },
+        )
+
+    private fun settlementTool(context: StoryToolContext): ProtocolTool {
+        val actions = settlementActionTools(context)
         val target = buildJsonObject {
             storyRuleProperties.getValue("target").jsonObject.forEach { (key, value) -> put(key, value) }
             put("type", JsonArray(listOf(JsonPrimitive("string"), JsonPrimitive("object"))))
@@ -1092,7 +1176,21 @@ class StoryToolBridge(
         }
         val argumentProperties = actions.flatMap {
             Json.parseToJsonElement(it.function.parameters).jsonObject.getValue("properties").jsonObject.entries
-        }.filterNot { it.key == "target" }.associate { it.key to it.value } + ("target" to target)
+        }.filterNot { it.key == "target" }.associate { it.key to it.value }.toMutableMap()
+        argumentProperties["target"] = target
+        if (context.canSuggestStageMedia) {
+            // 批量动作共享参数对象，保留状态板标题及微规则的 kind 枚举。
+            argumentProperties["title"] = buildJsonObject {
+                put("type", "string")
+                put("description", "状态板标题；舞台媒体建议标题最多 24 字。")
+            }
+            argumentProperties["kind"] = buildJsonObject {
+                put("type", "string")
+                put("enum", JsonArray(StoryStateRuleKind.entries.map { JsonPrimitive(it.name) } +
+                    listOf(JsonPrimitive("image"), JsonPrimitive("video"))))
+                put("description", "微规则模板类型或舞台媒体类型。")
+            }
+        }
         val required = buildList {
             add("state_define：target、title、fields，可选 visibility")
             add("state_update: target、operations")
@@ -1101,7 +1199,9 @@ class StoryToolBridge(
             add("relation_update: upsert 或 remove（至少一项非空）")
             add("rule_upsert: id、name、kind、target 及对应模板参数")
             add("rule_remove: rule_id")
-            if (choicesEnabled) add("propose_player_choices: choices")
+            if (context.quickChoicesEnabled) add("propose_player_choices: choices")
+            if (context.canSuggestStageMedia) add("propose_stage_media: title、prompt，可选 kind、scene_id、participant_ids")
+            if (context.canSetActiveScene) add("set_active_scene: scene_id")
         }.joinToString("；")
         return tool(SETTLEMENT_TOOL, "按顺序提交幕后结算并结束阶段。空 actions 表示无变更，可附带 narration_cue 供公开旁白描写。", buildJsonObject {
             putJsonObject("narration_cue") {
@@ -1277,6 +1377,7 @@ private val emptySkipPresentReasons = setOf(
 internal val planningTools = setOf("roll_dice", "set_actor_presence", PLAN_TOOL)
 internal val worldSettlementTools = stateWriteTools + setOf("set_actor_presence", "relation_update")
 internal val settlementActions = worldSettlementTools + setOf("propose_player_choices", "rule_upsert", "rule_remove")
+internal val studioSettlementActions = setOf("propose_stage_media", "set_active_scene")
 internal val storyStateUpdateOps = StateBoardEngine.SUPPORTED_OPS + "add"
 internal val stateUpdateOps = storyStateUpdateOps
 internal val hostSettlementTools = settlementActions + setOf(SETTLEMENT_TOOL, "state_get")
