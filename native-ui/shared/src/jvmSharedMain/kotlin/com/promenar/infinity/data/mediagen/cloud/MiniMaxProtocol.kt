@@ -9,7 +9,7 @@ fun miniMaxVideoBody(modelId: String, request: MediaGenerationRequest, api: Clou
     require(modelId.isNotBlank())
     if (api == CloudMediaApi.MINIMAX_VIDEO_V2) {
         require(request.specs.durationSeconds != null) { "MiniMax H3 需要视频时长" }
-        val body = seedanceCreateBody(modelId, request)
+        val body = seedanceCreateBody(modelId, request, allowParamGenerateAudio = false)
         require(request.specs.frames == null && request.specs.seed == null) { "MiniMax V2 不支持 frames 或 seed" }
         return body
     }

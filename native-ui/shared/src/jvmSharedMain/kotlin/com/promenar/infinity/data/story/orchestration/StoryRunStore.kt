@@ -16,6 +16,7 @@ import com.promenar.infinity.data.story.catalog.StoryStageMediaPayload
 import com.promenar.infinity.data.story.catalog.StoryStageMediaCodec
 import com.promenar.infinity.data.story.catalog.StoryMediaSuggestionPayload
 import com.promenar.infinity.data.story.catalog.StoryMediaSuggestionCodec
+import com.promenar.infinity.data.story.catalog.StoryStudioTriggerMode
 import com.promenar.infinity.data.story.catalog.StoryPresenceBaseline
 import com.promenar.infinity.data.story.catalog.isManualStateAnchor
 import com.promenar.infinity.data.story.catalog.playerSnapshot
@@ -703,6 +704,23 @@ internal class StoryRunStore(
                 "STATE_RULE_RECEIPT", "summary", visibleToJson = "[\"GM\"]",
                 payloadJson = Json.encodeToString(ArtifactEnvelope(listOf(message.stamp()), buffer.ruleGmSummary)), createdAt = message.createdAt),
                 listOf(StoryArtifactSourceEntity(id, message.sessionId, message.id, 0)))
+        }
+        if (buffer != null && (buffer.mediaSuggestion != null || buffer.activeSceneBindingId != null)) {
+            check(actor?.kind == "GM" && scope?.speaker == StoryReader.Gm &&
+                scope.outputAudience == null && message.visibleToJson == null)
+            val sceneIds = db.storySceneAssetDao().listRoomScenes(lease.sessionId).mapTo(hashSetOf()) { it.id }
+            buffer.mediaSuggestion?.let { suggestion ->
+                check(room.playerSnapshot().roomConfig.studio.triggerMode == StoryStudioTriggerMode.HOST_SUGGEST)
+                check(suggestion.sceneBindingId == null || suggestion.sceneBindingId in sceneIds)
+                val present = buffer.effectiveCast(cast).activeCharacterSeats().filter { it.isAvailable() }.mapTo(hashSetOf()) { it.id }
+                upsertMediaSuggestionArtifact(lease.sessionId, message.id,
+                    suggestion.copy(participantIds = suggestion.participantIds.filter { it in present }))
+            }
+            buffer.activeSceneBindingId?.let { bindingId ->
+                check(bindingId in sceneIds)
+                check(rooms.updateActiveSceneBindingId(lease.sessionId, bindingId, message.createdAt) == 1)
+                next = room(lease.sessionId)
+            }
         }
         persisted.copy(
             expectedHeadRevision = next.headRevision, expectedPolicyRevision = next.policyRevision,

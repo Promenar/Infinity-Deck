@@ -38,6 +38,8 @@ internal val theaterActionArguments: Map<String, Map<String, Set<String>>> = bui
         "get_room" to keys("room_id", "include_history", "limit"), "list_bookmarks" to keys("room_id"),
         "list_characters" to keys("keyword", "limit"), "get_character" to keys("character_id"),
         "list_personas" to keys("keyword", "limit"), "list_lorebooks" to keys("keyword", "limit"),
+        "list_scenes" to keys("keyword", "limit"), "get_scene" to keys("scene_id"),
+        "list_room_scenes" to keys("room_id"), "list_stage_media" to keys("room_id", "kind", "limit"),
         "get_lorebook" to keys("lorebook_id", "limit"), "probe_workspace_media" to keys("workspace_path"),
         "preview_delete" to keys("kind", "id"), "list_library_collections" to keys("keyword", "limit"),
         "list_collection_chapters" to keys("collection_id", "offset", "limit"),
@@ -64,7 +66,10 @@ internal val theaterActionArguments: Map<String, Map<String, Set<String>>> = bui
         "bind_persona_avatar" to keys("persona_id", "workspace_path", "crop"), "clear_persona_avatar" to keys("persona_id"),
         "bind_portrait" to keys("character_id", "workspace_path", "crop", "mood"), "clear_portrait" to keys("character_id", "mood"),
         "bind_room_portrait_override" to keys("room_id", "participant_id", "workspace_path", "crop", "mood"),
-        "clear_room_portrait_override" to keys("room_id", "participant_id", "mood")))
+        "clear_room_portrait_override" to keys("room_id", "participant_id", "mood"),
+        "bind_scene_image" to keys("scene_id", "workspace_path", "view_label"),
+        "bind_room_scene_image" to keys("room_id", "binding_id", "workspace_path", "view_label"),
+        "set_active_scene" to keys("room_id", "binding_id")))
     put("theater_admin", actions(
         "delete_room" to keys("room_id"), "delete_character" to keys("character_id"), "delete_persona" to keys("persona_id"),
         "delete_lorebook" to keys("lorebook_id"), "update_started_room" to (theaterRoomSettingsArguments + "room_id"),
@@ -546,7 +551,63 @@ internal class TheaterAgentService(
     private suspend fun media(action: String, args: TheaterArgs, sessionId: String): JsonObject = when (action) {
         "bind_avatar", "clear_avatar", "bind_room_avatar", "clear_room_avatar",
         "bind_persona_avatar", "clear_persona_avatar" -> avatarMedia(action, args, sessionId)
+        "bind_scene_image", "bind_room_scene_image" -> bindSceneImage(action, args, sessionId)
+        "set_active_scene" -> db.runInDatabaseTransaction {
+            val roomId = args.required("room_id")
+            val bindingId = args.required("binding_id")
+            writableRoom(roomId)
+            requireRoomScene(roomId, bindingId)
+            catalog.setActiveRoomScene(roomId, bindingId)
+            receipt(action, bindingId)
+        }
         else -> portraitMedia(action, args, sessionId)
+    }
+
+    private suspend fun requireRoomScene(roomId: String, bindingId: String): SessionSceneAssetEntity =
+        db.storySceneAssetDao().getRoomScene(bindingId)?.takeIf { it.sessionId == roomId }
+            ?: theaterFailure("场景未绑定到当前房间", TheaterError.NOT_FOUND)
+
+    private suspend fun requireScene(sceneId: String): StorySceneAssetEntity =
+        catalog.getScene(sceneId) ?: theaterFailure("场景不存在", TheaterError.NOT_FOUND)
+
+    private suspend fun bindSceneImage(action: String, args: TheaterArgs, sessionId: String): JsonObject {
+        val roomId = if (action == "bind_room_scene_image") args.required("room_id") else null
+        val id = args.required(if (roomId == null) "scene_id" else "binding_id")
+        val label = args.nonBlank("view_label")
+        val path = workspaceVirtualPath(args.required("workspace_path"))
+        if (roomId == null) requireScene(id) else {
+            writableRoom(roomId)
+            requireRoomScene(roomId, id)
+        }
+        workspace.stage(sessionId, path) { _, bytes, probe ->
+            if (probe.video || probe.animated || (probe.container == "png" && hasPngAnimation(bytes))) {
+                theaterFailure("场景图须使用静态图片")
+            }
+            // 在资料库引用事务内重新读取目标，确保同名槽替换并保留其它槽位。
+            catalog.changePortraitReferences { removed ->
+                val manifest = if (roomId == null) requireScene(id).manifest() else {
+                    writableRoom(roomId)
+                    requireRoomScene(roomId, id).manifest()
+                }
+                val existing = label?.let { name -> manifest.views.filter { it.label == name } }.orEmpty()
+                if (existing.size > 1) args.invalid("view_label", "存在多个同名视角，请先核对场景视图名称")
+                val viewId = label?.let { existing.singleOrNull()?.id ?: storyId() }
+                if (roomId == null) {
+                    catalog.importSceneImage(id, bytes, viewId, label.orEmpty())
+                } else {
+                    val asset = withContext(NonCancellable) {
+                        catalog.importPortraitAsset(bytes).also { removed += it.paths() }
+                    }
+                    val updated = if (viewId == null) manifest.copy(default = asset) else {
+                        val slot = StorySceneViewSlot(viewId, checkNotNull(label), asset)
+                        manifest.copy(views = if (existing.isEmpty()) manifest.views + slot
+                            else manifest.views.map { if (it.id == viewId) slot else it })
+                    }
+                    catalog.updateRoomScene(roomId, id, StoryRoomScenePatch(manifest = updated))
+                }
+            }
+        }
+        return receipt(action, id)
     }
 
     private suspend fun avatarMedia(action: String, args: TheaterArgs, sessionId: String): JsonObject {

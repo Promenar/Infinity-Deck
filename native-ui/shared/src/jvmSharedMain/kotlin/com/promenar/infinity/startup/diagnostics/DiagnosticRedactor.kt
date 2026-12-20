@@ -2,6 +2,9 @@ package com.promenar.infinity.startup.diagnostics
 
 import com.promenar.infinity.data.backup.BackupFailureDetail
 import com.promenar.infinity.data.backup.BackupFailureReason
+import com.promenar.infinity.data.story.agent.workspaceVirtualPath
+import com.promenar.infinity.data.story.catalog.StoryStageMediaKind
+import com.promenar.infinity.data.story.catalog.StoryStageMediaStatus
 import com.promenar.infinity.data.story.orchestration.StoryHostEnd
 import com.promenar.infinity.data.story.orchestration.StoryHostFailure
 import com.promenar.infinity.data.story.orchestration.StoryHostOutcome
@@ -45,7 +48,38 @@ object DiagnosticRedactor {
                         setOf("fromId", "toId", "label", "attitude", "note", "visibility"))) }
                 },
             )))
+            "STAGE_MEDIA" -> buildJsonObject {
+                val id = (payload["id"] as? JsonPrimitive)?.takeIf { it.isString && it.content.isNotBlank() }
+                id?.let { put("id", correlationId(it.content)) }
+                val mediaKind = (payload["kind"] as? JsonPrimitive)?.content
+                val status = (payload["status"] as? JsonPrimitive)?.content
+                if (mediaKind in StoryStageMediaKind.entries.map { it.name.lowercase() }) put("kind", mediaKind)
+                if (status in StoryStageMediaStatus.entries.map { it.name.lowercase() }) put("status", status)
+                val rawPath = (payload["mediaPath"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+                put("mediaPath", rawPath?.let(::safeStageMediaPath))
+                put("selected", (payload["selected"] as? JsonPrimitive)?.booleanOrNull ?: true)
+                (payload["errorMessage"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+                    ?.takeIf(String::isNotBlank)?.let { put("errorSummary", AdbTraceRedactor.error(it)) }
+            }
+            "MEDIA_SUGGESTION" -> buildJsonObject {
+                val id = (payload["id"] as? JsonPrimitive)?.takeIf { it.isString && it.content.isNotBlank() }
+                id?.let { put("id", correlationId(it.content)) }
+                val mediaKind = (payload["kind"] as? JsonPrimitive)?.content
+                if (mediaKind in StoryStageMediaKind.entries.map { it.name.lowercase() }) put("kind", mediaKind)
+                (payload["title"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+                    ?.let { put("title", AdbTraceRedactor.title(it)) }
+                put("dismissed", (payload["dismissed"] as? JsonPrimitive)?.booleanOrNull ?: false)
+            }
             else -> JsonObject(emptyMap())
+        }
+    }
+
+    private fun safeStageMediaPath(raw: String): String? {
+        val path = runCatching { workspaceVirtualPath(raw) }.getOrNull() ?: return null
+        return path.takeIf {
+            !it.startsWith('/') && it.length <= 512 && it.none { char -> char in "?#" } &&
+                !SensitiveDataRedactor.isSensitivePath(it) && AdbTraceRedactor.redactTextSecrets(it) == it &&
+                !containsCredential(it) && it.split('/').none { part -> isPlainCredential(part.substringBeforeLast('.')) }
         }
     }
 
@@ -385,7 +419,8 @@ object DiagnosticRedactor {
     private val theaterTools = setOf(
         "roll_dice", "propose_next_speakers", "set_actor_presence", "state_define",
         "state_update", "state_remove", "propose_player_choices", "submit_host_settlement",
-        "state_get", "get_actor_presence", "set_expression",
+        "state_get", "get_actor_presence", "set_expression", "generate_video",
+        "propose_stage_media", "set_active_scene",
     )
     private val theaterToolOutcomes = StoryToolOutcome.entries.mapTo(hashSetOf()) { it.name }
     private val theaterToolReasons = StoryToolCode.entries.mapTo(hashSetOf()) { it.name }

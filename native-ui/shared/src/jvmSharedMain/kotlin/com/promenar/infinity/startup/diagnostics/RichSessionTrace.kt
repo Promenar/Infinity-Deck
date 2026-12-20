@@ -664,6 +664,9 @@ private class TraceResponse(private val format: RichTraceFormat, var cursor: Str
                 "trace.story_dice" -> append("判定日志 [${if (row["isSecret"] == JsonPrimitive(true)) "暗骰" else "公开"}] ${row.text("expression")} = ${row["total"]}")
                 "trace.chapter_bookmark" -> append("章节存档点 · ${row.text("title").orEmpty()}")
                 "trace.relation_snapshot" -> append("双向关系快照 · ${row["relations"] ?: JsonNull}")
+                "trace.story_room" -> append("剧场房间 · 画室 ${row.text("studioSessionId") ?: "无"} · 活跃场景 ${row.text("activeSceneBindingId") ?: "无"} · 已绑场景 ${row["boundSceneCount"]}")
+                "trace.stage_media" -> append("舞台媒体 · ${row.text("id")} · ${row.text("kind")} · ${row.text("status")} · 锚点 ${row.text("anchorMessageId")} · 已选 ${row["selected"]} · ${row.text("mediaPath") ?: "无路径"}")
+                "trace.media_suggestion" -> append("舞台媒体建议 · ${row.text("id")} · ${row.text("kind")} · ${row.text("title")} · 已忽略 ${row["dismissed"]}")
                 "trace.end" -> append("消息 ${row["turnCount"]} 条 · 游标 ${row.text("nextBeforeMessageId") ?: "无"}")
                 else -> if (row.text("event")?.let(DiagnosticRedactor::isTheaterEvent) == true) {
                     append(row.entries.joinToString(" · ") { (key, value) -> "$key=${value.toString()}" })

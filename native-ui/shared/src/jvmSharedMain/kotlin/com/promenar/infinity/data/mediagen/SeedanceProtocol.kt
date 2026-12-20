@@ -4,7 +4,10 @@ import com.promenar.infinity.domain.mediagen.*
 import kotlinx.serialization.json.*
 
 /** 构造方舟请求时保留输入顺序，使提示词中的参考编号对应媒体顺序。 */
-fun seedanceCreateBody(modelId: String, request: MediaGenerationRequest, generateAudio: Boolean? = null): JsonObject {
+fun seedanceCreateBody(
+    modelId: String, request: MediaGenerationRequest, generateAudio: Boolean? = null,
+    allowParamGenerateAudio: Boolean = true,
+): JsonObject {
     require(modelId.isNotBlank())
     val content = buildJsonArray {
         add(buildJsonObject { put("type", "text"); put("text", request.prompt) })
@@ -25,7 +28,12 @@ fun seedanceCreateBody(modelId: String, request: MediaGenerationRequest, generat
         }
     }
     return buildJsonObject {
-        generateAudio?.let { put("generate_audio", it) }
+        val effectiveAudio = if (allowParamGenerateAudio) {
+            (request.params["generate_audio"] as? JsonPrimitive)?.booleanOrNull ?: generateAudio
+        } else generateAudio
+        effectiveAudio?.let { put("generate_audio", it) }
+        (request.params["aspect_ratio"] as? JsonPrimitive)?.takeIf { it.isString }
+            ?.content?.trim()?.takeIf { it.isNotEmpty() }?.let { put("ratio", it) }
         put("model", modelId)
         put("content", content)
         request.specs.resolution?.let { put("resolution", it) }
