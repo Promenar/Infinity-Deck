@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_record"
+        android:shortcutId="static_start_recording"
+        android:shortcutLongLabel="@string/voice_shortcut_start_long"
+        android:shortcutShortLabel="@string/voice_shortcut_start_short">
+        <intent
+            android:action="recording.start"
+            android:targetClass="com.promenar.infinity.voice.app.VoiceMainActivity"
+            android:targetPackage="@string/voice_target_package">
+            <extra
+                android:name="com.promenar.infinity.voice.extra.AUTO_START_RECORDING"
+                android:value="true" />
+        </intent>
+    </shortcut>
+</shortcuts>

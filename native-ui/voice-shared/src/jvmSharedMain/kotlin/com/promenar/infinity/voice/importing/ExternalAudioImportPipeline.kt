@@ -1,5 +1,6 @@
 package com.promenar.infinity.voice.importing
 
+import com.promenar.infinity.platform.KeyValueStoreFactory
 import com.promenar.infinity.recording.RecordingController
 import com.promenar.infinity.recording.RecordingLanguage
 import com.promenar.infinity.recording.RecordingMode
@@ -186,6 +187,15 @@ public class ExternalAudioImportPipeline(
             _state.value = ExternalImportUiState.Idle
         }
     }
+
+    /** 在 IO 调度器上探测待导入文件的时长、采样率与声道信息，供导入确认弹层预览。 */
+    public suspend fun probeSource(sourceFile: File): Result<ExternalAudioMetadata> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                validateSourceBeforeDecode(sourceFile)
+                importer.probe(sourceFile)
+            }
+        }
 
     /**
      * 挂起执行单个外部音视频文件导入；成功返回落盘的 [RecordingSession]，
@@ -460,5 +470,23 @@ public class ExternalAudioImportPipeline(
                 "导入音频"
             }
         }
+
+        internal const val IMPORTED_SESSIONS_NAMESPACE: String = "voice_imported_sessions"
+        internal const val KEY_IMPORTED_SESSION_IDS: String = "session_ids"
     }
 }
+
+internal fun recordVoiceImportedSessionId(preferences: KeyValueStoreFactory, sessionId: String) {
+    if (sessionId.isBlank()) return
+    val store = preferences.open(ExternalAudioImportPipeline.IMPORTED_SESSIONS_NAMESPACE)
+    val updated = store.getStringSet(ExternalAudioImportPipeline.KEY_IMPORTED_SESSION_IDS, emptySet())
+        .orEmpty() + sessionId
+    store.edit(commit = true) {
+        putStringSet(ExternalAudioImportPipeline.KEY_IMPORTED_SESSION_IDS, updated)
+    }
+}
+
+internal fun readVoiceImportedSessionIds(preferences: KeyValueStoreFactory): Set<String> =
+    preferences.open(ExternalAudioImportPipeline.IMPORTED_SESSIONS_NAMESPACE)
+        .getStringSet(ExternalAudioImportPipeline.KEY_IMPORTED_SESSION_IDS, emptySet())
+        .orEmpty()

@@ -1,6 +1,6 @@
-# `:voice-shared` — Infinity Voice 独立跨端业务内核
+# `:voice-shared` — Infinity Voice 独立跨端业务内核与共享 UI
 
-`:voice-shared` 是独立跨端录音与纪要应用 **Infinity Voice**（Android + macOS Desktop）的零 UI 领域内核模块。本模块不依赖 `:shared`、不包含任何 Compose UI，也不引入 Apache POI、FFmpeg、Termux、WebDAV 或 JSch，仅组合 `:core-*` 底座完成完整录音生产、AI 整理、单域局域网同步、加密备份与外部媒体导入闭环。
+`:voice-shared` 是独立跨端录音与纪要应用 **Infinity Voice**（Android + macOS Desktop）的共享业务内核与 Compose Multiplatform 界面模块。本模块零 `:shared` 反向依赖，不引入 Apache POI、FFmpeg、Termux、WebDAV 或 JSch，基于 `:core-*` 与 `:feature-recording-ui` 承载完整录音生产、AI 整理、单域局域网同步、加密备份、外部媒体导入以及 P0 跨端主界面闭环。
 
 ## 模块职责与核心组件
 
@@ -30,8 +30,14 @@
 - **`models/`（统一离线模型中心 4 卡控制器）**
   - `VoiceModelCenterController`：聚合 X-ASR 实时转写、SenseVoice 二遍精修、Pyannote+CAM++ 说话人分离及本地 AI 摘要 GGUF（`RECORDING_ORGANIZE`、`includeProjector = false`）四张卡片的响应式状态、下载/暂停/删除/默认模型切换与总磁盘字节统计。
 
-- **`runtime/`（单入口运行时装配图）**
-  - `VoiceRuntimeGraph` + `createAndroidVoiceRuntimeGraph` / `createDesktopVoiceRuntimeGraph`：一键装配全部领域组件与双端完整 7 格式 `RecordingExporter`，Android 端自动注册 `RecordingAndroidHostRegistry`。
+- **`runtime/`（单入口运行时装配图与平台能力）**
+  - `VoiceRuntimeGraph` + `createAndroidVoiceRuntimeGraph` / `createDesktopVoiceRuntimeGraph`：一键装配全部领域组件与双端完整 7 格式 `RecordingExporter`，自动注册 `PlatformCapabilitiesRegistry`（开启端侧 GGUF 与桌面端 WKWebView），Android 端自动注册 `RecordingAndroidHostRegistry`。
+  - `HostPlatformCapabilitiesProvider` + `voicePlatformCapabilities()`：供预览、宿主测试与运行时统一暴露 Infinity Voice 平台能力集。
+
+- **`ui/`（P0 跨端 Compose Multiplatform 界面与回放桥）**
+  - `VoiceAppContract` + `InfinityVoiceApp`：供 `:voice-android` 与 `:voice-desktop` 挂载的跨端统一入口契约（支持 `VoiceAppCommand` 10 类命令分发、深浅色与动态取色、桌面原生拖放及外部分享导入）。
+  - `rememberAndroidVoicePlayback` / `rememberDesktopVoicePlayback`：双端回放工厂（Android 基于 Media3 `RecordingPlaybackPlayer`，macOS 基于 `RecordingAudioPlayer` / `DesktopAudioPlaybackPlayer`）。
+  - `VoiceOnboardingScreen` / `VoiceMainStageScreen` / `VoiceDetailScreen` / `VoiceExportSheet` / `VoiceImportSheet` / `VoiceSettingsHubScreen` / `VoiceP1PendingScreen`：两步首次引导、`< 840dp` 单舞台与 `>= 840dp` 两栏 Master-Detail 自适应主舞台、`+0px` 原地顶栏搜索与四档筛选、`4dp` 贴合下拉菜单、全 7 格式导出弹层、外部音视频导入弹层，以及离线模型中心与本地加密备份的受控占位路由。
 
 ## 主控挂载与验证说明
 

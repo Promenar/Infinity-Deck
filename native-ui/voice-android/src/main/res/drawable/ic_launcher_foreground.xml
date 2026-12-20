@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- 外层柔光圆环（严格落于 66dp 自适应安全区内） -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,26C69.46,26 82,38.54 82,54C82,69.46 69.46,82 54,82C38.54,82 26,69.46 26,54C26,38.54 38.54,26 54,26Z"
+        android:strokeWidth="1.75"
+        android:strokeColor="#33BAE6FD" />
+
+    <!-- 两侧低频声波纹 -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M34,47.5L34,60.5M74,47.5L74,60.5"
+        android:strokeWidth="4.6"
+        android:strokeColor="#CCBAE6FD"
+        android:strokeLineCap="round" />
+
+    <!-- 次主峰声波纹 -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M44,39.5L44,68.5M64,39.5L64,68.5"
+        android:strokeWidth="5.0"
+        android:strokeColor="#F0E0F2FE"
+        android:strokeLineCap="round" />
+
+    <!-- 中心主峰声波纹（亮冰白渐变） -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,32L54,76"
+        android:strokeWidth="5.6"
+        android:strokeLineCap="round">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:endX="54"
+                android:endY="76"
+                android:startX="54"
+                android:startY="32"
+                android:type="linear">
+                <item
+                    android:color="#FFFFFFFF"
+                    android:offset="0.0" />
+                <item
+                    android:color="#FF7DD3FC"
+                    android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>

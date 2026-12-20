@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="voice_shortcut_start_short">开始录音</string>
+    <string name="voice_shortcut_start_long">立即开始新录音</string>
+    <string name="voice_shortcut_import_short">导入音视频</string>
+    <string name="voice_shortcut_import_long">导入外部音视频转写</string>
+    <string name="voice_export_share_chooser">分享导出文件</string>
+    <string name="voice_export_saved_single">已保存 %1$s</string>
+    <string name="voice_export_saved_multiple">已保存 %1$d 个文件</string>
+    <string name="voice_export_save_failed">无法保存导出文件</string>
+    <string name="voice_export_share_failed">无法拉起分享面板</string>
+    <string name="voice_export_no_target">未找到可处理该操作的应用</string>
+    <string name="voice_import_read_failed">无法读取所选音视频文件</string>
+    <string name="voice_import_unsupported">不支持该媒体文件格式</string>
+</resources>

@@ -7,17 +7,26 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
 import org.jetbrains.kotlin.gradle.plugin.KotlinPlatformType
 
-// Infinity Voice 独立跨端应用的零 UI 领域内核模块：
+// Infinity Voice 独立跨端应用的共享业务内核与 Compose Multiplatform P0 界面模块：
 // 聚合品牌与引导配置、独立云端 BYOK / 本地 GGUF 文本整理网关、无 POI 热词文档解析、
 // 11 表轻量 Room 单域录音局域网同步、.ivb 加密备份与 .iwb 单向导入、外部音视频导入管线、
-// 统一离线模型中心 4 卡控制器及 Android / macOS Desktop 一键运行时装配图。
+// 统一离线模型中心 4 卡控制器、双端运行时装配图及复用 :core-design / :feature-recording-ui 的正式跨端 UI。
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
     alias(libs.plugins.android.kmp.library)
+    alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.compose.multiplatform)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
 }
 
+compose.resources {
+    publicResClass = true
+    packageOfResClass = "com.promenar.infinity.voice.resources"
+    generateResClass = always
+}
+
+val androidComposeBom = dependencies.platform(libs.androidx.compose.bom)
 val schemaDirectory = layout.projectDirectory.dir("schemas")
 
 kotlin {
@@ -30,6 +39,7 @@ kotlin {
         namespace = "com.promenar.infinity.voice.shared"
         compileSdk = 37
         minSdk = 31
+        androidResources { enable = true }
         withHostTest {
             isIncludeAndroidResources = true
         }
@@ -41,6 +51,7 @@ kotlin {
     jvm("desktop") {
         compilerOptions {
             jvmTarget.set(JvmTarget.JVM_17)
+            optIn.add("androidx.compose.ui.ExperimentalComposeUiApi")
         }
     }
 
@@ -54,9 +65,15 @@ kotlin {
     }
 
     sourceSets {
+        commonMain.dependencies {
+            api(libs.cmp.resources)
+        }
+
         val jvmSharedMain by getting {
             dependencies {
                 api(project(":core-platform"))
+                api(project(":core-design"))
+                api(project(":feature-recording-ui"))
                 api(project(":core-llm-lite"))
                 api(project(":core-doc-text-extract"))
                 api(project(":core-backup-crypto"))
@@ -67,6 +84,16 @@ kotlin {
                 api(project(":core-recording"))
                 api(libs.androidx.room.runtime)
                 api(libs.androidx.sqlite.core)
+                implementation(libs.cmp.runtime)
+                implementation(libs.cmp.foundation)
+                implementation(libs.cmp.ui)
+                implementation(libs.cmp.animation)
+                implementation(libs.cmp.material3)
+                implementation(libs.cmp.icons)
+                implementation(libs.cmp.resources)
+                implementation(libs.cmp.backhandler)
+                implementation(libs.cmp.lifecycle.runtime)
+                implementation(libs.cmp.lifecycle.viewmodel)
                 implementation(libs.kotlinx.serialization.json)
                 implementation(libs.kotlinx.coroutines.core)
             }
@@ -74,6 +101,11 @@ kotlin {
 
         val androidMain by getting {
             dependencies {
+                implementation(androidComposeBom)
+                implementation(libs.androidx.compose.ui)
+                implementation(libs.androidx.compose.material3)
+                implementation(libs.androidx.compose.icons)
+                implementation(libs.androidx.activity.compose)
                 implementation(libs.androidx.room.ktx)
                 implementation(libs.androidx.core.ktx)
                 implementation(libs.kotlinx.coroutines.android)
@@ -82,6 +114,8 @@ kotlin {
 
         val desktopMain by getting {
             dependencies {
+                implementation(compose.desktop.currentOs)
+                implementation(libs.kotlinx.coroutines.swing)
                 implementation(libs.androidx.sqlite.bundled)
             }
         }

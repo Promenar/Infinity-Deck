@@ -149,6 +149,13 @@ class VoiceSyncCoordinatorDesktopTest {
                         nodeA.coordinator.start()
                         nodeB.coordinator.start()
 
+                        withTimeout(3_000) {
+                            while (!nodeA.discovery.publishedServiceTypes.contains(VOICE_REALTIME_SYNC_SERVICE_TYPE) ||
+                                !nodeB.discovery.publishedServiceTypes.contains(VOICE_REALTIME_SYNC_SERVICE_TYPE)
+                            ) {
+                                delay(20)
+                            }
+                        }
                         assertThat(nodeA.discovery.publishedServiceTypes).contains(VOICE_REALTIME_SYNC_SERVICE_TYPE)
                         assertThat(nodeB.discovery.publishedServiceTypes).contains(VOICE_REALTIME_SYNC_SERVICE_TYPE)
 

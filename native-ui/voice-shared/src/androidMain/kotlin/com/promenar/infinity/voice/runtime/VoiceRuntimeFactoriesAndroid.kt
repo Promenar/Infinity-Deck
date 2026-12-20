@@ -23,7 +23,9 @@ import com.promenar.infinity.platform.AndroidPlatformAssets
 import com.promenar.infinity.platform.AndroidPlatformLifecycleBridge
 import com.promenar.infinity.platform.KeyValueStoreFactory
 import com.promenar.infinity.platform.PlatformAssets
+import com.promenar.infinity.platform.PlatformCapabilitiesRegistry
 import com.promenar.infinity.platform.PlatformPaths
+import com.promenar.infinity.platform.voicePlatformCapabilities
 import com.promenar.infinity.recording.AndroidRecordingAudioArchiver
 import com.promenar.infinity.recording.AndroidRecordingCaptureRegistry
 import com.promenar.infinity.recording.AndroidRecordingCaptureRuntime
@@ -84,6 +86,7 @@ import com.promenar.infinity.voice.hotword.StandaloneHotwordSourceGateway
 import com.promenar.infinity.voice.importing.ExternalAudioImportPipeline
 import com.promenar.infinity.voice.importing.ExternalAudioImporter
 import com.promenar.infinity.voice.importing.PlatformExternalAudioImporter
+import com.promenar.infinity.voice.importing.recordVoiceImportedSessionId
 import com.promenar.infinity.voice.models.VoiceModelCenterController
 import com.promenar.infinity.voice.sync.VoiceSyncCoordinator
 import com.promenar.infinity.voice.sync.VoiceSyncDatabase
@@ -127,6 +130,7 @@ public fun createAndroidVoiceRuntimeGraph(
     ioScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
 ): VoiceRuntimeGraph {
     val appContext = context.applicationContext
+    PlatformCapabilitiesRegistry.register { voicePlatformCapabilities() }
     runCatching { PdfTextExtractor.initialize(appContext) }
     LocalModelRecommendationLoader.initializeBundled(assets)
 
@@ -359,6 +363,7 @@ public fun createAndroidVoiceRuntimeGraph(
         scope = ioScope,
         controllerProvider = controllerRef::get,
         onSessionCommitted = { importedSession ->
+            runCatching { recordVoiceImportedSessionId(preferences, importedSession.id) }
             syncCoordinator.publishLocalRecordingChangedAsync(sessionId = importedSession.id, deleted = false)
         },
     )

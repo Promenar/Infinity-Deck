@@ -16,7 +16,9 @@ import com.promenar.infinity.platform.DesktopKeyValueStoreFactory
 import com.promenar.infinity.platform.DesktopPlatformAssets
 import com.promenar.infinity.platform.KeyValueStoreFactory
 import com.promenar.infinity.platform.PlatformAssets
+import com.promenar.infinity.platform.PlatformCapabilitiesRegistry
 import com.promenar.infinity.platform.PlatformPaths
+import com.promenar.infinity.platform.voicePlatformCapabilities
 import com.promenar.infinity.recording.DesktopAudioCaptureSource
 import com.promenar.infinity.recording.DesktopRecordingAudioArchiver
 import com.promenar.infinity.recording.DesktopSherpaAsrEngine
@@ -62,6 +64,7 @@ import com.promenar.infinity.voice.hotword.StandaloneHotwordSourceGateway
 import com.promenar.infinity.voice.importing.ExternalAudioImportPipeline
 import com.promenar.infinity.voice.importing.ExternalAudioImporter
 import com.promenar.infinity.voice.importing.PlatformExternalAudioImporter
+import com.promenar.infinity.voice.importing.recordVoiceImportedSessionId
 import com.promenar.infinity.voice.models.VoiceModelCenterController
 import com.promenar.infinity.voice.sync.VoiceSyncCoordinator
 import com.promenar.infinity.voice.sync.VoiceSyncDatabase
@@ -106,6 +109,7 @@ public fun createDesktopVoiceRuntimeGraph(
     deviceName: String = resolveDesktopDeviceName(brand.displayName),
     ioScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
 ): VoiceRuntimeGraph {
+    PlatformCapabilitiesRegistry.register { voicePlatformCapabilities() }
     LocalModelRecommendationLoader.initializeBundled(assets)
 
     val modelsDir = File(paths.filesDir, "models").apply { mkdirs() }
@@ -306,6 +310,7 @@ public fun createDesktopVoiceRuntimeGraph(
         scope = ioScope,
         controllerProvider = controllerRef::get,
         onSessionCommitted = { importedSession ->
+            runCatching { recordVoiceImportedSessionId(preferences, importedSession.id) }
             syncCoordinator.publishLocalRecordingChangedAsync(sessionId = importedSession.id, deleted = false)
         },
     )

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="voice_shortcut_start_short">Start recording</string>
+    <string name="voice_shortcut_start_long">Start a new recording</string>
+    <string name="voice_shortcut_import_short">Import media</string>
+    <string name="voice_shortcut_import_long">Import audio or video file</string>
+    <string name="voice_export_share_chooser">Share exported recording</string>
+    <string name="voice_export_saved_single">Saved %1$s</string>
+    <string name="voice_export_saved_multiple">Saved %1$d files</string>
+    <string name="voice_export_save_failed">Could not save exported file</string>
+    <string name="voice_export_share_failed">Could not share exported file</string>
+    <string name="voice_export_no_target">No app available for this action</string>
+    <string name="voice_import_read_failed">Could not read selected media file</string>
+    <string name="voice_import_unsupported">Unsupported media format</string>
+</resources>

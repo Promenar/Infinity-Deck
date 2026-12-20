@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- 录音文档与音频导出的临时暂存目录（仅暴露缓存区，严禁暴露 filesDir / noBackupFilesDir）。 -->
+    <cache-path name="recording_export" path="recording-export/" />
+    <cache-path name="voice_share" path="voice-share/" />
+    <cache-path name="voice_cache" path="." />
+</paths>
