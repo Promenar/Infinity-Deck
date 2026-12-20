@@ -6,6 +6,7 @@ interface StoryStorage {
     fun playerPersonaDao(): PlayerPersonaDao
     fun lorebookDao(): LorebookDao
     fun storyRoomDao(): StoryRoomDao
+    fun storySceneAssetDao(): StorySceneAssetDao
     fun storyArtifactDao(): StoryArtifactDao
 }
 

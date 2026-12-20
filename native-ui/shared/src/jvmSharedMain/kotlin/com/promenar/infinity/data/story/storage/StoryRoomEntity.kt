@@ -26,6 +26,8 @@ import com.promenar.infinity.data.local.db.entity.SessionEntity
     indices = [
         Index(value = ["source_player_persona_id"]),
         Index(value = ["active_head_message_id"]),
+        Index(value = ["studio_session_id"]),
+        Index(value = ["active_scene_binding_id"]),
     ],
 )
 data class StoryRoomEntity(
@@ -64,4 +66,6 @@ data class StoryRoomEntity(
     val createdAt: Long,
     @ColumnInfo(name = "updated_at")
     val updatedAt: Long,
+    @ColumnInfo(name = "studio_session_id") val studioSessionId: String? = null,
+    @ColumnInfo(name = "active_scene_binding_id") val activeSceneBindingId: String? = null,
 )

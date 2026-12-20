@@ -2,6 +2,7 @@ package com.promenar.infinity.data.local.db.dao
 
 import androidx.room.Dao
 import androidx.room.Query
+import androidx.room.Transaction
 
 /** 会话删除不依赖外键级联；每个关联面都由事务显式清理。 */
 @Dao
@@ -57,6 +58,15 @@ interface SessionDeletionDao {
     @Query("DELETE FROM workspace_files WHERE workspace_root_uuid = :workspaceRootUuid")
     suspend fun deleteWorkspaceFiles(workspaceRootUuid: String): Int
 
+    @Query("UPDATE story_rooms SET studio_session_id = NULL WHERE studio_session_id = :sessionId")
+    suspend fun clearStudioBindings(sessionId: String): Int
+
     @Query("DELETE FROM sessions WHERE id = :sessionId")
-    suspend fun deleteSession(sessionId: String): Int
+    suspend fun deleteSessionRow(sessionId: String): Int
+
+    @Transaction
+    suspend fun deleteSession(sessionId: String): Int {
+        clearStudioBindings(sessionId)
+        return deleteSessionRow(sessionId)
+    }
 }

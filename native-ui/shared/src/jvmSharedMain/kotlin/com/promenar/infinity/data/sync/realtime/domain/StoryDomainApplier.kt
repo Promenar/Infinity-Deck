@@ -4,6 +4,11 @@ import com.promenar.infinity.data.local.db.InfinityDatabase
 import com.promenar.infinity.data.local.db.executeBoundSql
 import com.promenar.infinity.data.local.db.withReadSql
 import com.promenar.infinity.data.story.catalog.STORY_PORTRAIT_EXTENSION
+import com.promenar.infinity.data.story.catalog.StoryStageMediaCodec
+import com.promenar.infinity.data.story.catalog.StorySceneManifest
+import com.promenar.infinity.data.story.catalog.storySnapshotJson
+import com.promenar.infinity.data.story.catalog.StoryMediaSuggestionCodec
+import com.promenar.infinity.data.story.agent.workspaceVirtualPath
 import com.promenar.infinity.data.story.retrieval.ArtifactEnvelope
 import com.promenar.infinity.data.story.storage.validateStoryAuthor
 import com.promenar.infinity.data.sync.realtime.*
@@ -32,15 +37,22 @@ internal val storyCatalogTables = listOf(
         secondary_keys_json:s match_options_json:s scan_depth:i? priority:i insertion_order:i insertion_position:s
         visible_roles_json:s? raw_extensions_json:s raw_spec_json:s
     """),
+    catalog("scene", "story_scene_assets", """
+        id:s name:s description:s atmosphere:s tags_json:s linked_lorebook_id:s? manifest_json:s created_at:i updated_at:i
+    """),
     catalog("room", "story_rooms", """
         session_id:s source_player_persona_id:s? player_avatar_path:s? player_snapshot_json:s perspective_mode:s
         spoiler_locked:b concluded_at:i? unlocked_at:i? scheduling_mode:s max_auto_replies:i allow_backstage_actions:b
         allow_self_state_write:b active_head_message_id:s? head_revision:i policy_revision:i created_at:i updated_at:i
+        studio_session_id:s? active_scene_binding_id:s?
     """, "session_id"),
     catalog("participant", "session_participants", """
         id:s session_id:s kind:s character_card_id:s? source_agent_id:s? display_name:s avatar_path:s?
         character_snapshot_json:s secret_notes:s prompt_override:s? model_id:s? sampling_json:s? speech_model_id:s?
         voice_id:s? presence:s sort_index:i created_at:i updated_at:i
+    """),
+    catalog("session_scene", "session_scene_assets", """
+        id:s session_id:s source_scene_id:s? name:s description:s atmosphere:s manifest_json:s sort_index:i created_at:i updated_at:i
     """),
     catalog("session_lorebook", "session_lorebooks", """
         id:s session_id:s source_lorebook_id:s? sort_index:i binding_revision:i book_snapshot_json:s
@@ -56,6 +68,7 @@ internal suspend fun InfinityDatabase.discardRoomProjections(room: String, inclu
         discardCatalogChildren("session_participants", "session_id", room, "participant")
     }
     discardCatalogChildren("session_lorebooks", "session_id", room, "session_lorebook")
+    discardCatalogChildren("session_scene_assets", "session_id", room, "session_scene")
 }
 
 private suspend fun InfinityDatabase.discardCatalogChildren(table: String, column: String, id: String, prefix: String) {
@@ -71,6 +84,9 @@ private val optionalCatalogReferences = mapOf(
     "characterCardId" to CatalogRef("character_cards", SyncDomain.STORY_CATALOG, "character", "body"),
     "sourceAgentId" to CatalogRef("agents", SyncDomain.CONFIGURATION, "agent", "name"),
     "sourceLorebookId" to CatalogRef("lorebooks", SyncDomain.STORY_CATALOG, "lorebook", "body"),
+    "linkedLorebookId" to CatalogRef("lorebooks", SyncDomain.STORY_CATALOG, "lorebook", "body"),
+    "sourceSceneId" to CatalogRef("story_scene_assets", SyncDomain.STORY_CATALOG, "scene", "body"),
+    "studioSessionId" to CatalogRef("sessions", SyncDomain.SESSION, "", ENTITY_META),
 )
 
 internal suspend fun InfinityDatabase.missingCatalogReference(field: String, ref: String): Boolean {
@@ -81,12 +97,13 @@ internal suspend fun InfinityDatabase.missingCatalogReference(field: String, ref
 internal fun sanitizeCatalogPaths(row: JsonObject): JsonObject = JsonObject(row.mapValues { (key, value) ->
     when (key) {
         "avatarPath", "playerAvatarPath" -> if (value.textValue()?.let(::portablePath) == false) JsonNull else value
+        "manifestJson" -> sanitizeEmbeddedPaths(value, sceneManifest = true)
         "playerSnapshotJson", "characterSnapshotJson", "rawSpecJson", "rawExtensionsJson" -> sanitizeEmbeddedPaths(value)
         else -> value
     }
 })
 
-private fun sanitizeEmbeddedPaths(value: JsonElement): JsonElement {
+private fun sanitizeEmbeddedPaths(value: JsonElement, sceneManifest: Boolean = false): JsonElement {
     fun asset(node: JsonElement): JsonElement? {
         val obj = node as? JsonObject ?: return node
         val path = obj["path"] as? JsonPrimitive
@@ -103,7 +120,15 @@ private fun sanitizeEmbeddedPaths(value: JsonElement): JsonElement {
         val cleanExpressions = expressions?.let { source ->
             JsonObject(source.mapNotNull { (key, item) -> asset(item)?.let { key to it } }.toMap())
         }
+        val views = (obj["views"] as? JsonArray)?.let { entries ->
+            JsonArray(entries.mapNotNull { item ->
+                val slot = item as? JsonObject ?: return@mapNotNull null
+                val source = slot["asset"] as? JsonObject ?: return@mapNotNull null
+                asset(source)?.let { slot.withValue("asset", it) }
+            })
+        }
         return JsonObject(obj.toMutableMap().apply {
+            if (views != null) put("views", views)
             if (originalDefault != null) put("default", cleanDefault)
             if (cleanExpressions != null) put("expressions", cleanExpressions)
         })
@@ -122,8 +147,10 @@ private fun sanitizeEmbeddedPaths(value: JsonElement): JsonElement {
         else -> node
     }
     val raw = value.textValue() ?: return value
-    val parsed = runCatching { syncJson.parseToJsonElement(raw) }.getOrNull() ?: return value
-    val sanitized = walk(parsed)
+    val parsed = runCatching { syncJson.parseToJsonElement(raw) }.getOrNull()
+        ?: return if (sceneManifest) JsonPrimitive("{}") else value
+    if (sceneManifest && parsed !is JsonObject) return JsonPrimitive("{}")
+    val sanitized = if (sceneManifest) manifest(parsed) else walk(parsed)
     return if (sanitized == parsed) value else JsonPrimitive(sanitized.toString())
 }
 
@@ -149,7 +176,12 @@ class StoryCatalogDomainApplier : DomainApplier {
         spec.table.validate(row, complete = false)
         require(row[if (spec.prefix == "room") "sessionId" else "id"].requiredText() == id) { "剧场目录标识不一致" }
         for (column in listOf("avatarPath", "playerAvatarPath")) requirePortablePath(row[column].textValue())
-        require(sanitizeCatalogPaths(row) == row) { "剧场目录包含不可移植的肖像路径" }
+        require(sanitizeCatalogPaths(row) == row) { "剧场目录包含不可移植的媒体路径" }
+        if (spec.prefix in setOf("scene", "session_scene")) {
+            require(runCatching {
+                storySnapshotJson.decodeFromString<StorySceneManifest>(row["manifestJson"].requiredText())
+            }.isSuccess) { "场景图片清单无效" }
+        }
     }
 
     override suspend fun merge(tx: SyncWriteTx, mutation: Mutation): MergeResult {
@@ -161,6 +193,9 @@ class StoryCatalogDomainApplier : DomainApplier {
             if (spec.prefix == "room") {
                 db.discardRoomProjections(id, includeParticipants = false)
                 db.discardSyncProjection(SyncDomain.STORY_TURN, id)
+            }
+            if (spec.prefix == "session_scene") {
+                db.executeBoundSql("UPDATE story_rooms SET active_scene_binding_id = NULL WHERE active_scene_binding_id = ?", arrayOf(id))
             }
             if (spec.prefix == "lorebook") db.discardCatalogChildren("lorebook_entries", "lorebook_id", id, "lore_entry")
             if (spec.prefix == "participant" && db.exists("SELECT 1 FROM messages WHERE story_participant_id = ?", id)) {
@@ -202,8 +237,8 @@ class StoryCatalogDomainApplier : DomainApplier {
                 if (db.hasSyncTombstone(SyncDomain.SESSION, session, ENTITY_DELETE)) return MergeResult.IDEMPOTENT_NOOP
                 if (!db.sessionPresent(session)) return db.awaitDependency(mutation, sessionDependency(session))
             }
-            "session_lorebook" -> {
-                requireNotNull(session) { "世界书绑定缺少房间标识" }
+            "session_lorebook", "session_scene" -> {
+                requireNotNull(session) { "房间绑定缺少房间标识" }
                 if (db.hasSyncTombstone(domain, "room:$session", ENTITY_DELETE)) return MergeResult.IDEMPOTENT_NOOP
                 if (!db.roomPresent(session)) return db.awaitDependency(mutation, roomDependency(session))
             }
@@ -212,7 +247,7 @@ class StoryCatalogDomainApplier : DomainApplier {
         for ((field, target) in optionalCatalogReferences) {
             val ref = row[field].textValue() ?: continue
             if (db.missingCatalogReference(field, ref)) {
-                val entity = "${target.prefix}:$ref"
+                val entity = if (target.prefix.isEmpty()) ref else "${target.prefix}:$ref"
                 if (!db.hasSyncTombstone(target.domain, entity, ENTITY_DELETE)) {
                     return db.awaitDependency(mutation, recordDependency(target.domain, entity, target.key))
                 }
@@ -220,6 +255,17 @@ class StoryCatalogDomainApplier : DomainApplier {
             }
         }
         if (spec.prefix == "room") {
+            val activeScene = row["activeSceneBindingId"].textValue()
+            if (activeScene != null && (
+                    db.hasSyncTombstone(domain, "session_scene:$activeScene", ENTITY_DELETE) ||
+                        db.exists("SELECT 1 FROM session_scene_assets WHERE id = ? AND session_id != ?", activeScene, id)
+                    )) {
+                row = row.withValue("activeSceneBindingId", JsonNull)
+            }
+            val studioId = row["studioSessionId"].textValue()
+            if (studioId != null && db.exists("SELECT 1 FROM sessions WHERE id = ? AND session_mode = 'theater'", studioId)) {
+                row = row.withValue("studioSessionId", JsonNull)
+            }
             val existing = spec.table.read(db, id)
             val active = existing?.get("activeHeadMessageId").textValue()
             val candidate = row["activeHeadMessageId"].textValue()
@@ -233,6 +279,13 @@ class StoryCatalogDomainApplier : DomainApplier {
             }
         }
         spec.table.upsert(db, row)
+        if (spec.prefix == "session_scene" && session != null) {
+            // 活动引用可能先于绑定抵达。绑定到达后清除不属于该房间的引用。
+            db.executeBoundSql(
+                "UPDATE story_rooms SET active_scene_binding_id = NULL WHERE active_scene_binding_id = ? AND session_id != ?",
+                arrayOf(id, session),
+            )
+        }
         return MergeResult.MERGED
     }
 
@@ -291,7 +344,21 @@ private fun Mutation.storyTurn(): StoryTurn {
     }
     val dice = rows("diceRolls").onEach { diceTable.validate(it, complete = false) }
     val artifacts = rows("artifacts").map { it.without("embedding", "embeddingModelKey") }
-        .onEach { artifactTable.validate(it, complete = false) }
+        .onEach { row ->
+            artifactTable.validate(row, complete = false)
+            when (row["kind"].textValue()) {
+                "STAGE_MEDIA" -> {
+                    val payload = requireNotNull(StoryStageMediaCodec.decode(row["payloadJson"].requiredText())) { "舞台媒体载荷无效" }
+                    require(payload.id == row["itemKey"].textValue()) { "舞台媒体标识不一致" }
+                    payload.mediaPath?.let(::workspaceVirtualPath)
+                    payload.posterPath?.let(::workspaceVirtualPath)
+                }
+                "MEDIA_SUGGESTION" -> {
+                    val payload = requireNotNull(StoryMediaSuggestionCodec.decode(row["payloadJson"].requiredText())) { "主持人建议载荷无效" }
+                    require(payload.id == row["itemKey"].textValue()) { "主持人建议标识不一致" }
+                }
+            }
+        }
     require(dice.map { it["callKey"].requiredText() }.distinct().size == dice.size &&
         artifacts.map { Triple(it["kind"], it["scopeKey"], it["itemKey"]) }.distinct().size == artifacts.size) {
         "回合包包含重复的附属记录"
@@ -345,8 +412,25 @@ class StoryTurnDomainApplier : DomainApplier {
         value.turn?.let { turnTable.upsert(db, it, immutable = true) }
         value.board?.let { boardTable.upsert(db, it, immutable = true) }
         value.dice.forEach { diceTable.upsert(db, it, immutable = true) }
+        val mutableKinds = setOf("STAGE_MEDIA", "MEDIA_SUGGESTION")
+        val receivedStudioIds = value.artifacts.filter { it["kind"].textValue() in mutableKinds }
+            .mapTo(hashSetOf()) { it["id"].requiredText() }
+        val localStudioRows = artifactTable.related(db, "anchor_message_id", value.id)
+            .filter { it["sessionId"].textValue() == value.room && it["kind"].textValue() in mutableKinds }
+        for (local in localStudioRows) {
+            val id = local["id"].requiredText()
+            if (id !in receivedStudioIds) artifactTable.delete(db, id)
+        }
         for (artifact in value.artifacts) {
-            artifactTable.upsert(db, artifact, immutable = true)
+            val mutable = artifact["kind"].textValue() in mutableKinds
+            if (mutable) {
+                val existing = artifactTable.read(db, artifact["id"].requiredText())
+                require(existing == null || existing["sessionId"] == artifact["sessionId"] &&
+                    existing["anchorMessageId"] == artifact["anchorMessageId"] && existing["kind"] == artifact["kind"]) {
+                    "舞台产物标识已被其他消息占用"
+                }
+            }
+            artifactTable.upsert(db, artifact, immutable = !mutable)
             db.restoreArtifactSources(artifact, value.room, value.id)
         }
         if (previous == null) {

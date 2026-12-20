@@ -1,6 +1,8 @@
 package com.promenar.infinity.data.backup
 
 import com.promenar.infinity.data.local.db.THEATER_SESSION_MODE
+import com.promenar.infinity.data.story.catalog.StorySceneManifest
+import com.promenar.infinity.data.story.catalog.storySnapshotJson
 import com.promenar.infinity.data.story.storage.StoryVisibilityCodec
 import com.promenar.infinity.data.story.storage.validateStoryAuthor
 import kotlinx.serialization.json.JsonNull
@@ -10,10 +12,11 @@ import kotlinx.serialization.json.JsonPrimitive
 internal object StoryBackupPolicy {
     const val FIRST_PORTABLE_VERSION = 22
 
-    val libraryTables = setOf("character_cards", "player_personas", "lorebooks", "lorebook_entries")
+    val studioTables = setOf("story_scene_assets", "session_scene_assets")
+    val libraryTables = setOf("character_cards", "player_personas", "lorebooks", "lorebook_entries", "story_scene_assets")
     val roomTables = setOf(
         "session_participants", "story_rooms", "session_lorebooks", "story_lore_embeddings", "story_runs",
-        "story_turn_commits", "story_state_board_versions", "story_dice_rolls", "story_artifacts", "story_artifact_sources",
+        "session_scene_assets", "story_turn_commits", "story_state_board_versions", "story_dice_rolls", "story_artifacts", "story_artifact_sources",
     )
     val tables = libraryTables + roomTables
     val sharedColumns = mapOf(
@@ -28,6 +31,9 @@ internal object StoryBackupPolicy {
         SourceLink("session_participants", "id", "source_agent_id", "agents"),
         SourceLink("story_rooms", "session_id", "source_player_persona_id", "player_personas"),
         SourceLink("session_lorebooks", "id", "source_lorebook_id", "lorebooks"),
+        SourceLink("story_scene_assets", "id", "linked_lorebook_id", "lorebooks"),
+        SourceLink("session_scene_assets", "id", "source_scene_id", "story_scene_assets"),
+        SourceLink("story_rooms", "session_id", "studio_session_id", "sessions"),
     )
 
     fun upgradeLegacy(payload: DatabaseBackupPayload): DatabaseBackupPayload {
@@ -41,6 +47,29 @@ internal object StoryBackupPolicy {
                 }
             }
         return payload.copy(tables = upgraded)
+    }
+
+    /** v22 便携格式在场景库引入前不含这两张表及房间引用列。 */
+    fun upgradeStudio(payload: DatabaseBackupPayload): DatabaseBackupPayload = payload.copy(
+        tables = payload.tables + studioTables.filterNot { it in payload.tables }.associateWith { emptyList() } +
+            ("story_rooms" to BackupDatabaseRows.map(payload.rows("story_rooms")) { row ->
+                JsonObject(mapOf("studio_session_id" to JsonNull, "active_scene_binding_id" to JsonNull) + row)
+            }),
+    )
+
+    /** 同步中可能先看到房间再收到场景绑定。便携快照仅保留已经落地的活动引用。 */
+    fun snapshotStudioReferences(payload: DatabaseBackupPayload): DatabaseBackupPayload {
+        val owners = payload.rows("session_scene_assets").associate { id(it, "id") to id(it, "session_id") }
+        val studios = payload.rows("sessions").filter { string(it, "session_mode") != THEATER_SESSION_MODE }
+            .mapTo(hashSetOf()) { id(it, "id") }
+        return payload.copy(tables = payload.tables + ("story_rooms" to BackupDatabaseRows.map(payload.rows("story_rooms")) { row ->
+            val active = string(row, "active_scene_binding_id")
+            val studio = string(row, "studio_session_id")
+            var result = row
+            if (active != null && owners[active] != id(row, "session_id")) result = clear(result, "active_scene_binding_id")
+            if (studio != null && studio !in studios) result = clear(result, "studio_session_id")
+            result
+        }))
     }
 
     fun interruptImportedRuns(payload: DatabaseBackupPayload): DatabaseBackupPayload =
@@ -90,7 +119,25 @@ internal object StoryBackupPolicy {
                 }
             }
         }
+        for (table in studioTables) {
+            payload.rows(table).forEach { row ->
+                val manifest = string(row, "manifest_json")
+                    ?: throw BackupValidationException("场景缺少图片清单")
+                try {
+                    storySnapshotJson.decodeFromString<StorySceneManifest>(manifest)
+                } catch (error: IllegalArgumentException) {
+                    throw BackupValidationException("场景图片清单无效", error)
+                }
+            }
+        }
+        val sceneBindings = roomOwners(payload, "session_scene_assets", rooms)
         payload.rows("story_rooms").forEach { row ->
+            string(row, "studio_session_id")?.let {
+                if (it in theaterSessions) throw BackupValidationException("画室不能绑定剧场会话")
+            }
+            string(row, "active_scene_binding_id")?.let {
+                if (sceneBindings[it] != id(row, "session_id")) throw BackupValidationException("活动场景不存在或跨房间")
+            }
             string(row, "active_head_message_id")?.let {
                 if (messages[it] != id(row, "session_id")) throw BackupValidationException("剧场活动消息不存在或跨房间")
             }

@@ -6,6 +6,7 @@ import com.promenar.infinity.data.local.db.MIGRATION_38_39_MEDIA_GENERATION
 import com.promenar.infinity.data.local.db.MIGRATION_39_40
 import com.promenar.infinity.data.local.db.MIGRATION_40_41
 import com.promenar.infinity.data.local.db.MIGRATION_41_42
+import com.promenar.infinity.data.local.db.MIGRATION_42_43
 import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
@@ -59,10 +60,10 @@ class KnowledgeCitationMigrationTest {
                 sqlite.version = 32
             }
             val db = Room.databaseBuilder(context, InfinityDatabase::class.java, name)
-                .addMigrations(MIGRATION_32_33, MIGRATION_33_34, MIGRATION_34_35, MIGRATION_35_36_TIMELINE, MIGRATION_36_37_KEYCHAIN, MIGRATION_37_38_PRODUCTION, MIGRATION_38_39_MEDIA_GENERATION, MIGRATION_39_40, MIGRATION_40_41, MIGRATION_41_42).allowMainThreadQueries().build()
+                .addMigrations(MIGRATION_32_33, MIGRATION_33_34, MIGRATION_34_35, MIGRATION_35_36_TIMELINE, MIGRATION_36_37_KEYCHAIN, MIGRATION_37_38_PRODUCTION, MIGRATION_38_39_MEDIA_GENERATION, MIGRATION_39_40, MIGRATION_40_41, MIGRATION_41_42, MIGRATION_42_43).allowMainThreadQueries().build()
             try {
                 val sqlite = db.openHelper.writableDatabase
-                assertThat(sqlite.version).isEqualTo(42)
+                assertThat(sqlite.version).isEqualTo(43)
                 assertThat(db.messageDao().getById("m")!!.content).isEqualTo("原文")
                 val repository = RoomKnowledgeCitationRepository(db)
                 val first = KnowledgeCitationEntity("c1", "d1", 2, "v1", "CHAT", "s", "m", null, "K1", 10)

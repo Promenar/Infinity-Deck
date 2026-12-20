@@ -112,6 +112,7 @@ data class StoryRoomConfig(
     val playerIntentWordTarget: Int = 120,
     val playerIntentPov: StoryIntentPov = StoryIntentPov.AUTO,
     val defaultInputMode: StoryPlayerInputMode = StoryPlayerInputMode.INTENT,
+    val studio: StoryRoomStudioConfig = StoryRoomStudioConfig(),
 ) {
     internal fun normalized() = copy(
         ragTopK = ragTopK.coerceIn(0, 20),
@@ -124,6 +125,7 @@ data class StoryRoomConfig(
         hostModelId = hostModelId?.trim()?.takeIf(String::isNotEmpty),
         intentExpanderModelId = intentExpanderModelId?.trim()?.takeIf(String::isNotEmpty),
         playerIntentWordTarget = playerIntentWordTarget.coerceIn(0, 1000),
+        studio = studio.normalized(),
     )
 
     companion object {
@@ -161,6 +163,8 @@ data class StoryRoomDraft(
     val roomConfig: StoryRoomConfig? = null,
     val scenario: StoryRoomScenario? = null,
     val initialRelations: List<StoryInitialRelationDraft> = emptyList(),
+    val sceneAssetIds: List<String> = emptyList(),
+    val activeSceneAssetId: String? = null,
 ) {
     init {
         require(inlinePlayerPersona == null || (playerPersonaId == null && inlinePlayerPersona.name.isNotBlank())) {

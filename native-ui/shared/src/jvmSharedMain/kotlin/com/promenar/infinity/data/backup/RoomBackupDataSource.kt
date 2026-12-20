@@ -6,7 +6,7 @@ import com.promenar.infinity.data.local.db.withReadSql
 import com.promenar.infinity.data.local.db.executeBoundSql
 import com.promenar.infinity.data.local.db.runInDatabaseTransaction
 import com.promenar.infinity.data.files.ResourceRegistryBackfill
-import com.promenar.infinity.data.local.db.INFINITY_SCHEMA_V42_IDENTITY_HASH
+import com.promenar.infinity.data.local.db.INFINITY_SCHEMA_V43_IDENTITY_HASH
 import com.promenar.infinity.data.local.db.InfinityDatabase
 import com.promenar.infinity.data.local.db.THEATER_SENTINEL_AGENT_ID
 import com.promenar.infinity.data.local.db.THEATER_SESSION_MODE
@@ -445,7 +445,7 @@ class RoomBackupDataSource(
             val partitionGraph = BackupLayer.KNOWLEDGE in layers && BackupLayer.WORKSPACE_FILES in layers
             val dbStart = System.nanoTime()
             val (rawPayload, portrait, portraitNanos) = database.runInDatabaseTransaction {
-                val raw = readDiskPayload(root, layers, rawEntries, knowledge, partitionGraph)
+                val raw = StoryBackupPolicy.snapshotStudioReferences(readDiskPayload(root, layers, rawEntries, knowledge, partitionGraph))
                 val portraitStart = System.nanoTime()
                 val captured = PortraitBackupFiles.snapshotTo(raw, portraitRoot, root)
                 Triple(raw, captured, System.nanoTime() - portraitStart)
@@ -1084,7 +1084,7 @@ class RoomBackupDataSource(
             val sql = "SELECT ${snapshotProjection(table)} FROM `${snapshotTable(table)}`" + mediaSnapshotRowsSql(table, null)
             database.withReadSql(sql) { cursor -> cursorRows(cursor, budget, table).mapNotNull { portableSnapshotRow(table, it, externalIds) } }
         }
-        return DatabaseBackupPayload(DATABASE_SCHEMA_VERSION, tables)
+        return StoryBackupPolicy.snapshotStudioReferences(DatabaseBackupPayload(DATABASE_SCHEMA_VERSION, tables))
             .also(::validateLongTermMemories)
             .also(SftpMountBackupPolicy::validate)
     }
@@ -1401,6 +1401,7 @@ class RoomBackupDataSource(
                 !(table in setOf("productions", "session_productions") && validated.manifest.databaseSchemaVersion < 20) &&
                 !(table in MediaQueueBackupPolicy.tables && validated.manifest.databaseSchemaVersion < 21) &&
                 !(table in StoryBackupPolicy.tables && validated.manifest.databaseSchemaVersion < StoryBackupPolicy.FIRST_PORTABLE_VERSION) &&
+                table !in StoryBackupPolicy.studioTables &&
                 !(table == "kg_folder_settings" && validated.manifest.databaseSchemaVersion < 15)) {
                 throw BackupValidationException("备份层缺少数据表: $table")
             }
@@ -1424,7 +1425,9 @@ class RoomBackupDataSource(
         } }
         val upgraded = if (validated.manifest.databaseSchemaVersion < 17) upgradeRetrievalPermissions(payload) else payload
         return filterFolderSettings(
-            if (validated.manifest.databaseSchemaVersion < StoryBackupPolicy.FIRST_PORTABLE_VERSION) StoryBackupPolicy.upgradeLegacy(upgraded) else upgraded,
+            StoryBackupPolicy.upgradeStudio(
+                if (validated.manifest.databaseSchemaVersion < StoryBackupPolicy.FIRST_PORTABLE_VERSION) StoryBackupPolicy.upgradeLegacy(upgraded) else upgraded,
+            ),
         )
     }
 
@@ -1654,9 +1657,11 @@ class RoomBackupDataSource(
             throw BackupValidationException("数据库 payload 无效", error)
         }
         if (originalPayload.schemaVersion !in 1..DATABASE_SCHEMA_VERSION) throw BackupValidationException("数据库备份版本不兼容")
-        val portablePayload = if (originalPayload.schemaVersion < StoryBackupPolicy.FIRST_PORTABLE_VERSION) {
-            StoryBackupPolicy.upgradeLegacy(originalPayload)
-        } else originalPayload
+        val portablePayload = StoryBackupPolicy.upgradeStudio(
+            if (originalPayload.schemaVersion < StoryBackupPolicy.FIRST_PORTABLE_VERSION) {
+                StoryBackupPolicy.upgradeLegacy(originalPayload)
+            } else originalPayload,
+        )
         val original = if (portablePayload.schemaVersion in 1..20) {
             if (MediaQueueBackupPolicy.tables.any { portablePayload.tables[it].orEmpty().isNotEmpty() })
                 throw BackupValidationException("历史备份不应包含媒体任务数据")
@@ -2135,8 +2140,8 @@ class RoomBackupDataSource(
             "SELECT identity_hash FROM room_master_table WHERE id = 42"
         ) { cursor -> if (cursor.step()) cursor.getString(0) else null }
         val version = database.withReadSql("PRAGMA user_version") { if (it.step()) it.getInt(0) else 0 }
-        if (version != 42 || identityHash != INFINITY_SCHEMA_V42_IDENTITY_HASH) {
-            throw BackupValidationException("当前 Room schema 不是受支持的精确 schema v42")
+        if (version != 43 || identityHash != INFINITY_SCHEMA_V43_IDENTITY_HASH) {
+            throw BackupValidationException("当前 Room schema 不是受支持的精确 schema v43")
         }
         roomBackupTables().forEach { table ->
             val columns = database.withReadSql("PRAGMA table_info(`$table`)") { cursor ->
@@ -3088,11 +3093,13 @@ class RoomBackupDataSource(
             "player_personas",
             "lorebooks",
             "lorebook_entries",
+            "story_scene_assets",
             "sessions",
             "session_participants",
             "messages",
             TOOL_LEDGER_TABLE,
             "story_rooms",
+            "session_scene_assets",
             "session_lorebooks",
             "story_lore_embeddings",
             "story_runs",
@@ -3139,7 +3146,7 @@ class RoomBackupDataSource(
             "kg_jit_cache_sources", "kg_jit_cache", "vectors_fts", "audit_logs",
         )
         // 头像和立绘引用在冻结数据库后改写，其余会话表可在原始游标中直接分片。
-        val DIRECT_SESSION_TABLES = BackupLayerPolicy.SESSION_TABLES - setOf("session_participants", "story_rooms")
+        val DIRECT_SESSION_TABLES = BackupLayerPolicy.SESSION_TABLES - setOf("session_participants", "story_rooms", "session_scene_assets")
         val PORTABLE_LEDGER_STATUSES = setOf(
             ToolLedgerStatus.WAITING_INPUT.name, ToolLedgerStatus.INPUT_ANSWERED.name, ToolLedgerStatus.PENDING_APPROVAL.name,
         )
