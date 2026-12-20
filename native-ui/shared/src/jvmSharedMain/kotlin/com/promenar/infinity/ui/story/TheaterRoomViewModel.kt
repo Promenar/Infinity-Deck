@@ -17,6 +17,7 @@ import com.promenar.infinity.data.story.catalog.StoryDefaultModels
 import com.promenar.infinity.data.story.catalog.StoryExternalKnowledgeConfig
 import com.promenar.infinity.data.story.catalog.StoryIntentPov
 import com.promenar.infinity.data.story.catalog.StoryMood
+import com.promenar.infinity.data.story.catalog.StoryNarrativeStyle
 import com.promenar.infinity.data.story.catalog.StoryParticipantPatch
 import com.promenar.infinity.data.story.catalog.StoryPerspective
 import com.promenar.infinity.data.story.catalog.StoryPlayerInputMode
@@ -27,8 +28,11 @@ import com.promenar.infinity.data.story.catalog.StoryRoomScenario
 import com.promenar.infinity.data.story.catalog.StoryRoomStudioConfig
 import com.promenar.infinity.data.story.catalog.StoryScheduling
 import com.promenar.infinity.data.story.catalog.StoryStageMediaPayload
+import com.promenar.infinity.data.story.catalog.isDirectorParticipation
 import com.promenar.infinity.data.story.catalog.playerSnapshot
 import com.promenar.infinity.data.story.catalog.profile
+import com.promenar.infinity.data.story.studio.TheaterChapterCompileRequest
+import com.promenar.infinity.data.story.studio.TheaterChapterCompileResult
 import com.promenar.infinity.data.story.external.StoryExternalChapterItem
 import com.promenar.infinity.data.story.external.StoryExternalCollectionCandidate
 import com.promenar.infinity.data.story.external.StoryExternalFileCandidate
@@ -84,7 +88,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-internal enum class TheaterComposerMode { PUBLIC, PRIVATE, NARRATOR }
+internal enum class TheaterComposerMode { PUBLIC, PRIVATE, NARRATOR, DIRECTOR_CUE }
 internal enum class TheaterInspectorTab { STATE, CAST, STUDIO, GRAPH, SETTINGS }
 
 internal data class TheaterRoomUiState(
@@ -94,6 +98,7 @@ internal data class TheaterRoomUiState(
     val liveState: StoryOrchestratorLiveState = StoryOrchestratorLiveState(),
     val backgroundStatus: StoryRoomBackgroundStatus = StoryRoomBackgroundStatus(),
     val composerMode: TheaterComposerMode = TheaterComposerMode.PUBLIC,
+    val narratorAutoRelay: Boolean = false,
     val inputMode: StoryPlayerInputMode = StoryPlayerInputMode.INTENT,
     val draftText: String = "",
     val privateTargetIds: Set<String> = emptySet(),
@@ -109,8 +114,9 @@ internal data class TheaterRoomUiState(
     val historyWindow: HistoryWindowState = HistoryWindowState(),
 ) {
     val isCompressing: Boolean get() = liveState.stage == StoryLiveStage.COMPACTION
-    val isDirectorView: Boolean get() = viewer == StoryReader.Director
-    val isSpoilerLocked: Boolean get() = snapshot?.room?.let { it.spoilerLocked && !it.allowsDirector() } == true
+    val isDirectorParticipation: Boolean get() = snapshot?.isDirectorParticipation == true
+    val isDirectorView: Boolean get() = isDirectorParticipation || viewer == StoryReader.Director
+    val isSpoilerLocked: Boolean get() = !isDirectorParticipation && snapshot?.room?.let { it.spoilerLocked && !it.allowsDirector() } == true
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -143,6 +149,7 @@ internal class TheaterRoomViewModel(
     private val settleWorldEffects = MutableStateFlow(cachedDraft?.settleWorldEffects == true)
     private val queuedSyncActions = MutableStateFlow(cachedDraft?.parsedQueuedActions().orEmpty())
     private val localInputModeOverride = MutableStateFlow<StoryPlayerInputMode?>(null)
+    private val narratorAutoRelayOverride = MutableStateFlow<Boolean?>(null)
     private var composerMutatedLocally = false
     private var roomDeleted = false
     private var draftPersistJob: Job? = null
@@ -167,8 +174,13 @@ internal class TheaterRoomViewModel(
         },
         queuedSyncActions,
         localInputModeOverride,
-    ) { inputs, queued, modeOverride ->
-        inputs.copy(queuedSyncActions = queued, inputModeOverride = modeOverride)
+        narratorAutoRelayOverride,
+    ) { inputs, queued, modeOverride, autoRelayOverride ->
+        inputs.copy(
+            queuedSyncActions = queued,
+            inputModeOverride = modeOverride,
+            narratorAutoRelayOverride = autoRelayOverride,
+        )
     }
 
     private val libraryFlow = combine(
@@ -195,27 +207,44 @@ internal class TheaterRoomViewModel(
         timelineWindowLimit,
     ) { projection, composer, library, bgStatus, requestedLimit ->
         val snapshot = projection.snapshot
+        val isDirectorMode = snapshot?.isDirectorParticipation == true
+        val effectiveMode = when {
+            isDirectorMode && composer.mode != TheaterComposerMode.DIRECTOR_CUE && composer.mode != TheaterComposerMode.NARRATOR ->
+                TheaterComposerMode.DIRECTOR_CUE
+            !isDirectorMode && composer.mode == TheaterComposerMode.DIRECTOR_CUE ->
+                TheaterComposerMode.PUBLIC
+            else -> composer.mode
+        }
+        val effectiveAutoRelay = composer.narratorAutoRelayOverride ?: isDirectorMode
         val presentSeats = snapshot?.participants.orEmpty()
             .filter { it.presence == "PRESENT" && !it.profile().retired }
         val validIds = presentSeats.mapTo(hashSetOf()) { it.id }
         val hasPresentHost = presentSeats.any { it.kind == "GM" }
-        val filteredTargets = composer.targets.filterTo(linkedSetOf()) { it in validIds }.ifEmpty {
-            if (composer.mode == TheaterComposerMode.PRIVATE) {
-                val fallback = presentSeats.firstOrNull { it.kind == "CHARACTER" } ?: presentSeats.firstOrNull()
-                if (fallback != null) linkedSetOf(fallback.id) else linkedSetOf()
-            } else {
-                linkedSetOf()
+        val filteredTargets = if (isDirectorMode) {
+            linkedSetOf()
+        } else {
+            composer.targets.filterTo(linkedSetOf()) { it in validIds }.ifEmpty {
+                if (effectiveMode == TheaterComposerMode.PRIVATE) {
+                    val fallback = presentSeats.firstOrNull { it.kind == "CHARACTER" } ?: presentSeats.firstOrNull()
+                    if (fallback != null) linkedSetOf(fallback.id) else linkedSetOf()
+                } else {
+                    linkedSetOf()
+                }
             }
         }
         val filteredCue = composer.cue?.takeIf { id -> presentSeats.any { it.id == id && it.kind == "CHARACTER" } }
-        val filteredQueued = composer.queuedSyncActions.map { action ->
-            if (action.channel == StorySyncActionChannel.PRIVATE) {
-                action.copy(
-                    privateTargetIds = action.privateTargetIds.filter { it in validIds },
-                    settleWorldEffects = action.settleWorldEffects && hasPresentHost,
-                )
-            } else {
-                action
+        val filteredQueued = if (isDirectorMode) {
+            emptyList()
+        } else {
+            composer.queuedSyncActions.map { action ->
+                if (action.channel == StorySyncActionChannel.PRIVATE) {
+                    action.copy(
+                        privateTargetIds = action.privateTargetIds.filter { it in validIds },
+                        settleWorldEffects = action.settleWorldEffects && hasPresentHost,
+                    )
+                } else {
+                    action
+                }
             }
         }
         TheaterRoomUiState(
@@ -224,15 +253,17 @@ internal class TheaterRoomViewModel(
             snapshot = snapshot,
             liveState = projection.live,
             backgroundStatus = bgStatus,
-            composerMode = composer.mode,
+            composerMode = effectiveMode,
+            narratorAutoRelay = effectiveAutoRelay,
             inputMode = composer.inputModeOverride
                 ?: snapshot?.roomConfig?.defaultInputMode
                 ?: StoryPlayerInputMode.INTENT,
             draftText = composer.draft,
             privateTargetIds = filteredTargets,
             cueParticipantId = filteredCue,
-            settleWorldEffects = composer.settleWorldEffects &&
-                composer.mode == TheaterComposerMode.PRIVATE &&
+            settleWorldEffects = !isDirectorMode &&
+                composer.settleWorldEffects &&
+                effectiveMode == TheaterComposerMode.PRIVATE &&
                 hasPresentHost,
             queuedSyncActions = filteredQueued,
             libraryCharacters = library.characters,
@@ -347,6 +378,9 @@ internal class TheaterRoomViewModel(
     }
 
     fun setComposerMode(mode: TheaterComposerMode) {
+        val isDirector = uiState.value.isDirectorParticipation
+        if (isDirector && mode != TheaterComposerMode.DIRECTOR_CUE && mode != TheaterComposerMode.NARRATOR) return
+        if (!isDirector && mode == TheaterComposerMode.DIRECTOR_CUE) return
         composerMode.value = mode
         if (mode != TheaterComposerMode.PRIVATE) {
             settleWorldEffects.value = false
@@ -357,6 +391,14 @@ internal class TheaterRoomViewModel(
             firstPresent?.let { privateTargetIds.value = setOf(it.id) }
         }
         syncComposerDraft(immediate = true)
+    }
+
+    fun setNarratorAutoRelay(enabled: Boolean) {
+        narratorAutoRelayOverride.value = enabled
+    }
+
+    fun toggleNarratorAutoRelay() {
+        narratorAutoRelayOverride.value = !uiState.value.narratorAutoRelay
     }
 
     fun setSettleWorldEffects(enabled: Boolean) {
@@ -566,7 +608,12 @@ internal class TheaterRoomViewModel(
                     settleWorldEffects = state.settleWorldEffects,
                     expandIntent = expandIntent,
                 )
-                TheaterComposerMode.NARRATOR -> sendNarratorMessage(
+                TheaterComposerMode.NARRATOR -> injectNarration(
+                    sessionId = sessionId,
+                    content = content,
+                    triggerRelay = state.narratorAutoRelay,
+                )
+                TheaterComposerMode.DIRECTOR_CUE -> sendDirectorCue(
                     sessionId = sessionId,
                     content = content,
                 )
@@ -744,6 +791,7 @@ internal class TheaterRoomViewModel(
         playerIntentWordTarget: Int? = null,
         playerIntentPov: StoryIntentPov? = null,
         defaultInputMode: StoryPlayerInputMode? = null,
+        narrativeStyle: StoryNarrativeStyle? = null,
     ) {
         viewModelScope.launch {
             runCatching {
@@ -769,6 +817,7 @@ internal class TheaterRoomViewModel(
                         playerIntentWordTarget = playerIntentWordTarget,
                         playerIntentPov = playerIntentPov,
                         defaultInputMode = defaultInputMode,
+                        narrativeStyle = narrativeStyle,
                     )
                 }
             }.onSuccess {
@@ -1744,11 +1793,44 @@ internal class TheaterRoomViewModel(
         }
     }
 
-    fun setActiveRoomScene(bindingId: String?, onError: (String) -> Unit) {
+    fun setActiveRoomScene(bindingId: String?, syncCast: Boolean = true, onError: (String) -> Unit) {
         viewModelScope.launch {
             runCatching {
-                withContext(Dispatchers.IO) { catalog.setActiveRoomScene(sessionId, bindingId) }
+                withContext(Dispatchers.IO) { roomManager.setActiveScene(sessionId, bindingId, syncCast = syncCast) }
             }.onFailure { err ->
+                if (err is CancellationException) throw err
+                onError(err.message ?: err.javaClass.simpleName)
+            }
+        }
+    }
+
+    fun updateSceneCast(
+        sceneBindingId: String,
+        participantIds: List<String>,
+        onSuccess: () -> Unit = {},
+        onError: (String) -> Unit,
+    ) {
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) { roomManager.updateSceneCast(sessionId, sceneBindingId, participantIds) }
+            }.onSuccess { onSuccess() }.onFailure { err ->
+                if (err is CancellationException) throw err
+                onError(err.message ?: err.javaClass.simpleName)
+            }
+        }
+    }
+
+    fun dispatchChapterCompilation(
+        request: TheaterChapterCompileRequest,
+        onSuccess: (TheaterChapterCompileResult) -> Unit,
+        onError: (String) -> Unit,
+    ) {
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    studioActions.dispatchChapterCompilation(request.copy(roomSessionId = sessionId))
+                }
+            }.onSuccess(onSuccess).onFailure { err ->
                 if (err is CancellationException) throw err
                 onError(err.message ?: err.javaClass.simpleName)
             }
@@ -1914,7 +1996,7 @@ internal class TheaterRoomViewModel(
 
     private fun effectiveViewer(room: StoryRoomEntity?): StoryReader? {
         room ?: return null
-        return if (room.perspectiveMode == "DIRECTOR" && room.allowsDirector()) {
+        return if (room.isDirectorParticipation() || (room.perspectiveMode == "DIRECTOR" && room.allowsDirector())) {
             StoryReader.Director
         } else {
             StoryReader.Player
@@ -1936,6 +2018,7 @@ internal class TheaterRoomViewModel(
         val settleWorldEffects: Boolean,
         val queuedSyncActions: List<TheaterQueuedSyncAction> = emptyList(),
         val inputModeOverride: StoryPlayerInputMode? = null,
+        val narratorAutoRelayOverride: Boolean? = null,
     )
 
     private data class LibraryInputs(

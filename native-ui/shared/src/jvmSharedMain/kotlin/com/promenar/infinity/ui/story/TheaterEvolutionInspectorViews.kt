@@ -35,6 +35,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
+import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Casino
@@ -119,6 +120,7 @@ import com.promenar.infinity.resources.theater_bookmarks_new_btn
 import com.promenar.infinity.resources.theater_bookmarks_off_branch_badge
 import com.promenar.infinity.resources.theater_bookmarks_restore_btn
 import com.promenar.infinity.resources.theater_bookmarks_title
+import com.promenar.infinity.resources.theater_chapter_compile_btn
 import com.promenar.infinity.resources.theater_dice_badge_public
 import com.promenar.infinity.resources.theater_dice_badge_secret
 import com.promenar.infinity.resources.theater_dice_crit_failure
@@ -227,6 +229,8 @@ internal fun TheaterStateInspectorHub(
     onRequestCreateBookmark: () -> Unit,
     onRequestEditBookmark: (StoryChapterBookmarkItem) -> Unit,
     onRequestRestoreBookmark: (StoryChapterBookmarkItem) -> Unit,
+    isDirectorParticipation: Boolean = false,
+    onRequestCompileChapter: (() -> Unit)? = null,
     initialSubTab: TheaterStateSubTab = TheaterStateSubTab.BOARD,
     modifier: Modifier = Modifier,
 ) {
@@ -287,6 +291,7 @@ internal fun TheaterStateInspectorHub(
                     rules = rules,
                     onUpsertStateRule = onUpsertStateRule,
                     onRemoveStateRule = onRemoveStateRule,
+                    isDirectorParticipation = isDirectorParticipation,
                     modifier = Modifier.fillMaxSize(),
                 )
                 TheaterStateSubTab.DICE -> TheaterDiceLogSubTab(
@@ -296,6 +301,7 @@ internal fun TheaterStateInspectorHub(
                     isSpoilerLocked = isSpoilerLocked,
                     palette = palette,
                     onTogglePerspective = onTogglePerspective,
+                    isDirectorParticipation = isDirectorParticipation,
                     modifier = Modifier.fillMaxSize(),
                 )
                 TheaterStateSubTab.BOOKMARKS -> TheaterBookmarksSubTab(
@@ -305,6 +311,7 @@ internal fun TheaterStateInspectorHub(
                     onCreateBookmark = onRequestCreateBookmark,
                     onEditBookmark = onRequestEditBookmark,
                     onRestoreBookmark = onRequestRestoreBookmark,
+                    onCompileChapter = onRequestCompileChapter,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -324,6 +331,7 @@ internal fun TheaterDiceLogSubTab(
     isSpoilerLocked: Boolean,
     palette: TheaterObsidianPalette,
     onTogglePerspective: () -> Unit,
+    isDirectorParticipation: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -373,13 +381,15 @@ internal fun TheaterDiceLogSubTab(
                     accent = scheme.primary,
                 )
             }
-            DirectorPerspectiveSegmentedSwitch(
-                isDirectorView = isDirectorView,
-                locked = isSpoilerLocked && !isDirectorView,
-                onSelectDirector = { wantDirector ->
-                    if (wantDirector != isDirectorView) onTogglePerspective()
-                },
-            )
+            if (!isDirectorParticipation) {
+                DirectorPerspectiveSegmentedSwitch(
+                    isDirectorView = isDirectorView,
+                    locked = isSpoilerLocked && !isDirectorView,
+                    onSelectDirector = { wantDirector ->
+                        if (wantDirector != isDirectorView) onTogglePerspective()
+                    },
+                )
+            }
         }
 
         val filterScroll = rememberScrollState()
@@ -598,6 +608,7 @@ internal fun TheaterBookmarksSubTab(
     onCreateBookmark: () -> Unit,
     onEditBookmark: (StoryChapterBookmarkItem) -> Unit,
     onRestoreBookmark: (StoryChapterBookmarkItem) -> Unit,
+    onCompileChapter: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -614,9 +625,10 @@ internal fun TheaterBookmarksSubTab(
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Row(
+                modifier = Modifier.weight(1f),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
@@ -627,10 +639,21 @@ internal fun TheaterBookmarksSubTab(
                     color = scheme.onSurface,
                     maxLines = 1,
                     softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 TheaterTagBadge(
                     text = stringResource(Res.string.theater_bookmarks_count_badge, sorted.size),
                     accent = scheme.primary,
+                )
+            }
+            if (onCompileChapter != null) {
+                TheaterEvolutionPillButton(
+                    label = stringResource(Res.string.theater_chapter_compile_btn),
+                    icon = Icons.Rounded.AutoStories,
+                    accent = scheme.primary,
+                    filled = false,
+                    enabled = canCreateBookmark,
+                    onClick = onCompileChapter,
                 )
             }
             TheaterEvolutionPillButton(

@@ -49,6 +49,8 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Crop
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Image
@@ -95,6 +97,7 @@ import com.promenar.infinity.data.story.catalog.StoryDefaultModels
 import com.promenar.infinity.data.story.catalog.StoryExternalKnowledgeConfig
 import com.promenar.infinity.data.story.catalog.StoryIntentPov
 import com.promenar.infinity.data.story.catalog.StoryMood
+import com.promenar.infinity.data.story.catalog.StoryNarrativeStyle
 import com.promenar.infinity.data.story.catalog.StoryParticipantPatch
 import com.promenar.infinity.data.story.catalog.StoryPlayerInputMode
 import com.promenar.infinity.data.story.catalog.StoryPortraitAsset
@@ -135,6 +138,7 @@ import com.promenar.infinity.data.story.storage.CharacterCardEntity
 import com.promenar.infinity.data.story.storage.LorebookEntity
 import com.promenar.infinity.data.story.storage.PlayerPersonaEntity
 import com.promenar.infinity.data.story.storage.SessionParticipantEntity
+import com.promenar.infinity.data.story.storage.SessionSceneAssetEntity
 import com.promenar.infinity.data.story.storage.StorySceneAssetEntity
 import com.promenar.infinity.navigation.InfinityPageStack
 import com.promenar.infinity.ui.chat.resolveModelDisplayName
@@ -153,6 +157,8 @@ import com.promenar.infinity.ui.common.InfinityInlineStepper
 import com.promenar.infinity.ui.common.InfinityMenuItem
 import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityScrollingLine
+import com.promenar.infinity.ui.common.InfinitySettingsItem
+import com.promenar.infinity.ui.common.infinityMenuHost
 import com.promenar.infinity.ui.common.InfinitySegment
 import com.promenar.infinity.ui.common.InfinitySegmentedControl
 import com.promenar.infinity.ui.common.InfinitySlider
@@ -292,6 +298,11 @@ import com.promenar.infinity.resources.theater_seat_persona_section
 import com.promenar.infinity.resources.theater_seat_portrait_section
 import com.promenar.infinity.resources.theater_seat_presence_section
 import com.promenar.infinity.resources.theater_seat_profile_changes
+import com.promenar.infinity.resources.theater_narrative_style_novel
+import com.promenar.infinity.resources.theater_narrative_style_novel_desc
+import com.promenar.infinity.resources.theater_narrative_style_rpg
+import com.promenar.infinity.resources.theater_narrative_style_rpg_desc
+import com.promenar.infinity.resources.theater_narrative_style_title
 import com.promenar.infinity.resources.theater_seat_save_btn
 import com.promenar.infinity.resources.theater_seat_secret_director_label
 import com.promenar.infinity.resources.theater_seat_speech_model
@@ -364,6 +375,7 @@ internal data class TheaterRoomConfigPatch(
     val playerIntentWordTarget: Int? = null,
     val playerIntentPov: StoryIntentPov? = null,
     val defaultInputMode: StoryPlayerInputMode? = null,
+    val narrativeStyle: StoryNarrativeStyle? = null,
 )
 
 internal enum class TheaterSettingsSectionTarget { NONE, LOREBOOKS, EXTERNAL_KNOWLEDGE }
@@ -423,6 +435,7 @@ internal fun TheaterInspectorTabContent(
     onRequestCreateBookmark: () -> Unit = {},
     onRequestEditBookmark: (StoryChapterBookmarkItem) -> Unit = {},
     onRequestRestoreBookmark: (StoryChapterBookmarkItem) -> Unit = {},
+    onRequestCompileChapter: (() -> Unit)? = null,
     onSetRoomPortraitOverride: (seatId: String, mood: StoryMood?, asset: StoryPortraitAsset, label: String?) -> Unit = { _, _, _, _ -> },
     onBatchSetRoomPortraitOverrides: (seatId: String, entries: List<Pair<StoryMood?, StoryPortraitAsset>>, label: String?) -> Unit = { _, _, _ -> },
     onClearRoomPortraitOverride: (seatId: String, mood: StoryMood?) -> Unit = { _, _ -> },
@@ -432,7 +445,8 @@ internal fun TheaterInspectorTabContent(
     resolveStudioMediaFile: suspend (String, String) -> File? = { _, _ -> null },
     onOpenBindStudio: () -> Unit = {},
     onOpenStudioSession: (String) -> Unit = {},
-    onSetActiveRoomScene: (String?) -> Unit = {},
+    onSetActiveRoomScene: (String?, Boolean) -> Unit = { _, _ -> },
+    onRequestEditSceneCast: (SessionSceneAssetEntity) -> Unit = {},
     onBindLibraryScene: (String) -> Unit = {},
     onUnbindRoomScene: (String) -> Unit = {},
     onRequestDrawNewScene: () -> Unit = {},
@@ -530,6 +544,8 @@ internal fun TheaterInspectorTabContent(
                         onRequestCreateBookmark = onRequestCreateBookmark,
                         onRequestEditBookmark = onRequestEditBookmark,
                         onRequestRestoreBookmark = onRequestRestoreBookmark,
+                        isDirectorParticipation = snapshot.isDirectorParticipation,
+                        onRequestCompileChapter = onRequestCompileChapter,
                         modifier = Modifier.fillMaxSize(),
                     )
                     TheaterInspectorTab.CAST -> TheaterCastTab(
@@ -556,6 +572,7 @@ internal fun TheaterInspectorTabContent(
                         onOpenBindStudio = onOpenBindStudio,
                         onOpenStudioSession = onOpenStudioSession,
                         onSetActiveScene = onSetActiveRoomScene,
+                        onRequestEditSceneCast = onRequestEditSceneCast,
                         onBindLibraryScene = onBindLibraryScene,
                         onUnbindRoomScene = onUnbindRoomScene,
                         onRequestDrawNewScene = onRequestDrawNewScene,
@@ -656,6 +673,7 @@ internal fun TheaterInspectorPanel(
     onRequestCreateBookmark: () -> Unit = {},
     onRequestEditBookmark: (StoryChapterBookmarkItem) -> Unit = {},
     onRequestRestoreBookmark: (StoryChapterBookmarkItem) -> Unit = {},
+    onRequestCompileChapter: (() -> Unit)? = null,
     onSetRoomPortraitOverride: (seatId: String, mood: StoryMood?, asset: StoryPortraitAsset, label: String?) -> Unit = { _, _, _, _ -> },
     onBatchSetRoomPortraitOverrides: (seatId: String, entries: List<Pair<StoryMood?, StoryPortraitAsset>>, label: String?) -> Unit = { _, _, _ -> },
     onClearRoomPortraitOverride: (seatId: String, mood: StoryMood?) -> Unit = { _, _ -> },
@@ -665,7 +683,8 @@ internal fun TheaterInspectorPanel(
     resolveStudioMediaFile: suspend (String, String) -> File? = { _, _ -> null },
     onOpenBindStudio: () -> Unit = {},
     onOpenStudioSession: (String) -> Unit = {},
-    onSetActiveRoomScene: (String?) -> Unit = {},
+    onSetActiveRoomScene: (String?, Boolean) -> Unit = { _, _ -> },
+    onRequestEditSceneCast: (SessionSceneAssetEntity) -> Unit = {},
     onBindLibraryScene: (String) -> Unit = {},
     onUnbindRoomScene: (String) -> Unit = {},
     onRequestDrawNewScene: () -> Unit = {},
@@ -801,6 +820,8 @@ internal fun TheaterInspectorPanel(
                                 onRequestCreateBookmark = onRequestCreateBookmark,
                                 onRequestEditBookmark = onRequestEditBookmark,
                                 onRequestRestoreBookmark = onRequestRestoreBookmark,
+                                isDirectorParticipation = snapshot.isDirectorParticipation,
+                                onRequestCompileChapter = onRequestCompileChapter,
                                 modifier = Modifier.fillMaxSize(),
                             )
                             TheaterInspectorTab.CAST -> TheaterCastTab(
@@ -827,6 +848,7 @@ internal fun TheaterInspectorPanel(
                                 onOpenBindStudio = onOpenBindStudio,
                                 onOpenStudioSession = onOpenStudioSession,
                                 onSetActiveScene = onSetActiveRoomScene,
+                                onRequestEditSceneCast = onRequestEditSceneCast,
                                 onBindLibraryScene = onBindLibraryScene,
                                 onUnbindRoomScene = onUnbindRoomScene,
                                 onRequestDrawNewScene = onRequestDrawNewScene,
@@ -2282,13 +2304,15 @@ private fun TheaterRoomSettingsTab(
                 checked = config.graphEnabled,
                 onCheckedChange = { onUpdateRoomConfig(TheaterRoomConfigPatch(graphEnabled = it)) },
             )
-            InfinityGroupDivider()
-            TheaterRoomConfigSwitchRow(
-                title = stringResource(Res.string.theater_toggle_choices_title),
-                subtitle = stringResource(Res.string.theater_toggle_choices_desc),
-                checked = config.quickChoicesEnabled,
-                onCheckedChange = { onUpdateRoomConfig(TheaterRoomConfigPatch(quickChoicesEnabled = it)) },
-            )
+            if (!snapshot.isDirectorParticipation) {
+                InfinityGroupDivider()
+                TheaterRoomConfigSwitchRow(
+                    title = stringResource(Res.string.theater_toggle_choices_title),
+                    subtitle = stringResource(Res.string.theater_toggle_choices_desc),
+                    checked = config.quickChoicesEnabled,
+                    onCheckedChange = { onUpdateRoomConfig(TheaterRoomConfigPatch(quickChoicesEnabled = it)) },
+                )
+            }
             InfinityGroupDivider()
             TheaterRoomConfigSwitchRow(
                 title = stringResource(Res.string.theater_toggle_presence_iso_title),
@@ -2298,7 +2322,7 @@ private fun TheaterRoomSettingsTab(
             )
         }
 
-        // 0.65 主角指令扩写与篇幅引导（人称 4 档芯片 + 主角/角色/旁白软约束滑块，对齐原型 theater-intent-expansion-v2 帧 3）
+        // 0.65 叙事风格与篇幅引导（导演模式隐藏主角指令扩写，保留叙事风格与角色/旁白篇幅）
         Text(
             text = stringResource(Res.string.theater_settings_intent_section),
             style = MaterialTheme.typography.labelMedium,
@@ -2306,27 +2330,124 @@ private fun TheaterRoomSettingsTab(
             fontWeight = FontWeight.SemiBold,
         )
         val protagonistDisplayName = playerProfile.name.ifBlank { stringResource(Res.string.theater_state_filter_player) }
+        var narrativeStyleMenuOpen by remember { mutableStateOf(false) }
         BettboxListGroup {
-            TheaterIntentPovSelectorRow(
-                selectedPov = config.playerIntentPov,
-                protagonistName = protagonistDisplayName,
-                onSelectPov = { pov ->
-                    if (pov != config.playerIntentPov) {
-                        onUpdateRoomConfig(TheaterRoomConfigPatch(playerIntentPov = pov))
-                    }
-                },
-            )
-            InfinityGroupDivider()
-            TheaterWordTargetSliderRow(
-                title = stringResource(Res.string.theater_settings_intent_word_target),
-                savedValue = config.playerIntentWordTarget,
-                maxWords = 1000,
-                stepWords = 20,
-                onCommit = { target ->
-                    onUpdateRoomConfig(TheaterRoomConfigPatch(playerIntentWordTarget = target))
-                },
-                description = stringResource(Res.string.theater_settings_intent_word_target_desc),
-            )
+            Box(modifier = Modifier.infinityMenuHost(active = narrativeStyleMenuOpen)) {
+                val styleLabel = stringResource(
+                    if (config.narrativeStyle == StoryNarrativeStyle.NOVEL_ENSEMBLE) {
+                        Res.string.theater_narrative_style_novel
+                    } else {
+                        Res.string.theater_narrative_style_rpg
+                    },
+                )
+                val styleDesc = stringResource(
+                    if (config.narrativeStyle == StoryNarrativeStyle.NOVEL_ENSEMBLE) {
+                        Res.string.theater_narrative_style_novel_desc
+                    } else {
+                        Res.string.theater_narrative_style_rpg_desc
+                    },
+                )
+                InfinitySettingsItem(
+                    title = stringResource(Res.string.theater_narrative_style_title),
+                    subtitle = styleDesc,
+                    icon = Icons.Rounded.AutoStories,
+                    trailingContent = {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = styleLabel,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = scheme.onSurfaceVariant,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                            Icon(
+                                imageVector = Icons.Rounded.ExpandMore,
+                                contentDescription = null,
+                                tint = scheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    },
+                    onClick = { narrativeStyleMenuOpen = true },
+                )
+                InfinityDropdownMenu(
+                    expanded = narrativeStyleMenuOpen,
+                    onDismissRequest = { narrativeStyleMenuOpen = false },
+                    alignToAnchorEnd = true,
+                    minWidth = 220.dp,
+                ) {
+                    InfinityMenuItem(
+                        leadingIcon = { Icon(Icons.Rounded.Forum, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        text = {
+                            Column {
+                                Text(stringResource(Res.string.theater_narrative_style_rpg), maxLines = 1, softWrap = false)
+                                Text(
+                                    text = stringResource(Res.string.theater_narrative_style_rpg_desc),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = scheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        },
+                        selected = config.narrativeStyle == StoryNarrativeStyle.RPG_DIALOGUE,
+                        onClick = {
+                            narrativeStyleMenuOpen = false
+                            if (config.narrativeStyle != StoryNarrativeStyle.RPG_DIALOGUE) {
+                                onUpdateRoomConfig(TheaterRoomConfigPatch(narrativeStyle = StoryNarrativeStyle.RPG_DIALOGUE))
+                            }
+                        },
+                    )
+                    InfinityMenuItem(
+                        leadingIcon = { Icon(Icons.Rounded.AutoStories, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        text = {
+                            Column {
+                                Text(stringResource(Res.string.theater_narrative_style_novel), maxLines = 1, softWrap = false)
+                                Text(
+                                    text = stringResource(Res.string.theater_narrative_style_novel_desc),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = scheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        },
+                        selected = config.narrativeStyle == StoryNarrativeStyle.NOVEL_ENSEMBLE,
+                        onClick = {
+                            narrativeStyleMenuOpen = false
+                            if (config.narrativeStyle != StoryNarrativeStyle.NOVEL_ENSEMBLE) {
+                                onUpdateRoomConfig(TheaterRoomConfigPatch(narrativeStyle = StoryNarrativeStyle.NOVEL_ENSEMBLE))
+                            }
+                        },
+                    )
+                }
+            }
+            if (!snapshot.isDirectorParticipation) {
+                InfinityGroupDivider()
+                TheaterIntentPovSelectorRow(
+                    selectedPov = config.playerIntentPov,
+                    protagonistName = protagonistDisplayName,
+                    onSelectPov = { pov ->
+                        if (pov != config.playerIntentPov) {
+                            onUpdateRoomConfig(TheaterRoomConfigPatch(playerIntentPov = pov))
+                        }
+                    },
+                )
+                InfinityGroupDivider()
+                TheaterWordTargetSliderRow(
+                    title = stringResource(Res.string.theater_settings_intent_word_target),
+                    savedValue = config.playerIntentWordTarget,
+                    maxWords = 1000,
+                    stepWords = 20,
+                    onCommit = { target ->
+                        onUpdateRoomConfig(TheaterRoomConfigPatch(playerIntentWordTarget = target))
+                    },
+                    description = stringResource(Res.string.theater_settings_intent_word_target_desc),
+                )
+            }
             InfinityGroupDivider()
             TheaterWordTargetSliderRow(
                 title = stringResource(Res.string.theater_settings_char_word_target),
@@ -2407,15 +2528,17 @@ private fun TheaterRoomSettingsTab(
                 accentValue = !config.narratorModelId.isNullOrBlank(),
                 onClick = { showNarratorModelPicker = true },
             )
-            InfinityGroupDivider()
-            TheaterSelectRow(
-                icon = Icons.Rounded.AutoFixHigh,
-                title = stringResource(Res.string.theater_settings_expander_model),
-                subtitle = stringResource(Res.string.theater_settings_expander_model_desc),
-                value = expanderModelLabel,
-                accentValue = !config.intentExpanderModelId.isNullOrBlank(),
-                onClick = { showExpanderModelPicker = true },
-            )
+            if (!snapshot.isDirectorParticipation) {
+                InfinityGroupDivider()
+                TheaterSelectRow(
+                    icon = Icons.Rounded.AutoFixHigh,
+                    title = stringResource(Res.string.theater_settings_expander_model),
+                    subtitle = stringResource(Res.string.theater_settings_expander_model_desc),
+                    value = expanderModelLabel,
+                    accentValue = !config.intentExpanderModelId.isNullOrBlank(),
+                    onClick = { showExpanderModelPicker = true },
+                )
+            }
             InfinityGroupDivider()
             TheaterSelectRow(
                 icon = storyPortraitModeIcon(snapshot.effectivePortraitDisplayMode),
@@ -2475,7 +2598,8 @@ private fun TheaterRoomSettingsTab(
             }
         }
 
-        // 3. In-room Player Persona (switch + inline hot-edit)
+        // 3. In-room Player Persona (switch + inline hot-edit; hidden in Director Mode)
+        if (!snapshot.isDirectorParticipation) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -2607,6 +2731,7 @@ private fun TheaterRoomSettingsTab(
                     }
                 }
             }
+        }
         }
 
         // 4. Scheduling & Rules

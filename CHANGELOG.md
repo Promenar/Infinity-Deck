@@ -14,6 +14,15 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.141.0-beta] - 2026-12-20
+
+- **剧场「导演模式」与长篇群像小说创作体系升级、信息视角更名「上帝视角」（Android + macOS 共享，Room 保持 v43 零迁移）**：
+  - **参与模式与信息视角双轴清晰拆解**：新增 `StoryParticipationMode`（`ROLEPLAY` 扮演模式 / `DIRECTOR` 导演模式）与 `StoryNarrativeStyle`（`RPG_DIALOGUE` 跑团对戏 / `NOVEL_ENSEMBLE` 群像小说体），全部向后兼容落盘至现有 `StoryRoomConfig` JSON 零数据库迁移；全站双语文案与剧场技能文档将原有信息视角「导演模式 / Director Mode」统一更名为「上帝视角 / Omniscient View」。
+  - **导演模式核心演播循环与旁白自动接演**：导演模式房间不创建主角化身、隐藏主角人设/指令扩写/快捷选项，固定为单一全局上帝视角并隐藏全站视角切换控件，创建时自动预设群像小说体、`GM_LED` 与 5 步自动接演；舞台输入栏仅保留「导演指令（戏外 `DIRECTOR` 作者类型，`visibleTo = ["GM"]`）」与「旁白」双通道，导演指令仅驱动主持人幕后规划与结算、绝不进入角色对话历史/记忆/图谱且导出正史自动剔除，舞台以左侧强调竖线紧凑卡片展示并支持编辑重演、分支切换与删除；打通 `StoryRoomOrchestrator.injectNarration(triggerRelay)` 并在旁白模式工具栏提供内联「自动接演」开关。
+  - **外部资料文档/目录级「仅主持」幕后大纲隔离**：扩展 `StoryExternalKnowledgeConfig` 新增 `gmOnlyDocumentIds` 与 `gmOnlyFolderIds`，支持在已挂载公开目录内对单个文档覆写为「仅主持」幕后参考（`TheaterExternalKnowledgeViews` 接入贴合下拉选单），仅进入主持人幕后规划上下文，对角色与旁白严格不可见。
+  - **场景关联常驻演员组（`sceneCastMap`）**：在画室检查器场景行支持通过菜单关联常驻角色组，切场景（界面点击、`theater_media(action="set_active_scene")` 或主持人结算 `set_active_scene`）自动同步非退场角色的在场/暂离状态，同时提供「仅切换场景背景（`syncCast = false`）」选项；克隆草稿自动重映射场景演员组，解绑场景自动清理脏键。
+  - **零黑盒协作者智能体章节整编与工具/诊断桥补齐**：新增 `theater_query(action="export_transcript")`（按书签区间或近期条数输出干净实录、自动剔除戏外指令并附演员与状态摘要）、`theater_media(action="set_scene_cast")` 及 `TheaterStudioBridge.dispatchChapterCompilation(...)`；检查器「存档」页签新增「整编章节」入口，一键委派房间绑定的普通智能体会话拉取实录并撰写归档章节稿；同步更新 `TheaterSkills`、`references/theater.md` 及 ADB 脱敏诊断桥（`AdbTracePolicy` / `RichTraceStore` / `RichSessionTrace` / `scripts/dev/adb_session_trace.py`）覆盖。
+
 ## [0.140.0-beta] - 2026-12-20
 
 - **剧场视觉画室、独立场景资产库与一键影视化制作桥接（Android + macOS 共享，Room v42 → v43）**：

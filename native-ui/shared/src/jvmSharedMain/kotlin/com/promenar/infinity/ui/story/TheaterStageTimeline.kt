@@ -51,6 +51,7 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.MovieFilter
 import androidx.compose.material.icons.rounded.TheaterComedy
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -155,7 +156,9 @@ import com.promenar.infinity.resources.theater_bookmarks_menu_save_action
 import com.promenar.infinity.resources.theater_branch_counter
 import com.promenar.infinity.resources.theater_branch_next_cd
 import com.promenar.infinity.resources.theater_branch_prev_cd
+import com.promenar.infinity.resources.theater_composer_mode_director_cue
 import com.promenar.infinity.resources.theater_composer_mode_narrator
+import com.promenar.infinity.resources.theater_stage_director_cue_tag
 import com.promenar.infinity.resources.theater_dice_crit_failure
 import com.promenar.infinity.resources.theater_dice_crit_success
 import com.promenar.infinity.resources.theater_dice_failure
@@ -673,6 +676,163 @@ internal fun TheaterStageVisibleRow(
                             )
                         }
                         stageMediaAndSuggestionBlock()
+                    }
+                }
+            }
+        }
+
+        "DIRECTOR" -> {
+            var showDirectorMenu by remember(item.messageId) { mutableStateOf(false) }
+            var isEditing by rememberSaveable(item.messageId) { mutableStateOf(false) }
+            val menuTouch = rememberInfinityMenuTouch()
+            LaunchedEffect(item.canEdit, busy) {
+                if (!item.canEdit || busy) isEditing = false
+            }
+
+            AnimatedContent(
+                targetState = isEditing && item.canEdit && !busy,
+                transitionSpec = {
+                    (fadeIn(tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate)) +
+                        expandVertically(tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate)))
+                        .togetherWith(
+                            fadeOut(tween(InfinityMotion.DurationShort)) +
+                                shrinkVertically(tween(InfinityMotion.DurationShort)),
+                        )
+                },
+                label = "theater_director_cue_edit",
+                modifier = Modifier.fillMaxWidth(),
+            ) { editing ->
+                if (editing) {
+                    TheaterInlineMessageEditorCard(
+                        initialContent = item.content,
+                        fontSize = fontSize,
+                        onCancel = { isEditing = false },
+                        onSave = { updated ->
+                            isEditing = false
+                            onEditPlayerSubmit(updated, false)
+                        },
+                    )
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Box {
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .infinityMenuTouch(menuTouch)
+                                    .combinedClickable(
+                                        interactionSource = null,
+                                        indication = null,
+                                        onClick = {},
+                                        onLongClick = { showDirectorMenu = true },
+                                    ),
+                                shape = InfinityShapeTokens.Medium,
+                                color = scheme.tertiary.copy(alpha = if (darkSurface) 0.11f else 0.07f),
+                                border = BorderStroke(
+                                    0.75.dp,
+                                    scheme.tertiary.copy(alpha = if (darkSurface) 0.30f else 0.24f),
+                                ),
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(IntrinsicSize.Min),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .width(3.dp)
+                                            .fillMaxHeight()
+                                            .background(scheme.tertiary),
+                                    )
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                                        verticalArrangement = Arrangement.spacedBy(5.dp),
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.MovieFilter,
+                                                contentDescription = null,
+                                                tint = scheme.tertiary,
+                                                modifier = Modifier.size(14.dp),
+                                            )
+                                            Text(
+                                                text = stringResource(Res.string.theater_composer_mode_director_cue),
+                                                style = InfinityTypography.labelMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = scheme.tertiary,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                            )
+                                            Text(
+                                                text = InfinityMetaSeparator,
+                                                style = InfinityTypography.labelSmall,
+                                                color = scheme.onSurfaceVariant.copy(alpha = 0.65f),
+                                                maxLines = 1,
+                                                softWrap = false,
+                                            )
+                                            Text(
+                                                text = stringResource(Res.string.theater_stage_director_cue_tag),
+                                                style = InfinityTypography.labelSmall,
+                                                color = scheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                            )
+                                        }
+                                        SelectionContainer(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .desktopMessageContextMenu(
+                                                    DesktopMessageContextMenuActions(
+                                                        onCopyFullText = onCopy,
+                                                        onEdit = if (item.canEdit && !busy) ({ isEditing = true }) else null,
+                                                        onRegenerate = if (item.canRegenerate && !busy) onRegeneratePlayer else null,
+                                                        extraActions = desktopBookmarkExtra,
+                                                        onDelete = if (item.canDelete && !busy) onRequestDelete else null,
+                                                    ),
+                                                ),
+                                        ) {
+                                            MarkdownText(
+                                                markdown = item.content,
+                                                fontSize = (fontSize - 1).coerceAtLeast(13),
+                                                overrideColor = scheme.onSurface.copy(alpha = 0.92f),
+                                                compactSpacing = true,
+                                                modifier = Modifier.fillMaxWidth(),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            MessageContextMenu(
+                                expanded = showDirectorMenu,
+                                onDismiss = { showDirectorMenu = false },
+                                touch = menuTouch,
+                                onCopy = onCopy,
+                                onSelectText = if (item.content.isNotBlank()) onSelectText else null,
+                                onEdit = if (item.canEdit && !busy) ({ isEditing = true }) else null,
+                                onRegenerate = if (item.canRegenerate && !busy) onRegeneratePlayer else null,
+                                onDelete = if (item.canDelete && !busy) onRequestDelete else null,
+                                extraMenuItems = bookmarkMenuBlock,
+                                timestamp = timestampText,
+                            )
+                        }
+                        if (totalBranches > 1) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.End,
+                            ) {
+                                TheaterInlineBranchStepper(
+                                    branchIds = branchIds,
+                                    currentIndex = item.branchIndex,
+                                    totalBranches = totalBranches,
+                                    busy = busy,
+                                    onSwitchBranch = onSwitchBranch,
+                                )
+                            }
+                        }
                     }
                 }
             }

@@ -33,7 +33,7 @@ internal fun MessageEntity.traceSourceIntent(): String? {
 }
 
 internal fun MessageEntity.traceStoryAuthorKind(): String? =
-    storyAuthorKind?.takeIf { it in setOf("PLAYER", "NARRATOR", "CHARACTER", "GM") }
+    storyAuthorKind?.takeIf { it in setOf("PLAYER", "NARRATOR", "CHARACTER", "GM", "DIRECTOR") }
 
 internal fun traceOmitted(reason: String) = "[omitted:$reason]"
 

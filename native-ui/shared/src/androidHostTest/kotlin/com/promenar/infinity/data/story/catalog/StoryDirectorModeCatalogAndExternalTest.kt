@@ -9,7 +9,9 @@ import com.promenar.infinity.data.story.external.StoryExternalTestLibrary
 import com.promenar.infinity.data.story.orchestration.StoryExternalStatus
 import com.promenar.infinity.data.story.orchestration.StoryRoomSnapshotFingerprint
 import com.promenar.infinity.data.story.storage.PlayerPersonaEntity
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import org.junit.Assert.*
 import org.junit.Test
@@ -187,6 +189,8 @@ class StoryDirectorModeCatalogAndExternalTest : StoryTestRoom() {
             knowledge: StoryExternalKnowledgeConfig = mounted) = service.retrieve(
             room.sessionId, knowledge, "anchor", null, null, speaker, audience, allow, 8_000, String::length,
         )
+        suspend fun isCurrent(knowledge: StoryExternalKnowledgeConfig, result: com.promenar.infinity.data.story.external.StoryExternalResult) =
+            withContext(Dispatchers.IO) { service.sourcesAreCurrent(knowledge, result) }
         // 旁白使用玩家轨道，公开主持回复也只能读取公开资料。
         for (speaker in listOf(StoryReader.Character(character.id), StoryReader.Player, StoryReader.Gm)) {
             val result = search(speaker)
@@ -194,17 +198,17 @@ class StoryDirectorModeCatalogAndExternalTest : StoryTestRoom() {
             assertEquals(listOf("公开角色"), result.graphPaths.map { it.nodes.last().label })
             assertTrue(result.backstageSnippets.isEmpty())
             assertTrue(result.backstageGraphPaths.isEmpty())
-            assertTrue(service.sourcesAreCurrent(mounted, result))
+            assertTrue(isCurrent(mounted, result))
         }
         assertTrue(search(StoryReader.Gm, listOf("GM"), allow = false).backstageSnippets.isEmpty())
         assertTrue(search(StoryReader.Gm, listOf("GM", "PLAYER")).backstageSnippets.isEmpty())
         val privateResult = search(StoryReader.Gm, listOf("GM"))
         assertEquals(listOf(fixtures.future), privateResult.backstageSnippets.map { it.documentId })
         assertEquals(listOf("主持参考角色"), privateResult.backstageGraphPaths.map { it.nodes.last().label })
-        assertTrue(service.sourcesAreCurrent(mounted, privateResult))
+        assertTrue(isCurrent(mounted, privateResult))
         val publicConfig = mounted.copy(gmOnlyDocumentIds = emptyList())
-        assertFalse(service.sourcesAreCurrent(publicConfig, privateResult))
-        assertFalse(service.sourcesAreCurrent(mounted, search(StoryReader.Player, knowledge = publicConfig)))
+        assertFalse(isCurrent(publicConfig, privateResult))
+        assertFalse(isCurrent(mounted, search(StoryReader.Player, knowledge = publicConfig)))
         assertEquals(publicConfig, mounted.forViewer(director = false, spoilerLocked = false))
         assertEquals(mounted, mounted.forViewer(director = true, spoilerLocked = false))
         val edited = manager.updateExternalKnowledge(room.sessionId, publicConfig.copy(graphEnabled = false), false)
@@ -230,7 +234,7 @@ class StoryDirectorModeCatalogAndExternalTest : StoryTestRoom() {
         assertEquals(1, folderOnly.totalMountCount())
         val folderResult = search(StoryReader.Gm, listOf("GM"), knowledge = folderOnly)
         assertEquals(setOf(fixtures.first, fixtures.future), folderResult.backstageSnippets.map { it.documentId }.toSet())
-        assertTrue(service.sourcesAreCurrent(folderOnly, folderResult))
+        assertTrue(isCurrent(folderOnly, folderResult))
         val folderOverlap = search(StoryReader.Player, knowledge = folderOnly.copy(folderIds = listOf(fixtures.folder)))
         assertTrue(folderOverlap.snippets.isEmpty())
         assertTrue(folderOnly.forViewer(director = false, spoilerLocked = false).gmOnlyFolderIds.isEmpty())
@@ -238,12 +242,13 @@ class StoryDirectorModeCatalogAndExternalTest : StoryTestRoom() {
         assertTrue(runCatching { service.validate(folderOnly.copy(gmOnlyFolderIds = listOf(fixtures.first))) }.isFailure)
 
         val fingerprint = StoryRoomSnapshotFingerprint(db)
-        suspend fun digest(knowledge: StoryExternalKnowledgeConfig) =
+        suspend fun digest(knowledge: StoryExternalKnowledgeConfig) = withContext(Dispatchers.IO) {
             db.withTransaction { fingerprint.roomRows(room.sessionId, knowledge) }
+        }
         val documentDigest = digest(privateOnly)
         val folderDigest = digest(folderOnly)
         db.fileEntryDao().update(fixtures.file(fixtures.future, "第2章.md", parent = fixtures.folder).copy(hash = "changed"))
-        assertFalse(service.sourcesAreCurrent(mounted, privateResult))
+        assertFalse(isCurrent(mounted, privateResult))
         assertNotEquals(documentDigest, digest(privateOnly))
         assertNotEquals(folderDigest, digest(folderOnly))
     }

@@ -38,11 +38,14 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.SmartToy
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -88,11 +91,13 @@ import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonSize
 import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
+import com.promenar.infinity.ui.common.InfinityDropdownMenu
 import com.promenar.infinity.ui.common.InfinityFilterChip
 import com.promenar.infinity.ui.common.InfinityGroupDivider
 import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityIconButtonSize
 import com.promenar.infinity.ui.common.InfinityIconButtonVariant
+import com.promenar.infinity.ui.common.InfinityMenuItem
 import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityNoticeSeverity
 import com.promenar.infinity.ui.common.InfinityScrollingLine
@@ -137,6 +142,7 @@ import com.promenar.infinity.resources.theater_ext_locked_title
 import com.promenar.infinity.resources.theater_ext_meta_docs
 import com.promenar.infinity.resources.theater_ext_meta_entities
 import com.promenar.infinity.resources.theater_ext_meta_lexical_only
+import com.promenar.infinity.resources.theater_ext_meta_override_gm_only
 import com.promenar.infinity.resources.theater_ext_meta_vector_ready
 import com.promenar.infinity.resources.theater_ext_mount_btn
 import com.promenar.infinity.resources.theater_ext_picker_confirm
@@ -147,9 +153,14 @@ import com.promenar.infinity.resources.theater_ext_picker_readonly_note
 import com.promenar.infinity.resources.theater_ext_picker_tab_collections
 import com.promenar.infinity.resources.theater_ext_picker_tab_files
 import com.promenar.infinity.resources.theater_ext_picker_title
-import com.promenar.infinity.resources.theater_ext_precedence_hint
 import com.promenar.infinity.resources.theater_ext_readonly_badge
 import com.promenar.infinity.resources.theater_ext_remove_cd
+import com.promenar.infinity.resources.theater_ext_scope_gm_only_desc
+import com.promenar.infinity.resources.theater_ext_scope_gm_only_short
+import com.promenar.infinity.resources.theater_ext_scope_gm_only_title
+import com.promenar.infinity.resources.theater_ext_scope_public_desc
+import com.promenar.infinity.resources.theater_ext_scope_public_short
+import com.promenar.infinity.resources.theater_ext_scope_public_title
 import com.promenar.infinity.resources.theater_ext_section_title
 import com.promenar.infinity.resources.theater_ext_spoiler_gm_inertia
 import com.promenar.infinity.resources.theater_ext_spoiler_gm_inertia_full
@@ -192,9 +203,6 @@ import com.promenar.infinity.resources.theater_novel_wizard_step3
 import com.promenar.infinity.resources.theater_novel_wizard_subtitle
 import com.promenar.infinity.resources.theater_novel_wizard_title
 import org.jetbrains.compose.resources.stringResource
-
-internal fun StoryExternalKnowledgeConfig.totalMountCount(): Int =
-    collections.size + documentIds.size + folderIds.size
 
 /**
  * 房间设置页「外部资料库与原著挂载（只读）」区块（1:1 对齐 theater-phase-b-proto-v1 帧 1 & 帧 2）：
@@ -320,7 +328,7 @@ internal fun TheaterExternalMountsSection(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 val diagById = remember(diagnostics) { diagnostics.associateBy { "${it.kind}:${it.id}" } }
 
-                if (externalConfig.collections.isEmpty() && externalConfig.documentIds.isEmpty() && externalConfig.folderIds.isEmpty()) {
+                if (externalConfig.totalMountCount() == 0) {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = InfinityShapeTokens.Large,
@@ -532,8 +540,16 @@ internal fun TheaterExternalMountsSection(
                     }
                 }
 
-                // 显式挂载的文件夹与独立文档
-                val fileItems = externalConfig.folderIds.map { it to true } + externalConfig.documentIds.map { it to false }
+                // 显式挂载的文件夹与独立文档（去重合并公开与仅主持项；单文档设为仅主持自动覆盖目录权限）
+                val gmOnlyFolders = remember(externalConfig.gmOnlyFolderIds) { externalConfig.gmOnlyFolderIds.toSet() }
+                val gmOnlyDocs = remember(externalConfig.gmOnlyDocumentIds) { externalConfig.gmOnlyDocumentIds.toSet() }
+                val mountedFolders = remember(externalConfig.folderIds, externalConfig.gmOnlyFolderIds) {
+                    (externalConfig.folderIds + externalConfig.gmOnlyFolderIds).distinct()
+                }
+                val mountedDocs = remember(externalConfig.documentIds, externalConfig.gmOnlyDocumentIds) {
+                    (externalConfig.documentIds + externalConfig.gmOnlyDocumentIds).distinct()
+                }
+                val fileItems = mountedFolders.map { it to true } + mountedDocs.map { it to false }
                 if (fileItems.isNotEmpty()) {
                     BettboxListGroup {
                         fileItems.forEachIndexed { index, (uuid, isFolder) ->
@@ -542,10 +558,14 @@ internal fun TheaterExternalMountsSection(
                             val diag = diagById["$kindKey:$uuid"]
                             val available = diag?.available ?: true
                             val displayName = diag?.title?.takeIf(String::isNotBlank) ?: uuid
+                            val isGmOnly = if (isFolder) uuid in gmOnlyFolders else uuid in gmOnlyDocs
+                            var scopeMenuOpen by remember(uuid, isFolder) { mutableStateOf(false) }
+
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    .height(64.dp)
+                                    .padding(start = 12.dp, end = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
@@ -556,7 +576,11 @@ internal fun TheaterExternalMountsSection(
                                         else -> Icons.Rounded.Description
                                     },
                                     contentDescription = null,
-                                    tint = if (available) scheme.onSurfaceVariant else domain.warning,
+                                    tint = when {
+                                        !available -> domain.warning
+                                        isGmOnly -> domain.warning
+                                        else -> scheme.onSurfaceVariant
+                                    },
                                     modifier = Modifier.size(18.dp),
                                 )
                                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -575,12 +599,12 @@ internal fun TheaterExternalMountsSection(
                                             if (available) TheaterIndicatorTone.OK else TheaterIndicatorTone.DEGRADED,
                                         )
                                         Text(
-                                            text = if (available) {
-                                                stringResource(
-                                                    if (isFolder) Res.string.theater_ext_kind_folder else Res.string.theater_ext_kind_doc,
-                                                )
-                                            } else {
-                                                stringResource(Res.string.theater_ext_status_missing)
+                                            text = when {
+                                                !available -> stringResource(Res.string.theater_ext_status_missing)
+                                                !isFolder && isGmOnly && externalConfig.folderIds.isNotEmpty() ->
+                                                    stringResource(Res.string.theater_ext_meta_override_gm_only)
+                                                isFolder -> stringResource(Res.string.theater_ext_kind_folder)
+                                                else -> stringResource(Res.string.theater_ext_kind_doc)
                                             },
                                             style = MaterialTheme.typography.labelSmall,
                                             color = if (available) scheme.onSurfaceVariant else domain.warning,
@@ -589,13 +613,131 @@ internal fun TheaterExternalMountsSection(
                                         )
                                     }
                                 }
+                                if (isDirectorView) {
+                                    Box {
+                                        val pillTint = if (isGmOnly) domain.warning else scheme.onSurfaceVariant
+                                        Surface(
+                                            onClick = { scopeMenuOpen = true },
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = if (isGmOnly) domain.warning.copy(alpha = 0.14f) else Color.Transparent,
+                                            border = if (isGmOnly) BorderStroke(0.6.dp, domain.warning.copy(alpha = 0.35f)) else null,
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(
+                                                    horizontal = if (isGmOnly) 8.dp else 4.dp,
+                                                    vertical = 4.dp,
+                                                ),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                            ) {
+                                                if (isGmOnly) {
+                                                    Icon(
+                                                        Icons.Rounded.VisibilityOff,
+                                                        contentDescription = null,
+                                                        tint = pillTint,
+                                                        modifier = Modifier.size(13.dp),
+                                                    )
+                                                }
+                                                Text(
+                                                    text = stringResource(
+                                                        if (isGmOnly) Res.string.theater_ext_scope_gm_only_short
+                                                        else Res.string.theater_ext_scope_public_short,
+                                                    ),
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = pillTint,
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                )
+                                                Icon(
+                                                    Icons.Rounded.ExpandMore,
+                                                    contentDescription = null,
+                                                    tint = pillTint,
+                                                    modifier = Modifier.size(15.dp),
+                                                )
+                                            }
+                                        }
+                                        InfinityDropdownMenu(
+                                            expanded = scopeMenuOpen,
+                                            onDismissRequest = { scopeMenuOpen = false },
+                                            alignToAnchorEnd = true,
+                                            minWidth = 220.dp,
+                                        ) {
+                                            InfinityMenuItem(
+                                                text = {
+                                                    Column {
+                                                        Text(stringResource(Res.string.theater_ext_scope_public_title))
+                                                        Text(
+                                                            stringResource(Res.string.theater_ext_scope_public_desc),
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = scheme.onSurfaceVariant,
+                                                        )
+                                                    }
+                                                },
+                                                leadingIcon = { Icon(Icons.Rounded.Public, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                                                selected = !isGmOnly,
+                                                onClick = {
+                                                    scopeMenuOpen = false
+                                                    onUpdateExternal(
+                                                        if (isFolder) {
+                                                            externalConfig.copy(
+                                                                folderIds = (externalConfig.folderIds + uuid).distinct(),
+                                                                gmOnlyFolderIds = externalConfig.gmOnlyFolderIds.filterNot { it == uuid },
+                                                            )
+                                                        } else {
+                                                            externalConfig.copy(
+                                                                documentIds = (externalConfig.documentIds + uuid).distinct(),
+                                                                gmOnlyDocumentIds = externalConfig.gmOnlyDocumentIds.filterNot { it == uuid },
+                                                            )
+                                                        },
+                                                    )
+                                                },
+                                            )
+                                            InfinityMenuItem(
+                                                text = {
+                                                    Column {
+                                                        Text(stringResource(Res.string.theater_ext_scope_gm_only_title))
+                                                        Text(
+                                                            stringResource(Res.string.theater_ext_scope_gm_only_desc),
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = scheme.onSurfaceVariant,
+                                                        )
+                                                    }
+                                                },
+                                                leadingIcon = { Icon(Icons.Rounded.VisibilityOff, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                                                selected = isGmOnly,
+                                                onClick = {
+                                                    scopeMenuOpen = false
+                                                    onUpdateExternal(
+                                                        if (isFolder) {
+                                                            externalConfig.copy(
+                                                                folderIds = externalConfig.folderIds.filterNot { it == uuid },
+                                                                gmOnlyFolderIds = (externalConfig.gmOnlyFolderIds + uuid).distinct(),
+                                                            )
+                                                        } else {
+                                                            externalConfig.copy(
+                                                                documentIds = externalConfig.documentIds.filterNot { it == uuid },
+                                                                gmOnlyDocumentIds = (externalConfig.gmOnlyDocumentIds + uuid).distinct(),
+                                                            )
+                                                        },
+                                                    )
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
                                 InfinityIconButton(
                                     onClick = {
                                         onUpdateExternal(
                                             if (isFolder) {
-                                                externalConfig.copy(folderIds = externalConfig.folderIds.filterNot { it == uuid })
+                                                externalConfig.copy(
+                                                    folderIds = externalConfig.folderIds.filterNot { it == uuid },
+                                                    gmOnlyFolderIds = externalConfig.gmOnlyFolderIds.filterNot { it == uuid },
+                                                )
                                             } else {
-                                                externalConfig.copy(documentIds = externalConfig.documentIds.filterNot { it == uuid })
+                                                externalConfig.copy(
+                                                    documentIds = externalConfig.documentIds.filterNot { it == uuid },
+                                                    gmOnlyDocumentIds = externalConfig.gmOnlyDocumentIds.filterNot { it == uuid },
+                                                )
                                             },
                                         )
                                     },
@@ -617,12 +759,6 @@ internal fun TheaterExternalMountsSection(
                     size = InfinityButtonSize.Compact,
                     icon = Icons.Rounded.Add,
                     modifier = Modifier.fillMaxWidth(),
-                )
-
-                Text(
-                    text = stringResource(Res.string.theater_ext_precedence_hint),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = scheme.onSurfaceVariant,
                 )
             }
         }
@@ -650,10 +786,10 @@ internal fun TheaterMountSourcePickerDialog(
         mutableStateOf<Set<String>>(initialConfig.collections.map { it.collectionId }.toSet())
     }
     var selectedFolderIds by remember(initialConfig) {
-        mutableStateOf(initialConfig.folderIds.toSet())
+        mutableStateOf((initialConfig.folderIds + initialConfig.gmOnlyFolderIds).toSet())
     }
     var selectedDocIds by remember(initialConfig) {
-        mutableStateOf(initialConfig.documentIds.toSet())
+        mutableStateOf((initialConfig.documentIds + initialConfig.gmOnlyDocumentIds).toSet())
     }
     val totalSelected = selectedCollectionIds.size + selectedFolderIds.size + selectedDocIds.size
 
@@ -891,12 +1027,18 @@ internal fun TheaterMountSourcePickerDialog(
                             val mergedMounts = selectedCollectionIds.map { id ->
                                 existingMounts[id] ?: StoryExternalCollectionMount(collectionId = id)
                             }
+                            val keptGmFolders = initialConfig.gmOnlyFolderIds.filter { it in selectedFolderIds }.distinct()
+                            val keptGmDocs = initialConfig.gmOnlyDocumentIds.filter { it in selectedDocIds }.distinct()
+                            val gmFolderSet = keptGmFolders.toSet()
+                            val gmDocSet = keptGmDocs.toSet()
                             onConfirm(
                                 initialConfig.copy(
                                     enabled = if (totalSelected > 0) true else initialConfig.enabled,
                                     collections = mergedMounts,
-                                    folderIds = selectedFolderIds.toList(),
-                                    documentIds = selectedDocIds.toList(),
+                                    folderIds = selectedFolderIds.filterNot { it in gmFolderSet },
+                                    documentIds = selectedDocIds.filterNot { it in gmDocSet },
+                                    gmOnlyFolderIds = keptGmFolders,
+                                    gmOnlyDocumentIds = keptGmDocs,
                                 ),
                             )
                         },

@@ -25,15 +25,17 @@ private const val theaterOpeningGuide = "opening 只写开场叙事，正文严�
 
 internal fun theaterTools(service: TheaterAgentService): List<SkillDefinition> = listOf(
     TheaterSkill(service, "theater_query", ToolRisk.SAFE_READ,
-        "capabilities 从执行常量返回全部剧场能力与动作参数；list_bookmarks 仅返回当前视角可见存档点元数据。查询剧场房间、角色、人设、世界书、场景库（list_scenes/get_scene）、房间绑定场景（list_room_scenes）、舞台插画与视频产物（list_stage_media，kind 可选 image/video）、只读资料库合集、章节、切入点可见人物及当前会话媒体。房间按当前模式披露，房间锁定时只给安全摘要。删除前用 preview_delete，传 kind 和 id。",
-        listOf("capabilities", "list_bookmarks", "list_rooms", "get_room", "list_characters", "get_character", "list_personas", "list_lorebooks",
+        "capabilities 从执行常量返回全部剧场能力与动作参数；list_bookmarks 仅返回当前视角可见存档点元数据；export_transcript 按书签区间或最近条数导出当前活跃分支干净实录（默认剔除戏外导演指令并附带状态摘要）。查询剧场房间、角色、人设、世界书、场景库（list_scenes/get_scene）、房间绑定场景（list_room_scenes）、舞台插画与视频产物（list_stage_media，kind 可选 image/video）、只读资料库合集、章节、切入点可见人物及当前会话媒体。房间按当前模式披露，房间锁定时只给安全摘要。删除前用 preview_delete，传 kind 和 id。",
+        listOf("capabilities", "list_bookmarks", "list_rooms", "get_room", "export_transcript", "list_characters", "get_character", "list_personas", "list_lorebooks",
             "list_scenes", "get_scene", "list_room_scenes", "list_stage_media",
             "get_lorebook", "probe_workspace_media", "preview_delete",
             "list_library_collections", "list_collection_chapters", "list_collection_characters"),
-        fields("room_id", "character_id", "lorebook_id", "scene_id", "workspace_path", "keyword", "id", "collection_id", "cutoff_doc_id") + mapOf(
+        fields("room_id", "character_id", "lorebook_id", "scene_id", "workspace_path", "keyword", "id", "collection_id", "cutoff_doc_id",
+            "from_bookmark_id", "to_bookmark_id") + mapOf(
             "offset" to integer, "cutoff_ordinal" to integer,
             "kind" to enumSchema("room", "character", "persona", "lorebook", "image", "video"),
-            "limit" to integer, "include_history" to boolean,
+            "limit" to integer, "recent_limit" to integer, "include_history" to boolean,
+            "include_director_cues" to boolean, "include_state_delta" to boolean,
         )),
     TheaterSkill(service, "theater_character", ToolRisk.SESSION_STATE,
         "创建或更新角色卡。创建提供 name，更新提供 character_id 和要改的字段。头像和立绘通过 theater_media 绑定。",
@@ -97,11 +99,13 @@ internal fun theaterTools(service: TheaterAgentService): List<SkillDefinition> =
             "crop 用于静态图裁切或动图封面。戏外主持人不可配置媒体。",
         listOf("bind_avatar", "clear_avatar", "bind_room_avatar", "clear_room_avatar", "bind_persona_avatar",
             "clear_persona_avatar", "bind_portrait", "clear_portrait", "bind_room_portrait_override", "clear_room_portrait_override",
-            "bind_scene_image", "bind_room_scene_image", "set_active_scene"),
+            "bind_scene_image", "bind_room_scene_image", "set_active_scene", "set_scene_cast"),
         fields("workspace_path", "character_id", "room_id", "participant_id", "persona_id", "scene_id", "binding_id", "view_label") + mapOf(
             "mood" to enumSchema(*StoryMood.entries.map { it.key }.toTypedArray()),
             "crop" to objectSchema(listOf("left", "top", "right", "bottom").associateWith { number },
                 "left", "top", "right", "bottom"),
+            "sync_cast" to boolean,
+            "participant_ids" to array(string),
         )),
     TheaterSkill(service, "theater_admin", ToolRisk.AGENT_CONFIG,
         "逐次一次性审批的剧场管理，不能限时免批。reset_to_draft 重置到开场草稿，清理试演历史，防剧透锁定时拒绝。支持删除房间及库条目、更新已开演房间或演员、设置在场状态与解绑世界书。先用 theater_query 核对目标。房间防剧透锁只能由用户在剧场内解除。更新主持人仅接受 model_id、sampling、speech_model_id 和 voice_id。房间标题须为 1～120 字。narrator_model_id、host_model_id、intent_expander_model_id 传 null 或空白可清除各阶段的模型覆盖。",
@@ -206,12 +210,16 @@ private val roomContextFields get() = mapOf(
             ("cutoff_ordinal" to integer), "collection_id")),
         "document_ids" to array(string),
         "folder_ids" to array(string),
+        "gm_only_document_ids" to array(string),
+        "gm_only_folder_ids" to array(string),
     )),
     "scenario" to objectSchema(fields("current_act", "public_objective", "premise", "hidden_truth",
         "world_timeline", "private_objective")),
 )
 
 private val roomFields = fields("room_id", "title", "persona_id", "model_id") + mapOf(
+    "participation_mode" to enumSchema("ROLEPLAY", "DIRECTOR"),
+    "narrative_style" to enumSchema("RPG_DIALOGUE", "NOVEL_ENSEMBLE"),
     "perspective" to enumSchema("PLAYER", "DIRECTOR"),
     "scheduling" to enumSchema("MANUAL", "ROUND_ROBIN", "NATURAL", "GM_LED"),
     "spoiler_locked" to boolean,

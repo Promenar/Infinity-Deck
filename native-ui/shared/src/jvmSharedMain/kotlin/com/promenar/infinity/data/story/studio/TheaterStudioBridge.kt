@@ -50,8 +50,27 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
+/** 委派房间绑定协作者智能体会话整编小说章节的请求。 */
+data class TheaterChapterCompileRequest(
+    val roomSessionId: String,
+    val chapterTitle: String,
+    val fromBookmarkId: String? = null,
+    val toBookmarkId: String? = null,
+    val recentLimit: Int? = null,
+    val includeStateDelta: Boolean = true,
+    val archiveToLibrary: Boolean = false,
+)
+
+/** 协作者智能体章节整编派发回执。 */
+data class TheaterChapterCompileResult(
+    val studioSessionId: String,
+    val userMessageId: String,
+    val assistantMessageId: String,
+    val chapterTitle: String,
+)
+
 /**
- * 剧场视觉画室运行时协调桥：
+ * 剧场视觉画室与协作者运行时协调桥：
  * - 严格按用户显式触发执行单轮画室派发；
  * - 遇到 WAITING_APPROVAL / WAITING_INPUT 立即落盘等待状态并停止，绝不绕过审批或自动续跑；
  * - 复用现有普通会话执行链（[ChatStore]、[BranchMessageBridge]、[GenerationCoordinator]），
@@ -228,6 +247,107 @@ class TheaterStudioBridge(
         activeJobs[mediaId] = job
         job.invokeOnCompletion { activeJobs.remove(mediaId, job) }
         persisted
+    }
+
+    /** 复用房间绑定的协作者智能体会话（studioSessionId），派发基于干净实录的小说章节整编任务。 */
+    suspend fun dispatchChapterCompilation(
+        request: TheaterChapterCompileRequest,
+    ): TheaterChapterCompileResult = withContext(Dispatchers.IO) {
+        val room = requireNotNull(db.storyRoomDao().getRoom(request.roomSessionId)) { "剧场房间不存在" }
+        val roomSession = requireNotNull(db.storyRoomDao().getSession(request.roomSessionId)) { "剧场房间会话不存在" }
+        val studioSessionId = requireNotNull(room.studioSessionId?.takeIf(String::isNotBlank)) {
+            "请先为当前剧场房间绑定协作者会话"
+        }
+        val chapterTitle = request.chapterTitle.trim().take(80)
+        require(chapterTitle.isNotEmpty()) { "请输入目标章节名" }
+
+        val slug = chapterTitle
+            .replace(Regex("""[\\/:*?"<>|\s]+"""), "_")
+            .trim('_')
+            .take(48)
+            .ifBlank { "chapter_${clock()}" }
+        val targetPath = "chapters/$slug.md"
+        val queryArgs = buildList {
+            add("action=\"export_transcript\"")
+            add("room_id=\"${request.roomSessionId}\"")
+            request.fromBookmarkId?.takeIf(String::isNotBlank)?.let { add("from_bookmark_id=\"$it\"") }
+            request.toBookmarkId?.takeIf(String::isNotBlank)?.let { add("to_bookmark_id=\"$it\"") }
+            if (request.fromBookmarkId.isNullOrBlank() && request.toBookmarkId.isNullOrBlank() && request.recentLimit != null) {
+                add("recent_limit=${request.recentLimit.coerceIn(1, 200)}")
+            }
+            add("include_director_cues=false")
+            add("include_state_delta=${request.includeStateDelta}")
+        }.joinToString(", ")
+
+        val taskPrompt = buildString {
+            appendLine("请将剧场房间「${roomSession.title}」的本段剧内实录整编为可发布的小说章节正文。")
+            appendLine()
+            appendLine("## 执行步骤")
+            appendLine("1. 首先调用工具 `theater_query($queryArgs)` 读取已自动剔除戏外导演指令的干净实录与状态摘要。")
+            appendLine("2. 严格依据实录中实际发生的剧情、台词、人物动作与环境细节，保持原有长篇文风与第三人称群像视角，润色整编为连贯的文学章节正文「$chapterTitle」；不得编造未发生的关键转折，不得残留任何戏外导演指令、系统提示或数值面板。")
+            appendLine("3. 将完整章节 Markdown 正文写入当前会话工作区 `$targetPath`。")
+            if (request.archiveToLibrary) {
+                appendLine("4. 写入工作区完成后，使用资料库/知识库工具将该章节归档至资料库，供后续剧场幕次检索。")
+            }
+            appendLine()
+            append("完成后简要回报成稿字数、工作区路径及核心剧情节点摘要。")
+        }
+
+        val compileId = "chapter_${UUID.randomUUID()}"
+        val userMsgId = "studio_u_$compileId"
+        val assistantMsgId = "studio_a_$compileId"
+        val started = chatStore.turnAdmission.withLock(studioSessionId) {
+            val loaded = chatStore.getOrLoadSession(studioSessionId) { loadSession(studioSessionId) }
+                ?: error("协作者会话不存在或已删除")
+            if (coordinator.isSessionBusy(studioSessionId)) {
+                error("协作者会话正在执行其他任务，请稍候再试")
+            }
+            val now = clock()
+            messageBridge.addMessage(
+                studioSessionId,
+                Message(
+                    id = userMsgId,
+                    role = MessageRole.USER,
+                    content = taskPrompt,
+                    createdAt = now,
+                ),
+            )
+            messageBridge.addMessage(
+                studioSessionId,
+                Message(
+                    id = assistantMsgId,
+                    role = MessageRole.ASSISTANT,
+                    content = "",
+                    parentMessageId = userMsgId,
+                    modelId = loaded.modelId,
+                    createdAt = now + 1L,
+                ),
+            )
+            coordinator.start(
+                GenerationRequest(
+                    sessionId = studioSessionId,
+                    assistantMessageId = assistantMsgId,
+                    userMessageId = userMsgId,
+                    userContent = taskPrompt,
+                    imageDataUrls = emptyList(),
+                    runtimePolicy = GenerationRuntimePolicy.BACKGROUND_ALLOWED,
+                    requestId = compileId,
+                    interactionMode = GenerationInteractionMode.INTERACTIVE,
+                ),
+            )
+        }
+        when (started) {
+            is StartGenerationResult.Started,
+            is StartGenerationResult.Queued,
+            is StartGenerationResult.Existing -> TheaterChapterCompileResult(
+                studioSessionId = studioSessionId,
+                userMessageId = userMsgId,
+                assistantMessageId = assistantMsgId,
+                chapterTitle = chapterTitle,
+            )
+            is StartGenerationResult.Busy -> error("协作者会话正在执行其他任务，请稍候再试")
+            is StartGenerationResult.Rejected -> error("协作者会话未接受任务：${started.error.code}")
+        }
     }
 
     private suspend fun runStudioGenerationTurn(

@@ -237,6 +237,49 @@ class TheaterStudioBridgeRuntimeTest : StoryTestRoom() {
         assertThat(synced?.mediaPath).isEqualTo(outputPath)
     }
 
+    @Test
+    fun dispatchChapterCompilationSendsStructuredExportPromptToBoundStudioSession() = runBlocking {
+        val storyRoom = room(cast = listOf(actor("何瑞斯"), actor("李哲")))
+        val unboundErr = runCatching {
+            bridge.dispatchChapterCompilation(
+                request = TheaterChapterCompileRequest(
+                    roomSessionId = storyRoom.sessionId,
+                    chapterTitle = "第一章 寒夜入港",
+                ),
+            )
+        }.exceptionOrNull()
+        assertThat(unboundErr).isInstanceOf(IllegalArgumentException::class.java)
+
+        db.agentDao().insert(AgentEntity(id = "agent-writer", name = "剧场编审", systemPrompt = "", createdAt = clockMs))
+        val studioId = bridge.createAndBindStudioSession(storyRoom.sessionId, "agent-writer")
+        var capturedRequest: GenerationRequest? = null
+        fakeCoordinator.onStart = { req, taskId ->
+            capturedRequest = req
+            fakeCoordinator.complete(taskId, req.sessionId, req.assistantMessageId, GenerationPhase.COMPLETED)
+        }
+
+        val result = bridge.dispatchChapterCompilation(
+            request = TheaterChapterCompileRequest(
+                roomSessionId = storyRoom.sessionId,
+                chapterTitle = "第一章 寒夜入港",
+                fromBookmarkId = "bm-01",
+                includeStateDelta = true,
+                archiveToLibrary = true,
+            ),
+        )
+
+        assertThat(result.studioSessionId).isEqualTo(studioId)
+        assertThat(fakeCoordinator.startCount).isEqualTo(1)
+        val req = requireNotNull(capturedRequest)
+        assertThat(req.sessionId).isEqualTo(studioId)
+        val userMsg = requireNotNull(db.messageDao().getById(result.userMessageId))
+        assertThat(userMsg.content).contains("theater_query")
+        assertThat(userMsg.content).contains("export_transcript")
+        assertThat(userMsg.content).contains("from_bookmark_id=\"bm-01\"")
+        assertThat(userMsg.content).contains("第一章 寒夜入港")
+        assertThat(userMsg.content).contains("归档")
+    }
+
     private suspend fun awaitArtifactStatus(
         roomId: String,
         mediaId: String,

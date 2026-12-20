@@ -35,7 +35,11 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.GroupAdd
+import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.Landscape
 import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.material.icons.rounded.MoreHoriz
@@ -92,10 +96,13 @@ import com.promenar.infinity.data.story.catalog.manifest
 import com.promenar.infinity.data.story.catalog.profile
 import com.promenar.infinity.data.story.catalog.resolvePortrait
 import com.promenar.infinity.data.story.catalog.roomPortraitOverride
+import com.promenar.infinity.data.story.orchestration.StoryChapterBookmarkItem
 import com.promenar.infinity.data.story.orchestration.StoryRoomSnapshot
+import com.promenar.infinity.data.story.orchestration.StoryTimelineItem
 import com.promenar.infinity.data.story.storage.SessionParticipantEntity
 import com.promenar.infinity.data.story.storage.SessionSceneAssetEntity
 import com.promenar.infinity.data.story.storage.StorySceneAssetEntity
+import com.promenar.infinity.data.story.studio.TheaterChapterCompileRequest
 import com.promenar.infinity.domain.media.MediaKind
 import com.promenar.infinity.domain.media.MediaRef
 import com.promenar.infinity.domain.media.MediaResolution
@@ -105,7 +112,27 @@ import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.common_btn_cancel
 import com.promenar.infinity.resources.shared_btn_delete
 import com.promenar.infinity.resources.shared_btn_save
+import com.promenar.infinity.resources.theater_bookmarks_default_act
+import com.promenar.infinity.resources.theater_chapter_compile_agent_hint
+import com.promenar.infinity.resources.theater_chapter_compile_archive_library
+import com.promenar.infinity.resources.theater_chapter_compile_dispatch_cta
+import com.promenar.infinity.resources.theater_chapter_compile_include_state
+import com.promenar.infinity.resources.theater_chapter_compile_range_all
+import com.promenar.infinity.resources.theater_chapter_compile_range_bookmark_to_now
+import com.promenar.infinity.resources.theater_chapter_compile_range_clean
+import com.promenar.infinity.resources.theater_chapter_compile_range_filtered
+import com.promenar.infinity.resources.theater_chapter_compile_range_recent_20
+import com.promenar.infinity.resources.theater_chapter_compile_range_title
+import com.promenar.infinity.resources.theater_chapter_compile_title
+import com.promenar.infinity.resources.theater_chapter_compile_title_label
+import com.promenar.infinity.resources.theater_scene_action_bind_cast
+import com.promenar.infinity.resources.theater_scene_action_switch_bg_only
+import com.promenar.infinity.resources.theater_scene_action_switch_sync
 import com.promenar.infinity.resources.theater_scene_bind_room_action
+import com.promenar.infinity.resources.theater_scene_cast_dialog_empty
+import com.promenar.infinity.resources.theater_scene_cast_dialog_title
+import com.promenar.infinity.resources.theater_scene_cast_linked
+import com.promenar.infinity.resources.theater_scene_cast_unlinked
 import com.promenar.infinity.resources.theater_scene_current_badge
 import com.promenar.infinity.resources.theater_scene_draw_new_action
 import com.promenar.infinity.resources.theater_scene_empty_room
@@ -189,6 +216,7 @@ import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.common.InfinityDropdownMenu
 import com.promenar.infinity.ui.common.InfinityFilterChip
+import com.promenar.infinity.ui.common.InfinityGroupDivider
 import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityIconButtonSize
 import com.promenar.infinity.ui.common.InfinityIconButtonVariant
@@ -198,6 +226,7 @@ import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinitySegment
 import com.promenar.infinity.ui.common.InfinitySegmentedControl
 import com.promenar.infinity.ui.common.InfinitySettingsItem
+import com.promenar.infinity.ui.common.InfinitySwitch
 import com.promenar.infinity.ui.common.InfinityTextField
 import com.promenar.infinity.ui.common.infinityMenuHost
 import com.promenar.infinity.ui.common.infinityPointerHand
@@ -1523,7 +1552,8 @@ internal fun TheaterInspectorStudioTab(
     resolveFile: suspend (studioSessionId: String, virtualPath: String) -> File?,
     onOpenBindStudio: () -> Unit,
     onOpenStudioSession: (studioSessionId: String) -> Unit,
-    onSetActiveScene: (bindingId: String?) -> Unit,
+    onSetActiveScene: (bindingId: String?, syncCast: Boolean) -> Unit,
+    onRequestEditSceneCast: (SessionSceneAssetEntity) -> Unit = {},
     onBindLibraryScene: (sceneId: String) -> Unit,
     onUnbindRoomScene: (bindingId: String) -> Unit,
     onRequestDrawNewScene: () -> Unit,
@@ -1679,13 +1709,26 @@ internal fun TheaterInspectorStudioTab(
                     }
                 }
             } else {
+                val activeCharactersById = remember(snapshot.participants) {
+                    snapshot.participants
+                        .filter { it.kind == "CHARACTER" && !it.profile().retired }
+                        .associateBy { it.id }
+                }
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     snapshot.scenes.forEach { scene ->
                         val isActive = scene.id == snapshot.activeSceneBindingId
+                        val linkedNames = remember(snapshot.sceneCastMap, scene.id, activeCharactersById) {
+                            snapshot.sceneCastMap[scene.id].orEmpty()
+                                .mapNotNull { activeCharactersById[it]?.displayName }
+                        }
                         InspectorRoomSceneItemRow(
                             scene = scene,
                             active = isActive,
-                            onSelect = { onSetActiveScene(if (isActive) null else scene.id) },
+                            linkedActorNames = linkedNames,
+                            onSelect = { onSetActiveScene(if (isActive) null else scene.id, true) },
+                            onSwitchWithCastSync = { onSetActiveScene(scene.id, true) },
+                            onSwitchBackgroundOnly = { onSetActiveScene(scene.id, false) },
+                            onEditCastGroup = { onRequestEditSceneCast(scene) },
                             onUnbind = { onUnbindRoomScene(scene.id) },
                         )
                     }
@@ -1828,7 +1871,11 @@ internal fun TheaterInspectorStudioTab(
 private fun InspectorRoomSceneItemRow(
     scene: SessionSceneAssetEntity,
     active: Boolean,
+    linkedActorNames: List<String>,
     onSelect: () -> Unit,
+    onSwitchWithCastSync: () -> Unit,
+    onSwitchBackgroundOnly: () -> Unit,
+    onEditCastGroup: () -> Unit,
     onUnbind: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -1839,7 +1886,7 @@ private fun InspectorRoomSceneItemRow(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .height(68.dp)
+            .height(74.dp)
             .infinityPointerHand()
             .clickable(role = Role.Button, onClick = onSelect),
         shape = InfinityShapeTokens.Medium,
@@ -1863,7 +1910,7 @@ private fun InspectorRoomSceneItemRow(
                     .fillMaxHeight()
                     .clip(InfinityShapeTokens.Small),
             )
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1880,12 +1927,25 @@ private fun InspectorRoomSceneItemRow(
                         TheaterStudioMicroBadge(text = stringResource(Res.string.theater_scene_current_badge))
                     }
                 }
-                val subtitle = scene.atmosphere.ifBlank { scene.description }
-                if (subtitle.isNotBlank()) {
+                val castText = if (linkedActorNames.isNotEmpty()) {
+                    stringResource(Res.string.theater_scene_cast_linked, linkedActorNames.joinToString("、"))
+                } else {
+                    stringResource(Res.string.theater_scene_cast_unlinked)
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Groups,
+                        contentDescription = null,
+                        tint = if (linkedActorNames.isNotEmpty()) scheme.primary else scheme.onSurfaceVariant.copy(alpha = 0.65f),
+                        modifier = Modifier.size(13.dp),
+                    )
                     Text(
-                        text = subtitle,
+                        text = castText,
                         style = InfinityTypography.bodySmall,
-                        color = scheme.onSurfaceVariant,
+                        color = if (linkedActorNames.isNotEmpty()) scheme.onSurfaceVariant else scheme.onSurfaceVariant.copy(alpha = 0.72f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -1894,10 +1954,10 @@ private fun InspectorRoomSceneItemRow(
             if (active) {
                 Icon(Icons.Rounded.Check, contentDescription = null, tint = scheme.primary, modifier = Modifier.size(18.dp))
             }
-            Box {
+            Box(modifier = Modifier.infinityMenuHost(active = menuOpen)) {
                 InfinityIconButton(
                     icon = Icons.Rounded.MoreHoriz,
-                    contentDescription = stringResource(Res.string.theater_studio_unbind_action),
+                    contentDescription = stringResource(Res.string.theater_scene_action_bind_cast),
                     variant = InfinityIconButtonVariant.Ghost,
                     size = InfinityIconButtonSize.Compact,
                     onClick = { menuOpen = true },
@@ -1906,8 +1966,34 @@ private fun InspectorRoomSceneItemRow(
                     expanded = menuOpen,
                     onDismissRequest = { menuOpen = false },
                     alignToAnchorEnd = true,
-                    minWidth = 152.dp,
+                    minWidth = 204.dp,
                 ) {
+                    InfinityMenuItem(
+                        leadingIcon = { Icon(Icons.Rounded.Groups, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        text = { Text(stringResource(Res.string.theater_scene_action_switch_sync)) },
+                        selected = active,
+                        onClick = {
+                            menuOpen = false
+                            onSwitchWithCastSync()
+                        },
+                    )
+                    InfinityMenuItem(
+                        leadingIcon = { Icon(Icons.Rounded.Wallpaper, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        text = { Text(stringResource(Res.string.theater_scene_action_switch_bg_only)) },
+                        onClick = {
+                            menuOpen = false
+                            onSwitchBackgroundOnly()
+                        },
+                    )
+                    InfinityMenuItem(
+                        leadingIcon = { Icon(Icons.Rounded.GroupAdd, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        text = { Text(stringResource(Res.string.theater_scene_action_bind_cast)) },
+                        onClick = {
+                            menuOpen = false
+                            onEditCastGroup()
+                        },
+                    )
+                    InfinityMenuDivider()
                     InfinityMenuItem(
                         leadingIcon = { Icon(Icons.Rounded.LinkOff, contentDescription = null, modifier = Modifier.size(18.dp)) },
                         text = { Text(stringResource(Res.string.theater_studio_unbind_action)) },
@@ -2309,6 +2395,353 @@ internal fun TheaterBindStudioSheet(
                     }
                 }
             }
+            Spacer(Modifier.height(4.dp))
+        }
+    }
+}
+
+/** 单层弹层：为单个房间场景勾选常驻演员组（切换场景时自动同步在场/暂离状态）。 */
+@Composable
+internal fun TheaterSceneCastPickerSheet(
+    scene: SessionSceneAssetEntity?,
+    participants: List<SessionParticipantEntity>,
+    initialSelectedIds: List<String>,
+    onSave: (sceneBindingId: String, participantIds: List<String>) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    if (scene == null) return
+    val scheme = MaterialTheme.colorScheme
+    val characters = remember(participants) {
+        participants.filter { it.kind == "CHARACTER" && !it.profile().retired }
+    }
+    val selectedIds = remember(scene.id, initialSelectedIds) {
+        mutableStateListOf<String>().apply { addAll(initialSelectedIds) }
+    }
+
+    InfinityBottomSheet(
+        show = true,
+        onDismiss = onDismiss,
+        title = stringResource(Res.string.theater_scene_cast_dialog_title),
+        scrollContent = false,
+        dragGesturesEnabled = false,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Landscape,
+                    contentDescription = null,
+                    tint = scheme.primary,
+                    modifier = Modifier.size(16.dp),
+                )
+                Text(
+                    text = scene.name,
+                    style = InfinityTypography.titleSmall.copy(fontWeight = FontWeight.Medium),
+                    color = scheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (characters.isEmpty()) {
+                Text(
+                    text = stringResource(Res.string.theater_scene_cast_dialog_empty),
+                    style = InfinityTypography.bodyMedium,
+                    color = scheme.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = 12.dp),
+                )
+            } else {
+                BettboxListGroup(modifier = Modifier.fillMaxWidth()) {
+                    characters.forEachIndexed { idx, seat ->
+                        if (idx > 0) InfinityGroupDivider()
+                        val checked = seat.id in selectedIds
+                        InfinitySettingsItem(
+                            title = seat.displayName,
+                            subtitle = null,
+                            icon = Icons.Rounded.Groups,
+                            trailingContent = {
+                                InfinitySwitch(
+                                    checked = checked,
+                                    onCheckedChange = { on ->
+                                        if (on) {
+                                            if (seat.id !in selectedIds) selectedIds.add(seat.id)
+                                        } else {
+                                            selectedIds.remove(seat.id)
+                                        }
+                                    },
+                                )
+                            },
+                            onClick = {
+                                if (checked) selectedIds.remove(seat.id) else selectedIds.add(seat.id)
+                            },
+                        )
+                    }
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                InfinityButton(
+                    text = stringResource(Res.string.common_btn_cancel),
+                    variant = InfinityButtonVariant.Surface,
+                    size = InfinityButtonSize.Standard,
+                    modifier = Modifier.weight(1f),
+                    onClick = onDismiss,
+                )
+                InfinityButton(
+                    text = stringResource(Res.string.shared_btn_save),
+                    icon = Icons.Rounded.Check,
+                    variant = InfinityButtonVariant.Primary,
+                    size = InfinityButtonSize.Standard,
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        onSave(scene.id, selectedIds.toList())
+                        onDismiss()
+                    },
+                )
+            }
+        }
+    }
+}
+
+private data class ChapterCompileRangeChoice(
+    val key: String,
+    val label: String,
+    val fromBookmarkId: String? = null,
+    val recentLimit: Int? = null,
+)
+
+/**
+ * 单层弹层：委派已绑定的协作者智能体会话整编小说章节（零黑盒，智能体调用 theater_query(export_transcript) 成稿）。
+ * 严禁弹层套弹层：若尚未绑定协作者会话，点击「绑定」会先关闭本层再打开绑定会话层。
+ */
+@Composable
+internal fun TheaterChapterCompileSheet(
+    show: Boolean,
+    snapshot: StoryRoomSnapshot,
+    dispatching: Boolean,
+    onOpenBindStudio: () -> Unit,
+    onDispatch: (TheaterChapterCompileRequest) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    if (!show) return
+    val scheme = MaterialTheme.colorScheme
+    val domain = MaterialTheme.infinityDomainColors
+    val dark = domain.isDark
+    val activeBookmarks = remember(snapshot.bookmarks) {
+        snapshot.bookmarks.filter { it.isOnActiveBranch }.sortedByDescending { it.createdAt }
+    }
+    val recent20Label = stringResource(Res.string.theater_chapter_compile_range_recent_20)
+    val allActiveLabel = stringResource(Res.string.theater_chapter_compile_range_all)
+    val bookmarkRanges = activeBookmarks.map { bm ->
+        ChapterCompileRangeChoice(
+            key = "bm:${bm.id}",
+            label = stringResource(Res.string.theater_chapter_compile_range_bookmark_to_now, bm.title),
+            fromBookmarkId = bm.id,
+        )
+    }
+    val rangeChoices = remember(bookmarkRanges, recent20Label, allActiveLabel) {
+        bookmarkRanges + listOf(
+            ChapterCompileRangeChoice(key = "recent_20", label = recent20Label, recentLimit = 20),
+            ChapterCompileRangeChoice(key = "all", label = allActiveLabel),
+        )
+    }
+    var selectedRangeKey by remember(snapshot.room.sessionId, rangeChoices.firstOrNull()?.key) {
+        mutableStateOf(rangeChoices.firstOrNull()?.key ?: "recent_20")
+    }
+    val selectedRange = rangeChoices.firstOrNull { it.key == selectedRangeKey } ?: rangeChoices.first()
+    var rangeMenuOpen by remember { mutableStateOf(false) }
+
+    val defaultActLabel = stringResource(Res.string.theater_bookmarks_default_act)
+    val defaultChapterTitle = remember(snapshot.scenario.currentAct, snapshot.bookmarks.size, defaultActLabel) {
+        snapshot.scenario.currentAct.trim().takeIf(String::isNotBlank)
+            ?: "$defaultActLabel #${snapshot.bookmarks.size + 1}"
+    }
+    var chapterTitle by remember(snapshot.room.sessionId, defaultChapterTitle) {
+        mutableStateOf(defaultChapterTitle)
+    }
+    var includeStateSummary by remember(snapshot.room.sessionId) { mutableStateOf(true) }
+    var archiveToLibrary by remember(snapshot.room.sessionId) { mutableStateOf(false) }
+
+    val visibleItems = remember(snapshot.timeline) {
+        snapshot.timeline.filterIsInstance<StoryTimelineItem.Visible>()
+    }
+    val directorCueCount = remember(visibleItems) { visibleItems.count { it.authorKind == "DIRECTOR" } }
+    val inStoryCount = remember(visibleItems, directorCueCount) { visibleItems.size - directorCueCount }
+    val rangeSubtitle = if (directorCueCount > 0) {
+        stringResource(Res.string.theater_chapter_compile_range_filtered, directorCueCount)
+    } else {
+        stringResource(Res.string.theater_chapter_compile_range_clean, inStoryCount)
+    }
+
+    InfinityBottomSheet(
+        show = show,
+        onDismiss = onDismiss,
+        title = stringResource(Res.string.theater_chapter_compile_title),
+        scrollContent = false,
+        dragGesturesEnabled = false,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            val studioId = snapshot.studioSessionId
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = InfinityShapeTokens.Medium,
+                color = if (dark) scheme.surfaceContainerLow else scheme.surfaceContainerLowest,
+                border = BorderStroke(0.6.dp, scheme.outlineVariant.copy(alpha = if (dark) 0.25f else 0.45f)),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(if (studioId != null) domain.signalOn else scheme.outlineVariant),
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (studioId != null) {
+                                snapshot.studioSessionTitle?.takeIf(String::isNotBlank)
+                                    ?: stringResource(Res.string.theater_studio_badge)
+                            } else {
+                                stringResource(Res.string.theater_studio_unbound)
+                            },
+                            style = InfinityTypography.titleSmall.copy(fontWeight = FontWeight.Medium),
+                            color = scheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = stringResource(Res.string.theater_chapter_compile_agent_hint),
+                            style = InfinityTypography.labelSmall,
+                            color = scheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (studioId == null) {
+                        InfinityButton(
+                            text = stringResource(Res.string.theater_studio_bind_action),
+                            icon = Icons.Rounded.SmartToy,
+                            variant = InfinityButtonVariant.Primary,
+                            size = InfinityButtonSize.Compact,
+                            onClick = {
+                                onDismiss()
+                                onOpenBindStudio()
+                            },
+                        )
+                    }
+                }
+            }
+
+            BettboxListGroup(modifier = Modifier.fillMaxWidth()) {
+                Box(modifier = Modifier.infinityMenuHost(active = rangeMenuOpen)) {
+                    InfinitySettingsItem(
+                        title = stringResource(Res.string.theater_chapter_compile_range_title),
+                        subtitle = rangeSubtitle,
+                        icon = Icons.Rounded.History,
+                        trailingContent = { StudioDropdownValueSlot(selectedRange.label) },
+                        onClick = { rangeMenuOpen = true },
+                    )
+                    InfinityDropdownMenu(
+                        expanded = rangeMenuOpen,
+                        onDismissRequest = { rangeMenuOpen = false },
+                        alignToAnchorEnd = true,
+                        minWidth = 224.dp,
+                    ) {
+                        rangeChoices.forEach { choice ->
+                            InfinityMenuItem(
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = if (choice.fromBookmarkId != null) Icons.Rounded.AutoStories else Icons.Rounded.History,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                },
+                                text = { Text(choice.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                selected = choice.key == selectedRange.key,
+                                onClick = {
+                                    selectedRangeKey = choice.key
+                                    rangeMenuOpen = false
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+
+            InfinityTextField(
+                value = chapterTitle,
+                onValueChange = { chapterTitle = it },
+                label = { Text(stringResource(Res.string.theater_chapter_compile_title_label)) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            BettboxListGroup(modifier = Modifier.fillMaxWidth()) {
+                InfinitySettingsItem(
+                    title = stringResource(Res.string.theater_chapter_compile_include_state),
+                    icon = Icons.Rounded.Tune,
+                    trailingContent = {
+                        InfinitySwitch(
+                            checked = includeStateSummary,
+                            onCheckedChange = { includeStateSummary = it },
+                        )
+                    },
+                    onClick = { includeStateSummary = !includeStateSummary },
+                )
+                InfinityGroupDivider()
+                InfinitySettingsItem(
+                    title = stringResource(Res.string.theater_chapter_compile_archive_library),
+                    icon = Icons.Rounded.Inventory2,
+                    trailingContent = {
+                        InfinitySwitch(
+                            checked = archiveToLibrary,
+                            onCheckedChange = { archiveToLibrary = it },
+                        )
+                    },
+                    onClick = { archiveToLibrary = !archiveToLibrary },
+                )
+            }
+
+            InfinityButton(
+                text = stringResource(Res.string.theater_chapter_compile_dispatch_cta),
+                icon = Icons.Rounded.AutoStories,
+                variant = InfinityButtonVariant.Primary,
+                size = InfinityButtonSize.Large,
+                enabled = studioId != null && !dispatching && chapterTitle.trim().isNotEmpty(),
+                modifier = Modifier.fillMaxWidth(),
+                onClick = {
+                    onDispatch(
+                        TheaterChapterCompileRequest(
+                            roomSessionId = snapshot.room.sessionId,
+                            chapterTitle = chapterTitle.trim(),
+                            fromBookmarkId = selectedRange.fromBookmarkId,
+                            recentLimit = selectedRange.recentLimit,
+                            includeStateDelta = includeStateSummary,
+                            archiveToLibrary = archiveToLibrary,
+                        ),
+                    )
+                },
+            )
             Spacer(Modifier.height(4.dp))
         }
     }

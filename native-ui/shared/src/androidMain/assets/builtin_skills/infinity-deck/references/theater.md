@@ -28,18 +28,23 @@
 | 角色卡 | `PUBLIC` | 玩家、旁白、主持人与其他角色可见的外在状态。 |
 | 角色卡 | `GM_ONLY` | 仅主持人。放该角色相关的幕后暗值。 |
 
-角色卡不支持 `PLAYER_PRIVATE`。上表是剧情受众，用户在未锁定的导演模式可检查各层字段。
+角色卡不支持 `PLAYER_PRIVATE`。上表是剧情受众，用户在未锁定的上帝视角可检查各层字段。
 
 收窄可见域或跨卡迁移前，用 `theater_room(action="inspect_state_board", room_id=...)` 核对稳定字段 ID。目标分区的同名 `key` 与相同可见域会冲突。多个角色卡的同名字段不能直接合并到同一张 `PLAYER` 卡的同一可见域。
 
 1. 用 `theater_room(action="migrate_state_fields", dry_run=true, ...)` 传入房间 ID、字段 ID 列表、来源、目标与可见域。
 2. 用相同参数传 `dry_run=false`，将预览返回的 `revision` 填入 `expected_revision`。版本变化时重新查询和预览。
 
-## 玩家模式、导演模式与防剧透锁
+## 参与模式、信息视角与防剧透锁
 
-- `theater_query` 和 `inspect_state_board` 按房间当前持久化模式披露房间内容。状态板检查只接受 `action` 和 `room_id`。
-- 玩家模式下，`migrate_state_fields` 可将 `shared` 公开字段迁入 `PLAYER` 的 `PLAYER_PRIVATE`，也可将同一角色卡内的 `PUBLIC` 字段收窄为 `ACTOR_PLAYER`。这两种收窄在防剧透锁开启时也可执行。存量公开字段在主动收窄前保留原权限。其他迁移需要未锁定的导演模式。
-- 切换导演模式由用户在状态面板操作，或经 `theater_admin(action="update_started_room", perspective="DIRECTOR")` 逐次审批。防剧透锁只能由用户在剧场内解除。
+- 房间具备两条正交配置：
+  - **参与模式（`participation_mode`）**：`ROLEPLAY`（扮演模式，默认，拥有主角人设 `PLAYER`）与 `DIRECTOR`（导演模式，无主角化身，固定全局上帝视角且禁用防剧透锁，用户以戏外 `DIRECTOR` 指令与旁白调度群像）。已开演房间不支持更改 `participation_mode`。
+  - **信息视角（`perspective`）**：仅扮演模式可切换 `PLAYER`（玩家视角，可配 `spoiler_locked` 硬核防剧透锁定）与 `DIRECTOR`（界面称「上帝视角」，底层参数值仍为 `"DIRECTOR"`）。
+  - **叙事风格（`narrative_style`）**：`RPG_DIALOGUE`（跑团对戏，默认）与 `NOVEL_ENSEMBLE`（群像小说体，放宽短回合限制以支持第三人称文学长文连贯互动）。
+- `theater_query` 和 `inspect_state_board` 按房间当前持久化视角披露房间内容。状态板检查只接受 `action` 和 `room_id`。
+- 玩家视角下，`migrate_state_fields` 可将 `shared` 公开字段迁入 `PLAYER` 的 `PLAYER_PRIVATE`，也可将同一角色卡内的 `PUBLIC` 字段收窄为 `ACTOR_PLAYER`。这两种收窄在防剧透锁开启时也可执行。存量公开字段在主动收窄前保留原权限。其他迁移需要未锁定的上帝视角。
+- 切换上帝视角由用户在状态面板操作，或经 `theater_admin(action="update_started_room", perspective="DIRECTOR")` 逐次审批。防剧透锁只能由用户在剧场内解除。
+- 外部资料挂载支持文档级与目录级仅主持参考字段（`external_knowledge.gm_only_document_ids`、`gm_only_folder_ids`）；标为仅主持的文档会从角色与旁白公开检索池中剔除，即使所在目录已公开挂载也仅注入主持人幕后规划。
 
 ## 幕后结算与公开旁白
 
@@ -132,7 +137,9 @@
 
 ## 场景资产与舞台视觉画室
 
-场景库（`list_scenes` / `get_scene`）维护可复用的全局环境资产，支持多视角参考图与可选关联世界书；房间通过快照绑定场景（`list_room_scenes`），并将当前活跃场景作为舞台背景与画室默认参考。`bind_scene_image` 与 `bind_room_scene_image` 用工作区路径绑定场景视角图，`set_active_scene` 切换房间当前活跃场景，`list_stage_media` 按类型查询房间已生成的舞台图片或视频。
+场景库（`list_scenes` / `get_scene`）维护可复用的全局环境资产，支持多视角参考图与可选关联世界书；房间通过快照绑定场景（`list_room_scenes`），并将当前活跃场景作为舞台背景与画室默认参考。`bind_scene_image` 与 `bind_room_scene_image` 用工作区路径绑定场景视角图，`set_scene_cast` 为房间场景绑定常驻角色组，`set_active_scene` 切换房间当前活跃场景（默认 `sync_cast=true` 同步关联演员在场/暂离，传 `sync_cast=false` 仅切换背景），`list_stage_media` 按类型查询房间已生成的舞台图片或视频。
+
+`theater_query(action="export_transcript")` 按书签区间（`from_bookmark_id` / `to_bookmark_id`）或最近条数（`recent_limit`）导出当前活跃分支的干净实录（默认 `include_director_cues=false` 自动过滤戏外 `DIRECTOR` 导演指令并附带状态摘要），供绑定协作者智能体会话直接整编为小说章节正文。
 
 剧场画室默认仅由用户手动触发（`MANUAL_ONLY`），不自动生图或生视频。当房间开启主持人建议（`HOST_SUGGEST`）时，常规幕后结算按条件开放 `propose_stage_media`，仅提交供用户手动确认的画面建议，绝不自动消耗额度；房间存在已绑定场景时，常规幕后结算同步开放 `set_active_scene`。
 
@@ -140,12 +147,12 @@
 
 | 工具 / 风险 | `action` |
 |---|---|
-| `theater_query` / SAFE_READ | `capabilities`, `list_bookmarks`, `list_rooms`, `get_room`, `list_characters`, `get_character`, `list_personas`, `list_lorebooks`, `get_lorebook`, `list_scenes`, `get_scene`, `list_room_scenes`, `list_stage_media`, `probe_workspace_media`, `preview_delete`, `list_library_collections`, `list_collection_chapters`, `list_collection_characters` |
+| `theater_query` / SAFE_READ | `capabilities`, `list_bookmarks`, `list_rooms`, `get_room`, `export_transcript`, `list_characters`, `get_character`, `list_personas`, `list_lorebooks`, `get_lorebook`, `list_scenes`, `get_scene`, `list_room_scenes`, `list_stage_media`, `probe_workspace_media`, `preview_delete`, `list_library_collections`, `list_collection_chapters`, `list_collection_characters` |
 | `theater_character` / SESSION_STATE | `create`, `update` |
 | `theater_persona` / SESSION_STATE | `create`, `update` |
 | `theater_lorebook` / SESSION_STATE | `create`, `update`, `upsert_entries`, `remove_entries` |
 | `theater_room` / SESSION_STATE | `create`, `update_draft`, `add_participant`, `bind_lorebook`, `set_participant_presence`, `inspect_state_board`, `migrate_state_fields`, `clone_as_draft`, `create_bookmark` |
-| `theater_media` / SESSION_STATE | `bind_avatar`, `clear_avatar`, `bind_room_avatar`, `clear_room_avatar`, `bind_persona_avatar`, `clear_persona_avatar`, `bind_portrait`, `clear_portrait`, `bind_room_portrait_override`, `clear_room_portrait_override`, `bind_scene_image`, `bind_room_scene_image`, `set_active_scene` |
+| `theater_media` / SESSION_STATE | `bind_avatar`, `clear_avatar`, `bind_room_avatar`, `clear_room_avatar`, `bind_persona_avatar`, `clear_persona_avatar`, `bind_portrait`, `clear_portrait`, `bind_room_portrait_override`, `clear_room_portrait_override`, `bind_scene_image`, `bind_room_scene_image`, `set_active_scene`, `set_scene_cast` |
 | `theater_admin` / AGENT_CONFIG | `delete_room`, `delete_character`, `delete_persona`, `delete_lorebook`, `update_started_room`, `update_room_participant`, `set_participant_presence`, `unbind_lorebook`, `reset_to_draft` |
 
 `theater_admin` 上列全部动作均逐次一次性审批，`oneShot=true`、`canRemember=false`，不可限时免批；普通模式与开发者模式均遵守该契约，子代理不能直接执行。
@@ -168,4 +175,4 @@
 
 ## 不支持的边界
 
-不支持任意脚本引擎、绕过防剧透锁、戏外主持人人设/立绘/头像、角色卡使用 `PLAYER_PRIVATE`、将旁白建为席位或让旁白私聊。剧情内需要人设与媒体的「GM」或「系统」应建为 CHARACTER。工具也不接受通过查询参数临时切换导演模式；须由用户操作或逐次审批的模式更新。
+不支持任意脚本引擎、绕过防剧透锁、戏外主持人人设/立绘/头像、角色卡使用 `PLAYER_PRIVATE`、将旁白建为席位或让旁白私聊。剧情内需要人设与媒体的「GM」或「系统」应建为 CHARACTER。工具也不接受通过查询参数临时切换上帝视角；须由用户操作或逐次审批的模式更新。

@@ -21,6 +21,8 @@ import com.promenar.infinity.data.story.retrieval.StoryArtifactKind
 import com.promenar.infinity.data.story.storage.SessionSceneAssetEntity
 import com.promenar.infinity.data.story.storage.StoryArtifactDao
 import com.promenar.infinity.data.story.storage.StoryRoomDao
+import com.promenar.infinity.data.story.studio.TheaterChapterCompileRequest
+import com.promenar.infinity.data.story.studio.TheaterChapterCompileResult
 import com.promenar.infinity.data.story.studio.TheaterMediaDispatchRequest
 import com.promenar.infinity.data.story.studio.TheaterStudioBridge
 import com.promenar.infinity.ui.theme.InfinityThemePreferences
@@ -89,6 +91,9 @@ internal data class TheaterStudioActions(
     ) -> SessionSceneAssetEntity = { _, _, _, _ -> error("画室服务尚未就绪") },
     val exportToProduction: suspend (roomSessionId: String) -> TheaterStudioProductionExportSummary = { _ ->
         error("影视制作桥接尚未就绪")
+    },
+    val dispatchChapterCompilation: suspend (TheaterChapterCompileRequest) -> TheaterChapterCompileResult = { _ ->
+        error("协作者章节整编尚未就绪")
     },
     val resolveWorkspaceMediaFile: suspend (studioSessionId: String, virtualPath: String) -> File? = { _, _ -> null },
     val openStudioSession: (studioSessionId: String, openProductionPanel: Boolean) -> Unit = { _, _ -> },
@@ -198,6 +203,7 @@ internal fun buildTheaterStudioActions(
             importedMedia = res.keyframeShotCount + res.videoTakeCount,
         )
     },
+    dispatchChapterCompilation = bridge::dispatchChapterCompilation,
     resolveWorkspaceMediaFile = bridge::resolveWorkspaceMediaFile,
     openStudioSession = openStudioSession,
     openExternalVideo = openExternalVideo,

@@ -74,6 +74,7 @@ import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.TheaterComedy
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.rounded.MovieFilter
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -122,6 +123,7 @@ import com.promenar.infinity.data.model.ModelInfo
 import com.promenar.infinity.data.story.catalog.StoryDefaultModels
 import com.promenar.infinity.data.story.catalog.portraitManifest
 import com.promenar.infinity.data.story.orchestration.StoryLiveStage
+import com.promenar.infinity.data.story.catalog.StoryParticipationMode
 import com.promenar.infinity.data.story.orchestration.StoryRoomOverviewItem
 import com.promenar.infinity.data.story.storage.CharacterCardEntity
 import com.promenar.infinity.data.story.storage.LorebookEntity
@@ -187,6 +189,7 @@ import com.promenar.infinity.resources.theater_badge_locked_short
 import com.promenar.infinity.resources.theater_badge_npc
 import com.promenar.infinity.resources.theater_badge_player
 import com.promenar.infinity.resources.theater_character_no_desc
+import com.promenar.infinity.resources.theater_participation_director
 import com.promenar.infinity.resources.theater_clone_open_action
 import com.promenar.infinity.resources.theater_clone_success_notice
 import com.promenar.infinity.resources.theater_empty_characters_desc
@@ -977,7 +980,8 @@ internal fun TheaterHubScreen(
                     sourceSessionId = activeCloneTarget.sessionId,
                     newTitle = newTitle,
                     includePortraitOverrides = keepPortraits,
-                    viewerIsDirector = activeCloneTarget.perspectiveMode == "DIRECTOR",
+                    viewerIsDirector = activeCloneTarget.participationMode == StoryParticipationMode.DIRECTOR ||
+                        activeCloneTarget.perspectiveMode == "DIRECTOR",
                     onSuccess = { cloned ->
                         pagerScope.launch {
                             notice?.show(
@@ -1148,20 +1152,27 @@ private fun TheaterRoomRow(
     val isFocused by cardInteraction.collectIsFocusedAsState()
     val isMoreFocused by moreInteraction.collectIsFocusedAsState()
 
-    val isDirector = room.perspectiveMode == "DIRECTOR"
+    val isDirectorParticipation = room.participationMode == StoryParticipationMode.DIRECTOR
+    val isDirector = isDirectorParticipation || room.perspectiveMode == "DIRECTOR"
     val canCloneDraft = !(room.spoilerLocked && !isDirector) && !room.isGenerating
     val modeIcon = when {
+        isDirectorParticipation -> Icons.Rounded.MovieFilter
         isDirector -> Icons.Rounded.Visibility
         room.spoilerLocked -> Icons.Rounded.Lock
         else -> Icons.Rounded.VisibilityOff
     }
     val modeAccent = when {
+        isDirectorParticipation -> scheme.tertiary
         isDirector -> scheme.primary
         room.spoilerLocked -> domain.warning
         else -> domain.info
     }
     val perspectiveName = stringResource(
-        if (isDirector) Res.string.theater_badge_director else Res.string.theater_badge_player,
+        when {
+            isDirectorParticipation -> Res.string.theater_participation_director
+            isDirector -> Res.string.theater_badge_director
+            else -> Res.string.theater_badge_player
+        },
     )
     val metaPrimaryText = if (room.lorebooks.isNotEmpty()) {
         val primaryBook = room.lorebooks.first().title

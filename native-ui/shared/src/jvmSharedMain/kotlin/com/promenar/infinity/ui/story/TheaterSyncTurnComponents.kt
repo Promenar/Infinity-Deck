@@ -173,7 +173,8 @@ internal data class TheaterQueuedSyncAction(
 internal fun TheaterComposerMode.toSyncChannel(): StorySyncActionChannel = when (this) {
     TheaterComposerMode.PUBLIC -> StorySyncActionChannel.PUBLIC
     TheaterComposerMode.PRIVATE -> StorySyncActionChannel.PRIVATE
-    TheaterComposerMode.NARRATOR -> StorySyncActionChannel.NARRATOR
+    TheaterComposerMode.NARRATOR,
+    TheaterComposerMode.DIRECTOR_CUE -> StorySyncActionChannel.NARRATOR
 }
 
 internal fun StorySyncActionChannel.toComposerMode(): TheaterComposerMode = when (this) {

@@ -648,8 +648,13 @@ private class TraceResponse(private val format: RichTraceFormat, var cursor: Str
             when (row.text("event")) {
                 "trace.header" -> append("会话 ${row.text("sessionId")} · ${row.text("title").orEmpty()}")
                 "trace.turn" -> {
-                    append("[$timestamp] ${row.text("storyAuthorKind") ?: row.text("role")}")
-                    if (row["isPrivate"] == JsonPrimitive(true)) append(" · 私聊")
+                    val authorLabel = when (val kind = row.text("storyAuthorKind")) {
+                        "DIRECTOR" -> "导演指令"
+                        null -> row.text("role")
+                        else -> kind
+                    }
+                    append("[$timestamp] $authorLabel")
+                    if (row["isPrivate"] == JsonPrimitive(true) && row.text("storyAuthorKind") != "DIRECTOR") append(" · 私聊")
                     append(" · ${row.text("messageId")}")
                 }
                 "trace.tool_call", "trace.call_candidate" -> {
@@ -664,7 +669,9 @@ private class TraceResponse(private val format: RichTraceFormat, var cursor: Str
                 "trace.story_dice" -> append("判定日志 [${if (row["isSecret"] == JsonPrimitive(true)) "暗骰" else "公开"}] ${row.text("expression")} = ${row["total"]}")
                 "trace.chapter_bookmark" -> append("章节存档点 · ${row.text("title").orEmpty()}")
                 "trace.relation_snapshot" -> append("双向关系快照 · ${row["relations"] ?: JsonNull}")
-                "trace.story_room" -> append("剧场房间 · 画室 ${row.text("studioSessionId") ?: "无"} · 活跃场景 ${row.text("activeSceneBindingId") ?: "无"} · 已绑场景 ${row["boundSceneCount"]}")
+                "trace.story_room" -> append(
+                    "剧场房间 · 模式 ${row.text("participationMode") ?: "ROLEPLAY"} · 文体 ${row.text("narrativeStyle") ?: "RPG_DIALOGUE"} · 画室 ${row.text("studioSessionId") ?: "无"} · 活跃场景 ${row.text("activeSceneBindingId") ?: "无"} · 已绑场景 ${row["boundSceneCount"]} · 场景演员组 ${row["sceneCastCount"] ?: 0} · 仅主持资料 ${row["gmOnlyExternalCount"] ?: 0}",
+                )
                 "trace.stage_media" -> append("舞台媒体 · ${row.text("id")} · ${row.text("kind")} · ${row.text("status")} · 锚点 ${row.text("anchorMessageId")} · 已选 ${row["selected"]} · ${row.text("mediaPath") ?: "无路径"}")
                 "trace.media_suggestion" -> append("舞台媒体建议 · ${row.text("id")} · ${row.text("kind")} · ${row.text("title")} · 已忽略 ${row["dismissed"]}")
                 "trace.end" -> append("消息 ${row["turnCount"]} 条 · 游标 ${row.text("nextBeforeMessageId") ?: "无"}")

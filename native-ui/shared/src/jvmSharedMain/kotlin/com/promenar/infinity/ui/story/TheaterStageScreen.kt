@@ -131,6 +131,8 @@ import com.promenar.infinity.data.story.state.StoryStateFieldVisibility
 import com.promenar.infinity.data.story.state.StoryStateRule
 import com.promenar.infinity.data.story.state.StoryStateTarget
 import com.promenar.infinity.data.story.storage.SessionParticipantEntity
+import com.promenar.infinity.data.story.storage.SessionSceneAssetEntity
+import com.promenar.infinity.data.story.studio.TheaterChapterCompileRequest
 import com.promenar.infinity.desktop.dragdrop.appendDroppedPathsToDraft
 import com.promenar.infinity.desktop.dragdrop.classifyDesktopTheaterDrop
 import com.promenar.infinity.domain.generation.GenerationFailureCode
@@ -228,8 +230,10 @@ import com.promenar.infinity.resources.theater_bookmarks_default_act
 import com.promenar.infinity.resources.theater_bookmarks_deleted_notice
 import com.promenar.infinity.resources.theater_bookmarks_restored_notice
 import com.promenar.infinity.resources.theater_bookmarks_updated_notice
+import com.promenar.infinity.resources.theater_chapter_compile_dispatched
 import com.promenar.infinity.resources.theater_clone_open_action
 import com.promenar.infinity.resources.theater_clone_success_notice
+import com.promenar.infinity.resources.theater_scene_cast_saved_notice
 import com.promenar.infinity.resources.theater_delete_room_message
 import com.promenar.infinity.resources.theater_delete_room_title
 import com.promenar.infinity.resources.theater_ext_saved_notice
@@ -439,6 +443,7 @@ internal fun TheaterRoomRoute(
             onNavigateBack = onNavigateBack,
             onDraftChange = vm::setDraftText,
             onModeChange = vm::setComposerMode,
+            onToggleNarratorAutoRelay = vm::toggleNarratorAutoRelay,
             onToggleInputMode = { vm.toggleInputMode(showError) },
             onTogglePrivateTarget = vm::togglePrivateTarget,
             onToggleSettleWorldEffects = vm::toggleSettleWorldEffects,
@@ -685,6 +690,7 @@ internal fun TheaterRoomRoute(
                     playerIntentWordTarget = patch.playerIntentWordTarget,
                     playerIntentPov = patch.playerIntentPov,
                     defaultInputMode = patch.defaultInputMode,
+                    narrativeStyle = patch.narrativeStyle,
                     onError = showError,
                 )
             },
@@ -858,8 +864,30 @@ internal fun TheaterRoomRoute(
             onUnbindRoomScene = { bindingId ->
                 vm.unbindRoomScene(bindingId, onError = showError)
             },
-            onSetActiveRoomScene = { bindingId ->
-                vm.setActiveRoomScene(bindingId, showError)
+            onSetActiveRoomScene = { bindingId, syncCast ->
+                vm.setActiveRoomScene(bindingId, syncCast, showError)
+            },
+            onUpdateSceneCast = { sceneBindingId, participantIds, sceneName ->
+                vm.updateSceneCast(
+                    sceneBindingId = sceneBindingId,
+                    participantIds = participantIds,
+                    onSuccess = { showSuccessResArg(Res.string.theater_scene_cast_saved_notice, sceneName) },
+                    onError = showError,
+                )
+            },
+            onDispatchChapterCompile = { request, onDone ->
+                vm.dispatchChapterCompilation(
+                    request = request,
+                    onSuccess = { result ->
+                        onDone()
+                        showSuccessRes(Res.string.theater_chapter_compile_dispatched)
+                        host.studioActions.openStudioSession(result.studioSessionId, false)
+                    },
+                    onError = { msg ->
+                        onDone()
+                        showError(msg)
+                    },
+                )
             },
             onDispatchStageMedia = { request ->
                 vm.dispatchStageMedia(
@@ -958,6 +986,7 @@ private fun TheaterStageScreen(
     onNavigateBack: () -> Unit,
     onDraftChange: (String) -> Unit,
     onModeChange: (TheaterComposerMode) -> Unit,
+    onToggleNarratorAutoRelay: () -> Unit = {},
     onToggleInputMode: () -> Unit,
     onTogglePrivateTarget: (String) -> Unit,
     onToggleSettleWorldEffects: () -> Unit,
@@ -1039,7 +1068,9 @@ private fun TheaterStageScreen(
     onUpdateStudioConfig: (StoryRoomStudioConfig) -> Unit = {},
     onBindLibraryScene: (String) -> Unit = {},
     onUnbindRoomScene: (String) -> Unit = {},
-    onSetActiveRoomScene: (String?) -> Unit = {},
+    onSetActiveRoomScene: (String?, Boolean) -> Unit = { _, _ -> },
+    onUpdateSceneCast: (sceneBindingId: String, participantIds: List<String>, sceneName: String) -> Unit = { _, _, _ -> },
+    onDispatchChapterCompile: (request: TheaterChapterCompileRequest, onDone: () -> Unit) -> Unit = { _, it -> it() },
     onDispatchStageMedia: (TheaterStudioDispatchRequest) -> Unit = {},
     onCancelStageMedia: (String) -> Unit = {},
     onSyncStageMedia: (String) -> Unit = {},
@@ -1115,6 +1146,9 @@ private fun TheaterStageScreen(
     var touchLocked by remember(sessionId) { mutableStateOf(false) }
     var generateMediaDraft by remember(sessionId) { mutableStateOf<TheaterGenerateMediaSheetDraft?>(null) }
     var bindStudioSheetOpen by remember(sessionId) { mutableStateOf(false) }
+    var editingSceneCastTarget by remember(sessionId) { mutableStateOf<SessionSceneAssetEntity?>(null) }
+    var chapterCompileSheetOpen by remember(sessionId) { mutableStateOf(false) }
+    var dispatchingChapterCompile by remember(sessionId) { mutableStateOf(false) }
     var promoteSceneTarget by remember(sessionId) { mutableStateOf<Pair<StoryStageMediaPayload, Boolean>?>(null) }
     var stageImageLightboxMediaId by remember(sessionId) { mutableStateOf<String?>(null) }
     var stageVideoPlayerTarget by remember(sessionId) { mutableStateOf<Pair<StoryStageMediaPayload, File>?>(null) }
@@ -1249,7 +1283,7 @@ private fun TheaterStageScreen(
     val composerHeight = with(density) { composerHeightPx.toDp() }
     val composerInsets = chatComposerInsets(composerHeight, runDockVisible = isActive)
     val canCacheBaselineHeight = state.draftText.isEmpty() &&
-        state.composerMode == TheaterComposerMode.PUBLIC &&
+        (state.composerMode == TheaterComposerMode.PUBLIC || state.composerMode == TheaterComposerMode.DIRECTOR_CUE) &&
         state.queuedSyncActions.isEmpty() &&
         snapshot?.quickChoices.orEmpty().isEmpty()
     LaunchedEffect(
@@ -1683,10 +1717,12 @@ private fun TheaterStageScreen(
             }
 
             val handleTogglePerspective: () -> Unit = {
-                when {
-                    state.isDirectorView -> onSwitchPerspective(StoryPerspective.PLAYER)
-                    state.isSpoilerLocked -> unlockConfirmOpen = true
-                    else -> onSwitchPerspective(StoryPerspective.DIRECTOR)
+                if (!state.isDirectorParticipation) {
+                    when {
+                        state.isDirectorView -> onSwitchPerspective(StoryPerspective.PLAYER)
+                        state.isSpoilerLocked -> unlockConfirmOpen = true
+                        else -> onSwitchPerspective(StoryPerspective.DIRECTOR)
+                    }
                 }
             }
             val openInspectorAt: (TheaterInspectorTab) -> Unit = { tab ->
@@ -1789,6 +1825,10 @@ private fun TheaterStageScreen(
                             },
                             onRequestEditBookmark = { editingBookmarkTarget = it },
                             onRequestRestoreBookmark = { restoringBookmarkTarget = it },
+                            onRequestCompileChapter = {
+                                if (!wideInspectorMode) updateInspectorState(false, null)
+                                chapterCompileSheetOpen = true
+                            },
                             onSetRoomPortraitOverride = onSetRoomPortraitOverride,
                             onBatchSetRoomPortraitOverrides = onBatchSetRoomPortraitOverrides,
                             onClearRoomPortraitOverride = onClearRoomPortraitOverride,
@@ -1802,6 +1842,10 @@ private fun TheaterStageScreen(
                             },
                             onOpenStudioSession = { studioId -> onOpenStudioSession(studioId, false) },
                             onSetActiveRoomScene = onSetActiveRoomScene,
+                            onRequestEditSceneCast = { scene ->
+                                if (!wideInspectorMode) updateInspectorState(false, null)
+                                editingSceneCastTarget = scene
+                            },
                             onBindLibraryScene = onBindLibraryScene,
                             onUnbindRoomScene = onUnbindRoomScene,
                             onRequestDrawNewScene = {
@@ -2439,6 +2483,9 @@ private fun TheaterStageScreen(
                                             onSend()
                                         },
                                         onCancelRun = onCancelRun,
+                                        isDirectorParticipation = state.isDirectorParticipation,
+                                        narratorAutoRelay = state.narratorAutoRelay,
+                                        onToggleNarratorAutoRelay = onToggleNarratorAutoRelay,
                                     )
                                 }
                             }
@@ -2992,6 +3039,34 @@ private fun TheaterStageScreen(
             onUnbind = onUnbindStudio,
             onOpenStudio = { studioId -> onOpenStudioSession(studioId, false) },
             onDismiss = { bindStudioSheetOpen = false },
+        )
+
+        TheaterSceneCastPickerSheet(
+            scene = editingSceneCastTarget,
+            participants = snapshot.participants,
+            initialSelectedIds = editingSceneCastTarget?.let { snapshot.sceneCastMap[it.id].orEmpty() }.orEmpty(),
+            onSave = { bindingId, ids ->
+                val sceneName = editingSceneCastTarget?.name.orEmpty()
+                onUpdateSceneCast(bindingId, ids, sceneName)
+            },
+            onDismiss = { editingSceneCastTarget = null },
+        )
+
+        TheaterChapterCompileSheet(
+            show = chapterCompileSheetOpen,
+            snapshot = snapshot,
+            dispatching = dispatchingChapterCompile,
+            onOpenBindStudio = { bindStudioSheetOpen = true },
+            onDispatch = { req ->
+                if (!dispatchingChapterCompile) {
+                    dispatchingChapterCompile = true
+                    onDispatchChapterCompile(req) {
+                        dispatchingChapterCompile = false
+                        chapterCompileSheetOpen = false
+                    }
+                }
+            },
+            onDismiss = { if (!dispatchingChapterCompile) chapterCompileSheetOpen = false },
         )
     }
 

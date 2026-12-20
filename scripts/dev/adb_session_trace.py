@@ -242,8 +242,9 @@ def text_lines(rows):
         if event == "trace.header":
             yield f"会话 {row.get('sessionId', '')} · {row.get('title') or ''}"
         elif event == "trace.turn":
-            author = row.get("storyAuthorKind") or row.get("role")
-            private = " · 私聊" if row.get("isPrivate") is True else ""
+            raw_author = row.get("storyAuthorKind")
+            author = "导演指令" if raw_author == "DIRECTOR" else (raw_author or row.get("role"))
+            private = " · 私聊" if row.get("isPrivate") is True and raw_author != "DIRECTOR" else ""
             doc_count = row.get("documentCount")
             ws_count = row.get("workspaceOnlyDocumentCount")
             docs = ""
@@ -273,9 +274,13 @@ def text_lines(rows):
         elif event == "trace.relation_snapshot":
             yield "双向关系快照 · " + json.dumps(row.get("relations", []), ensure_ascii=False)
         elif event == "trace.story_room":
-            yield (f"剧场房间 · 画室 {row.get('studioSessionId') or '无'}"
+            yield (f"剧场房间 · 模式 {row.get('participationMode') or 'ROLEPLAY'}"
+                   f" · 文体 {row.get('narrativeStyle') or 'RPG_DIALOGUE'}"
+                   f" · 画室 {row.get('studioSessionId') or '无'}"
                    f" · 活跃场景 {row.get('activeSceneBindingId') or '无'}"
-                   f" · 已绑场景 {row.get('boundSceneCount', 0)}")
+                   f" · 已绑场景 {row.get('boundSceneCount', 0)}"
+                   f" · 场景演员组 {row.get('sceneCastCount', 0)}"
+                   f" · 仅主持资料 {row.get('gmOnlyExternalCount', 0)}")
         elif event == "trace.stage_media":
             yield (f"舞台媒体 · {row.get('id', '')} · {row.get('kind', '')} · {row.get('status', '')}"
                    f" · 锚点 {row.get('anchorMessageId', '')} · 已选 {row.get('selected')}"

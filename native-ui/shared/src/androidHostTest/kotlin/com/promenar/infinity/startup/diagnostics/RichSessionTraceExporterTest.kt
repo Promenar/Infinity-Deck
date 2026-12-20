@@ -13,6 +13,11 @@ import com.promenar.infinity.data.local.db.entity.ToolExecutionLedgerEntity
 import com.promenar.infinity.data.local.db.entity.ToolLedgerStatus
 import com.promenar.infinity.data.model.MessageDocumentEnvelope
 import com.promenar.infinity.data.model.ToolCall
+import com.promenar.infinity.data.story.catalog.StoryExternalKnowledgeConfig
+import com.promenar.infinity.data.story.catalog.StoryNarrativeStyle
+import com.promenar.infinity.data.story.catalog.StoryParticipationMode
+import com.promenar.infinity.data.story.catalog.StoryPlayerSnapshot
+import com.promenar.infinity.data.story.catalog.StoryRoomConfig
 import com.promenar.infinity.data.story.orchestration.StoryPlayerIntentCodec
 import com.promenar.infinity.data.story.orchestration.StorySyncSegmentContext
 import com.promenar.infinity.data.story.orchestration.StorySyncTurnCodec
@@ -722,6 +727,61 @@ class RichSessionTraceExporterTest {
         assertThat(restricted).doesNotContain("第一章")
         assertThat(restricted).doesNotContain("互信")
         assertThat(restricted).doesNotContain("调查")
+    }
+
+    @Test fun `导演模式轨迹保留导演指令标签与房间扩展元数据`() = runBlocking {
+        val roomId = "director-room"
+        val snapshotJson = diagnosticJson.encodeToString(
+            StoryPlayerSnapshot(
+                roomConfig = StoryRoomConfig(
+                    participationMode = StoryParticipationMode.DIRECTOR,
+                    narrativeStyle = StoryNarrativeStyle.NOVEL_ENSEMBLE,
+                    sceneCastMap = mapOf("scene-1" to listOf("seat-a")),
+                    externalKnowledge = StoryExternalKnowledgeConfig(
+                        enabled = true,
+                        gmOnlyDocumentIds = listOf("doc-1"),
+                        gmOnlyFolderIds = listOf("folder-1"),
+                    ),
+                ),
+            ),
+        )
+        db.storyRoomDao().createRoom(
+            SessionEntity(roomId, THEATER_SENTINEL_AGENT_ID, title = "帝国暗面排戏", createdAt = 1, updatedAt = 5,
+                sessionMode = THEATER_SESSION_MODE),
+            StoryRoomEntity(roomId, playerSnapshotJson = snapshotJson, perspectiveMode = "DIRECTOR",
+                schedulingMode = "GM_LED", spoilerLocked = false, createdAt = 1, updatedAt = 5),
+        )
+        db.messageDao().insert(
+            MessageEntity(
+                id = "cue-1",
+                sessionId = roomId,
+                role = "user",
+                content = "先让何瑞斯压低声音汇报战损，再切入通讯干扰。",
+                storyAuthorKind = "DIRECTOR",
+                visibleToJson = """["GM"]""",
+                createdAt = 10,
+            ),
+        )
+        val stored = db.storyRoomDao().getRoom(roomId)!!
+        db.storyRoomDao().updateRoom(stored.copy(activeHeadMessageId = "cue-1"))
+
+        val rows = records("--trace", roomId, "--format", "rich-jsonl", "--include", "content")
+        val roomMeta = rows.single { it.field("event") == "trace.story_room" }
+        assertThat(roomMeta.field("participationMode")).isEqualTo("DIRECTOR")
+        assertThat(roomMeta.field("narrativeStyle")).isEqualTo("NOVEL_ENSEMBLE")
+        assertThat(roomMeta.field("sceneCastCount")).isEqualTo("1")
+        assertThat(roomMeta.field("gmOnlyExternalCount")).isEqualTo("2")
+        val cueTurn = rows.single { it.field("event") == "trace.turn" && it.field("messageId") == "cue-1" }
+        assertThat(cueTurn.field("storyAuthorKind")).isEqualTo("DIRECTOR")
+        assertThat(cueTurn.field("content")).contains("何瑞斯")
+
+        val text = dump().lines(arrayOf("--trace", roomId, "--format", "text")).joinToString("\n")
+        assertThat(text).contains("导演指令")
+        assertThat(text).doesNotContain("私聊")
+        assertThat(text).contains("模式 DIRECTOR")
+        assertThat(text).contains("文体 NOVEL_ENSEMBLE")
+        assertThat(text).contains("场景演员组 1")
+        assertThat(text).contains("仅主持资料 2")
     }
 
     private fun dump(

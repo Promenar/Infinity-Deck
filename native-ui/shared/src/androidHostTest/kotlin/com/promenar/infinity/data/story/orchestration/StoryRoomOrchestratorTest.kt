@@ -3812,14 +3812,13 @@ class StoryRoomOrchestratorTest : StoryTestRoom() {
         assertTrue(rooms.getMessages(id).all { it.visibleToJson == null })
     }
 
-    @Test fun gmDoesNotRunJudgmentForInjectedNarrationEvenWhenBackstageIsEnabled() = runBlocking<Unit> {
+    @Test fun gmDoesNotRunJudgmentForInjectedNarrationUnlessTriggerRelayIsEnabled() = runBlocking<Unit> {
         val room = manager.createRoom(StoryRoomDraft("控场", listOf(actor("主持", true)),
             scheduling = StoryScheduling.GM_LED, allowBackstageActions = true))
-        gateway.reply = { _, request ->
-            assertTrue("公开叙事阶段" in request.messages.first().content)
+        gateway.reply = { _, _ ->
             finish("公开回应")
         }
-        val run = StoryRoomOrchestrator(db, gateway).injectNarration(room.sessionId, "旁白", triggerRelay = true)
+        val run = StoryRoomOrchestrator(db, gateway).injectNarration(room.sessionId, "旁白", triggerRelay = false)
         assertEquals("COMPLETED", run.status)
         assertEquals(0, gateway.requests.size)
         assertEquals(1, run.committedSteps)

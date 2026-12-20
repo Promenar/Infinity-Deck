@@ -91,9 +91,14 @@ class TheaterSyncTurnUiStateTest {
 
     @Test
     fun `输入模式与同步通道双向映射无损`() {
-        TheaterComposerMode.entries.forEach { mode ->
+        listOf(
+            TheaterComposerMode.PUBLIC,
+            TheaterComposerMode.PRIVATE,
+            TheaterComposerMode.NARRATOR,
+        ).forEach { mode ->
             assertThat(mode.toSyncChannel().toComposerMode()).isEqualTo(mode)
         }
+        assertThat(TheaterComposerMode.DIRECTOR_CUE.toSyncChannel()).isEqualTo(StorySyncActionChannel.NARRATOR)
     }
 
     @Test

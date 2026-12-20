@@ -84,15 +84,28 @@ internal class RichTraceStore(
         if (theaterSessionId == null || !allowText) return emptyList()
         val room = query(
             """SELECT r.studio_session_id, r.active_scene_binding_id,
-                (SELECT COUNT(*) FROM session_scene_assets s WHERE s.session_id = r.session_id)
+                (SELECT COUNT(*) FROM session_scene_assets s WHERE s.session_id = r.session_id),
+                ${bounded("player_snapshot_json", "r")}
                 FROM story_rooms r WHERE r.session_id = ?""", session,
         ) {
+            val snapshotObj = traceJson(getString(3), deadline) as? JsonObject
+            val roomConfigObj = snapshotObj?.get("roomConfig") as? JsonObject
+            val participationMode = (roomConfigObj?.get("participationMode") as? JsonPrimitive)?.content ?: "ROLEPLAY"
+            val narrativeStyle = (roomConfigObj?.get("narrativeStyle") as? JsonPrimitive)?.content ?: "RPG_DIALOGUE"
+            val sceneCastCount = (roomConfigObj?.get("sceneCastMap") as? JsonObject)?.size ?: 0
+            val extObj = roomConfigObj?.get("externalKnowledge") as? JsonObject
+            val gmOnlyExternalCount = ((extObj?.get("gmOnlyDocumentIds") as? JsonArray)?.size ?: 0) +
+                ((extObj?.get("gmOnlyFolderIds") as? JsonArray)?.size ?: 0)
             buildJsonObject {
                 put("event", "trace.story_room")
                 put("sessionId", DiagnosticRedactor.correlationId(session))
                 put("studioSessionId", getString(0)?.let(DiagnosticRedactor::correlationId))
                 put("activeSceneBindingId", getString(1)?.let(DiagnosticRedactor::correlationId))
                 put("boundSceneCount", getInt(2))
+                put("participationMode", participationMode)
+                put("narrativeStyle", narrativeStyle)
+                put("sceneCastCount", sceneCastCount)
+                put("gmOnlyExternalCount", gmOnlyExternalCount)
             }
         }
         val dice = query(

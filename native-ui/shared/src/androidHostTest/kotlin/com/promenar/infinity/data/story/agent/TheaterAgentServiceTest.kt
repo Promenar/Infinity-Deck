@@ -779,7 +779,7 @@ class TheaterAgentServiceTest : StoryTestRoom() {
         assertThat(actions).containsExactly(
             "bind_avatar", "clear_avatar", "bind_room_avatar", "clear_room_avatar", "bind_persona_avatar",
             "clear_persona_avatar", "bind_portrait", "clear_portrait", "bind_room_portrait_override", "clear_room_portrait_override",
-            "bind_scene_image", "bind_room_scene_image", "set_active_scene",
+            "bind_scene_image", "bind_room_scene_image", "set_active_scene", "set_scene_cast",
         )
     }
 

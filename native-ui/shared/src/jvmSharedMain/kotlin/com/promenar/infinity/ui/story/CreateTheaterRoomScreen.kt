@@ -31,13 +31,16 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.MovieFilter
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.Portrait
@@ -74,10 +77,13 @@ import androidx.compose.ui.unit.dp
 import com.promenar.infinity.data.local.db.entity.AgentEntity
 import com.promenar.infinity.data.story.catalog.StoryActorKind
 import com.promenar.infinity.data.story.catalog.StoryInlinePlayerDraft
+import com.promenar.infinity.data.story.catalog.StoryNarrativeStyle
 import com.promenar.infinity.data.story.catalog.StoryParticipantDraft
+import com.promenar.infinity.data.story.catalog.StoryParticipationMode
 import com.promenar.infinity.data.story.catalog.StoryPerspective
 import com.promenar.infinity.data.story.catalog.StoryPortraitAsset
 import com.promenar.infinity.data.story.catalog.StoryPortraitManifest
+import com.promenar.infinity.data.story.catalog.StoryRoomConfig
 import com.promenar.infinity.data.story.catalog.StoryRoomDraft
 import com.promenar.infinity.data.story.catalog.StoryScheduling
 import com.promenar.infinity.ui.avatar.rememberAvatarCropLauncher
@@ -86,11 +92,13 @@ import com.promenar.infinity.ui.common.BettboxListGroup
 import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonSize
 import com.promenar.infinity.ui.common.InfinityButtonVariant
+import com.promenar.infinity.ui.common.InfinityDropdownMenu
 import com.promenar.infinity.ui.common.InfinityGroupDivider
 import com.promenar.infinity.ui.common.InfinityHeaderTitle
 import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityIconButtonSize
 import com.promenar.infinity.ui.common.InfinityInlineStepper
+import com.promenar.infinity.ui.common.InfinityMenuItem
 import com.promenar.infinity.ui.common.InfinityNoticeSeverity
 import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.common.InfinitySegment
@@ -118,6 +126,14 @@ import com.promenar.infinity.resources.theater_allow_self_state_title
 import com.promenar.infinity.resources.theater_badge_director
 import com.promenar.infinity.resources.theater_badge_gm
 import com.promenar.infinity.resources.theater_badge_player
+import com.promenar.infinity.resources.theater_narrative_style_novel
+import com.promenar.infinity.resources.theater_narrative_style_novel_desc
+import com.promenar.infinity.resources.theater_narrative_style_rpg
+import com.promenar.infinity.resources.theater_narrative_style_rpg_desc
+import com.promenar.infinity.resources.theater_narrative_style_title
+import com.promenar.infinity.resources.theater_participation_director
+import com.promenar.infinity.resources.theater_participation_mode_label
+import com.promenar.infinity.resources.theater_participation_roleplay
 import com.promenar.infinity.resources.theater_bound_lorebooks_count
 import com.promenar.infinity.resources.theater_bound_lorebooks_label
 import com.promenar.infinity.resources.theater_bound_lorebooks_none
@@ -207,6 +223,9 @@ internal fun CreateTheaterRoomScreen(
 
     var title by remember { mutableStateOf("") }
     var opening by remember { mutableStateOf("") }
+    var participationMode by remember { mutableStateOf(StoryParticipationMode.ROLEPLAY) }
+    var narrativeStyle by remember { mutableStateOf(StoryNarrativeStyle.RPG_DIALOGUE) }
+    var narrativeStyleMenuOpen by remember { mutableStateOf(false) }
     var perspective by remember { mutableStateOf(StoryPerspective.PLAYER) }
     var spoilerLocked by remember { mutableStateOf(false) }
 
@@ -394,13 +413,63 @@ internal fun CreateTheaterRoomScreen(
                     modifier = Modifier.fillMaxWidth(),
                 )
 
-                // 本局玩家身份卡片：默认内联手写，右上角可一键从人设库填充
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = InfinityShapeTokens.Large,
-                    color = scheme.surfaceContainerLow,
-                    border = BorderStroke(0.75.dp, scheme.outlineVariant.copy(alpha = 0.45f)),
+                // 参与模式：扮演模式（含主角化身）vs 导演模式（纯群像、单一全局导演视角）
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = stringResource(Res.string.theater_participation_mode_label),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = scheme.onSurfaceVariant,
+                    )
+                    InfinitySegmentedControl(
+                        segments = listOf(
+                            InfinitySegment(
+                                value = StoryParticipationMode.ROLEPLAY,
+                                label = stringResource(Res.string.theater_participation_roleplay),
+                                leading = {
+                                    Icon(Icons.Rounded.Person, contentDescription = null, modifier = Modifier.size(15.dp))
+                                },
+                            ),
+                            InfinitySegment(
+                                value = StoryParticipationMode.DIRECTOR,
+                                label = stringResource(Res.string.theater_participation_director),
+                                leading = {
+                                    Icon(Icons.Rounded.MovieFilter, contentDescription = null, modifier = Modifier.size(15.dp))
+                                },
+                            ),
+                        ),
+                        selected = participationMode,
+                        onSelect = { nextMode ->
+                            if (nextMode != participationMode) {
+                                participationMode = nextMode
+                                if (nextMode == StoryParticipationMode.DIRECTOR) {
+                                    perspective = StoryPerspective.DIRECTOR
+                                    spoilerLocked = false
+                                    narrativeStyle = StoryNarrativeStyle.NOVEL_ENSEMBLE
+                                    if (enableHost) scheduling = StoryScheduling.GM_LED
+                                    if (maxAutoReplies == 3) maxAutoReplies = 5
+                                } else {
+                                    narrativeStyle = StoryNarrativeStyle.RPG_DIALOGUE
+                                    if (maxAutoReplies == 5) maxAutoReplies = 3
+                                }
+                            }
+                        },
+                        fillWidth = true,
+                        compact = true,
+                    )
+                }
+
+                // 本局玩家身份卡片：仅扮演模式展示，导演模式无主角化身
+                AnimatedVisibility(
+                    visible = participationMode == StoryParticipationMode.ROLEPLAY,
+                    enter = InfinityMotion.expandIn,
+                    exit = InfinityMotion.shrinkOut,
                 ) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = InfinityShapeTokens.Large,
+                        color = scheme.surfaceContainerLow,
+                        border = BorderStroke(0.75.dp, scheme.outlineVariant.copy(alpha = 0.45f)),
+                    ) {
                     Column(
                         modifier = Modifier.padding(14.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -468,6 +537,7 @@ internal fun CreateTheaterRoomScreen(
                                 enabled = playerName.isNotBlank(),
                             )
                         }
+                    }
                     }
                 }
 
@@ -661,70 +731,79 @@ internal fun CreateTheaterRoomScreen(
                     }
                 }
 
-                // 视角切换：居中单行按钮（v3 确认稿）
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = stringResource(Res.string.theater_perspective_label),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = scheme.onSurfaceVariant,
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        PerspectiveToggleButton(
-                            title = stringResource(Res.string.theater_badge_director),
-                            icon = Icons.Rounded.Visibility,
-                            selected = perspective == StoryPerspective.DIRECTOR,
-                            onClick = {
-                                perspective = StoryPerspective.DIRECTOR
-                                spoilerLocked = false
-                            },
-                            modifier = Modifier.weight(1f),
-                        )
-                        PerspectiveToggleButton(
-                            title = stringResource(Res.string.theater_badge_player),
-                            icon = Icons.Rounded.VisibilityOff,
-                            selected = perspective == StoryPerspective.PLAYER,
-                            onClick = { perspective = StoryPerspective.PLAYER },
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                    Text(
-                        text = stringResource(
-                            if (perspective == StoryPerspective.DIRECTOR) Res.string.theater_perspective_director_desc
-                            else Res.string.theater_perspective_player_desc,
-                        ),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = scheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 2.dp),
-                    )
-                }
-
+                // 信息视角：仅扮演模式展示（导演模式固定全局导演视角，不提供视角切换或防剧透锁）
                 AnimatedVisibility(
-                    visible = perspective == StoryPerspective.PLAYER,
+                    visible = participationMode == StoryParticipationMode.ROLEPLAY,
                     enter = InfinityMotion.expandIn,
                     exit = InfinityMotion.shrinkOut,
                 ) {
-                    BettboxListGroup {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = stringResource(Res.string.theater_perspective_label),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = scheme.onSurfaceVariant,
+                            )
+                            InfinitySegmentedControl(
+                                segments = listOf(
+                                    InfinitySegment(
+                                        value = StoryPerspective.PLAYER,
+                                        label = stringResource(Res.string.theater_badge_player),
+                                        leading = {
+                                            Icon(Icons.Rounded.VisibilityOff, contentDescription = null, modifier = Modifier.size(15.dp))
+                                        },
+                                    ),
+                                    InfinitySegment(
+                                        value = StoryPerspective.DIRECTOR,
+                                        label = stringResource(Res.string.theater_badge_director),
+                                        leading = {
+                                            Icon(Icons.Rounded.Visibility, contentDescription = null, modifier = Modifier.size(15.dp))
+                                        },
+                                    ),
+                                ),
+                                selected = perspective,
+                                onSelect = { next ->
+                                    perspective = next
+                                    if (next == StoryPerspective.DIRECTOR) spoilerLocked = false
+                                },
+                                fillWidth = true,
+                                compact = true,
+                            )
+                        }
+
+                        AnimatedVisibility(
+                            visible = perspective == StoryPerspective.PLAYER,
+                            enter = InfinityMotion.expandIn,
+                            exit = InfinityMotion.shrinkOut,
                         ) {
-                            Icon(Icons.Rounded.Lock, contentDescription = null, tint = domain.warning, modifier = Modifier.size(18.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = stringResource(Res.string.theater_spoiler_lock_title),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Medium,
-                                )
-                                Text(
-                                    text = stringResource(Res.string.theater_spoiler_lock_desc),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = scheme.onSurfaceVariant,
-                                )
+                            BettboxListGroup {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Icon(Icons.Rounded.Lock, contentDescription = null, tint = domain.warning, modifier = Modifier.size(18.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = stringResource(Res.string.theater_spoiler_lock_title),
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = stringResource(Res.string.theater_spoiler_lock_desc),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = scheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    InfinitySwitch(checked = spoilerLocked, onCheckedChange = { spoilerLocked = it })
+                                }
                             }
-                            Switch(checked = spoilerLocked, onCheckedChange = { spoilerLocked = it })
                         }
                     }
                 }
@@ -742,6 +821,91 @@ internal fun CreateTheaterRoomScreen(
 
                 // Story & Pacing
                 InfinitySettingsSection(title = stringResource(Res.string.theater_rhythm_section), bottomSpacing = 0.dp) {
+                    Box {
+                        val styleLabel = stringResource(
+                            if (narrativeStyle == StoryNarrativeStyle.NOVEL_ENSEMBLE) Res.string.theater_narrative_style_novel
+                            else Res.string.theater_narrative_style_rpg,
+                        )
+                        val styleDesc = stringResource(
+                            if (narrativeStyle == StoryNarrativeStyle.NOVEL_ENSEMBLE) Res.string.theater_narrative_style_novel_desc
+                            else Res.string.theater_narrative_style_rpg_desc,
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(role = Role.Button) { narrativeStyleMenuOpen = true }
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Icon(
+                                Icons.Rounded.AutoStories,
+                                contentDescription = null,
+                                tint = scheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(Res.string.theater_narrative_style_title),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = styleDesc,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = scheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Text(
+                                    text = styleLabel,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = scheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                                Icon(
+                                    Icons.Rounded.ExpandMore,
+                                    contentDescription = null,
+                                    tint = scheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                        }
+                        InfinityDropdownMenu(
+                            expanded = narrativeStyleMenuOpen,
+                            onDismissRequest = { narrativeStyleMenuOpen = false },
+                            alignToAnchorEnd = true,
+                            minWidth = 204.dp,
+                        ) {
+                            InfinityMenuItem(
+                                text = { Text(stringResource(Res.string.theater_narrative_style_rpg)) },
+                                leadingIcon = { Icon(Icons.Rounded.TheaterComedy, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                                selected = narrativeStyle == StoryNarrativeStyle.RPG_DIALOGUE,
+                                onClick = {
+                                    narrativeStyle = StoryNarrativeStyle.RPG_DIALOGUE
+                                    narrativeStyleMenuOpen = false
+                                },
+                            )
+                            InfinityMenuItem(
+                                text = { Text(stringResource(Res.string.theater_narrative_style_novel)) },
+                                leadingIcon = { Icon(Icons.Rounded.AutoStories, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                                selected = narrativeStyle == StoryNarrativeStyle.NOVEL_ENSEMBLE,
+                                onClick = {
+                                    narrativeStyle = StoryNarrativeStyle.NOVEL_ENSEMBLE
+                                    narrativeStyleMenuOpen = false
+                                },
+                            )
+                        }
+                    }
+                    InfinityGroupDivider()
                     TheaterSelectRow(
                         icon = Icons.AutoMirrored.Rounded.MenuBook,
                         title = stringResource(Res.string.theater_bound_lorebooks_label),
@@ -858,7 +1022,8 @@ internal fun CreateTheaterRoomScreen(
                     creating = true
                     scope.launch {
                         runCatching {
-                            val inlinePlayer = playerName.trim().takeIf(String::isNotBlank)?.let { cleanName ->
+                            val isDirectorMode = participationMode == StoryParticipationMode.DIRECTOR
+                            val inlinePlayer = if (isDirectorMode) null else playerName.trim().takeIf(String::isNotBlank)?.let { cleanName ->
                                 StoryInlinePlayerDraft(
                                     name = cleanName,
                                     description = playerDescription.trim(),
@@ -880,8 +1045,8 @@ internal fun CreateTheaterRoomScreen(
                                         participants = participants,
                                         playerPersonaId = null,
                                         lorebookIds = selectedLorebookIds.toList(),
-                                        perspective = perspective,
-                                        spoilerLocked = perspective == StoryPerspective.PLAYER && spoilerLocked,
+                                        perspective = if (isDirectorMode) StoryPerspective.DIRECTOR else perspective,
+                                        spoilerLocked = !isDirectorMode && perspective == StoryPerspective.PLAYER && spoilerLocked,
                                         scheduling = scheduling,
                                         maxAutoReplies = maxAutoReplies,
                                         allowBackstageActions = allowBackstage,
@@ -889,6 +1054,10 @@ internal fun CreateTheaterRoomScreen(
                                         opening = opening.trim().takeIf(String::isNotBlank),
                                         modelId = selectedRoomModelId,
                                         inlinePlayerPersona = inlinePlayer,
+                                        roomConfig = StoryRoomConfig(
+                                            participationMode = participationMode,
+                                            narrativeStyle = narrativeStyle,
+                                        ),
                                     ),
                                 )
                             }

@@ -427,6 +427,7 @@ internal fun TheaterStateBoardTab(
     rules: List<StoryStateRule> = emptyList(),
     onUpsertStateRule: (StoryStateRule) -> Unit = {},
     onRemoveStateRule: (String) -> Unit = {},
+    isDirectorParticipation: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -625,7 +626,7 @@ internal fun TheaterStateBoardTab(
                                 ExitTransition.None
                             },
                         ) {
-                            Box(modifier = Modifier.padding(end = 6.dp)) {
+                            Box(modifier = Modifier.padding(end = if (isDirectorParticipation) 0.dp else 6.dp)) {
                                 StateHeaderPillButton(
                                     label = stringResource(Res.string.theater_state_action_edit),
                                     icon = Icons.Rounded.Edit,
@@ -634,13 +635,15 @@ internal fun TheaterStateBoardTab(
                                 )
                             }
                         }
-                        DirectorPerspectiveSegmentedSwitch(
-                            isDirectorView = isDirectorView,
-                            locked = isSpoilerLocked && !isDirectorView,
-                            onSelectDirector = { wantDirector ->
-                                if (wantDirector != isDirectorView) onTogglePerspective()
-                            },
-                        )
+                        if (!isDirectorParticipation) {
+                            DirectorPerspectiveSegmentedSwitch(
+                                isDirectorView = isDirectorView,
+                                locked = isSpoilerLocked && !isDirectorView,
+                                onSelectDirector = { wantDirector ->
+                                    if (wantDirector != isDirectorView) onTogglePerspective()
+                                },
+                            )
+                        }
                     }
                 }
 
