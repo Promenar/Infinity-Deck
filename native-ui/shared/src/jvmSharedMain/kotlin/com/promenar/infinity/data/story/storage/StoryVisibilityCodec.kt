@@ -38,7 +38,7 @@ object StoryVisibilityCodec {
 
 internal fun validateStoryAuthor(kind: String?, participantId: String?, participantKind: String?) {
     when (kind) {
-        "PLAYER", "NARRATOR" -> require(participantId == null) { "玩家或旁白不能绑定席位" }
+        "PLAYER", "NARRATOR", "DIRECTOR" -> require(participantId == null) { "玩家、旁白或导演指令不能绑定席位" }
         "GM", "CHARACTER" -> require(participantId != null && participantKind == kind) {
             "作者必须绑定同房间且类型匹配的席位"
         }

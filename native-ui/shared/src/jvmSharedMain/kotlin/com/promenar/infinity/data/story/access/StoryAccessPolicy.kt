@@ -203,6 +203,7 @@ class StoryAccessPolicy(private val db: InfinityDatabase) {
 internal fun StoryScope.authorDisplayName(message: MessageEntity): String = when (message.storyAuthorKind) {
     "PLAYER" -> playerName(room)
     "NARRATOR" -> "旁白"
+    "DIRECTOR" -> "导演指令"
     "GM" -> STORY_HOST_DISPLAY_NAME
     else -> participants[message.storyParticipantId]?.storyDisplayName ?: "演员"
 }
@@ -218,5 +219,6 @@ internal fun StoryScope.outputAudienceNames(): List<String>? =
 
 internal fun StoryScope.speechAuthorName(message: MessageEntity): String? = when (message.storyAuthorKind) {
     "PLAYER", "NARRATOR", "GM" -> authorDisplayName(message)
+    "DIRECTOR" -> null
     else -> participants[message.storyParticipantId]?.storyDisplayName
 }
