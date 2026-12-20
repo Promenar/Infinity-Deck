@@ -1092,7 +1092,7 @@ internal fun TheaterGenerateMediaSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             if (snapshot.studioSessionId == null) {
@@ -2202,7 +2202,7 @@ internal fun TheaterBindStudioSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             val currentStudioId = snapshot.studioSessionId
@@ -2243,7 +2243,7 @@ internal fun TheaterBindStudioSheet(
                     Box(modifier = Modifier.infinityMenuHost(active = agentMenuOpen)) {
                         InfinitySettingsItem(
                             title = stringResource(Res.string.theater_studio_pick_agent),
-                            subtitle = chosenAgent.name,
+                            subtitle = null,
                             icon = Icons.Rounded.SmartToy,
                             trailingContent = { StudioDropdownValueSlot(chosenAgent.name) },
                             onClick = { agentMenuOpen = true },

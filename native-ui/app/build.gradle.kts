@@ -415,7 +415,7 @@ android {
         applicationId = "com.promenar.infinity"
         minSdk = 31
         targetSdk = 36
-        versionCode = 392
+        versionCode = 393
         versionName = "0.140.0-beta"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

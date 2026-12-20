@@ -145,7 +145,7 @@ class TheaterStudioBridgeRuntimeTest : StoryTestRoom() {
                             toolName = "generate_image",
                             media = listOf(
                                 MediaRef(
-                                    path = outputPath,
+                                    path = "/$outputPath",
                                     mimeType = "image/png",
                                     kind = MediaKind.IMAGE,
                                     sizeBytes = png.size.toLong(),

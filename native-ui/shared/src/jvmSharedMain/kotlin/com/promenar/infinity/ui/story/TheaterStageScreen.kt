@@ -250,6 +250,7 @@ import com.promenar.infinity.resources.theater_rename_room_hint
 import com.promenar.infinity.resources.theater_rename_room_label
 import com.promenar.infinity.resources.theater_rename_room_title
 import com.promenar.infinity.resources.theater_reset_success_notice
+import com.promenar.infinity.resources.theater_room_empty_stage
 import com.promenar.infinity.resources.theater_room_lorebook_bound
 import com.promenar.infinity.resources.theater_room_lorebook_refreshed
 import com.promenar.infinity.resources.theater_room_lorebook_unbound
@@ -1063,6 +1064,8 @@ private fun TheaterStageScreen(
     val density = LocalDensity.current
     val inInspection = LocalInspectionMode.current
     val defaultActLabel = stringResource(Res.string.theater_bookmarks_default_act)
+    val emptyStageHint = stringResource(Res.string.theater_room_empty_stage)
+    val stageNotice = LocalInfinityNoticeController.current
     val uiScope = rememberCoroutineScope()
 
     val effectivePortraitMode = snapshot?.effectivePortraitDisplayMode ?: state.theaterDefaultModels.portraitDisplayMode
@@ -1793,7 +1796,10 @@ private fun TheaterStageScreen(
                             onRequestResetRoom = { resetRoomConfirmOpen = true },
                             exportingProduction = exportingProduction,
                             resolveStudioMediaFile = resolveStudioMediaFile,
-                            onOpenBindStudio = { bindStudioSheetOpen = true },
+                            onOpenBindStudio = {
+                                if (!wideInspectorMode) updateInspectorState(false, null)
+                                bindStudioSheetOpen = true
+                            },
                             onOpenStudioSession = { studioId -> onOpenStudioSession(studioId, false) },
                             onSetActiveRoomScene = onSetActiveRoomScene,
                             onBindLibraryScene = onBindLibraryScene,
@@ -1802,10 +1808,16 @@ private fun TheaterStageScreen(
                                 val anchorId = snapshot.room.activeHeadMessageId
                                     ?: snapshot.timeline.filterIsInstance<StoryTimelineItem.Visible>().lastOrNull()?.messageId
                                 if (anchorId != null) {
+                                    if (!wideInspectorMode) updateInspectorState(false, null)
                                     generateMediaDraft = TheaterGenerateMediaSheetDraft(
                                         anchorMessageId = anchorId,
                                         initialKind = StoryStageMediaKind.IMAGE,
                                         initialParticipantIds = emptyList(),
+                                    )
+                                } else {
+                                    stageNotice?.show(
+                                        InfinityNoticeSeverity.INFO,
+                                        emptyStageHint,
                                     )
                                 }
                             },

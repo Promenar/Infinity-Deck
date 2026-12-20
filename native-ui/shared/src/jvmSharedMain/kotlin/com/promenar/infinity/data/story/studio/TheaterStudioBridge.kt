@@ -347,7 +347,7 @@ class TheaterStudioBridge(
                             anchorMessageId,
                             payload.copy(
                                 status = StoryStageMediaStatus.COMPLETED,
-                                mediaPath = produced.path,
+                                mediaPath = produced.path.trimStart('/'),
                                 mimeType = produced.mimeType,
                                 width = produced.width,
                                 height = produced.height,
@@ -435,7 +435,7 @@ class TheaterStudioBridge(
                 row.anchorMessageId,
                 payload.copy(
                     status = StoryStageMediaStatus.COMPLETED,
-                    mediaPath = produced.path,
+                    mediaPath = produced.path.trimStart('/'),
                     mimeType = produced.mimeType,
                     width = produced.width,
                     height = produced.height,

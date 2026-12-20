@@ -15,8 +15,11 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -498,11 +501,14 @@ internal fun TheaterSceneEditorScreen(
         ?: stringResource(Res.string.theater_scene_lorebook_none)
 
     Scaffold(
+        modifier = Modifier.imePadding(),
         containerColor = scheme.background,
         topBar = {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .then(if (!embeddedInWidePane) Modifier.statusBarsPadding() else Modifier)
+                    .heightIn(min = 64.dp)
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
