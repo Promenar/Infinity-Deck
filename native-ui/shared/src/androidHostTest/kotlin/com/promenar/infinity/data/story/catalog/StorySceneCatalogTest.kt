@@ -37,7 +37,7 @@ class StorySceneCatalogTest : StoryTestRoom() {
         assertThat(catalog.listScenes().single().name).isEqualTo("车站")
         assertThat(catalog.observeScenes().first().single().manifest()).isEqualTo(second.manifest())
         assertThat(second.manifest().views.single().label).isEqualTo("入口")
-        val room = this.room()
+        val room = this@StorySceneCatalogTest.room()
         val binding = catalog.bindSceneToRoom(room.sessionId, source.id)
         assertThat(catalog.countBoundRooms(source.id)).isEqualTo(1)
         assertThat(catalog.bindSceneToRoom(room.sessionId, source.id).id).isEqualTo(binding.id)
@@ -56,8 +56,8 @@ class StorySceneCatalogTest : StoryTestRoom() {
     @Test fun `房间活动场景切换跨房校验删除回退与回写资料库`() = runBlocking<Unit> {
         val a = catalog.createSceneAsset(StorySceneAssetDraft("餐车"))
         val b = catalog.createSceneAsset(StorySceneAssetDraft("站台"))
-        val room = this.room()
-        val other = this.room("另一间")
+        val room = this@StorySceneCatalogTest.room()
+        val other = this@StorySceneCatalogTest.room("另一间")
         catalog.initializeRoomScenes(room.sessionId, StoryRoomDraft("房间", listOf(actor("甲")),
             sceneAssetIds = listOf(a.id, b.id), activeSceneAssetId = b.id))
         val bindings = catalog.listRoomScenes(room.sessionId)
@@ -74,8 +74,8 @@ class StorySceneCatalogTest : StoryTestRoom() {
     }
 
     @Test fun `画室只接受普通会话并随普通会话删除解除绑定`() = runBlocking<Unit> {
-        val room = this.room()
-        val other = this.room("另一个剧场")
+        val room = this@StorySceneCatalogTest.room()
+        val other = this@StorySceneCatalogTest.room("另一个剧场")
         db.sessionDao().insert(SessionEntity("studio", "agent", "画室", createdAt = 1, updatedAt = 1))
         assertThat(runCatching { catalog.bindStudioSession(room.sessionId, "missing") }.isFailure).isTrue()
         assertThat(runCatching { catalog.bindStudioSession(room.sessionId, other.sessionId) }.isFailure).isTrue()
@@ -100,7 +100,7 @@ class StorySceneCatalogTest : StoryTestRoom() {
     }
 
     @Test fun `舞台媒体与建议可编解码更新选择关闭及删除`() = runBlocking<Unit> {
-        val room = this.room()
+        val room = this@StorySceneCatalogTest.room()
         db.sessionDao().insert(SessionEntity("studio", "agent", "画室", createdAt = 1, updatedAt = 1))
         catalog.bindStudioSession(room.sessionId, "studio")
         val anchor = db.storyRoomDao().getRoom(room.sessionId)!!.activeHeadMessageId!!
@@ -130,7 +130,7 @@ class StorySceneCatalogTest : StoryTestRoom() {
         val b = catalog.createSceneAsset(StorySceneAssetDraft("乙场景"))
         val first = catalog.importSceneImage(a.id, png)
         val second = catalog.importSceneImage(b.id, portraitPng(80, 80))
-        val room = this.room()
+        val room = this@StorySceneCatalogTest.room()
         val one = catalog.bindSceneToRoom(room.sessionId, a.id)
         val two = catalog.bindSceneToRoom(room.sessionId, b.id)
         catalog.setActiveRoomScene(room.sessionId, two.id)

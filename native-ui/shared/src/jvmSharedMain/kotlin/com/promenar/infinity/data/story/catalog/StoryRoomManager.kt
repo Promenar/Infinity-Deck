@@ -103,6 +103,9 @@ class StoryRoomManager(
             storyId(), id, anchor.id, "INITIAL", storySnapshotJson.encodeToString(initial), now,
         ))
         rooms.updateRoom(room.copy(activeHeadMessageId = anchor.id, headRevision = 1))
+        if (draft.sceneAssetIds.isNotEmpty() || draft.activeSceneAssetId != null) {
+            catalog.initializeRoomScenes(id, draft)
+        }
         if (draft.initialRelations.isNotEmpty()) StoryRelationService(db, clock).saveInitialRelations(id,
             buildInitialRelations(draft.initialRelations, participants))
         requireRoom(id)
@@ -128,6 +131,7 @@ class StoryRoomManager(
         val draft = source.copy(
             sessionId = id, playerSnapshotJson = storySnapshotJson.encodeToString(player),
             spoilerLocked = false, concludedAt = null, unlockedAt = null,
+            studioSessionId = null, activeSceneBindingId = null,
             activeHeadMessageId = null, headRevision = 0, policyRevision = 0, createdAt = now, updatedAt = now,
         )
         rooms.createRoom(SessionEntity(id, THEATER_SENTINEL_AGENT_ID, title, lastMessage = opening.content,
@@ -143,6 +147,18 @@ class StoryRoomManager(
             rooms.saveLorebookBinding(binding.copy(id = storyId(), sessionId = id,
                 entryAclMapJson = remapSeatReferences(storySnapshotJson.parseToJsonElement(binding.entryAclMapJson), seatIds).toString(),
                 createdAt = now, updatedAt = now))
+        }
+        val sceneBindingIdMap = mutableMapOf<String, String>()
+        db.storySceneAssetDao().listRoomScenes(sourceSessionId).forEach { scene ->
+            val newSceneId = storyId()
+            sceneBindingIdMap[scene.id] = newSceneId
+            db.storySceneAssetDao().insertRoomScene(
+                scene.copy(id = newSceneId, sessionId = id, createdAt = now, updatedAt = now),
+            )
+        }
+        val clonedActiveSceneId = source.activeSceneBindingId?.let(sceneBindingIdMap::get)
+        if (clonedActiveSceneId != null) {
+            rooms.updateActiveSceneBindingId(id, clonedActiveSceneId, now)
         }
         val anchor = MessageEntity(anchorId, id, opening.role, opening.content, status = "completed",
             images = opening.images, userImages = opening.userImages, createdAt = now, storyAuthorKind = "NARRATOR")

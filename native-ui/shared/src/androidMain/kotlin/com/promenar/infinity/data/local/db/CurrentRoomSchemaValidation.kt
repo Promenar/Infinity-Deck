@@ -3,12 +3,13 @@ package com.promenar.infinity.data.local.db
 import android.database.sqlite.SQLiteDatabase
 import java.util.Locale
 
-/** 历史合同由导出结构生成，v40 至 v42 依次应用新增表结构。 */
+/** 历史合同由导出结构生成，v40 至 v43 依次应用新增表结构。 */
 internal fun SQLiteDatabase.hasCompleteCurrentRoomSchema(version: Int, identity: String?): Boolean {
     val expected = when (version) {
         40 -> storyRoomSchema
         41 -> resourceRoomSchema
         42 -> realtimeSyncRoomSchema
+        43 -> storyStudioRoomSchema
         else -> GeneratedCurrentRoomSchemas.schemas[version]
     } ?: return false
     if (identity != expected.identityHash) return false
@@ -74,6 +75,28 @@ private val realtimeSyncRoomSchema: ExportedRoomSchema by lazy {
             "SELECT name FROM sqlite_master WHERE type='table'", null,
         ).use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.getString(0)) } }
         ExportedRoomSchema(INFINITY_SCHEMA_V42_IDENTITY_HASH, resourceRoomSchema.tables + newTables.map { name ->
+            ExportedRoomTable(name, scratch.readColumns(name), scratch.readExportedIndices(name), scratch.readForeignKeys(name), null)
+        })
+    }
+}
+
+private val storyStudioRoomSchema: ExportedRoomSchema by lazy {
+    val addedRoomColumns = setOf("studio_session_id", "active_scene_binding_id")
+    SQLiteDatabase.create(null).use { scratch ->
+        scratch.execSQL("CREATE TABLE lorebooks (id TEXT PRIMARY KEY)")
+        scratch.execSQL("CREATE TABLE story_rooms (session_id TEXT PRIMARY KEY)")
+        applyStoryStudioSchema(scratch::execSQL)
+        val updatedTables = realtimeSyncRoomSchema.tables.map { table ->
+            if (table.name != "story_rooms") return@map table
+            table.copy(
+                columns = table.columns + scratch.readColumns("story_rooms").filter { it.name in addedRoomColumns },
+                indices = table.indices + scratch.readExportedIndices("story_rooms"),
+            )
+        }
+        val newTables = scratch.rawQuery(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name NOT IN ('lorebooks', 'story_rooms')", null,
+        ).use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.getString(0)) } }
+        ExportedRoomSchema(INFINITY_SCHEMA_V43_IDENTITY_HASH, updatedTables + newTables.map { name ->
             ExportedRoomTable(name, scratch.readColumns(name), scratch.readExportedIndices(name), scratch.readForeignKeys(name), null)
         })
     }

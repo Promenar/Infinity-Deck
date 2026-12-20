@@ -35,6 +35,7 @@ internal const val CURRENT_V35_IDENTITY = com.promenar.infinity.data.local.db.IN
 internal const val CURRENT_V36_IDENTITY = com.promenar.infinity.data.local.db.INFINITY_SCHEMA_V36_IDENTITY_HASH
 internal const val CURRENT_V41_IDENTITY = com.promenar.infinity.data.local.db.INFINITY_SCHEMA_V41_IDENTITY_HASH
 internal const val CURRENT_V42_IDENTITY = com.promenar.infinity.data.local.db.INFINITY_SCHEMA_V42_IDENTITY_HASH
+internal const val CURRENT_V43_IDENTITY = com.promenar.infinity.data.local.db.INFINITY_SCHEMA_V43_IDENTITY_HASH
 internal const val CURRENT_V40_IDENTITY = com.promenar.infinity.data.local.db.INFINITY_SCHEMA_V40_IDENTITY_HASH
 internal val CURRENT_V39_IDENTITY: String get() = checkNotNull(com.promenar.infinity.data.local.db.GeneratedCurrentRoomSchemas.schemas[39]).identityHash
 internal val CURRENT_V38_IDENTITY: String get() = checkNotNull(com.promenar.infinity.data.local.db.GeneratedCurrentRoomSchemas.schemas[38]).identityHash
@@ -71,7 +72,8 @@ internal fun isTrustedCurrentRoomSchema(version: Int, identity: String): Boolean
         (version == 39 && identity == CURRENT_V39_IDENTITY) ||
         (version == 40 && identity == CURRENT_V40_IDENTITY) ||
         (version == 41 && identity == CURRENT_V41_IDENTITY) ||
-        (version == 42 && identity == CURRENT_V42_IDENTITY)
+        (version == 42 && identity == CURRENT_V42_IDENTITY) ||
+        (version == 43 && identity == CURRENT_V43_IDENTITY)
 
 @Serializable
 enum class DualDatabaseRecoveryStage {
