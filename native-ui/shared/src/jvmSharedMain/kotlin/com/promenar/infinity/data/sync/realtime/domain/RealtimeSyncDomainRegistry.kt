@@ -66,14 +66,22 @@ class RealtimeSyncDomainRegistry(
         peerTrust: RoomPeerTrustStore,
         isCurrentConnection: (PeerFence) -> Boolean,
         clockMillis: () -> Long = System::currentTimeMillis,
-    ) = RoomSyncOpLogStore(database, peerTrust, aead, appliers.mapValues { (_, applier) ->
-        object : DomainApplier by applier {
-            override suspend fun merge(tx: SyncWriteTx, mutation: Mutation): MergeResult {
-                coroutineContext[LocalCapture]?.validateInTransaction(mutation)
-                return applier.merge(tx, mutation)
+    ) = RoomSyncOpLogStore(
+        database = database,
+        peerTrust = peerTrust,
+        secretAead = aead,
+        appliers = appliers.mapValues { (_, applier) ->
+            object : DomainApplier by applier {
+                override suspend fun merge(tx: SyncWriteTx, mutation: Mutation): MergeResult {
+                    coroutineContext[LocalCapture]?.validateInTransaction(mutation)
+                    return applier.merge(tx, mutation)
+                }
             }
-        }
-    }, isCurrentConnection, clockMillis)
+        },
+        isCurrentConnection = isCurrentConnection,
+        clockMillis = clockMillis,
+        outboundNormalizer = DeckOutboundMutationNormalizer,
+    )
 
     fun seeder(store: RoomSyncOpLogStore, localDeviceId: DeviceId): RealtimeSyncSeeder =
         RealtimeSyncSeeder(database, store, localDeviceId, preferences, secrets, appliers)

@@ -30,7 +30,7 @@ internal const val PAGE_SIZE = 128
 internal const val LARGE_PAYLOAD_PAGE_SIZE = 16
 internal val syncJson = Json { encodeDefaults = true }
 
-internal val SyncWriteTx.database: InfinityDatabase get() = (this as RoomSyncWriteTx).database
+internal val SyncWriteTx.database: InfinityDatabase get() = (this as RoomSyncWriteTx).database as InfinityDatabase
 
 internal fun Mutation.requireDomain(domain: SyncDomain, lane: SyncLane = SyncLane.DATA) {
     require(this.domain == domain && this.lane == lane && entityId.isNotBlank() && recordKey.isNotBlank() &&

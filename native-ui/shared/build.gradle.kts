@@ -516,6 +516,7 @@ kotlin {
             api(project(":core-export-html"))
             api(project(":core-local-llm"))
             api(project(":core-backup-crypto"))
+            api(project(":core-lan-sync"))
             implementation(libs.cmp.backhandler)
             implementation(libs.cmp.lifecycle.viewmodel)
             implementation(libs.cmp.lifecycle.runtime)

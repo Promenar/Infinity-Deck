@@ -1,0 +1,71 @@
+package com.promenar.infinity.voice.sync
+
+import androidx.room.ConstructedBy
+import androidx.room.Database
+import androidx.room.RoomDatabase
+import androidx.room.RoomDatabaseConstructor
+import com.promenar.infinity.data.sync.realtime.store.RealtimeSyncDao
+import com.promenar.infinity.data.sync.realtime.store.RealtimeSyncDatabase
+import com.promenar.infinity.data.sync.realtime.store.SessionLocalWorkspaceBindingEntity
+import com.promenar.infinity.data.sync.realtime.store.SyncCasObjectEntity
+import com.promenar.infinity.data.sync.realtime.store.SyncCasRefEntity
+import com.promenar.infinity.data.sync.realtime.store.SyncOpLogEntity
+import com.promenar.infinity.data.sync.realtime.store.SyncPairedPeerEntity
+import com.promenar.infinity.data.sync.realtime.store.SyncPeerCursorEntity
+import com.promenar.infinity.data.sync.realtime.store.SyncPendingMutationEntity
+import com.promenar.infinity.data.sync.realtime.store.SyncRecordEntity
+import com.promenar.infinity.data.sync.realtime.store.SyncReplicaStateEntity
+import com.promenar.infinity.data.sync.realtime.store.SyncSqlReadRows
+import com.promenar.infinity.data.sync.realtime.store.SyncStoryCommitNodeEntity
+import com.promenar.infinity.data.sync.realtime.store.SyncTombstoneEntity
+import com.promenar.infinity.data.sync.realtime.store.observeRealtimeReplicaStateChanges
+import com.promenar.infinity.data.sync.realtime.store.runRealtimeSyncTransaction
+import com.promenar.infinity.data.sync.realtime.store.withRealtimeSyncReadSql
+import kotlinx.coroutines.flow.Flow
+
+/**
+ * Infinity Voice 独立单域录音同步数据库模板（零 Deck 业务表）。
+ *
+ * 说明：`RealtimeSyncDao` 包含 9 张通用同步核心表查询及 2 张零外键纯标量辅助表查询，
+ * 因此 Room KSP 编译期校验需同时登记 `RealtimeSyncEntities.kt` 中的这 11 个轻量实体；
+ * 配对发现注入 `VOICE_REALTIME_SYNC_SERVICE_TYPE`（`_infvoice-sync._tcp.local.`），
+ * 二维码前缀注入 `RealtimePairingQrPayload.VOICE_PREFIX`（`infinityvoice://realtime-pair/v1/`）。
+ */
+@Database(
+    entities = [
+        SyncReplicaStateEntity::class,
+        SyncPairedPeerEntity::class,
+        SyncPeerCursorEntity::class,
+        SyncOpLogEntity::class,
+        SyncRecordEntity::class,
+        SyncTombstoneEntity::class,
+        SyncPendingMutationEntity::class,
+        SyncStoryCommitNodeEntity::class,
+        SessionLocalWorkspaceBindingEntity::class,
+        SyncCasObjectEntity::class,
+        SyncCasRefEntity::class,
+    ],
+    version = 1,
+    exportSchema = true,
+)
+@ConstructedBy(VoiceSyncDatabaseConstructor::class)
+abstract class VoiceSyncDatabase : RoomDatabase(), RealtimeSyncDatabase {
+    abstract override fun realtimeSyncDao(): RealtimeSyncDao
+
+    override suspend fun <T> runSyncTransaction(block: suspend () -> T): T =
+        runRealtimeSyncTransaction(block)
+
+    override suspend fun <T> withSyncReadSql(
+        sql: String,
+        args: Array<out Any?>,
+        block: (SyncSqlReadRows) -> T,
+    ): T = withRealtimeSyncReadSql(sql, args, block)
+
+    override fun observeReplicaStateChanges(): Flow<Unit> =
+        observeRealtimeReplicaStateChanges()
+}
+
+@Suppress("NO_ACTUAL_FOR_EXPECT", "KotlinNoActualForExpect")
+expect object VoiceSyncDatabaseConstructor : RoomDatabaseConstructor<VoiceSyncDatabase> {
+    override fun initialize(): VoiceSyncDatabase
+}

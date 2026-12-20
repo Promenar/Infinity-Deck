@@ -11,6 +11,7 @@ import com.promenar.infinity.data.sync.realtime.domain.WorkspaceDomainApplier
 import com.promenar.infinity.data.sync.realtime.store.BaselineCodec
 import com.promenar.infinity.data.sync.realtime.store.BaselineRequiredException
 import com.promenar.infinity.data.sync.realtime.store.DeltaGapException
+import com.promenar.infinity.data.sync.realtime.domain.DeckOutboundMutationNormalizer
 import com.promenar.infinity.data.sync.realtime.store.RoomPeerTrustStore
 import com.promenar.infinity.data.sync.realtime.store.RoomSyncOpLogStore
 import com.promenar.infinity.data.sync.realtime.store.RoomSyncWriteTx
@@ -260,7 +261,7 @@ class RoomSyncOpLogStoreTest {
         val key = RoomSyncOpLogStore.dependencyKey(SyncDomain.SESSION, "根", "字段")
         Fixture(applier(SyncDomain.MESSAGE) { tx, m ->
             assertThat((tx as RoomSyncWriteTx).database.realtimeSyncDao()).isNotNull()
-            if (m.dependencyKey != null && record(tx.database, "根") == null) MergeResult.DEFERRED_PENDING_DEPENDENCY
+            if (m.dependencyKey != null && record(tx.database as InfinityDatabase, "根") == null) MergeResult.DEFERRED_PENDING_DEPENDENCY
             else MergeResult.MERGED
         }).use { f ->
             f.ready()
@@ -467,7 +468,15 @@ class RoomSyncOpLogStoreTest {
         val aead = SecretPayloadAead(secrets)
         private val current: (PeerFence) -> Boolean = { it.connectionGeneration == connection.get() }
         val trust = RoomPeerTrustStore(database, RealtimeIdentityManager(secrets), { 100L }, current)
-        val store = RoomSyncOpLogStore(database, trust, aead, appliers.associateBy { it.domain }, current) { 100L }
+        val store = RoomSyncOpLogStore(
+            database = database,
+            peerTrust = trust,
+            secretAead = aead,
+            appliers = appliers.associateBy { it.domain },
+            isCurrentConnection = current,
+            clockMillis = { 100L },
+            outboundNormalizer = DeckOutboundMutationNormalizer,
+        )
         lateinit var fence: PeerFence
 
         suspend fun connect() {

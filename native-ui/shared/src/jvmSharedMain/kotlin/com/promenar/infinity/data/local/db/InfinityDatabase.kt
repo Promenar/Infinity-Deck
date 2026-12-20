@@ -89,6 +89,7 @@ import com.promenar.infinity.data.story.storage.StoryStateBoardVersionEntity
 import com.promenar.infinity.data.story.storage.StoryStorage
 import com.promenar.infinity.data.story.storage.StoryTurnCommitEntity
 import com.promenar.infinity.data.sync.realtime.store.RealtimeSyncDao
+import com.promenar.infinity.data.sync.realtime.store.RealtimeSyncDatabase
 import com.promenar.infinity.data.sync.realtime.store.SessionLocalWorkspaceBindingEntity
 import com.promenar.infinity.data.sync.realtime.store.SyncCasObjectEntity
 import com.promenar.infinity.data.sync.realtime.store.SyncCasRefEntity
@@ -98,8 +99,13 @@ import com.promenar.infinity.data.sync.realtime.store.SyncPeerCursorEntity
 import com.promenar.infinity.data.sync.realtime.store.SyncPendingMutationEntity
 import com.promenar.infinity.data.sync.realtime.store.SyncRecordEntity
 import com.promenar.infinity.data.sync.realtime.store.SyncReplicaStateEntity
+import com.promenar.infinity.data.sync.realtime.store.SyncSqlReadRows
 import com.promenar.infinity.data.sync.realtime.store.SyncStoryCommitNodeEntity
 import com.promenar.infinity.data.sync.realtime.store.SyncTombstoneEntity
+import com.promenar.infinity.data.sync.realtime.store.observeRealtimeReplicaStateChanges
+import com.promenar.infinity.data.sync.realtime.store.runRealtimeSyncTransaction
+import com.promenar.infinity.data.sync.realtime.store.withRealtimeSyncReadSql
+import kotlinx.coroutines.flow.Flow
 
 @Database(
     entities = [
@@ -188,8 +194,20 @@ import com.promenar.infinity.data.sync.realtime.store.SyncTombstoneEntity
 )
 @TypeConverters(Converters::class)
 @ConstructedBy(InfinityDatabaseConstructor::class)
-abstract class InfinityDatabase : RoomDatabase(), StoryStorage {
-    abstract fun realtimeSyncDao(): RealtimeSyncDao
+abstract class InfinityDatabase : RoomDatabase(), StoryStorage, RealtimeSyncDatabase {
+    abstract override fun realtimeSyncDao(): RealtimeSyncDao
+
+    override suspend fun <T> runSyncTransaction(block: suspend () -> T): T =
+        runRealtimeSyncTransaction(block)
+
+    override suspend fun <T> withSyncReadSql(
+        sql: String,
+        args: Array<out Any?>,
+        block: (SyncSqlReadRows) -> T,
+    ): T = withRealtimeSyncReadSql(sql, args, block)
+
+    override fun observeReplicaStateChanges(): Flow<Unit> =
+        observeRealtimeReplicaStateChanges()
     abstract fun mediaGenerationDao(): com.promenar.infinity.data.mediagen.queue.MediaGenerationDao
     abstract fun knowledgeCitationDao(): com.promenar.infinity.data.library.ask.KnowledgeCitationDao
     abstract fun longTermMemoryDao(): com.promenar.infinity.data.memory.LongTermMemoryDao

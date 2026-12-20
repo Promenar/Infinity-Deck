@@ -174,6 +174,7 @@ class SyncFailureLogTest {
     }
 
     private suspend fun captureSyncLogs(block: suspend () -> Unit): List<String> {
+        com.promenar.infinity.utils.installDeckLogBackend()
         val originalOut = System.out
         val output = ByteArrayOutputStream()
         PrintStream(output, true, Charsets.UTF_8.name()).use { capturedOut ->
