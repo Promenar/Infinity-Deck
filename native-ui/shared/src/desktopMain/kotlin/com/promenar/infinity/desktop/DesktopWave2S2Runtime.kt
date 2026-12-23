@@ -52,7 +52,10 @@ import com.promenar.infinity.data.jobs.BackgroundJobCompletion
 import com.promenar.infinity.data.jobs.BackgroundJobLocation
 import com.promenar.infinity.data.jobs.BackgroundJobManager
 import com.promenar.infinity.data.jobs.BackgroundJobStore
+import com.promenar.infinity.data.knowledge.KnowledgeAccessPlanner
+import com.promenar.infinity.data.knowledge.KnowledgeAccessPreview
 import com.promenar.infinity.data.knowledge.KnowledgeTurnState
+import com.promenar.infinity.data.model.json
 import com.promenar.infinity.data.local.db.entity.FileEntry
 import com.promenar.infinity.data.mediagen.cloud.ProviderCloudMediaModelSource
 import com.promenar.infinity.data.mediagen.cloud.WorkspaceCloudMediaInputSource
@@ -175,7 +178,6 @@ class DesktopWave2S2Runtime internal constructor(
     internal val memorySearchPort get() = rag.memorySearchPort
     internal val scheduledTasks: ScheduledTaskPort get() = systems.scheduledTaskController
     private val knowledgeTurns = KnowledgeTurnState()
-    private val knowledge: GenerationKnowledgePort = DesktopGenerationKnowledge(database, rag.knowledgeCatalog, knowledgeTurns)
     private val settings = graph.platformServices.preferences.open("infinity_settings")
     private val configResolver = AgentConfigResolver(settings)
     private val networkPolicy = AgentNetworkPolicy()
@@ -211,7 +213,20 @@ class DesktopWave2S2Runtime internal constructor(
     private val searchClient = HttpClient(OkHttp) { engine { preconfigured = http } }
     private val search = WebSearchContextProvider(graph.platformServices.preferences.open("infinity_search"), searchClient, graph.secretStore)
     private val workspace = graph.indexedWorkspace
-    internal val mounts = DesktopS2Mounts(graph, ssh, workspace)
+    internal val mounts = DesktopS2Mounts(graph, ssh, workspace, gate, knowledgeBaseAllowed = { sessionId, rootUuid ->
+        val session = graph.sessionRepository.getConfigurationById(sessionId)
+        if (session == null) false else {
+            val config = graph.agentRepository.getById(session.agentId)?.retrievalConfig
+            effectiveKnowledgeFileAccess(config, session.options.toolsEnabled) != KnowledgeFileAccess.OFF &&
+                rag.knowledgeCatalog.knowledgeBases(session, resolveEffectiveRagOptions(
+                    session.ragOptions, memoryPolicy = config?.memoryPolicy ?: AgentMemoryPolicy(),
+                )).any { it.rootUuid == rootUuid }
+        }
+    })
+    internal val knowledgeAccessPlanner = KnowledgeAccessPlanner(
+        graph.sessionRepository::getById, { graph.agentRepository.getById(it)?.retrievalConfig }, mounts, rag.knowledgeCatalog,
+    )
+    private val knowledge: GenerationKnowledgePort = DesktopGenerationKnowledge(database, rag.knowledgeCatalog, knowledgeTurns, knowledgeAccessPlanner)
     private val workspaceTargets by lazy {
         WorkspaceFileTargetResolver(
             sessions = graph.sessionRepository,
@@ -359,6 +374,26 @@ class DesktopWave2S2Runtime internal constructor(
                 }
             },
             rag.ragProvider, rag.kgProvider, DesktopKnowledgeToolTurns(knowledgeTurns),
+            knowledgeAccessAvailable = { current ->
+                getSkillByRuntimeToolId("request_knowledge_access") != null &&
+                    effectiveKnowledgeFileAccess(
+                        graph.agentRepository.getById(current.agentId)?.retrievalConfig,
+                        current.options.toolsEnabled,
+                    ) == KnowledgeFileAccess.ON_REQUEST
+            },
+        ))
+        register(RequestKnowledgeAccessSkill(
+            { id, base, mode, receipt ->
+                val approved = json.decodeFromString<KnowledgeAccessPreview>(receipt)
+                if (approved.sessionId != id || approved.knowledgeBase != base || approved.accessMode != mode) {
+                    throw com.promenar.infinity.domain.storage.ExternalFolderException("APPROVAL_TARGET_CHANGED", "审批目标与申请不一致")
+                }
+                if (!approved.allowed) throw com.promenar.infinity.domain.storage.ExternalFolderException("ACCESS_DENIED", approved.reason ?: "文档范围不允许挂载")
+                knowledgeAccessPlanner.mount(approved)
+            },
+            graph.sessionRepository::getById,
+            { graph.agentRepository.getById(it)?.retrievalConfig },
+            DesktopKnowledgeToolTurns(knowledgeTurns),
         ))
         register(InstallApprovedSkillTool(systems.skillCatalog))
         val files = graph.fileOperationRepository
@@ -648,6 +683,11 @@ class DesktopWave2S2Runtime internal constructor(
         assistantMessageId: String? = null,
         expectedTarget: String? = null,
     ): String? {
+        if (tool.function.name == "request_knowledge_access") {
+            val validArgs = (com.promenar.infinity.domain.tool.ToolArgumentsValidator()
+                .validate(arguments) as? com.promenar.infinity.domain.tool.ToolArgumentsValidation.Valid)?.arguments
+            return knowledge.approvalTarget(session.id, validArgs)
+        }
         if (tool.function.name == "production_update" && assistantMessageId != null) {
             val validArgs = (com.promenar.infinity.domain.tool.ToolArgumentsValidator()
                 .validate(arguments) as? com.promenar.infinity.domain.tool.ToolArgumentsValidation.Valid)?.arguments

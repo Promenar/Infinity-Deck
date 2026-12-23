@@ -5,6 +5,7 @@ import com.promenar.infinity.data.remote.withModelReasoning
 import com.promenar.infinity.data.branch.BranchPlanProtocol
 import com.promenar.infinity.data.knowledge.withRetrievalExclusions
 import com.promenar.infinity.data.repository.interactiveToolNames
+import com.promenar.infinity.data.secret.hasCancelledSecretInputInCurrentTurn
 import com.promenar.infinity.domain.ask.AskUserLimits
 import com.promenar.infinity.domain.branch.BranchLimits
 import com.promenar.infinity.domain.model.SessionRunMode
@@ -328,9 +329,11 @@ internal class DefaultChatGenerationRuntime(
     /** 生成运行在主线程作用域；工具表要按会话扫描技能目录，统一放到 IO 上构建。 */
     private suspend fun buildToolsOffMain(session: com.promenar.infinity.data.model.Session, modelId: String? = preparedRoute?.modelId): List<ProtocolTool> =
         kotlinx.coroutines.withContext(toolBuildDispatcher) {
+            val secretCancelledInTurn = hasCancelledSecretInputInCurrentTurn(session.messages)
             contentStrategy.buildToolsAsync(if (modelId == null) session else session.copy(modelId = modelId)).filterNot {
-                interactionMode == com.promenar.infinity.domain.generation.GenerationInteractionMode.HEADLESS &&
-                    it.function.name in setOf(com.promenar.infinity.domain.ask.AskUserLimits.TOOL_NAME, com.promenar.infinity.domain.secret.SecretIoLimits.REQUEST_TOOL_NAME, "session_branch")
+                (secretCancelledInTurn && it.function.name == SecretIoLimits.REQUEST_TOOL_NAME) ||
+                    (interactionMode == com.promenar.infinity.domain.generation.GenerationInteractionMode.HEADLESS &&
+                        it.function.name in interactiveToolNames)
             }.canonicalizedForRequest()
         }
 
@@ -1509,6 +1512,13 @@ internal class DefaultChatGenerationRuntime(
 
         if (blockingName != null) {
             toolRounds++
+            // 取消后的保密调用须有专属失败回执，其他阻塞交互仍保持原有批次优先级。
+            if (blockingName != SecretIoLimits.REQUEST_TOOL_NAME && !isolated && secretInputLedger != null &&
+                hasCancelledSecretInputInCurrentTurn(session.messages)) {
+                allCalls.filter { it.name == SecretIoLimits.REQUEST_TOOL_NAME }.forEach { call ->
+                    persistInteractionBatch(request, listOf(call), call.name, null, isolated)
+                }
+            }
             val result = persistInteractionBatch(request, allCalls, blockingName, available(blockingName), isolated)
             if (!result.blocking) return GenerationToolDecision.CONTINUE
             store.updateSession(request.sessionId) {
@@ -1748,6 +1758,7 @@ internal class DefaultChatGenerationRuntime(
                 val repository = secretInputLedger
                 if (repository == null || isolated) return unavailable(SecretRequestProtocol.failure("SECRET_INPUT_UNAVAILABLE"))
                 try {
+                    // 即使本轮已停止声明保密工具，原始调用仍交由持久账本判定取消状态。
                     val result = repository.createBatch(sessionId, assistantId, calls, available)
                     kotlinx.coroutines.currentCoroutineContext().ensureActive()
                     mirror(result.messages)

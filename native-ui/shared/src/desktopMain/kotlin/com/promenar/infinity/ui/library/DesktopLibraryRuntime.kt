@@ -525,7 +525,7 @@ private class DesktopLibraryExternalFolderManager(
 ) : IExternalFolderManager {
     private val dao = graph.database.externalMountDao()
     private val snapshots = DesktopMountSnapshots(graph.database, graph.indexedWorkspace)
-    private val mutex = Mutex()
+    private val mutex get() = graph.wave2S2.mounts.mountMutex
 
     private data class ResolvedTarget(
         val mount: ExternalMount,
@@ -834,6 +834,8 @@ private class DesktopLibraryExternalFolderManager(
             throw ExternalFolderException("READ_ONLY", "当前挂载为只读")
         }
         val backend = when (mount.sourceType) {
+            ExternalMountPaths.KNOWLEDGE_BASE_SOURCE, ExternalMountPaths.KNOWLEDGE_BASE_RW_SOURCE ->
+                graph.wave2S2.mounts.knowledgeBackend(sessionId, mount, parsed.second, writing)
             "real_path" -> DesktopExternalFolderBackend(DesktopWorkspaceAccess.root(mount.sourceId))
             ExternalMountPaths.WORKSPACE_SOURCE -> {
                 val resolved = graph.sessionWorkspaceResolver.resolveWorkspace(mount.sourceId) as? SessionWorkspace.Directory

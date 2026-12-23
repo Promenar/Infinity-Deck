@@ -26,11 +26,12 @@ fun KnowledgeSearchSkill(
     rag: RagProvider,
     kg: KgProvider?,
     turns: KnowledgeTurnState,
+    knowledgeAccessAvailable: suspend (Session) -> Boolean = { true },
 ): KnowledgeSearchSkill = KnowledgeSearchSkill(loadSession, loadConfig, { session, reference ->
     catalog.documentLocation(session, reference)?.let {
         KnowledgeToolLocation(KnowledgeToolLocationKind.valueOf(it.kind.name), it.path)
     }
-}, rag, kg, turns.forKnowledgeTool())
+}, rag, kg, turns.forKnowledgeTool(), knowledgeAccessAvailable)
 
 fun RequestKnowledgeAccessSkill(
     planner: KnowledgeAccessPlanner,

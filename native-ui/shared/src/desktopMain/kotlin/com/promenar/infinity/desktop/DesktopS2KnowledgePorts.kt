@@ -1,12 +1,14 @@
 package com.promenar.infinity.desktop
 
 import com.promenar.infinity.data.generation.GenerationKnowledgePort
+import com.promenar.infinity.data.knowledge.KnowledgeAccessPlanner
 import com.promenar.infinity.data.knowledge.KnowledgeCatalogSource
 import com.promenar.infinity.data.knowledge.KnowledgeCitationScope
 import com.promenar.infinity.data.knowledge.KnowledgeTurnState
 import com.promenar.infinity.data.knowledge.knowledgeTurnId
 import com.promenar.infinity.data.knowledge.mergeKnowledgeUsage
 import com.promenar.infinity.data.knowledge.renderKnowledgeCatalog
+import com.promenar.infinity.data.knowledge.parseKnowledgeAccessArguments
 import com.promenar.infinity.data.library.ask.ChatCitationRecorder
 import com.promenar.infinity.data.library.ask.RoomKnowledgeCitationRepository
 import com.promenar.infinity.data.library.ask.completedCitationMessages
@@ -15,11 +17,14 @@ import com.promenar.infinity.data.model.RagOptions
 import com.promenar.infinity.data.model.RagReference
 import com.promenar.infinity.data.model.RagUsage
 import com.promenar.infinity.data.model.Session
+import com.promenar.infinity.data.model.json
 import com.promenar.infinity.data.rag.ConversationMemoryLifecycle
 import com.promenar.infinity.data.rag.MemoryManager
 import com.promenar.infinity.domain.ports.ConversationMemoryPort
 import com.promenar.infinity.domain.ports.GenerationMemoryPort
 import com.promenar.infinity.ui.chat.manager.skills.KnowledgeToolTurns
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.JsonObject
 
 internal class DesktopConversationMemoryPort(private val lifecycle: ConversationMemoryLifecycle) : ConversationMemoryPort {
     override suspend fun onMessagesRemoved(sessionId: String) = lifecycle.onMessagesRemoved(sessionId)
@@ -51,12 +56,18 @@ internal class DesktopGenerationKnowledge(
     database: InfinityDatabase,
     private val catalog: KnowledgeCatalogSource,
     private val turns: KnowledgeTurnState,
+    private val planner: KnowledgeAccessPlanner?,
 ) : GenerationKnowledgePort {
     private val recorder = ChatCitationRecorder(RoomKnowledgeCitationRepository(database))
 
     override val recordsCitations = true
     override suspend fun renderCatalog(session: Session, options: RagOptions): String =
-        renderKnowledgeCatalog(catalog.snapshot(session, options))
+        renderKnowledgeCatalog(catalog.snapshot(session, options), knowledgeMountAvailable = planner != null)
+
+    override suspend fun approvalTarget(sessionId: String, arguments: JsonObject?): String? {
+        val (base, mode) = parseKnowledgeAccessArguments(arguments) ?: return null
+        return planner?.preview(sessionId, base, mode)?.let { json.encodeToString(it) }
+    }
 
     override fun seed(session: Session, turnId: String, references: List<RagReference>) {
         turns.seed(session, turnId, references)

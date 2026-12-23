@@ -227,10 +227,10 @@ class DesktopCommandEnvAndPromptTest {
             SystemPromptSections.toolGuidance(tools, generic = false, builtinWorkspacePath = workspace, isDesktop = isDesktop),
         ).joinToString("\n")
         val desktop = sections(true)
-        for (anchor in listOf("macOS 桌面应用", "Seatbelt", "/bin/zsh", workspace, skills, "$workspace/.agents/skills", "infinity-deck", "宿主机 python3", "宿主机 git", "install_skill", "production_update", "EXEC_BLOCKED_CATASTROPHIC_COMMAND")) {
+        for (anchor in listOf("macOS 桌面应用", "Seatbelt", "/bin/zsh", workspace, skills, "$workspace/.agents/skills", "infinity-deck", "宿主机 python3", "宿主机 git", "install_skill", "request_knowledge_access", "production_update", "EXEC_BLOCKED_CATASTROPHIC_COMMAND")) {
             assertTrue(anchor in desktop, anchor)
         }
-        val androidOnly = listOf("/system/bin/sh", "Android UID", "Termux", "dulwich", "/mnt/skills", "Sideload arm64", "真实 Android 路径", "agents_write", "request_knowledge_access", "resolve_startup_issue")
+        val androidOnly = listOf("/system/bin/sh", "Android UID", "Termux", "dulwich", "/mnt/skills", "Sideload arm64", "真实 Android 路径", "agents_write", "resolve_startup_issue")
         for (anchor in androidOnly) assertFalse(anchor in desktop, anchor)
         val android = sections(false)
         for (anchor in listOf("运行在 Android 应用内", "真实 Android 路径", "/system/bin/sh", "Android UID", "Termux 身份", "Sideload arm64", "agents_write")) {

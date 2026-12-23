@@ -14,6 +14,16 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.143.1-beta] - 2026-12-23
+
+- **macOS 桌面端知识库按需挂载完整对齐与备份恢复兼容**：
+  - 在 `DesktopS2Mounts`、`KnowledgeAccessPlannerDesktop`、`DesktopS2KnowledgePorts`、`DesktopWave2S2Runtime`、`DesktopAppGraph` 与 `DesktopLibraryRuntime` 完整实现 macOS 知识库只读/读写挂载（`/mnt/knowledge`、`KNOWLEDGE_BASE_SOURCE` / `KNOWLEDGE_BASE_RW_SOURCE`）、`request_knowledge_access` 工具注册、审批目标核验、新建会话按 `ALWAYS` 策略自动挂载、录音整理稿只读档版本化写入与 `.wav` 只读保护，并与 Android 共享 `mountMutex` 及事务回滚语义。
+  - 修复 macOS 对备份恢复知识库目录的身份校验逻辑：统一复用 `verifyPlatformSessionWorkspaceIdentity` 同时兼容扩展属性与 `.infinity_root_identity` 标记文件，避免在无 xattr 的恢复目录上写入随机 UUID 导致校验失败。
+  - 同步更新 `SystemPromptSections` 桌面端逐次审批工具锚点及内置智能体说明书（`infinity-deck/SKILL.md` 与 `references/permissions-matrix.md`、`runtime-isolation.md`、`app-features-and-troubleshooting.md`）。
+- **修复 `request_secret` 误触发与取消后反复弹窗循环，以及上下文挂载提示失实（Android + macOS 共享）**：
+  - 在 `KnowledgeCatalog.renderKnowledgeCatalog` 新增 `knowledgeMountAvailable` 门禁并在 `KnowledgeSearchSkill` 新增 `knowledgeAccessAvailable` 能力回调：当会话未提供 `request_knowledge_access` 时不再向模型透出「未挂载」标记或调用该工具的提示，消除工具前缀受限解码碰撞诱因。
+  - 在 `SecretInputLedgerRepository`、`SecretRequestProtocol` 与 `DefaultChatGenerationRuntime` 建立单轮取消双层熔断：用户在同一用户回合内取消过保密输入（覆盖同步工具结果、异步 `interactive_outcome` 与 steering 投递）后，本轮后续续写自动从模型 `tools[]` 移除 `request_secret`，并对模型强行发出的调用直接落账 `ToolLedgerStatus.FAILED`（`SECRET_CANCELLED_IN_TURN`）且不再进入 `WAITING_INPUT` 弹窗，下一用户回合自动恢复。
+
 ## [0.143.0-beta] - 2026-12-21
 
 - **剧场主持人动态角色管理提案与分支级时间线归档（Android + macOS 共享，Room 保持 v43 零迁移）**：

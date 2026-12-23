@@ -48,6 +48,9 @@ import com.promenar.infinity.domain.generation.GenerationSnapshot
 import com.promenar.infinity.domain.generation.GenerationTerminalStatus
 import com.promenar.infinity.domain.generation.GenerationToolCall
 import com.promenar.infinity.domain.generation.GenerationToolDecision
+import com.promenar.infinity.domain.trigger.SystemTriggerMessage
+import com.promenar.infinity.domain.trigger.SystemTurnKind
+import com.promenar.infinity.domain.trigger.SystemTurnRequest
 import com.promenar.infinity.domain.repository.IAgentRepository
 import com.promenar.infinity.domain.usecase.AgentConfigResolver
 import com.promenar.infinity.ui.chat.ChatState
@@ -977,7 +980,10 @@ class DefaultChatGenerationRuntimeTest {
             knowledgeConfig = com.promenar.infinity.data.agent.AgentRetrievalConfig(retrievalMode = com.promenar.infinity.data.agent.AgentRetrievalMode.TOOL),
             knowledgeCatalog = catalog, knowledgeTurns = turns)
         assertThat(fixture.runtime.buildContext(fixture.request)).isEqualTo(GenerationPreparationOutcome.Ready)
-        coVerify { builder.buildContext(match { it.retrievalMode == com.promenar.infinity.data.agent.AgentRetrievalMode.TOOL && it.knowledgeCatalog.contains("知识库标题") }) }
+        coVerify { builder.buildContext(match {
+            it.retrievalMode == com.promenar.infinity.data.agent.AgentRetrievalMode.TOOL &&
+                it.knowledgeCatalog.contains("知识库标题") && !it.knowledgeCatalog.contains("，未挂载")
+        }) }
         assertThat(turns.isInjected("skills-session", "user", "injected")).isTrue()
     }
 
@@ -2758,6 +2764,67 @@ class DefaultChatGenerationRuntimeTest {
         coVerify(exactly = 0) { ask.cancel(any(), any()) }
     }
 
+    @Test fun `同步或异步保密取消后续跑不声明保密工具且下一用户轮次恢复`() = runTest {
+        val catalog = mockk<com.promenar.infinity.data.skills.SkillCatalog> {
+            coEvery { scan(any()) } returns com.promenar.infinity.data.skills.SkillSnapshot(null, emptyList())
+        }
+        for (receiptKind in listOf("sync", "async", "delivery")) {
+            val async = receiptKind != "sync"
+            val prompts = mutableListOf<PromptRequest>()
+            val local = mockk<LlmProvider> {
+                coEvery { sendPrompt(any()) } answers {
+                    prompts += firstArg<PromptRequest>()
+                    flow { emit(StreamChunk.Completed(com.promenar.infinity.domain.generation.CompletionReason.END_TURN)) }
+                }
+            }
+            val secret = mockk<com.promenar.infinity.data.secret.SecretInputLedgerRepository> {
+                coEvery { createBatch(any(), any(), any(), any()) } returns
+                    com.promenar.infinity.data.secret.SecretInputBatchResult(null, emptyList())
+            }
+            val names = listOf("request_secret", "read_file")
+            val resumed = skillsFixture(catalog, toolNames = names, localProvider = local, secretLedger = secret)
+            val request = resumed.request
+            val initialCall = com.promenar.infinity.data.model.ToolCall("initial", "request_secret", "{}")
+            val cancelled = if (receiptKind == "delivery") Message("delivery", MessageRole.USER, SystemTriggerMessage.compose(
+                SystemTurnRequest(request.sessionId, SystemTurnKind.SESSION_MESSAGE, "interactive:${request.sessionId}", "用户交互结果",
+                    """{"tool":"request_secret","tool_call_id":"initial","result":{"type":"cancelled"}}""",
+                    deliveryIds = listOf("outcome-initial"), consumerAssistantId = "initial-assistant"),
+                java.time.OffsetDateTime.parse("2026-12-23T00:00:00Z"),
+            ), name = SystemTriggerMessage.INTERACTIVE_DELIVERY_NAME)
+            else if (async) Message("cancelled", MessageRole.SYSTEM,
+                """{"tool":"request_secret","tool_call_id":"initial","result":{"type":"cancelled"}}""",
+                name = "interactive_outcome", parentMessageId = "initial-assistant")
+            else Message("cancelled", MessageRole.TOOL, """{"type":"cancelled"}""", name = "request_secret",
+                toolCallId = "initial", parentMessageId = "initial-assistant")
+            resumed.store.updateSession(request.sessionId) { session ->
+                val (user, assistant) = session.messages
+                session.copy(messages = listOf(user,
+                    Message("initial-assistant", MessageRole.ASSISTANT, "", toolCalls = listOf(initialCall), parentMessageId = user.id),
+                    cancelled, assistant.copy(parentMessageId = user.id)))
+            }
+            assertThat(resumed.runtime.buildContext(request)).isEqualTo(GenerationPreparationOutcome.Ready)
+            resumed.runtime.stream(request, 0).toList()
+            assertThat(prompts.single().tools.orEmpty().map { it.function.name }).containsExactly("read_file")
+
+            val retry = GenerationToolCall("retry", "request_secret", if (async) """{"wait":false}""" else "{}")
+            assertThat(resumed.runtime.handleTools(request, listOf(retry))).isEqualTo(GenerationToolDecision.CONTINUE)
+            coVerify(exactly = 1) { secret.createBatch(request.sessionId, request.assistantMessageId,
+                listOf(com.promenar.infinity.data.model.ToolCall(retry.id, retry.name, retry.arguments)), null) }
+
+            val next = skillsFixture(catalog, toolNames = names, localProvider = local, secretLedger = secret)
+            val nextRequest = next.request.copy(userMessageId = "next-user", assistantMessageId = "next-assistant")
+            next.store.updateSession(nextRequest.sessionId) { session ->
+                session.copy(messages = requireNotNull(resumed.store.getSession(request.sessionId)).messages + listOf(
+                    Message("next-user", MessageRole.USER, "新任务"),
+                    Message("next-assistant", MessageRole.ASSISTANT, "", parentMessageId = "next-user"),
+                ))
+            }
+            assertThat(next.runtime.buildContext(nextRequest)).isEqualTo(GenerationPreparationOutcome.Ready)
+            next.runtime.stream(nextRequest, 0).toList()
+            assertThat(prompts.last().tools.orEmpty().map { it.function.name }).containsExactlyElementsIn(names)
+        }
+    }
+
     @Test fun `异步提问与普通工具分流且审批持久化保留全部调用`() = runTest {
         val ask = mockk<com.promenar.infinity.data.repository.AskUserLedgerRepository>(relaxed = true)
         coEvery { ask.createBatch(any(), any(), any(), any()) } returns
@@ -2803,6 +2870,34 @@ class DefaultChatGenerationRuntimeTest {
             listOf("secret", "question", "read") }, any()) }
         coVerify(exactly = 0) { secret.createBatch(any(), any(), any(), any()) }
         coVerify(exactly = 0) { fixture.executor.executeTools(any(), any(), any(), any(), any(), any(), any()) }
+    }
+
+    @Test fun `同轮取消后的保密调用即使混入提问批次也先交保密账本拒绝`() = runTest {
+        val ask = mockk<com.promenar.infinity.data.repository.AskUserLedgerRepository> {
+            coEvery { consumeResumption(any(), any()) } returns false
+            coEvery { createBatch(any(), any(), any(), any()) } returns
+                com.promenar.infinity.data.repository.AskUserBatchResult(null, emptyList())
+        }
+        val secret = mockk<com.promenar.infinity.data.secret.SecretInputLedgerRepository> {
+            coEvery { createBatch(any(), any(), any(), any()) } returns
+                com.promenar.infinity.data.secret.SecretInputBatchResult(null, emptyList())
+        }
+        val catalog = mockk<com.promenar.infinity.data.skills.SkillCatalog> {
+            coEvery { scan(any()) } returns com.promenar.infinity.data.skills.SkillSnapshot(null, emptyList())
+        }
+        val fixture = skillsFixture(catalog, toolNames = listOf("ask_user", "request_secret"),
+            askLedger = ask, secretLedger = secret)
+        fixture.store.updateSession(fixture.request.sessionId) { session ->
+            session.copy(messages = session.messages + Message("cancelled", MessageRole.TOOL,
+                """{"type":"cancelled"}""", name = "request_secret"))
+        }
+        fixture.runtime.buildContext(fixture.request)
+        val calls = listOf(GenerationToolCall("secret", "request_secret", "{}"), GenerationToolCall("question", "ask_user", "{}"))
+
+        assertThat(fixture.runtime.handleTools(fixture.request, calls)).isEqualTo(GenerationToolDecision.CONTINUE)
+        coVerify(exactly = 1) { secret.createBatch(any(), any(), match { it.single().id == "secret" }, null) }
+        coVerify(exactly = 1) { ask.createBatch(any(), any(),
+            match { it.map { call -> call.id } == listOf("secret", "question") }, any()) }
     }
 
     @Test fun `流结束时已有插队则特殊交互工具整批跳过`() = runTest {

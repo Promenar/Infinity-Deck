@@ -25,6 +25,7 @@ class KnowledgeSearchSkill(
     private val rag: RagProvider,
     private val kg: KgProvider?,
     private val turns: KnowledgeToolTurns,
+    private val knowledgeAccessAvailable: suspend (Session) -> Boolean = { true },
 ) : SkillDefinition {
     override val id = "knowledge_search"
     override val name = id
@@ -72,13 +73,16 @@ class KnowledgeSearchSkill(
                 kg?.retrieveForTool(query, session.id, references, options)
             else kg?.retrieveWithScope(query, session.id, references, options, retrieved.resolvedScope, true)
             val paths = graph?.takeIf { it.status == KgExtractionStatus.SUCCESS && it.error == null }?.paths.orEmpty()
-            val results = references.map { reference ->
-                val location = locate(session.id, reference)
+            val locations = references.map { locate(session.id, it) }
+            val canRequestAccess = locations.any { it?.kind == KnowledgeToolLocationKind.KNOWLEDGE_BASE_UNMOUNTED } &&
+                effectiveKnowledgeFileAccess(config, session.options.toolsEnabled) == KnowledgeFileAccess.ON_REQUEST &&
+                knowledgeAccessAvailable(session)
+            val results = references.zip(locations).map { (reference, location) ->
                 KnowledgeToolHit(reference.id, turns.citation(session.id, turnId, reference.id),
                     alreadyInContext = config?.retrievalMode == AgentRetrievalMode.BOTH && turns.isInjected(session.id, turnId, reference.id),
                     pathType = location?.kind, path = location?.path,
                     requiresAccess = location?.kind == KnowledgeToolLocationKind.KNOWLEDGE_BASE_UNMOUNTED &&
-                        effectiveKnowledgeFileAccess(config, session.options.toolsEnabled) == KnowledgeFileAccess.ON_REQUEST)
+                        canRequestAccess)
             }
             val data = KnowledgeToolResult(query, sources, disabled, references, results, paths,
                 empty = references.isEmpty() && paths.isEmpty(), usage = retrieved.usage)

@@ -297,7 +297,10 @@ class DesktopAppGraph private constructor(
     val agentRepository = AgentRepository(database.agentDao(), database.agentRuleRevisionDao(), database)
     val parameterSchemeRepository = ParameterSchemeRepository(database.parameterSchemeDao())
     internal val localWorkspaceBindings = LocalWorkspaceBindingStore(database)
-    val sessionRepository: SessionRepository = DeviceBoundSessionRepository(database, localWorkspaceBindings)
+    val sessionRepository: SessionRepository = DeviceBoundSessionRepository(
+        database, localWorkspaceBindings,
+        onSessionCreated = { session -> wave2S2.knowledgeAccessPlanner.mountIfAlways(session) },
+    )
     val messageRepository = MessageRepository(database.messageDao())
     val skillRepository get() = wave4SysSync.skillRepository
     val stateBoardRepository = StateBoardRepository(database)

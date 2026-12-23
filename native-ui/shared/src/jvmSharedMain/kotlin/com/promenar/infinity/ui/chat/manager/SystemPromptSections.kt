@@ -150,7 +150,7 @@ object SystemPromptSections {
         appendLine("- 审批被拒后不得重试同一操作或改换参数、工具、环境或子代理绕过。")
         appendLine(if (isDesktop) "- 两档均硬拦截工具策略识别的针对系统根、应用数据根或未展开根目录变量的毁灭性命令（EXEC_BLOCKED_CATASTROPHIC_COMMAND），不可审批。" else "- 两档均硬拦截针对系统根、Android 共享存储根、应用数据根、Linux 系统根或未展开根目录变量的毁灭性命令（EXEC_BLOCKED_CATASTROPHIC_COMMAND），不可审批。")
         if (isDesktop) {
-            appendLine("- 两档均逐次审批：install_skill、技能目录变更、ComfyUI 配置或模板变更与 fixed_overrides、production_update 锁定项修改、SSH 主机配置、schedule_create、theater_admin、远程挂载写操作，及许可会话族之外的查询与读取。")
+            appendLine("- 两档均逐次审批：install_skill、技能目录变更、ComfyUI 配置或模板变更与 fixed_overrides、production_update 锁定项修改、SSH 主机配置、schedule_create、request_knowledge_access、theater_admin、远程挂载写操作，及许可会话族之外的查询与读取。")
             appendLine("- 修改用户技能使用文件工具并经审批，整包安装或替换用 install_skill。完整审批矩阵见内置 infinity-deck。")
             return@buildString
         }

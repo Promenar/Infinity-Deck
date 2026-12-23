@@ -68,7 +68,7 @@ interface KnowledgeCatalogSource {
 }
 
 /** 目录只描述可检索材料；标题数量与字符预算在全部来源之间共享。 */
-fun renderKnowledgeCatalog(snapshot: KnowledgeCatalogSnapshot): String {
+fun renderKnowledgeCatalog(snapshot: KnowledgeCatalogSnapshot, knowledgeMountAvailable: Boolean = true): String {
     if (!snapshot.hasIndexedMaterial) return ""
     val total = snapshot.groups.sumOf { it.documentCount.coerceAtLeast(0) }
     val history = snapshot.history?.let {
@@ -90,7 +90,12 @@ fun renderKnowledgeCatalog(snapshot: KnowledgeCatalogSnapshot): String {
     }
     var displayedGroups = 0
     snapshot.groups.forEach { group ->
-        val state = if (group.knowledgeBase) if (group.mounted) "，已挂载" else "，未挂载" else ""
+        val state = when {
+            !group.knowledgeBase -> ""
+            group.mounted -> "，已挂载"
+            knowledgeMountAvailable -> "，未挂载"
+            else -> ""
+        }
         if (append("${if (group.knowledgeBase) "知识库" else "工作区"}《${catalogText(group.title)}》：${group.documentCount} 个文档$state", 60)) {
             displayedGroups++
         }

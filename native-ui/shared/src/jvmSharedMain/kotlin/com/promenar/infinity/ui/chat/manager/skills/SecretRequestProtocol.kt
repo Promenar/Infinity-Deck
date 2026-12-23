@@ -31,6 +31,8 @@ internal object SecretRequestProtocol {
 
     fun failure(code: String) = buildJsonObject {
         put("status", "error"); put("error_code", code)
-        put("message", "保密信息请求未执行，请检查参数或去向后重试。")
+        put("message", if (code == "SECRET_CANCELLED_IN_TURN")
+            "本轮用户已取消保密输入，禁止在同一轮再次调用 request_secret；请勿重试，直接核对当前可用工具列表并回复用户。"
+        else "保密信息请求未执行，请检查参数或去向后重试。")
     }.toString()
 }

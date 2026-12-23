@@ -153,6 +153,24 @@ class KnowledgeSearchSkillTest {
         assertThat(result.body().results.single().requiresAccess).isFalse()
     }
 
+    @Test fun `未注册访问申请工具时只返回检索片段`() = runTest {
+        config = config.copy(knowledgeFileAccess = KnowledgeFileAccess.ON_REQUEST)
+        coEvery { catalog.documentLocation(any(), any()) } returns KnowledgeDocumentLocation(
+            "doc", "file.md", KnowledgeDocumentLocationKind.KNOWLEDGE_BASE_UNMOUNTED)
+        val unavailable = KnowledgeSearchSkill({ session }, { config }, catalog, rag, kg, turns,
+            knowledgeAccessAvailable = { false })
+        val result = unavailable.execute(Json.parseToJsonElement("""{"query":"完整问题"}""").jsonObject, context())
+        assertThat(result.status).isEqualTo("success")
+        assertThat(result.content).contains("知识库未挂载")
+        assertThat(result.content).contains("命中正文")
+        assertThat(result.content).doesNotContain("request_knowledge_access")
+        assertThat(result.body().results.single().requiresAccess).isFalse()
+
+        val available = search("available")
+        assertThat(available.content).contains("request_knowledge_access")
+        assertThat(available.body().results.single().requiresAccess).isTrue()
+    }
+
     @Test fun `同轮编号稳定BOTH不重复正文且下一轮重置次数`() = runTest {
         turns.seed(session, "u", refs)
         val first = search("1")

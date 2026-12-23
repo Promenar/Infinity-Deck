@@ -60,7 +60,9 @@ internal fun generationKnowledgePort(
     return object : GenerationKnowledgePort {
         override val recordsCitations = recorder != null
         override suspend fun renderCatalog(session: Session, options: RagOptions): String =
-            catalog?.snapshot(session, options)?.let { com.promenar.infinity.data.knowledge.renderKnowledgeCatalog(it) }.orEmpty()
+            catalog?.snapshot(session, options)?.let {
+                com.promenar.infinity.data.knowledge.renderKnowledgeCatalog(it, knowledgeMountAvailable = planner != null)
+            }.orEmpty()
 
         override suspend fun approvalTarget(sessionId: String, arguments: JsonObject?): String? {
             val (base, mode) = parseKnowledgeAccessArguments(arguments) ?: return null

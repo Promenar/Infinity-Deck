@@ -6,10 +6,14 @@ import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
 import com.promenar.infinity.data.local.db.InfinityDatabase
 import com.promenar.infinity.data.local.db.entity.SessionEntity
+import com.promenar.infinity.data.local.db.entity.ToolLedgerStatus
 import com.promenar.infinity.data.model.*
 import com.promenar.infinity.data.repository.AskUserLedgerRepository
 import com.promenar.infinity.data.repository.InteractiveInputReconciler
 import com.promenar.infinity.domain.secret.*
+import com.promenar.infinity.domain.trigger.SystemTriggerMessage
+import com.promenar.infinity.domain.trigger.SystemTurnKind
+import com.promenar.infinity.domain.trigger.SystemTurnRequest
 import com.promenar.infinity.ui.chat.manager.AskUserTool
 import com.promenar.infinity.ui.chat.manager.registry.toProtocolTool
 import com.promenar.infinity.ui.chat.manager.skills.RequestSecretSkill
@@ -110,6 +114,86 @@ class SecretInputLedgerRepositoryTest {
         assertThat(ledger.submit(pending, value, null)).isNull()
         assertThat(value.all { it == '\u0000' }).isTrue()
         assertThat(writes).isEmpty()
+    }
+
+    @Test fun `同步取消后同轮拒绝且新用户轮次恢复申请`() = runBlocking {
+        assertCancelledTurnRejected(async = false)
+    }
+
+    @Test fun `异步取消后同轮拒绝且新用户轮次恢复申请`() = runBlocking {
+        assertCancelledTurnRejected(async = true)
+    }
+
+    private suspend fun assertCancelledTurnRejected(async: Boolean) {
+        val request = if (async) call.copy(arguments = call.arguments.dropLast(1) + ""","wait":false}""") else call
+        val pending = checkNotNull(create(listOf(request)).pending)
+        assertThat(ledger.cancel(pending)).isEqualTo(SecretInputOutcome.Cancelled)
+        val cancelledMessages = db.messageDao().getBySession("s")
+        assertThat(hasCancelledSecretInputInCurrentTurn(cancelledMessages.map { it.toDomain() })).isTrue()
+        assertThat(finishedSecretRequests(cancelledMessages).single().outcome).isEqualTo(SecretInputOutcome.Cancelled)
+        if (!async) {
+            val resume = checkNotNull(AskUserLedgerRepository(db).resumption("s"))
+            assertThat(resume.result.content).isEqualTo("""{"type":"cancelled"}""")
+            assertThat(AskUserLedgerRepository(db).consumeResumption("s", resume.assistant.id)).isTrue()
+        } else {
+            val outcome = cancelledMessages.single { it.name == "interactive_outcome" }
+            now++
+            val delivery = Message("delivery", MessageRole.USER, SystemTriggerMessage.compose(
+                SystemTurnRequest("s", SystemTurnKind.SESSION_MESSAGE, "interactive:s", "用户交互结果",
+                    outcome.content, deliveryIds = listOf(outcome.id), consumerAssistantId = "m"),
+                java.time.OffsetDateTime.parse("2026-12-23T00:00:00Z"),
+            ), name = SystemTriggerMessage.INTERACTIVE_DELIVERY_NAME, createdAt = now)
+            db.messageDao().insert(delivery.toEntity("s"))
+            assertThat(hasCancelledSecretInputInCurrentTurn(listOf(cancelledMessages.first().toDomain(), delivery))).isTrue()
+            assertThat(hasCancelledSecretInputInCurrentTurn(db.messageDao().getBySession("s").map { it.toDomain() })).isTrue()
+        }
+
+        now += 10
+        db.messageDao().insert(Message("retry", MessageRole.ASSISTANT, "", parentMessageId = "u", createdAt = now).toEntity("s"))
+        val tool = RequestSecretSkill().toProtocolTool()
+        for ((index, available) in listOf(tool, null).withIndex()) {
+            now++
+            val retry = request.copy(id = "retry-$index")
+            val rejected = ledger.createBatch("s", "retry", listOf(retry), available)
+            assertThat(rejected.pending).isNull()
+            assertThat(rejected.messages.single().content).isEqualTo(SecretRequestProtocol.failure("SECRET_CANCELLED_IN_TURN"))
+            assertThat(rejected.messages.single().content).contains("请勿重试")
+            val entry = checkNotNull(db.toolExecutionLedgerDao().get("s", "retry", retry.id))
+            assertThat(entry.status).isEqualTo(ToolLedgerStatus.FAILED)
+            assertThat(entry.error).isEqualTo("SECRET_CANCELLED_IN_TURN")
+            assertThat(db.sessionDao().getById("s")!!.loopStatus).isNotEqualTo("waiting_for_input")
+        }
+        assertThat(db.toolExecutionLedgerDao().getWaitingInteractions("s")).isEmpty()
+        assertThat(ledger.pending("s")).isNull()
+
+        now++
+        db.messageDao().insert(Message("u2", MessageRole.USER, "新任务", createdAt = now).toEntity("s"))
+        now++
+        db.messageDao().insert(Message("m2", MessageRole.ASSISTANT, "", parentMessageId = "u2", createdAt = now).toEntity("s"))
+        val nextMessages = db.messageDao().getBySession("s")
+        assertThat(hasCancelledSecretInputInCurrentTurn(nextMessages.map { it.toDomain() })).isFalse()
+        assertThat(hasCancelledSecretInputInTurn(nextMessages, "retry")).isTrue()
+        assertThat(hasCancelledSecretInputInTurn(nextMessages, "m2")).isFalse()
+        assertThat(ledger.createBatch("s", "m2", listOf(request.copy(id = "next")), tool).pending).isNotNull()
+        assertThat(writes).isEmpty()
+    }
+
+    @Test fun `取消判定只识别保密输入的结构化取消回执`() {
+        val user = Message("u", MessageRole.USER, "任务")
+        val result = Message("r", MessageRole.TOOL, """{"type":"cancelled"}""", name = "request_secret")
+        assertThat(hasCancelledSecretInputInCurrentTurn(listOf(user, result))).isTrue()
+        listOf(
+            result.copy(name = "ask_user"),
+            result.copy(role = MessageRole.ASSISTANT),
+            result.copy(content = """{"type":"expired"}"""),
+            result.copy(content = """{"type":"saved","destination":"session_env"}"""),
+            result.copy(content = "cancelled"),
+            result.copy(content = SecretRequestProtocol.failure("SECRET_INPUT_UNAVAILABLE")),
+            result.copy(role = MessageRole.SYSTEM, name = "interactive_outcome",
+                content = """{"tool":"ask_user","result":{"type":"cancelled"}}"""),
+            result.copy(role = MessageRole.SYSTEM, name = "interactive_outcome",
+                content = """{"tool":"request_secret","result":"cancelled"}"""),
+        ).forEach { assertThat(hasCancelledSecretInputInCurrentTurn(listOf(user, it))).isFalse() }
     }
 
     @Test fun `重建账本保留待输入并在期限后创建过期结果`() = runBlocking {

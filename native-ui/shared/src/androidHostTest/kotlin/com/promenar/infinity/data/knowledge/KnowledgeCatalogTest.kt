@@ -6,6 +6,22 @@ import org.junit.jupiter.api.Test
 
 class KnowledgeCatalogTest {
     @Test
+    fun `挂载不可用时只省略未挂载状态且默认行为兼容`() {
+        val snapshot = KnowledgeCatalogSnapshot(groups = listOf(
+            KnowledgeCatalogGroup("mounted", "已授权资料", 1, knowledgeBase = true, mounted = true),
+            KnowledgeCatalogGroup("unmounted", "其他资料", 1, knowledgeBase = true),
+        ))
+        val defaultCatalog = renderKnowledgeCatalog(snapshot)
+        assertThat(defaultCatalog).isEqualTo(renderKnowledgeCatalog(snapshot, knowledgeMountAvailable = true))
+        assertThat(defaultCatalog).contains("知识库《其他资料》：1 个文档，未挂载")
+
+        val unavailable = renderKnowledgeCatalog(snapshot, knowledgeMountAvailable = false)
+        assertThat(unavailable).doesNotContain("，未挂载")
+        assertThat(unavailable).contains("知识库《其他资料》：1 个文档")
+        assertThat(unavailable).contains("知识库《已授权资料》：1 个文档，已挂载")
+    }
+
+    @Test
     fun `无实际索引时不渲染资料目录`() {
         val empty = KnowledgeCatalogSnapshot(
             groups = listOf(KnowledgeCatalogGroup("kb", "资料", 0)),

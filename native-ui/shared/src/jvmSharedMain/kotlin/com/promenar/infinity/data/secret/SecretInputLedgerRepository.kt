@@ -15,6 +15,8 @@ import com.promenar.infinity.data.repository.ToolInvocationIdentityResolution
 import com.promenar.infinity.data.session.SessionExecutionGate
 import com.promenar.infinity.domain.secret.*
 import com.promenar.infinity.domain.tool.hasAsyncInteractiveWait
+import com.promenar.infinity.domain.trigger.SystemTriggerMessage
+import com.promenar.infinity.domain.trigger.usesSteeringDelivery
 import com.promenar.infinity.startup.StartupSubsystem
 import com.promenar.infinity.startup.StartupWriteBarrier
 import com.promenar.infinity.ui.chat.manager.skills.SecretRequestProtocol
@@ -111,24 +113,26 @@ class SecretInputLedgerRepository(
             val existing = ledger.getInputForSession(sessionId)
             val persisted = ledger.get(sessionId, assistantMessageId, first.id)
             if (persisted?.status == ToolLedgerStatus.WAITING_INPUT) return@runInDatabaseTransaction SecretInputBatchResult(pendingInTransaction(sessionId), emptyList())
+            val cancelledInTurn = hasCancelledSecretInputInTurn(messages.getBySession(sessionId), assistantMessageId)
             val decoded = runCatching { SecretRequestProtocol.decode(first.arguments) }
-            val identity = availableTool?.takeIf { it.function.name == SecretIoLimits.REQUEST_TOOL_NAME && it.runtimeToolId == SecretIoLimits.REQUEST_TOOL_NAME && it.sourceId == "builtin" }
+            val identity = availableTool?.takeIf { !cancelledInTurn && it.function.name == SecretIoLimits.REQUEST_TOOL_NAME && it.runtimeToolId == SecretIoLimits.REQUEST_TOOL_NAME && it.sourceId == "builtin" }
                 ?.let { ToolInvocationIdentityFactory.fromPreparedToolCall(first, it, requiresApproval = false) } as? ToolInvocationIdentityResolution.Valid
             val sameToolWaiting = interactions.hasPendingAsyncConflict(sessionId, first.name)
             val conflict = sameToolWaiting || !async && (session.approvalRequest != null ||
                 ledger.getAwaitingApprovalForSession(sessionId).isNotEmpty() || existing.isNotEmpty())
-            val destinationFailure = if (decoded.isSuccess && !conflict && availableTool != null) {
+            val destinationFailure = if (!cancelledInTurn && decoded.isSuccess && !conflict && availableTool != null) {
                 try { destinations.describe(sessionId, decoded.getOrThrow().destination); null }
                 catch (cancelled: CancellationException) { throw cancelled }
                 catch (failure: SecretIoFailure) { failure.code }
                 catch (_: Exception) { "SECRET_DESTINATION_UNAVAILABLE" }
             } else null
-            interactions.persistCalls(assistant, distinct, preserveExisting = async || conflict || existing.isNotEmpty())
+            interactions.persistCalls(assistant, distinct, preserveExisting = cancelledInTurn || async || conflict || existing.isNotEmpty())
             val results = mutableListOf<Message>()
             distinct.forEach { call ->
                 if (ledger.get(sessionId, assistantMessageId, call.id) != null) return@forEach
                 val failure = when {
                     call.name != SecretIoLimits.REQUEST_TOOL_NAME -> "SECRET_INPUT_BATCH_NOT_EXECUTED"
+                    cancelledInTurn -> "SECRET_CANCELLED_IN_TURN"
                     call.id != first.id -> "SECRET_INPUT_MULTIPLE_CALLS"
                     availableTool == null -> "SECRET_INPUT_UNAVAILABLE"
                     decoded.isFailure -> (decoded.exceptionOrNull() as? SecretIoFailure)?.code ?: "SECRET_INVALID_ARGUMENTS"
@@ -256,6 +260,50 @@ class SecretInputLedgerRepository(
         a.assistantMessageId == b.assistantMessageId && a.toolCallId == b.toolCallId && a.request == b.request && a.expiresAtMillis == b.expiresAtMillis && a.isAsync == b.isAsync
     private fun failed(code: String) = SecretInputOutcome.Failed(code, "保密信息未保存，请检查去向后重试。")
     private fun digest(value: String) = MessageDigest.getInstance("SHA-256").digest(value.toByteArray()).joinToString("") { "%02x".format(it) }
+}
+
+private fun isCancelledSecretEnvelope(content: String): Boolean = runCatching {
+    val envelope = Json.parseToJsonElement(content) as? JsonObject ?: return@runCatching false
+    if ((envelope["tool"] as? JsonPrimitive)?.content != SecretIoLimits.REQUEST_TOOL_NAME) return@runCatching false
+    Json.decodeFromJsonElement<SecretInputOutcome>(envelope.getValue("result")) == SecretInputOutcome.Cancelled
+}.getOrDefault(false)
+
+private fun isCancelledSecretInput(role: String, name: String?, content: String): Boolean =
+    when {
+        role == "tool" && name == SecretIoLimits.REQUEST_TOOL_NAME ->
+            runCatching { Json.decodeFromString<SecretInputOutcome>(content) == SecretInputOutcome.Cancelled }.getOrDefault(false)
+        role == "system" && name == INTERACTIVE_OUTCOME_NAME -> isCancelledSecretEnvelope(content)
+        // 活跃续跑可能先收到内部投递消息，原始异步回执尚未进入内存。
+        role == "user" && name == SystemTriggerMessage.INTERACTIVE_DELIVERY_NAME ->
+            SystemTriggerMessage.parse(content)?.takeIf { it.sourceId.startsWith(SystemTriggerMessage.INTERACTIVE_SOURCE_PREFIX) }
+                ?.body?.lineSequence()?.any(::isCancelledSecretEnvelope) == true
+        else -> false
+    }
+
+/** 步骤间的系统投递与异步交互续跑均属于原来的用户轮次。 */
+private fun isSecretUserTurnBoundary(role: String, name: String?, content: String): Boolean {
+    if (role != "user") return false
+    if (!SystemTriggerMessage.isDeliveryMessage(name)) return true
+    val delivery = SystemTriggerMessage.parse(content) ?: return true
+    return !delivery.kind.usesSteeringDelivery ||
+        (name != SystemTriggerMessage.INTERACTIVE_DELIVERY_NAME && delivery.consumerAssistantId == null)
+}
+
+internal fun hasCancelledSecretInputInCurrentTurn(messages: List<Message>): Boolean =
+    messages.asReversed().asSequence().takeWhile { !isSecretUserTurnBoundary(it.role.toSerializedName(), it.name, it.content) }
+        .any { isCancelledSecretInput(it.role.toSerializedName(), it.name, it.content) }
+
+/** 账本按助手消息所属的用户轮次判定，避免历史轮次与后续轮次相互影响。 */
+internal fun hasCancelledSecretInputInTurn(messages: List<MessageEntity>, assistantMessageId: String): Boolean {
+    val assistantIndex = messages.indexOfFirst { it.id == assistantMessageId && it.role == "assistant" }
+    if (assistantIndex < 0) return false
+    val assistant = messages[assistantIndex]
+    val preceding = messages.subList(0, assistantIndex)
+    val userIndex = preceding.indexOfLast {
+        it.id == assistant.parentMessageId && isSecretUserTurnBoundary(it.role, it.name, it.content)
+    }.takeIf { it >= 0 } ?: preceding.indexOfLast { isSecretUserTurnBoundary(it.role, it.name, it.content) }
+    return messages.asSequence().drop(userIndex + 1).takeWhile { !isSecretUserTurnBoundary(it.role, it.name, it.content) }
+        .any { isCancelledSecretInput(it.role, it.name, it.content) }
 }
 
 internal data class FinishedSecretRequest(

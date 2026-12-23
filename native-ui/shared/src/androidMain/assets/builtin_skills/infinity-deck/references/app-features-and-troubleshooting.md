@@ -39,7 +39,7 @@
 - **桌面编辑与交互**：全站主题化右键菜单与助手正文划词「引用」、跨应用拖放文件/图片、输入框右键直接粘贴剪贴板图片/文件/文本。
 - **桌面专属设置**：`设置 → 执行环境与连接 → 桌面沙箱`（管理默认开发构建缓存白名单与自定义授权读写目录）与 `设置 → 执行环境与连接 → 后台与定时`（桌面后台保活：关窗后台、通知、开机自启、防 App Nap）；不显示 Android 的 Linux / Termux / Tailscale / 内置代理 / 宠物。
 - **macOS 当前未注册或受限的 Agent 工具（勿盲目调用）**：
-  1. **未注册工具**：`agents_read`、`agents_write`、`request_knowledge_access`、`app_diagnostics`、`resolve_startup_issue`、`remote_mount_archive`、`remote_mount_download`、`remote_mount_transfer_status`、`production_cut`、`production_previs`、`tailnet_status`、`pet`（桌面端可正常使用 `remote_mount_mkdir`/`rename`/`delete` 与 `sftp_upload`/`sftp_download`）。
+  1. **未注册工具**：`agents_read`、`agents_write`、`app_diagnostics`、`resolve_startup_issue`、`remote_mount_archive`、`remote_mount_download`、`remote_mount_transfer_status`、`production_cut`、`production_previs`、`tailnet_status`、`pet`（桌面端可正常使用 `request_knowledge_access`、`remote_mount_mkdir`/`rename`/`delete` 与 `sftp_upload`/`sftp_download`）。
   2. **浏览器工具（`browser_*`）**：桌面端为不可见离屏 WebView，仅 `browser_open`/`snapshot`/`click`/`type`（非敏感字段）有效；`browser_eval`/`console`/`dom`/`network`/`set_mode`/`tabs`/`new_tab`/`switch_tab`/`close_tab` 报 `UNSUPPORTED_OPERATION`，`browser_screenshot` 报 `SCREENSHOT_UNAVAILABLE`，且不能将 `browser_open` 页面交由用户手工交互登录。
   3. **媒体查看（`view_media`）**：桌面端暂不支持视频关键帧提取（`as_frames`/`frames`/`interval_seconds` 或超限视频回退会报错）。
   4. **ComfyUI 提交器**：桌面端无 `127.0.0.1` 回环鉴权代理，带认证主机须改用内置 API JSON 工作流。

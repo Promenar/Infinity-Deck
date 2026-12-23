@@ -59,7 +59,7 @@
   - ComfyUI `comfy_run_workflow`：日常传 `content_inputs` 免批，但传 `fixed_overrides` 且偏离工作流固定基线时触发 `comfy-fixed-override:` Diff 卡逐次一次性审批。
 - **macOS 桌面端专项差异**：
   - `shell_exec` 传 `sandbox_mode="unrestricted"`（并附 `escalation_reason`）在按风险审批档**强制逐次审批且不可 10 分钟免批**（即便命令本身只读），审批绑定当前工作区标识。免批准档默认宿主直跑，可传 `sandbox_mode="workspace_write"` 单次缩权。
-  - macOS 未注册 `agents_read`/`agents_write`、`request_knowledge_access`、`app_diagnostics`/`resolve_startup_issue`、`termux_exec`、`copy_knowledge_to_linux`、`remote_mount_archive`/`download`/`transfer_status`、`production_cut`/`previs`、`pet`、`tailnet_status`。
+  - macOS 未注册 `agents_read`/`agents_write`、`app_diagnostics`/`resolve_startup_issue`、`termux_exec`、`copy_knowledge_to_linux`、`remote_mount_archive`/`download`/`transfer_status`、`production_cut`/`previs`、`pet`、`tailnet_status`。
 - **10 分钟同类免批精确边界**：
   - **支持 10 分钟同类免批（仅 5 类）**：① 技能目录文件写改（`SKILLS`）；② 常规命令执行（`COMMAND`，不含 macOS `unrestricted`）；③ `delete_file`（`DELETE`）；④ Android 工作区外合法真实路径写改（`OUTSIDE_WORKSPACE`）；⑤ Android Linux rootfs 写改（`LINUX_ROOTFS`）。到期或在输入栏盾牌菜单撤销后重新弹卡；子代理与脚本内文件操作不继承限时免批。
   - **全部不支持 10 分钟免批**：上述所有 L2 工具（`install_skill`、`schedule_create`、`ssh_host_*`、`theater_admin`、`remote_mount_archive`/`mkdir`/`rename`/`delete`、跨会话 `session_list`/`read`/`search`、5 项 ComfyUI 配置工具、`comfy_run_workflow(fixed_overrides)`、`production_update` 锁修改、`request_knowledge_access`、`resolve_startup_issue`、`agents_write`）以及 L1 中的 `browser_eval`、`remote_mount_download`、macOS `shell_exec(sandbox_mode="unrestricted")`。
