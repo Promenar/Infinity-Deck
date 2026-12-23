@@ -543,6 +543,7 @@ internal fun TheaterStateBoardTab(
                 participantsById = participantsById,
                 palette = palette,
                 dragState = dragState,
+                isDirectorParticipation = isDirectorParticipation,
                 onDone = {
                     dragState.cancelDrag()
                     isEditMode = false
@@ -835,6 +836,7 @@ internal fun TheaterStateBoardTab(
             playerCardTitle = playerCardTitle,
             sharedTitle = sharedTitle,
             palette = palette,
+            isDirectorParticipation = isDirectorParticipation,
             onDismiss = { editorRequest = null },
             onSaveCreate = { target, key, label, type, rawValue, meterMax, unit, listItems, visibility ->
                 editorRequest = null
@@ -1074,6 +1076,7 @@ private fun TheaterStateEditModeContent(
     participantsById: Map<String, SessionParticipantEntity>,
     palette: TheaterObsidianPalette,
     dragState: TheaterStateDragReorderState,
+    isDirectorParticipation: Boolean = false,
     onDone: () -> Unit,
     onAddField: (StoryStateTarget) -> Unit,
     onEditField: (StoryStateTarget, StoryProjectedField, TheaterStateFieldBucket) -> Unit,
@@ -1100,10 +1103,12 @@ private fun TheaterStateEditModeContent(
         val seat: SessionParticipantEntity?,
     )
 
-    val sectionMetas = remember(stateBoard, sharedTitle, playerCardTitle, nonGmSeats, participantsById) {
+    val sectionMetas = remember(stateBoard, sharedTitle, playerCardTitle, nonGmSeats, participantsById, isDirectorParticipation) {
         buildList {
             add(SectionMeta(StoryStateTarget.Shared, sharedTitle, null, null))
-            add(SectionMeta(StoryStateTarget.Card(STORY_PLAYER_CARD_ID), playerCardTitle, STORY_PLAYER_OWNER_ID, null))
+            if (!isDirectorParticipation) {
+                add(SectionMeta(StoryStateTarget.Card(STORY_PLAYER_CARD_ID), playerCardTitle, STORY_PLAYER_OWNER_ID, null))
+            }
             val addedOwnerIds = mutableSetOf(STORY_PLAYER_OWNER_ID)
             nonGmSeats.forEach { seat ->
                 addedOwnerIds += seat.id
@@ -1240,7 +1245,12 @@ private fun TheaterStateEditModeContent(
                     icon = Icons.Rounded.Add,
                     accent = scheme.primary,
                     filled = false,
-                    onClick = { onAddField(StoryStateTarget.Card(STORY_PLAYER_CARD_ID)) },
+                    onClick = {
+                        onAddField(
+                            if (isDirectorParticipation) StoryStateTarget.Shared
+                            else StoryStateTarget.Card(STORY_PLAYER_CARD_ID),
+                        )
+                    },
                 )
                 StateHeaderPillButton(
                     label = stringResource(Res.string.theater_state_action_done),
@@ -2570,6 +2580,7 @@ private fun TheaterStateFieldEditorSheet(
     playerCardTitle: String,
     sharedTitle: String,
     palette: TheaterObsidianPalette,
+    isDirectorParticipation: Boolean = false,
     onDismiss: () -> Unit,
     onSaveCreate: (
         target: StoryStateTarget,
@@ -2600,7 +2611,11 @@ private fun TheaterStateFieldEditorSheet(
     val domain = MaterialTheme.infinityDomainColors
     val existing = request.field
     val initialType = existing?.type ?: "text"
-    val initialOwner = request.sourceTarget
+    val initialOwner = if (isDirectorParticipation && request.sourceTarget == StoryStateTarget.Card(STORY_PLAYER_CARD_ID)) {
+        StoryStateTarget.Shared
+    } else {
+        request.sourceTarget
+    }
     val initialVisibility = request.currentBucket?.toFieldVisibility()
         ?: defaultManualFieldVisibility(initialOwner)
 
@@ -3081,15 +3096,17 @@ private fun TheaterStateFieldEditorSheet(
                             },
                             label = { Text(sharedTitle, maxLines = 1, softWrap = false) },
                         )
-                        val playerTarget = StoryStateTarget.Card(STORY_PLAYER_CARD_ID)
-                        InfinityFilterChip(
-                            selected = selectedOwner == playerTarget,
-                            onClick = {
-                                selectedOwner = playerTarget
-                                selectedVisibility = defaultManualFieldVisibility(playerTarget)
-                            },
-                            label = { Text(playerCardTitle, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        )
+                        if (!isDirectorParticipation) {
+                            val playerTarget = StoryStateTarget.Card(STORY_PLAYER_CARD_ID)
+                            InfinityFilterChip(
+                                selected = selectedOwner == playerTarget,
+                                onClick = {
+                                    selectedOwner = playerTarget
+                                    selectedVisibility = defaultManualFieldVisibility(playerTarget)
+                                },
+                                label = { Text(playerCardTitle, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            )
+                        }
                         participants.forEach { seat ->
                             val seatTarget = StoryStateTarget.Card(seat.id)
                             InfinityFilterChip(

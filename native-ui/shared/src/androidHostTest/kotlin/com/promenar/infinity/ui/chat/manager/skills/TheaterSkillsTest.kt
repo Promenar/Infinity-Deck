@@ -169,6 +169,140 @@ class TheaterSkillsTest : StoryTestRoom() {
         assertThat(run("admin", patch.replace(id, locked), approved = true).content).contains("防剧透锁定")
     }
 
+    @Test fun `资料库文件查询与主持提案开关同步声明工具契约`() = runBlocking<Unit> {
+        val definitions = skills().associateBy { it.name }
+        val query = definitions.getValue("theater_query")
+        assertThat(query.risk).isEqualTo(ToolRisk.SAFE_READ)
+        val queryProps = Json.parseToJsonElement(query.parametersSchema).jsonObject.getValue("properties").jsonObject
+        assertThat(queryProps.getValue("action").jsonObject.getValue("enum").jsonArray)
+            .contains(JsonPrimitive("list_library_files"))
+        assertThat(queryProps.getValue("keyword").jsonObject["type"]).isEqualTo(JsonPrimitive("string"))
+        assertThat(queryProps.getValue("limit").jsonObject["type"]).isEqualTo(JsonPrimitive("integer"))
+        for (field in listOf("document_ids", "folder_ids", "gm_only_document_ids", "gm_only_folder_ids")) {
+            assertThat(query.description).contains(field)
+        }
+        val result = query.execute(buildJsonObject { put("action", "capabilities") }, context(false, null))
+        assertThat(result.status).isEqualTo("success")
+        val tools = Json.parseToJsonElement(result.content).jsonObject.getValue("tools").jsonObject
+        val queryCaps = tools.getValue("theater_query").jsonObject
+        assertThat(queryCaps.getValue("actions").jsonArray).contains(JsonPrimitive("list_library_files"))
+        assertThat(queryCaps.getValue("arguments_by_action").jsonObject.getValue("list_library_files").jsonArray)
+            .containsExactly(JsonPrimitive("action"), JsonPrimitive("keyword"), JsonPrimitive("limit"))
+
+        for ((tool, actions) in mapOf(
+            "theater_room" to listOf("create", "update_draft"),
+            "theater_admin" to listOf("update_started_room"),
+        )) {
+            val definition = definitions.getValue(tool)
+            val props = Json.parseToJsonElement(definition.parametersSchema).jsonObject.getValue("properties").jsonObject
+            assertThat(props.getValue("host_cast_proposals_enabled").jsonObject["type"]).isEqualTo(JsonPrimitive("boolean"))
+            val argsByAction = tools.getValue(tool).jsonObject.getValue("arguments_by_action").jsonObject
+            for (action in actions) {
+                assertThat(argsByAction.getValue(action).jsonArray).contains(JsonPrimitive("host_cast_proposals_enabled"))
+            }
+        }
+        assertThat(definitions.getValue("theater_room").description).contains("host_cast_proposals_enabled")
+        val rejected = query.execute(buildJsonObject {
+            put("action", "list_library_files")
+            put("room_id", "无关房间")
+        }, context(false, null))
+        assertThat(rejected.status).isEqualTo("error")
+        assertThat(Json.parseToJsonElement(rejected.content).jsonObject["code"]).isEqualTo(JsonPrimitive("UNKNOWN_ARGUMENT"))
+    }
+
+    @Test fun `资料库文件查询返回规范路径和索引状态并按名称或路径搜索`() = runBlocking<Unit> {
+        val library = StoryExternalTestLibrary(db)
+        library.seed()
+        db.fileEntryDao().insertAllAbort(listOf(
+            library.file("archive", "Archive", directory = true),
+            library.file("outline-folder", "帝国暗面", directory = true, parent = "archive"),
+            library.file("outline", "全书大纲及规划初稿.TXT", parent = "outline-folder")
+                .copy(mimeType = "text/plain", vectorizedAt = 1, kgExtractedAt = 2),
+            library.file("root-file", "Note.md"),
+            library.file("parentless-file", "Standalone.md", parent = null),
+            library.file("blank-parent", "BlankParent.md", parent = ""),
+            library.file("recycled", "回收文档.md").copy(inRecycleBin = true),
+            library.file("unsupported", "图片.png").copy(mimeType = "image/png"),
+            library.file("other-workspace", "私有文档.md").copy(workspaceRootUuid = "other"),
+        ))
+        val query = skills().single { it.name == "theater_query" }
+        suspend fun files(keyword: String? = null): Map<String, JsonObject> {
+            val result = query.execute(buildJsonObject {
+                put("action", "list_library_files")
+                keyword?.let { put("keyword", it) }
+            }, context(false, null))
+            assertThat(result.status).isEqualTo("success")
+            return Json.parseToJsonElement(result.content).jsonObject.getValue("items").jsonArray
+                .map { it.jsonObject }.associateBy { it.getValue("id").jsonPrimitive.content }
+        }
+        val all = files()
+        assertThat(all.keys).containsExactly(library.folder, library.first, library.future,
+            "archive", "outline-folder", "outline", "root-file", "parentless-file", "blank-parent")
+        assertThat(all.getValue("archive")).isEqualTo(buildJsonObject {
+            put("id", "archive")
+            put("name", "Archive")
+            put("path", "/Archive")
+            put("is_directory", true)
+            put("parent_id", JsonNull)
+            put("mime_type", JsonNull)
+            put("vectorized", false)
+            put("kg_extracted", false)
+        })
+        assertThat(all.getValue("outline-folder")["path"]).isEqualTo(JsonPrimitive("/Archive/帝国暗面"))
+        assertThat(all.getValue("outline-folder")["parent_id"]).isEqualTo(JsonPrimitive("archive"))
+        assertThat(all.getValue("outline")).isEqualTo(buildJsonObject {
+            put("id", "outline")
+            put("name", "全书大纲及规划初稿.TXT")
+            put("path", "/Archive/帝国暗面/全书大纲及规划初稿.TXT")
+            put("is_directory", false)
+            put("parent_id", "outline-folder")
+            put("mime_type", "text/plain")
+            put("vectorized", true)
+            put("kg_extracted", true)
+        })
+        assertThat(all.getValue("root-file")["path"]).isEqualTo(JsonPrimitive("/Note.md"))
+        assertThat(all.getValue("root-file")["parent_id"]).isEqualTo(JsonNull)
+        assertThat(all.getValue("parentless-file")["path"]).isEqualTo(JsonPrimitive("/Standalone.md"))
+        assertThat(all.getValue("parentless-file")["parent_id"]).isEqualTo(JsonNull)
+        assertThat(all.getValue("blank-parent")["parent_id"]).isEqualTo(JsonNull)
+        assertThat(files("aRCHIVE/帝国暗面").keys).containsExactly("outline-folder", "outline")
+        assertThat(files("初稿.txt").keys).containsExactly("outline")
+        assertThat(files("library.md")).isEmpty()
+        assertThat(files("不存在的资料")).isEmpty()
+    }
+
+    @Test fun `资料库文件查询限制默认和最大条数并防止父节点循环`() = runBlocking<Unit> {
+        val library = StoryExternalTestLibrary(db)
+        library.seed()
+        db.fileEntryDao().insertAllAbort((1..205).map { library.file("bulk-$it") } + listOf(
+            library.file("cycle-a", "CycleA", directory = true, parent = "cycle-b"),
+            library.file("cycle-b", "CycleB", directory = true, parent = "cycle-a"),
+            library.file("self-cycle", "SelfCycle", directory = true, parent = "self-cycle"),
+            library.file("orphan", "Orphan.md", parent = "missing-parent"),
+        ))
+        val query = skills().single { it.name == "theater_query" }
+        suspend fun files(keyword: String, limit: Int? = null): List<JsonObject> {
+            val result = query.execute(buildJsonObject {
+                put("action", "list_library_files")
+                put("keyword", keyword)
+                limit?.let { put("limit", it) }
+            }, context(false, null))
+            assertThat(result.status).isEqualTo("success")
+            return Json.parseToJsonElement(result.content).jsonObject.getValue("items").jsonArray.map { it.jsonObject }
+        }
+        assertThat(files("bulk")).hasSize(50)
+        assertThat(files("bulk", 3)).hasSize(3)
+        assertThat(files("bulk", 200)).hasSize(200)
+        assertThat(files("bulk", 999)).hasSize(200)
+        assertThat(files("bulk", 0)).hasSize(1)
+        val cycles = files("cycle").associateBy { it.getValue("id").jsonPrimitive.content }
+        assertThat(cycles.keys).containsExactly("cycle-a", "cycle-b", "self-cycle")
+        assertThat(cycles.getValue("cycle-a")["path"]).isEqualTo(JsonPrimitive("/CycleB/CycleA"))
+        assertThat(cycles.getValue("cycle-b")["path"]).isEqualTo(JsonPrimitive("/CycleA/CycleB"))
+        assertThat(cycles.getValue("self-cycle")["path"]).isEqualTo(JsonPrimitive("/SelfCycle"))
+        assertThat(files("orphan").single()["path"]).isEqualTo(JsonPrimitive("/Orphan.md"))
+    }
+
     @Test fun `筹建工具说明房内 GM 席位的原生能力`() {
         val description = skills().single { it.name == "theater_room" }.description
         for (entry in listOf(

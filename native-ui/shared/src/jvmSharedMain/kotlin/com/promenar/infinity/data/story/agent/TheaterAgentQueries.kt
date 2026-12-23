@@ -10,6 +10,7 @@ import com.promenar.infinity.data.story.access.StoryReader
 import com.promenar.infinity.data.story.access.allowsDirector
 import com.promenar.infinity.data.story.access.key
 import com.promenar.infinity.data.story.catalog.*
+import com.promenar.infinity.data.story.external.StoryExternalFileCandidate
 import com.promenar.infinity.data.story.external.StoryExternalKnowledgeService
 import com.promenar.infinity.data.story.orchestration.StoryRunStore
 import com.promenar.infinity.data.story.orchestration.projectStoryStateBoard
@@ -50,6 +51,7 @@ internal class TheaterAgentQueries(
             "export_transcript" -> exportTranscript(args)
             "list_rooms" -> results(rooms.listTheaterSessions().filter { it.title.contains(keyword, true) }
                 .take(limit).mapNotNull { session -> rooms.getRoom(session.id)?.let { roomSummary(session, it) } })
+            "list_library_files" -> listLibraryFiles(keyword, args.integer("limit")?.coerceIn(1, 200) ?: 50)
             "list_library_collections" -> results(externalKnowledgeService.listAvailableCollections()
                 .filter { it.title.contains(keyword, true) }.take(limit).map {
                     buildJsonObject {
@@ -109,6 +111,41 @@ internal class TheaterAgentQueries(
             "preview_delete" -> previewDelete(args.required("kind"), args.required("id"))
             else -> theaterFailure("不支持的剧场查询")
         }
+    }
+
+    private suspend fun listLibraryFiles(keyword: String, limit: Int): JsonObject {
+        val files = externalKnowledgeService.listAvailableLibraryFiles()
+        val filesById = files.associateBy { it.uuid }
+        val rootIds = files.filter { it.isDirectory && it.parentUuid == null }.mapTo(hashSetOf()) { it.uuid }
+
+        fun relativePath(file: StoryExternalFileCandidate): String {
+            val segments = mutableListOf<String>()
+            val visited = hashSetOf<String>()
+            var current: StoryExternalFileCandidate? = file
+            while (current != null && current.uuid !in rootIds && visited.add(current.uuid)) {
+                segments.add(current.name)
+                current = current.parentUuid?.let(filesById::get)
+            }
+            return segments.asReversed().joinToString("/", prefix = "/")
+        }
+
+        return results(files.asSequence()
+            .filterNot { it.uuid in rootIds }
+            .map { it to relativePath(it) }
+            .filter { (file, path) -> file.name.contains(keyword, true) || path.contains(keyword, true) }
+            .take(limit)
+            .map { (file, path) ->
+                buildJsonObject {
+                    put("id", file.uuid)
+                    put("name", file.name)
+                    put("path", path)
+                    put("is_directory", file.isDirectory)
+                    put("parent_id", file.parentUuid?.takeIf { it.isNotBlank() && it !in rootIds }?.let(::JsonPrimitive) ?: JsonNull)
+                    put("mime_type", file.mimeType?.let(::JsonPrimitive) ?: JsonNull)
+                    put("vectorized", file.vectorized)
+                    put("kg_extracted", file.kgExtracted)
+                }
+            }.toList())
     }
 
     private fun StorySceneAssetEntity.sceneTags(): List<String> =
@@ -256,7 +293,10 @@ internal class TheaterAgentQueries(
         val room = rooms.getRoom(id) ?: theaterFailure("剧场房间不存在", TheaterError.NOT_FOUND)
         val reader = viewer(room)
         val scope = access.openScope(id, reader, StoryReader.Player)
-        val projected = projectStoryStateBoard(scope, runs.boardFor(scope))
+        val board = runs.boardFor(scope)
+        val projected = projectStoryStateBoard(scope, if (room.isDirectorParticipation()) {
+            board.copy(cards = board.cards.filterNot { it.isPlayerCard() })
+        } else board)
         fun fieldVisibility(field: StoryProjectedField, owner: String?): StoryStateFieldVisibility = when {
             field.acl.visibility == StoryVisibility.PUBLIC -> StoryStateFieldVisibility.PUBLIC
             owner == STORY_PLAYER_OWNER_ID -> if (reader == StoryReader.Player || field.acl.visibleTo?.contains("PLAYER") == true)

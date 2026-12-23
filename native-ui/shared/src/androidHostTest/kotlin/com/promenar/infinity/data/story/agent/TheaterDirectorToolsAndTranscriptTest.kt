@@ -64,6 +64,108 @@ class TheaterDirectorToolsAndTranscriptTest : StoryTestRoom() {
         assertEquals(listOf(library.first), detail(roleplayId).getValue("external_knowledge").jsonObject.strings("gm_only_document_ids"))
     }
 
+    @Test fun `导演参与建房支持显式导演视角且扮演建房仍拒绝`() = runBlocking<Unit> {
+        val id = call("room", """{"action":"create","title":"导演剧场","participants":[{"name":"甲"}],
+            "participation_mode":"DIRECTOR","perspective":"DIRECTOR"}""").getValue("id").jsonPrimitive.content
+        val queried = detail(id)
+        assertEquals(JsonPrimitive("DIRECTOR"), queried["participation_mode"])
+        assertEquals(JsonPrimitive("DIRECTOR"), queried["perspective"])
+        assertEquals("DIRECTOR", db.storyRoomDao().getRoom(id)!!.perspectiveMode)
+
+        for (participation in listOf(null, "ROLEPLAY")) {
+            val failure = runCatching {
+                call("room", buildJsonObject {
+                    put("action", "create")
+                    put("title", "扮演剧场")
+                    putJsonArray("participants") { add(buildJsonObject { put("name", "甲") }) }
+                    put("perspective", "DIRECTOR")
+                    participation?.let { put("participation_mode", it) }
+                }.toString())
+            }.exceptionOrNull() as TheaterToolException
+            assertEquals(TheaterError.ACCESS_DENIED, failure.code)
+            assertTrue(failure.message.orEmpty().contains("逐次审批"))
+        }
+        assertEquals(listOf(id), db.storyRoomDao().listTheaterSessions().map { it.id })
+    }
+
+    @Test fun `导演参与状态板隐藏空主角卡且扮演房间按两种视角保留主角卡`() = runBlocking<Unit> {
+        for (mode in listOf("DIRECTOR", "ROLEPLAY")) {
+            val id = call("room", """{"action":"create","title":"状态板","participants":[{"name":"甲"}],
+                "participation_mode":"$mode","initial_state":{
+                    "shared_fields":[{"key":"location","label":"地点","type":"text","value":"车站"}],
+                    "cards":[{"participant_index":0,"fields":[
+                        {"key":"mood","label":"情绪","type":"text","value":"平静","visibility":"PUBLIC"}
+                    ]}]}}""").getValue("id").jsonPrimitive.content
+            val actorId = manager.getCast(id).single().id
+            val expectedCards = if (mode == "DIRECTOR") setOf(actorId) else setOf("PLAYER", actorId)
+            suspend fun inspect(viewer: String) {
+                val board = call("room", """{"action":"inspect_state_board","room_id":"$id"}""")
+                assertEquals(JsonPrimitive(viewer), board["viewer"])
+                val cards = board.getValue("cards").jsonArray.map { it.jsonObject }
+                    .associateBy { it.getValue("target").jsonPrimitive.content }
+                assertEquals(expectedCards, cards.keys)
+                assertEquals("mood", cards.getValue(actorId).getValue("fields").jsonArray.single()
+                    .jsonObject.getValue("key").jsonPrimitive.content)
+                assertEquals("location", board.getValue("shared").jsonObject.getValue("fields").jsonArray.single()
+                    .jsonObject.getValue("key").jsonPrimitive.content)
+                if (mode == "ROLEPLAY") assertTrue(cards.getValue("PLAYER").getValue("fields").jsonArray.isEmpty())
+            }
+            inspect(if (mode == "DIRECTOR") "DIRECTOR" else "PLAYER")
+            if (mode == "ROLEPLAY") {
+                manager.setPerspective(id, StoryPerspective.DIRECTOR)
+                inspect("DIRECTOR")
+            }
+        }
+    }
+
+    @Test fun `导演参与拒绝迁入迁出主角卡及默认目标并保持状态版本`() = runBlocking<Unit> {
+        val id = call("room", """{"action":"create","title":"旧状态板","participants":[{"name":"甲"}],
+            "initial_state":{
+                "shared_fields":[{"key":"location","label":"地点","type":"text","value":"车站"}],
+                "player_fields":[{"key":"bag","label":"行囊","type":"text","value":"手电筒"}]
+            }}""").getValue("id").jsonPrimitive.content
+        suspend fun inspect() = call("room", """{"action":"inspect_state_board","room_id":"$id"}""")
+        val playerFieldId = inspect().getValue("cards").jsonArray.map { it.jsonObject }
+            .single { it["target"] == JsonPrimitive("PLAYER") }.getValue("fields").jsonArray.single()
+            .jsonObject.getValue("id").jsonPrimitive.content
+        call("room", """{"action":"update_draft","room_id":"$id","participation_mode":"DIRECTOR"}""")
+        val before = inspect()
+        assertFalse(before.getValue("cards").jsonArray.any { it.jsonObject["target"] == JsonPrimitive("PLAYER") })
+        val revision = before.getValue("revision").jsonPrimitive.long
+        val sharedFieldId = before.getValue("shared").jsonObject.getValue("fields").jsonArray.single()
+            .jsonObject.getValue("id").jsonPrimitive.content
+        val versions = db.storyArtifactDao().getStateVersions(id)
+        for ((fieldId, source, destination) in listOf(
+            Triple(sharedFieldId, "shared", "PLAYER"),
+            Triple(sharedFieldId, "shared", null),
+            Triple(playerFieldId, "PLAYER", "shared"),
+        )) {
+            for (dryRun in listOf(true, false)) {
+                val failure = runCatching {
+                    call("room", buildJsonObject {
+                        put("action", "migrate_state_fields")
+                        put("room_id", id)
+                        put("field_ids", JsonArray(listOf(JsonPrimitive(fieldId))))
+                        put("source_target", source)
+                        destination?.let { put("dest_target", it) }
+                        put("dry_run", dryRun)
+                        put("expected_revision", revision)
+                    }.toString())
+                }.exceptionOrNull() as TheaterToolException
+                assertEquals(TheaterError.INVALID_ARGUMENT, failure.code)
+                assertEquals("导演模式没有主角状态卡", failure.message)
+            }
+        }
+        assertEquals(before, inspect())
+        assertEquals(versions, db.storyArtifactDao().getStateVersions(id))
+
+        val actorId = manager.getCast(id).single().id
+        val move = call("room", """{"action":"migrate_state_fields","room_id":"$id","field_ids":["$sharedFieldId"],
+            "source_target":"shared","dest_target":"$actorId","visibility":"PUBLIC"}""")
+        assertEquals(JsonPrimitive(true), move["dry_run"])
+        assertEquals(JsonPrimitive(revision), move["revision"])
+    }
+
     @Test fun `更新草稿参与模式与开演后叙事风格保留未指定的资料挂载`() = runBlocking<Unit> {
         val library = StoryExternalTestLibrary(db)
         library.seed()

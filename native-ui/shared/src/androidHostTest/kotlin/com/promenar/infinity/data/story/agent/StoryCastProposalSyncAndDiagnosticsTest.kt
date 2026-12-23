@@ -23,8 +23,10 @@ import com.promenar.infinity.startup.diagnostics.DiagnosticRedactor
 import com.promenar.infinity.startup.diagnostics.RichTraceStore
 import com.promenar.infinity.ui.avatar.NormalizedCropRect
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
@@ -39,6 +41,16 @@ import java.io.File
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [33])
 class StoryCastProposalSyncAndDiagnosticsTest : StoryTestRoom() {
+    private fun theaterService(): TheaterAgentService {
+        val access = StoryAccessPolicy(db)
+        return TheaterAgentService(db, catalog, manager, access, StoryRunStore(db, access) { 20L },
+            StoryAvatarStore(File(assets.root, "avatars")), object : StoryWorkspaceMedia {
+                override suspend fun <T> stage(sessionId: String, rawPath: String,
+                    use: suspend (File, ByteArray, StoryWorkspaceMediaProbe) -> T): T = error("查询不得读取工作区")
+                override fun cropImage(bytes: ByteArray, crop: NormalizedCropRect, maxEdge: Int): ByteArray = error("查询不得裁图")
+            })
+    }
+
     @Test fun `诊断脱敏只保留角色变动提案和归档的安全摘要字段`() {
         val proposalPayload = buildJsonObject {
             put("id", "prop-1")
@@ -144,14 +156,7 @@ class StoryCastProposalSyncAndDiagnosticsTest : StoryTestRoom() {
         manager.archiveParticipant(room.sessionId, seats[2].id, "已押运车队离开", "USER", anchor.id)
         manager.updateRoomConfig(room.sessionId, hostCastProposalsEnabled = false)
 
-        val access = StoryAccessPolicy(db)
-        val runs = StoryRunStore(db, access) { 20L }
-        val service = TheaterAgentService(db, catalog, manager, access, runs,
-            StoryAvatarStore(File(assets.root, "avatars")), object : StoryWorkspaceMedia {
-                override suspend fun <T> stage(sessionId: String, rawPath: String,
-                    use: suspend (File, ByteArray, StoryWorkspaceMediaProbe) -> T): T = error("查询不得读取工作区")
-                override fun cropImage(bytes: ByteArray, crop: NormalizedCropRect, maxEdge: Int): ByteArray = error("查询不得裁图")
-            })
+        val service = theaterService()
         val caps = service.execute("theater_query", buildJsonObject { put("action", "capabilities") }, "work")
         val tools = caps.getValue("tools").jsonObject
         val settlementTools = tools.getValue("native_stages").jsonObject.getValue("settlement").jsonArray
@@ -173,6 +178,42 @@ class StoryCastProposalSyncAndDiagnosticsTest : StoryTestRoom() {
         assertThat(participants.getValue("霍林")["room_only"]).isEqualTo(JsonPrimitive(true))
         assertThat(participants.getValue("老赵")["archived"]).isEqualTo(JsonPrimitive(true))
         assertThat(participants.getValue("老赵")["archived_reason"]).isEqualTo(JsonPrimitive("已押运车队离开"))
+    }
+
+    @Test fun `主持角色提案开关在建房草稿和开演后更新中持久化并保留未指定配置`() = runBlocking<Unit> {
+        val service = theaterService()
+        suspend fun call(tool: String, input: String): JsonObject =
+            service.execute("theater_$tool", Json.parseToJsonElement(input).jsonObject, "work")
+        suspend fun assertEnabled(id: String, expected: Boolean) {
+            val saved = db.storyRoomDao().getRoom(id)!!.playerSnapshot().roomConfig
+            assertThat(saved.hostCastProposalsEnabled).isEqualTo(expected)
+            val detail = call("query", """{"action":"get_room","room_id":"$id","include_history":false}""")
+            assertThat(detail["host_cast_proposals_enabled"]).isEqualTo(JsonPrimitive(expected))
+            val snapshots = db.runInDatabaseTransaction {
+                RichTraceStore(db, AdbTraceDeadline(System.nanoTime() + 30_000_000_000L), id, true).storySnapshotRecords(id)
+            }
+            val roomRow = snapshots.single { it["event"] == JsonPrimitive("trace.story_room") }
+            assertThat(roomRow["hostCastProposalsEnabled"]).isEqualTo(JsonPrimitive(expected))
+        }
+        val defaultId = call("room", """{"action":"create","title":"默认提案","participants":[{"name":"甲"}]}""")
+            .getValue("id").jsonPrimitive.content
+        assertEnabled(defaultId, StoryRoomConfig().hostCastProposalsEnabled)
+        val id = call("room", """{"action":"create","title":"提案开关","participants":[{"name":"甲"}],
+            "host_cast_proposals_enabled":false}""").getValue("id").jsonPrimitive.content
+        assertEnabled(id, false)
+        call("room", """{"action":"update_draft","room_id":"$id","title":"仍关闭"}""")
+        assertEnabled(id, false)
+        call("room", """{"action":"update_draft","room_id":"$id","host_cast_proposals_enabled":true}""")
+        assertEnabled(id, true)
+        call("room", """{"action":"update_draft","room_id":"$id","host_cast_proposals_enabled":false}""")
+        assertEnabled(id, false)
+        message(id, "开演", db.storyRoomDao().getRoom(id)!!.activeHeadMessageId)
+        call("admin", """{"action":"update_started_room","room_id":"$id","title":"已经开演"}""")
+        assertEnabled(id, false)
+        call("admin", """{"action":"update_started_room","room_id":"$id","host_cast_proposals_enabled":true}""")
+        assertEnabled(id, true)
+        call("admin", """{"action":"update_started_room","room_id":"$id","host_cast_proposals_enabled":false}""")
+        assertEnabled(id, false)
     }
 
     @Test fun `跨设备同步校验合法与非法的角色提案和归档产物载荷`() {

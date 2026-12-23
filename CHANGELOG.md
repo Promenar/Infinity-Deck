@@ -14,6 +14,14 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.143.2-beta] - 2026-12-24
+
+- **剧场工具补齐资料库文件查询、主持角色提案开关写入与导演模式状态板彻底去主角化（Android + macOS 共享，Room 保持 v43 零迁移）**：
+  - **新增 `theater_query(action="list_library_files")`**：在 `TheaterAgentQueries`、`TheaterAgentService` 与 `TheaterSkills` 暴露普通资料库文档与文件夹只读列表（自动过滤根占位行、防环拼出相对 `path`、支持按名称/路径 `keyword` 搜索，默认 50 条、上限 200 条），打通智能体获取资料库 `id` 挂载 `external_knowledge.document_ids / folder_ids / gm_only_document_ids / gm_only_folder_ids`（仅主持幕后大纲）的完整闭环。
+  - **补齐 `host_cast_proposals_enabled` 工具写入透传**：在 `theater_room(create / update_draft)` 与 `theater_admin(update_started_room)` 补全 `host_cast_proposals_enabled` 参数白名单、Schema 与持久化透传；同时放行导演参与建房与草稿切换时显式传入 `perspective="DIRECTOR"`（扮演模式建房防越权门禁保持不变）。
+  - **导演模式状态板全链路隐藏空 `PLAYER` 分区（对照已确认原型 `theater-director-edit-hide-player-v1`）**：`TheaterAgentQueries.inspectStateBoard` 过滤导演模式空主角卡，`TheaterAgentService.migrate_state_fields` 拒绝涉及 `PLAYER` 的无效迁移；`TheaterStateBoardComponents` 的编辑模式（`TheaterStateEditModeContent`）与字段编辑弹窗（`TheaterStateFieldEditorSheet`）在导演模式下隐藏空的「主角状态」分区与归属选项，顶栏「添加」默认指向「公共状态」。
+  - **同步内置剧场说明书与单元测试**：更新 `builtin_skills/infinity-deck/references/theater.md` 并新增 7 项后端契约单元测试覆盖。
+
 ## [0.143.1-beta] - 2026-12-23
 
 - **macOS 桌面端知识库按需挂载完整对齐与备份恢复兼容**：

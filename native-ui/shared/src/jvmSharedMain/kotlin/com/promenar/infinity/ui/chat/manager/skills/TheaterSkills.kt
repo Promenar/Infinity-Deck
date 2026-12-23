@@ -25,11 +25,12 @@ private const val theaterOpeningGuide = "opening 只写开场叙事，正文严�
 
 internal fun theaterTools(service: TheaterAgentService): List<SkillDefinition> = listOf(
     TheaterSkill(service, "theater_query", ToolRisk.SAFE_READ,
-        "capabilities 从执行常量返回全部剧场能力与动作参数；list_bookmarks 仅返回当前视角可见存档点元数据；export_transcript 按书签区间或最近条数导出当前活跃分支干净实录（默认剔除戏外导演指令并附带状态摘要）。查询剧场房间、角色、人设、世界书、场景库（list_scenes/get_scene）、房间绑定场景（list_room_scenes）、舞台插画与视频产物（list_stage_media，kind 可选 image/video）、只读资料库合集、章节、切入点可见人物及当前会话媒体。房间按当前模式披露，房间锁定时只给安全摘要。删除前用 preview_delete，传 kind 和 id。",
+        "capabilities 从执行常量返回全部剧场能力与动作参数；list_bookmarks 仅返回当前视角可见存档点元数据；export_transcript 按书签区间或最近条数导出当前活跃分支干净实录（默认剔除戏外导演指令并附带状态摘要）。查询剧场房间、角色、人设、世界书、场景库（list_scenes/get_scene）、房间绑定场景（list_room_scenes）、舞台插画与视频产物（list_stage_media，kind 可选 image/video）、只读资料库合集、章节、切入点可见人物及当前会话媒体。" +
+            "list_library_files 查询普通资料库文档与文件夹 ID，供 external_knowledge.document_ids、folder_ids、gm_only_document_ids、gm_only_folder_ids 使用，可按名称或路径 keyword 搜索，limit 默认 50、最大 200。房间按当前模式披露，房间锁定时只给安全摘要。删除前用 preview_delete，传 kind 和 id。",
         listOf("capabilities", "list_bookmarks", "list_rooms", "get_room", "export_transcript", "list_characters", "get_character", "list_personas", "list_lorebooks",
             "list_scenes", "get_scene", "list_room_scenes", "list_stage_media",
             "get_lorebook", "probe_workspace_media", "preview_delete",
-            "list_library_collections", "list_collection_chapters", "list_collection_characters"),
+            "list_library_files", "list_library_collections", "list_collection_chapters", "list_collection_characters"),
         fields("room_id", "character_id", "lorebook_id", "scene_id", "workspace_path", "keyword", "id", "collection_id", "cutoff_doc_id",
             "from_bookmark_id", "to_bookmark_id") + mapOf(
             "offset" to integer, "cutoff_ordinal" to integer,
@@ -50,9 +51,9 @@ internal fun theaterTools(service: TheaterAgentService): List<SkillDefinition> =
             mapOf("scan_depth" to integer, "entries" to array(loreEntry), "entry_ids" to array(string))),
     TheaterSkill(service, "theater_room", ToolRisk.SESSION_STATE,
         "创建剧场或编辑未开演且未锁定的房间。初始微规则写入 initial_state.rules，初始双向关系写入 initial_relations。clone_as_draft 克隆为开场草稿（可选 include_portrait_overrides），create_bookmark 创建命名章节存档点（可省 message_id 使用活跃头），两者支持已开演房间。" + initialPlayerFieldsGuide + initialSharedFieldsGuide + theaterOpeningGuide +
-            "创建提供 title 和 participants，可选 persona_id 或 inline_player。演员可用 character_id 或内联资料，新建和添加时用 present、absence_note 设置初始缺席。草稿可用 set_participant_presence 传 room_id、participant_id、present 和可选 note。update_draft 提供 initial_state 时替换整份初始状态。add_participant 传 participant，bind_lorebook 传 lorebook_id。scenario 保存当前幕次、公开设定与导演幕后设定，可独立调整上下文预算、检索、图谱和快捷行动开关。" +
+            "创建提供 title 和 participants，可选 persona_id 或 inline_player。创建导演参与房间传 participation_mode=DIRECTOR，perspective 可省略或设为 DIRECTOR。演员可用 character_id 或内联资料，新建和添加时用 present、absence_note 设置初始缺席。草稿可用 set_participant_presence 传 room_id、participant_id、present 和可选 note。update_draft 提供 initial_state 时替换整份初始状态。add_participant 传 participant，bind_lorebook 传 lorebook_id。scenario 保存当前幕次、公开设定与导演幕后设定，可独立调整上下文预算、检索、图谱和快捷行动开关，host_cast_proposals_enabled 控制主持人角色变动提案。" +
             "inspect_state_board 按房间当前持久化模式列字段 ID、可见域和 revision，不接受 perspective 参数。切换导演模式须由用户操作或经 theater_admin(update_started_room) 逐次审批。" +
-            "migrate_state_fields 默认预览，提交须传 dry_run=false、预览的 expected_revision 和 field_ids。玩家模式允许 shared 公开字段移入 PLAYER（PLAYER_PRIVATE），也允许同一角色卡内 PUBLIC -> ACTOR_PLAYER。防剧透锁开启时仍可收窄。其他迁移须未锁定的导演模式。" +
+            "migrate_state_fields 默认预览，提交须传 dry_run=false、预览的 expected_revision 和 field_ids。玩家模式允许 shared 公开字段移入 PLAYER（PLAYER_PRIVATE），也允许同一角色卡内 PUBLIC -> ACTOR_PLAYER。防剧透锁开启时仍可收窄。其他迁移须未锁定的导演模式。导演参与房间没有 PLAYER 主角状态卡。" +
             "完整剧场搭建与状态板分层规范见 infinity-deck 技能的 references/theater.md。" +
             "kind=\"GM\" 表示无角色人设的戏外主持人，名称可省略，技术字段为 model_id、sampling、speech_model_id 和 voice_id。剧中的“系统”或“GM”使用 kind=\"CHARACTER\"。" +
             "主持人的原生工具按阶段开放。幕后规划可用 roll_dice 暗骰、set_actor_presence 调整在场、propose_next_speakers 安排出场。" +
@@ -202,6 +203,7 @@ private val roomContextFields get() = mapOf(
     "graph_enabled" to boolean,
     "quick_choices_enabled" to boolean,
     "presence_isolation_enabled" to boolean,
+    "host_cast_proposals_enabled" to boolean,
     "external_knowledge" to objectSchema(mapOf(
         "enabled" to boolean,
         "graph_enabled" to boolean,

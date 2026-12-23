@@ -38,13 +38,13 @@
 ## 参与模式、信息视角与防剧透锁
 
 - 房间具备三项核心配置（其中参与模式会约束信息视角与防剧透锁）：
-  - **参与模式（`participation_mode`）**：`ROLEPLAY`（扮演模式，默认，拥有主角人设 `PLAYER`）与 `DIRECTOR`（导演模式，无主角化身，自动固定全局上帝视角且强制禁用防剧透锁，用户以戏外 `DIRECTOR` 指令与旁白调度群像）。已开演房间不支持更改 `participation_mode`。**注意**：经 `theater_room(create / update_draft)` 建导演模式房时须只传 `participation_mode="DIRECTOR"` 并**省略 `perspective`**（直接传 `perspective="DIRECTOR"` 会报 `ACCESS_DENIED`），由系统自动置为全局视角。
+  - **参与模式（`participation_mode`）**：`ROLEPLAY`（扮演模式，默认，拥有主角人设 `PLAYER`）与 `DIRECTOR`（导演模式，无主角化身，自动固定全局上帝视角且强制禁用防剧透锁，用户以戏外 `DIRECTOR` 指令与旁白调度群像）。已开演房间不支持更改 `participation_mode`。经 `theater_room(create / update_draft)` 建导演模式房时，传 `participation_mode="DIRECTOR"` 时可省略 `perspective` 或显式传 `perspective="DIRECTOR"`（扮演模式建房仍禁止直接传 `perspective="DIRECTOR"`）。导演模式房间不暴露空 `PLAYER` 状态卡且拒绝涉及 `PLAYER` 的状态迁移。
   - **信息视角（`perspective`）**：仅扮演模式可切换 `PLAYER`（玩家视角，可配 `spoiler_locked` 硬核防剧透锁定）与 `DIRECTOR`（界面称「上帝视角」，底层参数值仍为 `"DIRECTOR"`）。
   - **叙事风格（`narrative_style`）**：`RPG_DIALOGUE`（跑团对戏，默认）与 `NOVEL_ENSEMBLE`（群像小说体，放宽短回合限制以支持第三人称文学长文连贯互动）。
 - `theater_query` 和 `inspect_state_board` 按房间当前持久化视角披露房间内容。状态板检查只接受 `action` 和 `room_id`。
 - 玩家视角下，`migrate_state_fields` 可将 `shared` 公开字段迁入 `PLAYER` 的 `PLAYER_PRIVATE`，也可将同一角色卡内的 `PUBLIC` 字段收窄为 `ACTOR_PLAYER`。这两种收窄在防剧透锁开启时也可执行。存量公开字段在主动收窄前保留原权限。其他迁移需要未锁定的上帝视角。
 - 切换上帝视角由用户在状态面板操作，或经 `theater_admin(action="update_started_room", perspective="DIRECTOR")` 逐次审批。防剧透锁只能由用户在剧场内解除。
-- 外部资料挂载支持文档级与目录级仅主持参考字段（`external_knowledge.gm_only_document_ids`、`gm_only_folder_ids`）；标为仅主持的文档会从角色与旁白公开检索池中剔除，即使所在目录已公开挂载也仅注入主持人幕后规划。扮演模式的玩家视角下 `get_room` 不披露这两项且更新改动会被忽略，仅建房、未锁定上帝视角或导演模式可读写。
+- 外部资料挂载支持作品合集（先用 `theater_query(action="list_library_collections")` 查询）与普通资料库文件/目录（先用 `theater_query(action="list_library_files")` 获取 `id`/`path`），并支持文档级与目录级仅主持参考字段（`external_knowledge.gm_only_document_ids`、`gm_only_folder_ids`）；标为仅主持的文档会从角色与旁白公开检索池中剔除，即使所在目录已公开挂载也仅注入主持人幕后规划。扮演模式的玩家视角下 `get_room` 不披露这两项且更新改动会被忽略，仅建房、未锁定上帝视角或导演模式可读写。
 
 ## 幕后结算与公开旁白
 
@@ -143,13 +143,13 @@
 
 剧场画室默认仅由用户手动触发（`MANUAL_ONLY`），不自动生图或生视频。当房间开启主持人建议（`HOST_SUGGEST`）时，常规幕后结算按条件开放 `propose_stage_media`，仅提交供用户手动确认的画面建议，绝不自动消耗额度；房间存在已绑定场景时，常规幕后结算同步开放房内 `set_active_scene(scene_id)`（传绑定 ID 或唯一场景名，无 `sync_cast` 参数，已配置演员组时自动同步）。
 
-当房间开启主持人角色变动提案（`host_cast_proposals_enabled`，所有房间默认开启，可在房间设置关闭）时，常规幕后结算按条件开放 `propose_cast_change`：主持人仅提出供用户点击确认的提案，支持从角色库拉入（`add_from_library`）、仅本房新建席位（`create_room_actor`，默认不写入全局角色库）、分支级退场归档（`archive_actor`）与仅本房人设修订（`update_actor_profile`，不改写全局角色库），单回合最多 2 条且严禁为一次性路人龙套建角。
+当房间开启主持人角色变动提案（`host_cast_proposals_enabled`，所有房间默认开启，可在 `theater_room(create/update_draft)`、`theater_admin(update_started_room)` 或房间设置开关）时，常规幕后结算按条件开放 `propose_cast_change`：主持人仅提出供用户点击确认的提案，支持从角色库拉入（`add_from_library`）、仅本房新建席位（`create_room_actor`，默认不写入全局角色库）、分支级退场归档（`archive_actor`）与仅本房人设修订（`update_actor_profile`，不改写全局角色库），单回合最多 2 条且严禁为一次性路人龙套建角。
 
 ## 七个戏外工具的完整动作清单
 
 | 工具 / 风险 | `action` |
 |---|---|
-| `theater_query` / SAFE_READ | `capabilities`, `list_bookmarks`, `list_rooms`, `get_room`, `export_transcript`, `list_characters`, `get_character`, `list_personas`, `list_lorebooks`, `get_lorebook`, `list_scenes`, `get_scene`, `list_room_scenes`, `list_stage_media`, `probe_workspace_media`, `preview_delete`, `list_library_collections`, `list_collection_chapters`, `list_collection_characters` |
+| `theater_query` / SAFE_READ | `capabilities`, `list_bookmarks`, `list_rooms`, `get_room`, `export_transcript`, `list_characters`, `get_character`, `list_personas`, `list_lorebooks`, `get_lorebook`, `list_scenes`, `get_scene`, `list_room_scenes`, `list_stage_media`, `probe_workspace_media`, `preview_delete`, `list_library_files`, `list_library_collections`, `list_collection_chapters`, `list_collection_characters` |
 | `theater_character` / SESSION_STATE | `create`, `update` |
 | `theater_persona` / SESSION_STATE | `create`, `update` |
 | `theater_lorebook` / SESSION_STATE | `create`, `update`, `upsert_entries`, `remove_entries` |

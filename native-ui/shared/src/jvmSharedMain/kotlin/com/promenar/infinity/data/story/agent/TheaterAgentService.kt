@@ -28,7 +28,7 @@ private val theaterRoomSettingsArguments = setOf("title", "persona_id", "model_i
     "auto_compaction_threshold", "keep_recent_messages", "character_word_target", "narrator_word_target", "narrator_model_id",
     "host_model_id", "intent_expander_model_id", "player_intent_word_target", "player_intent_pov", "default_input_mode",
     "graph_enabled", "quick_choices_enabled", "presence_isolation_enabled", "external_knowledge", "scenario",
-    "participation_mode", "narrative_style")
+    "participation_mode", "narrative_style", "host_cast_proposals_enabled")
 
 /** 每个动作精确声明有效入参，Schema、查询矩阵与两层执行入口共享。 */
 internal val theaterActionArguments: Map<String, Map<String, Set<String>>> = buildMap {
@@ -44,6 +44,7 @@ internal val theaterActionArguments: Map<String, Map<String, Set<String>>> = bui
         "list_room_scenes" to keys("room_id"), "list_stage_media" to keys("room_id", "kind", "limit"),
         "get_lorebook" to keys("lorebook_id", "limit"), "probe_workspace_media" to keys("workspace_path"),
         "preview_delete" to keys("kind", "id"), "list_library_collections" to keys("keyword", "limit"),
+        "list_library_files" to keys("keyword", "limit"),
         "list_collection_chapters" to keys("collection_id", "offset", "limit"),
         "list_collection_characters" to keys("collection_id", "cutoff_doc_id", "cutoff_ordinal", "limit")))
     val character = theaterProfileArguments + keys("short_description", "first_message", "tags", "alternate_greetings")
@@ -273,6 +274,10 @@ internal class TheaterAgentService(
             db.runInDatabaseTransaction {
                 val room = if (dryRun) rooms.getRoom(id) ?: theaterFailure("剧场房间不存在", TheaterError.NOT_FOUND)
                     else writableRoom(id)
+                if (room.isDirectorParticipation() &&
+                    (from == StoryStateTarget.Card(STORY_PLAYER_CARD_ID) || to == StoryStateTarget.Card(STORY_PLAYER_CARD_ID))) {
+                    theaterFailure("导演模式没有主角状态卡")
+                }
                 val viewer = queries.viewer(room)
                 if (!moveToPlayer && !npcNarrowing && viewer != StoryReader.Director) {
                     theaterFailure("玩家模式仅允许 shared -> PLAYER (PLAYER_PRIVATE) 或同一角色卡内 PUBLIC -> ACTOR_PLAYER，其余迁移须房间处于未锁定的导演模式。",
@@ -313,7 +318,7 @@ internal class TheaterAgentService(
             theaterFailure("只有创建房间或更新草稿时可以指定外部资料")
         }
         if (action == "create") {
-            if (args.perspective() == StoryPerspective.DIRECTOR) {
+            if (args.perspective() == StoryPerspective.DIRECTOR && args.participationMode() != StoryParticipationMode.DIRECTOR) {
                 theaterFailure(DIRECTOR_MODE_SWITCH, TheaterError.ACCESS_DENIED)
             }
             val inline = args.obj("inline_player")?.let {
@@ -343,6 +348,7 @@ internal class TheaterAgentService(
                         graphEnabled = args.flag("graph_enabled") ?: defaults.graphEnabled,
                         quickChoicesEnabled = args.flag("quick_choices_enabled") ?: defaults.quickChoicesEnabled,
                         presenceIsolationEnabled = args.flag("presence_isolation_enabled") ?: defaults.presenceIsolationEnabled,
+                        hostCastProposalsEnabled = args.flag("host_cast_proposals_enabled") ?: defaults.hostCastProposalsEnabled,
                         externalKnowledge = args.externalKnowledge() ?: defaults.externalKnowledge,
                         ragTopK = args.integer("rag_top_k") ?: defaults.ragTopK,
                         autoCompactionThreshold = args.number("auto_compaction_threshold") ?: defaults.autoCompactionThreshold,
@@ -434,7 +440,10 @@ internal class TheaterAgentService(
         val id = room.sessionId
         val perspective = args.perspective()
         val participationMode = args.participationMode()
-        if (draft && perspective == StoryPerspective.DIRECTOR && room.perspectiveMode != perspective.name) {
+        if (draft && perspective == StoryPerspective.DIRECTOR &&
+            room.perspectiveMode != perspective.name &&
+            participationMode != StoryParticipationMode.DIRECTOR
+        ) {
             theaterFailure(DIRECTOR_MODE_SWITCH, TheaterError.ACCESS_DENIED)
         }
         if (args.flag("spoiler_locked") == false && room.spoilerLocked) theaterFailure("剧场工具不能解除防剧透锁", TheaterError.ACCESS_DENIED)
@@ -481,6 +490,7 @@ internal class TheaterAgentService(
             defaultInputMode = args.defaultInputMode(),
             participationMode = participationMode,
             narrativeStyle = args.narrativeStyle(),
+            hostCastProposalsEnabled = args.flag("host_cast_proposals_enabled"),
         )
         if (args.flag("spoiler_locked") == true && !room.spoilerLocked) manager.setSpoilerLock(id, true)
         val previousScenario = room.playerSnapshot().scenario
