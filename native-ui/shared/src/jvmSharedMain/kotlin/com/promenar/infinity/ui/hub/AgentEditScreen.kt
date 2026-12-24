@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
@@ -390,17 +389,11 @@ fun AgentEditScreen(
             val lastSaveError = rememberLastNonNull(saveError)
             val lastConflict = rememberLastNonNull(conflict)
             val localValue = stringResource(Res.string.agent_edit_conflict_local_value)
-            Box(
+            LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.TopCenter,
+                contentPadding = contentPadding,
+                verticalArrangement = Arrangement.spacedBy(0.dp),
             ) {
-                LazyColumn(
-                    modifier = Modifier
-                        .widthIn(max = 640.dp)
-                        .fillMaxSize(),
-                    contentPadding = contentPadding,
-                    verticalArrangement = Arrangement.spacedBy(0.dp),
-                ) {
                     item(key = "agent_edit_save_error") {
                         AnimatedVisibility(
                             visible = saveError != null,
@@ -708,7 +701,6 @@ fun AgentEditScreen(
                     }
                 }
             }
-        }
         if (noticeController == null) {
             SnackbarHost(
                 hostState = snackbarHostState,

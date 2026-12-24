@@ -1,16 +1,10 @@
 package com.promenar.infinity.ui.common
 
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -50,37 +44,6 @@ internal data class PermissionChoiceItem<T>(
     val enabled: Boolean = true,
     val disabledReason: StringResource? = null,
 )
-
-/** 面板中的单选列表，与范围选择列表同一样式。 */
-@Composable
-internal fun <T> PermissionChoiceList(
-    choices: List<PermissionChoiceItem<T>>,
-    selected: T,
-    onSelect: (T) -> Unit,
-    testTagPrefix: String,
-    enabled: Boolean = true,
-) {
-    choices.forEachIndexed { index, choice ->
-        val isSelected = choice.value == selected
-        val allowed = enabled && choice.enabled
-        InfinitySettingsItem(
-            horizontalPadding = 0.dp,
-            title = stringResource(choice.label),
-            subtitle = stringResource(if (choice.enabled) choice.description else choice.disabledReason ?: choice.description),
-            subtitleMaxLines = 1,
-            role = Role.RadioButton,
-            selected = isSelected,
-            enabled = allowed,
-            modifier = Modifier.testTag("${testTagPrefix}_$index"),
-            onClick = { onSelect(choice.value) },
-            trailingContent = {
-                Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
-                    if (isSelected) Icon(Icons.Rounded.Check, null, Modifier.size(20.dp), MaterialTheme.colorScheme.primary)
-                }
-            },
-        )
-    }
-}
 
 /** 面板内的小标题。 */
 @Composable

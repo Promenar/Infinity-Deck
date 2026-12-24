@@ -5,7 +5,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material3.Icon
@@ -27,6 +29,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.promenar.infinity.data.agent.AgentMemoryPolicy
 import com.promenar.infinity.data.agent.GlobalMemoryPolicy
@@ -44,23 +47,20 @@ import com.promenar.infinity.resources.perm_collections_count
 import com.promenar.infinity.resources.perm_collections_default_heading
 import com.promenar.infinity.resources.perm_collections_pick_heading
 import com.promenar.infinity.resources.perm_default_all
-import com.promenar.infinity.resources.perm_default_all_desc
 import com.promenar.infinity.resources.perm_default_none
-import com.promenar.infinity.resources.perm_default_none_desc
 import com.promenar.infinity.resources.perm_default_value
-import com.promenar.infinity.resources.perm_global_heading
 import com.promenar.infinity.resources.perm_global_memory
 import com.promenar.infinity.resources.perm_reach_heading
-import com.promenar.infinity.resources.perm_reach_value
 import com.promenar.infinity.ui.common.CollectionCheckList
 import com.promenar.infinity.ui.common.InfinityBottomSheet
 import com.promenar.infinity.ui.common.InfinityDropdownMenu
 import com.promenar.infinity.ui.common.InfinityMenuItem
+import com.promenar.infinity.ui.common.InfinityScrollingLine
+import com.promenar.infinity.ui.common.InfinitySegment
+import com.promenar.infinity.ui.common.InfinitySegmentedControl
 import com.promenar.infinity.ui.common.InfinitySettingsItem
 import com.promenar.infinity.ui.common.InfinitySettingsSection
 import com.promenar.infinity.ui.common.InfinityValueRow
-import com.promenar.infinity.ui.common.PermissionChoiceItem
-import com.promenar.infinity.ui.common.PermissionChoiceList
 import com.promenar.infinity.ui.common.PermissionHeading
 import com.promenar.infinity.ui.common.SettingsToggle
 import com.promenar.infinity.ui.common.activeMemoryChoiceItems
@@ -85,22 +85,148 @@ internal fun AgentScopeSection(
     onOpenKnowledgeSettings: (() -> Unit)? = null,
     collections: List<KgCollectionSummary> = emptyList(),
 ) {
-    var editing by remember { mutableStateOf<AgentPermission?>(null) }
+    var editingCollections by remember { mutableStateOf(false) }
+    var globalMemoryMenuOpen by remember { mutableStateOf(false) }
+    var reachMenuOpen by remember { mutableStateOf(false) }
     var activeMemoryMenuOpen by remember { mutableStateOf(false) }
+    val globalChoice = globalMemoryChoiceItems.firstOrNull { it.value == policy.globalMemory }
+    val globalMemoryLabel = stringResource(globalMemoryLabelResource(policy.globalMemory))
+    val effectiveReach = if (policy.memoryCap == ConversationScope.ALL_AGENTS) {
+        ConversationScope.ALL_AGENTS
+    } else {
+        ConversationScope.AGENT
+    }
+    val reachChoices = remember { reachChoiceItems() }
+    val reachChoice = reachChoices.firstOrNull { it.value == effectiveReach }
+    val reachLabel = stringResource(reachLabelResource(effectiveReach))
     val activeChoice = activeMemoryChoiceItems.firstOrNull { it.value == policy.activeMemoryDefault }
     val activeMemoryLabel = stringResource(activeMemoryLabelResource(policy.activeMemoryDefault))
     InfinitySettingsSection(
         title = stringResource(Res.string.agent_memory_section),
         linkedFooter = agentScopeFooter(onOpenKnowledgeSettings),
     ) {
-        InfinityValueRow(
+        // 全局记忆 3 项闭合单选采用行尾紧贴下拉选单，对齐紧邻的主动记忆行。
+        InfinitySettingsItem(
             title = stringResource(Res.string.perm_global_memory),
-            value = stringResource(globalMemoryLabelResource(policy.globalMemory)),
-            subtitle = if (policy.globalMemory == GlobalMemoryPolicy.FORBID) null
-            else stringResource(Res.string.perm_reach_value, stringResource(reachLabelResource(policy.memoryCap))),
-            onClick = { editing = AgentPermission.GlobalMemory },
-            modifier = Modifier.testTag("agent_perm_global_memory"),
+            subtitle = globalChoice?.description?.let { stringResource(it) },
+            onClick = { globalMemoryMenuOpen = true },
+            modifier = Modifier
+                .semantics { stateDescription = globalMemoryLabel }
+                .infinityMenuHost(active = globalMemoryMenuOpen)
+                .testTag("agent_perm_global_memory"),
+            trailingContent = {
+                Box {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        InfinityScrollingLine(Modifier.widthIn(max = 160.dp)) {
+                            Text(
+                                text = globalMemoryLabel,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Rounded.ExpandMore,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    InfinityDropdownMenu(
+                        expanded = globalMemoryMenuOpen,
+                        onDismissRequest = { globalMemoryMenuOpen = false },
+                        alignToAnchorEnd = true,
+                    ) {
+                        globalMemoryChoiceItems.forEachIndexed { index, item ->
+                            InfinityMenuItem(
+                                text = {
+                                    Text(
+                                        text = stringResource(item.label),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                },
+                                selected = item.value == policy.globalMemory,
+                                onClick = {
+                                    onPolicyChange { it.copy(globalMemory = item.value) }
+                                    globalMemoryMenuOpen = false
+                                },
+                                modifier = Modifier.testTag("agent_perm_global_$index"),
+                            )
+                        }
+                    }
+                }
+            },
         )
+        AnimatedVisibility(
+            visible = policy.globalMemory != GlobalMemoryPolicy.FORBID,
+            enter = InfinityMotion.expandIn,
+            exit = InfinityMotion.shrinkOut,
+        ) {
+            InfinitySettingsItem(
+                title = stringResource(Res.string.perm_reach_heading),
+                subtitle = reachChoice?.description?.let { stringResource(it) },
+                onClick = { reachMenuOpen = true },
+                modifier = Modifier
+                    .semantics { stateDescription = reachLabel }
+                    .infinityMenuHost(active = reachMenuOpen)
+                    .testTag("agent_perm_reach"),
+                trailingContent = {
+                    Box {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            InfinityScrollingLine(Modifier.widthIn(max = 160.dp)) {
+                                Text(
+                                    text = reachLabel,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.Rounded.ExpandMore,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        InfinityDropdownMenu(
+                            expanded = reachMenuOpen,
+                            onDismissRequest = { reachMenuOpen = false },
+                            alignToAnchorEnd = true,
+                        ) {
+                            reachChoices.forEachIndexed { index, item ->
+                                InfinityMenuItem(
+                                    text = {
+                                        Text(
+                                            text = stringResource(item.label),
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    },
+                                    selected = item.value == effectiveReach,
+                                    onClick = {
+                                        // 新会话的全局记忆范围取上限。
+                                        onPolicyChange { it.copy(memoryCap = item.value, memoryDefault = item.value).normalized() }
+                                        reachMenuOpen = false
+                                    },
+                                    modifier = Modifier.testTag("agent_perm_reach_$index"),
+                                )
+                            }
+                        }
+                    }
+                },
+            )
+        }
         InfinitySettingsItem(
             title = stringResource(Res.string.perm_active_memory),
             subtitle = activeChoice?.description?.let { stringResource(it) },
@@ -137,7 +263,7 @@ internal fun AgentScopeSection(
                         activeMemoryChoiceItems.forEachIndexed { index, item ->
                             val selected = item.value == policy.activeMemoryDefault
                             InfinityMenuItem(
-                                text = { Text(stringResource(item.label), maxLines = 1, softWrap = false) },
+                                text = { Text(stringResource(item.label), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
                                 selected = selected,
                                 onClick = {
                                     onPolicyChange { it.copy(activeMemoryDefault = item.value) }
@@ -159,37 +285,14 @@ internal fun AgentScopeSection(
                 Res.string.perm_default_value,
                 stringResource(if (policy.defaultCollectionIds?.isEmpty() == true) Res.string.perm_default_none else Res.string.perm_default_all),
             ),
-            onClick = { editing = AgentPermission.Collections },
+            onClick = { editingCollections = true },
             modifier = Modifier.testTag("agent_perm_collections"),
         )
     }
-    when (editing) {
-        AgentPermission.GlobalMemory -> InfinityBottomSheet(
+    if (editingCollections) {
+        InfinityBottomSheet(
             show = true,
-            onDismiss = { editing = null },
-            title = stringResource(Res.string.perm_global_memory),
-            scrollContent = true,
-        ) {
-            PermissionHeading(stringResource(Res.string.perm_global_heading))
-            PermissionChoiceList(
-                choices = globalMemoryChoiceItems,
-                selected = policy.globalMemory,
-                onSelect = { value -> onPolicyChange { it.copy(globalMemory = value) } },
-                testTagPrefix = "agent_perm_global",
-            )
-            PermissionHeading(stringResource(Res.string.perm_reach_heading))
-            PermissionChoiceList(
-                choices = reachChoiceItems(),
-                selected = if (policy.memoryCap == ConversationScope.ALL_AGENTS) ConversationScope.ALL_AGENTS else ConversationScope.AGENT,
-                // 新会话的全局记忆范围取上限。
-                onSelect = { value -> onPolicyChange { it.copy(memoryCap = value, memoryDefault = value).normalized() } },
-                testTagPrefix = "agent_perm_reach",
-                enabled = policy.globalMemory != GlobalMemoryPolicy.FORBID,
-            )
-        }
-        AgentPermission.Collections -> InfinityBottomSheet(
-            show = true,
-            onDismiss = { editing = null },
+            onDismiss = { editingCollections = false },
             title = stringResource(Res.string.perm_collections),
             scrollContent = true,
         ) {
@@ -220,21 +323,19 @@ internal fun AgentScopeSection(
                 }
             }
             PermissionHeading(stringResource(Res.string.perm_collections_default_heading))
-            PermissionChoiceList(
-                choices = listOf(
-                    PermissionChoiceItem(false, Res.string.perm_default_all, Res.string.perm_default_all_desc),
-                    PermissionChoiceItem(true, Res.string.perm_default_none, Res.string.perm_default_none_desc),
+            InfinitySegmentedControl(
+                segments = listOf(
+                    InfinitySegment(false, stringResource(Res.string.perm_default_all), tag = "agent_perm_default_0"),
+                    InfinitySegment(true, stringResource(Res.string.perm_default_none), tag = "agent_perm_default_1"),
                 ),
                 selected = policy.defaultCollectionIds?.isEmpty() == true,
                 onSelect = { none -> onPolicyChange { it.copy(defaultCollectionIds = if (none) emptyList() else null) } },
-                testTagPrefix = "agent_perm_default",
+                fillWidth = true,
+                modifier = Modifier.padding(top = 4.dp),
             )
         }
-        null -> Unit
     }
 }
-
-private enum class AgentPermission { GlobalMemory, Collections }
 
 /** 页脚中的“知识库设置”可点；没有跳转时只显示文字。 */
 @Composable

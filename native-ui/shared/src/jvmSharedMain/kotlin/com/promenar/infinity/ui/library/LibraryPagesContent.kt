@@ -1408,6 +1408,13 @@ private fun LibraryDocumentPage(
     val heldAttention = remember(documentId) { LatestValue<DocumentAttention>() }
     if (attention != null) heldAttention.value = attention
     var showDetails by rememberSaveable(documentId) { mutableStateOf(false) }
+    val kgHost = host.kgHost ?: resolveDefaultLibraryKgHost()
+    var activeSubSheet by remember(documentId) { mutableStateOf<DocumentDetailSubSheet?>(null) }
+    var assignmentVersion by remember(documentId) { mutableIntStateOf(0) }
+    val openSubSheet: (DocumentDetailSubSheet) -> Unit = { target ->
+        showDetails = false
+        activeSubSheet = target
+    }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= WideContentWidth
         val headerMeta: (@Composable RowScope.() -> Unit)? = if (readyInsight != null) {
@@ -1480,7 +1487,14 @@ private fun LibraryDocumentPage(
                         verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Large),
                     ) {
                         if (info != null) {
-                            DocumentDetailCard(info, livePending, host)
+                            DocumentDetailCard(
+                                info = info,
+                                livePending = livePending,
+                                host = host,
+                                kgHost = kgHost,
+                                assignmentVersion = assignmentVersion,
+                                onOpenSubSheet = openSubSheet,
+                            )
                         }
                         DocumentCitationsCard(documentId, host, titleStyle = MaterialTheme.typography.titleMedium)
                     }
@@ -1509,25 +1523,70 @@ private fun LibraryDocumentPage(
                 }
             }
         }
-        InfinityBottomSheet(
-            show = showDetails && !wide && !notFound,
-            onDismiss = { showDetails = false },
-            title = stringResource(Res.string.library_doc_agent_view),
-            scrollContent = true,
-            dragGesturesEnabled = false,
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Large)) {
-                if (readyInsight != null) {
-                    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(vertical = InfinitySpacing.Small)) {
-                            DocumentDetailSheet(readyInsight, livePending, host)
+        if (activeSubSheet == null) {
+            InfinityBottomSheet(
+                show = showDetails && !wide && !notFound,
+                onDismiss = { showDetails = false },
+                title = stringResource(Res.string.library_doc_agent_view),
+                scrollContent = true,
+                dragGesturesEnabled = false,
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Large)) {
+                    if (readyInsight != null) {
+                        Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(vertical = InfinitySpacing.Small)) {
+                                DocumentDetailSheet(
+                                    info = readyInsight,
+                                    livePending = livePending,
+                                    host = host,
+                                    kgHost = kgHost,
+                                    assignmentVersion = assignmentVersion,
+                                    onOpenSubSheet = openSubSheet,
+                                )
+                            }
                         }
                     }
+                    DocumentCitationsCard(documentId, host, titleStyle = MaterialTheme.typography.titleMedium)
                 }
-                DocumentCitationsCard(documentId, host, titleStyle = MaterialTheme.typography.titleMedium)
             }
         }
+        when (val subSheet = activeSubSheet) {
+            is DocumentDetailSubSheet.CollectionSettings -> if (kgHost != null) {
+                KgCollectionSettingsHost(
+                    kgHost = kgHost,
+                    title = subSheet.title,
+                    folderId = null,
+                    collectionId = subSheet.collectionId,
+                    onDismiss = { activeSubSheet = null },
+                )
+            }
+            is DocumentDetailSubSheet.CollectionAssignment -> if (kgHost != null) {
+                DocumentCollectionAssignmentSheet(
+                    database = kgHost.database,
+                    documentId = subSheet.documentId,
+                    documentName = subSheet.documentName,
+                    onChanged = { assignmentVersion++ },
+                    onDismiss = { activeSubSheet = null },
+                )
+            }
+            is DocumentDetailSubSheet.Reextract -> if (kgHost != null) {
+                KgBatchExtractionHost(
+                    kgHost = kgHost,
+                    target = KgBatchTarget.Documents(listOf(subSheet.documentId)),
+                    onQueued = host.viewModel::reportGraphQueued,
+                    onDismiss = { activeSubSheet = null },
+                )
+            }
+            null -> Unit
+        }
     }
+}
+
+/** 文档详情二级面板目标，统一提升至文档页宿主渲染，确保窄屏不与详情面板叠加弹层。 */
+private sealed interface DocumentDetailSubSheet {
+    data class CollectionSettings(val title: String, val collectionId: String) : DocumentDetailSubSheet
+    data class CollectionAssignment(val documentId: String, val documentName: String) : DocumentDetailSubSheet
+    data class Reextract(val documentId: String) : DocumentDetailSubSheet
 }
 
 @Composable
@@ -1588,15 +1647,36 @@ private fun documentPending(info: DocumentInsight, livePending: PendingDocument?
 
 /** 宽屏右栏的详情卡。 */
 @Composable
-private fun DocumentDetailCard(info: DocumentInsight, livePending: PendingDocument?, host: LibraryPageHost) {
+private fun DocumentDetailCard(
+    info: DocumentInsight,
+    livePending: PendingDocument?,
+    host: LibraryPageHost,
+    kgHost: LibraryKgActionsHost?,
+    assignmentVersion: Int,
+    onOpenSubSheet: (DocumentDetailSubSheet) -> Unit,
+) {
     LibraryCard(title = stringResource(Res.string.library_doc_agent_view), titleStyle = MaterialTheme.typography.titleMedium) {
-        DocumentDetailSheet(info, livePending, host)
+        DocumentDetailSheet(
+            info = info,
+            livePending = livePending,
+            host = host,
+            kgHost = kgHost,
+            assignmentVersion = assignmentVersion,
+            onOpenSubSheet = onOpenSubSheet,
+        )
     }
 }
 
 /** 文档详情属性表，分索引、图谱与合集、文件三段；宽屏右栏与窄屏底部面板共用。 */
 @Composable
-private fun DocumentDetailSheet(info: DocumentInsight, livePending: PendingDocument?, host: LibraryPageHost) {
+private fun DocumentDetailSheet(
+    info: DocumentInsight,
+    livePending: PendingDocument?,
+    host: LibraryPageHost,
+    kgHost: LibraryKgActionsHost?,
+    assignmentVersion: Int,
+    onOpenSubSheet: (DocumentDetailSubSheet) -> Unit,
+) {
     val busy by host.viewModel.busyDocuments.collectAsStateWithLifecycle()
     val enabled = info.documentId !in busy
     val pending = documentPending(info, livePending)
@@ -1612,7 +1692,15 @@ private fun DocumentDetailSheet(info: DocumentInsight, livePending: PendingDocum
                 value = stringResource(Res.string.recording_local_document),
             )
         } else {
-            DocumentGraphRows(info, pending, enabled, host)
+            DocumentGraphRows(
+                info = info,
+                pending = pending,
+                enabled = enabled,
+                host = host,
+                kgHost = kgHost,
+                assignmentVersion = assignmentVersion,
+                onOpenSubSheet = onOpenSubSheet,
+            )
         }
         InfinityPropertyDivider()
         InfinityPropertyRow(
@@ -1712,14 +1800,18 @@ internal fun documentGraphText(graph: DocumentGraphState, pending: PendingDocume
  * 抽取中的窗口数随待处理列表实时更新。
  */
 @Composable
-private fun DocumentGraphRows(info: DocumentInsight, pending: PendingDocument?, enabled: Boolean, host: LibraryPageHost) {
+private fun DocumentGraphRows(
+    info: DocumentInsight,
+    pending: PendingDocument?,
+    enabled: Boolean,
+    host: LibraryPageHost,
+    kgHost: LibraryKgActionsHost?,
+    assignmentVersion: Int,
+    onOpenSubSheet: (DocumentDetailSubSheet) -> Unit,
+) {
     val graph = info.graph
     val text = documentGraphText(graph, pending)
-    val kgHost = host.kgHost ?: resolveDefaultLibraryKgHost()
-    var reextract by remember(info.documentId) { mutableStateOf(false) }
-    var openSettings by remember(info.documentId) { mutableStateOf(false) }
-    var openAssignment by remember(info.documentId) { mutableStateOf(false) }
-    var assignmentVersion by remember(info.documentId) { mutableIntStateOf(0) }
+    val canEditCollections = host.collections.editable && kgHost != null
     // 所属合集与篇序随图谱状态刷新：抽取完成后文档才写入合集成员。
     val collection by produceState<KgDocumentCollectionInfo?>(null, info.documentId, graph, assignmentVersion) {
         value = try {
@@ -1754,7 +1846,9 @@ private fun DocumentGraphRows(info: DocumentInsight, pending: PendingDocument?, 
             is DocumentGraphState.Partial, is DocumentGraphState.Failed ->
                 Res.string.library_action_retry_graph to { host.viewModel.retry(info.documentId) }
             // 换了模型或提示词后可重新抽取，与批量抽取走同一个用量确认；旧图谱在新结果提交前保留。
-            is DocumentGraphState.Complete -> Res.string.kgc_action_reextract to { reextract = host.collections.editable && kgHost != null }
+            is DocumentGraphState.Complete -> Res.string.kgc_action_reextract to {
+                if (canEditCollections) onOpenSubSheet(DocumentDetailSubSheet.Reextract(info.documentId))
+            }
             is DocumentGraphState.Extracting -> Res.string.library_graph_state_extracting to {}
         }
     }
@@ -1797,12 +1891,13 @@ private fun DocumentGraphRows(info: DocumentInsight, pending: PendingDocument?, 
         InfinityPropertyRow(
             label = stringResource(Res.string.kgc_doc_collection_row),
             value = if (ordinal != null) stringResource(Res.string.kgc_doc_collection_value, currentCollection.title, ordinal) else currentCollection.title,
-            onClick = { openSettings = host.collections.editable && kgHost != null },
+            onClick = {
+                if (canEditCollections) {
+                    onOpenSubSheet(DocumentDetailSubSheet.CollectionSettings(currentCollection.title, currentCollection.collectionId))
+                }
+            },
             modifier = Modifier.testTag("library_doc_collection"),
         )
-        if (openSettings && kgHost != null) {
-            KgCollectionSettingsHost(kgHost, currentCollection.title, folderId = null, collectionId = currentCollection.collectionId) { openSettings = false }
-        }
     }
     val currentAssignment = assignment
     if (currentAssignment != null) {
@@ -1819,23 +1914,13 @@ private fun DocumentGraphRows(info: DocumentInsight, pending: PendingDocument?, 
         InfinityPropertyRow(
             label = stringResource(Res.string.kda_row),
             value = assignmentValue,
-            onClick = { openAssignment = host.collections.editable && kgHost != null },
+            onClick = {
+                if (canEditCollections) {
+                    onOpenSubSheet(DocumentDetailSubSheet.CollectionAssignment(info.documentId, info.name))
+                }
+            },
             modifier = Modifier.testTag("library_doc_assignment_row"),
         )
-    }
-    if (openAssignment && kgHost != null) {
-        DocumentCollectionAssignmentSheet(
-            database = kgHost.database,
-            documentId = info.documentId,
-            documentName = info.name,
-            onChanged = { assignmentVersion++ },
-            onDismiss = { openAssignment = false },
-        )
-    }
-    if (reextract && kgHost != null) {
-        KgBatchExtractionHost(kgHost, KgBatchTarget.Documents(listOf(info.documentId)), onQueued = host.viewModel::reportGraphQueued) {
-            reextract = false
-        }
     }
 }
 

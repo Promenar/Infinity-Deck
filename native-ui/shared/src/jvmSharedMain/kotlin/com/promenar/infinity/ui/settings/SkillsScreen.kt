@@ -115,7 +115,6 @@ import com.promenar.infinity.ui.common.InfinityDropdownMenu
 import com.promenar.infinity.ui.common.InfinityMenuItem
 import com.promenar.infinity.ui.common.InfinityModalSheet
 import com.promenar.infinity.ui.common.InfinityNumericSetting
-import com.promenar.infinity.ui.common.InfinityOptionItem
 import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.common.InfinitySegment
 import com.promenar.infinity.ui.common.InfinitySegmentedControl
@@ -656,7 +655,15 @@ internal fun SearchConfigContent(
     tavilySecretEditor: @Composable () -> Unit = {},
 ) {
     var editingDomains by remember { mutableStateOf<DomainListKind?>(null) }
+    var showEnginePicker by remember { mutableStateOf(false) }
     var showDepthPicker by remember(searchState.searchEngine) { mutableStateOf(false) }
+    val engineLabel = when (searchState.searchEngine) {
+        "duckduckgo" -> stringResource(Res.string.search_engine_duckduckgo)
+        "keenable" -> stringResource(Res.string.search_engine_keenable)
+        "tavily" -> stringResource(Res.string.search_engine_tavily)
+        "searxng" -> stringResource(Res.string.search_engine_searxng)
+        else -> searchState.searchEngine
+    }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -674,18 +681,61 @@ internal fun SearchConfigContent(
         )
 
         InfinitySettingsSection(title = stringResource(Res.string.search_engine_select)) {
-            EngineOption("duckduckgo", stringResource(Res.string.search_engine_duckduckgo), searchState.searchEngine == "duckduckgo") {
-                onSearchEngineChange("duckduckgo")
-            }
-            EngineOption("keenable", stringResource(Res.string.search_engine_keenable), searchState.searchEngine == "keenable") {
-                onSearchEngineChange("keenable")
-            }
-            EngineOption("tavily", stringResource(Res.string.search_engine_tavily), searchState.searchEngine == "tavily") {
-                onSearchEngineChange("tavily")
-            }
-            EngineOption("searxng", stringResource(Res.string.search_engine_searxng), searchState.searchEngine == "searxng") {
-                onSearchEngineChange("searxng")
-            }
+            // 4 项闭合搜索引擎枚举采用行尾紧贴下拉选单，与同页搜索深度保持一致。
+            InfinitySettingsItem(
+                title = stringResource(Res.string.search_engine_select),
+                onClick = { showEnginePicker = true },
+                modifier = Modifier
+                    .infinityMenuHost(active = showEnginePicker)
+                    .semantics { stateDescription = engineLabel }
+                    .testTag("search_engine_picker"),
+                trailingContent = {
+                    Box {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            InfinityScrollingLine(Modifier.widthIn(max = 180.dp)) {
+                                Text(
+                                    text = engineLabel,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.Rounded.ExpandMore,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                        InfinityDropdownMenu(
+                            expanded = showEnginePicker,
+                            onDismissRequest = { showEnginePicker = false },
+                            alignToAnchorEnd = true,
+                        ) {
+                            EngineOption("duckduckgo", stringResource(Res.string.search_engine_duckduckgo), searchState.searchEngine == "duckduckgo") {
+                                onSearchEngineChange("duckduckgo")
+                                showEnginePicker = false
+                            }
+                            EngineOption("keenable", stringResource(Res.string.search_engine_keenable), searchState.searchEngine == "keenable") {
+                                onSearchEngineChange("keenable")
+                                showEnginePicker = false
+                            }
+                            EngineOption("tavily", stringResource(Res.string.search_engine_tavily), searchState.searchEngine == "tavily") {
+                                onSearchEngineChange("tavily")
+                                showEnginePicker = false
+                            }
+                            EngineOption("searxng", stringResource(Res.string.search_engine_searxng), searchState.searchEngine == "searxng") {
+                                onSearchEngineChange("searxng")
+                                showEnginePicker = false
+                            }
+                        }
+                    }
+                },
+            )
         }
 
         InfinitySettingsSection(title = stringResource(Res.string.settings_batch1_search_results)) {
@@ -860,12 +910,18 @@ private fun DomainListDialog(title: String, initial: List<String>, onSave: (Stri
     )
 }
 
+/** 搜索引擎下拉菜单项；函数签名保留供既有无障碍测试复用。 */
 @Composable
 internal fun EngineOption(id: String, label: String, isSelected: Boolean, onClick: () -> Unit) {
-    // 统一采用原子选项行，展示圆角图标底板与选中态主色对勾。
-    InfinityOptionItem(
-        title = label,
-        icon = Icons.Rounded.Search,
+    InfinityMenuItem(
+        leadingIcon = {
+            Icon(
+                imageVector = Icons.Rounded.Search,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+            )
+        },
+        text = { Text(label, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
         selected = isSelected,
         onClick = onClick,
         modifier = Modifier.testTag("search_engine_$id"),

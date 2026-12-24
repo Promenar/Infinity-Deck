@@ -1,5 +1,9 @@
+@file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+
 package com.promenar.infinity.ui.chat
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.ui.backhandler.BackHandler
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.chat_context_btn_compress
 import com.promenar.infinity.resources.chat_context_compress_unavailable_generating
@@ -9,6 +13,8 @@ import com.promenar.infinity.resources.chat_model_quick_pick_title
 import com.promenar.infinity.resources.common_model_picker_search
 import com.promenar.infinity.resources.kg_spaces_shared_collection_title
 import com.promenar.infinity.resources.ks_graph_group_own
+import com.promenar.infinity.resources.ks_graph_rebind_title
+import com.promenar.infinity.resources.memory_scope_row_documents
 import com.promenar.infinity.resources.numeric_default_value
 import com.promenar.infinity.resources.params_section_sampling
 import com.promenar.infinity.resources.params_source_session
@@ -150,6 +156,7 @@ import com.promenar.infinity.ui.common.*
 import com.promenar.infinity.data.model.ModelInfo
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.InfinityTypography
+import com.promenar.infinity.ui.theme.hierarchicalTransition
 import com.promenar.infinity.ui.common.network.NetworkLightsRow
 import com.promenar.infinity.ui.common.network.NetworkLightsUiState
 import com.promenar.infinity.ui.common.network.lightFor
@@ -171,6 +178,91 @@ internal fun filterLocalInferenceModels(
     }
 }
 
+/** 会话设置面板内的页面层级：主标签页为根，资料合集与图谱改绑作为单弹层内二级子页切入。 */
+private sealed interface SessionSettingsSubpage {
+    data object Main : SessionSettingsSubpage
+    data object Documents : SessionSettingsSubpage
+    data object GraphRebind : SessionSettingsSubpage
+
+    val depth: Int get() = if (this == Main) 0 else 1
+}
+
+private class SessionContextPanelData(
+    val memoryPolicy: com.promenar.infinity.data.agent.AgentMemoryPolicy,
+    val reachStats: Map<com.promenar.infinity.data.model.ConversationScope, com.promenar.infinity.data.rag.ConversationReachStats>,
+    val graphQueue: com.promenar.infinity.data.rag.SessionGraphQueueStatus?,
+    val graphBinding: SessionGraphBindingUi?,
+    val graphChoices: List<GraphChoice>,
+    val libraryCollections: List<com.promenar.infinity.data.rag.KgCollectionSummary>,
+    val ragOptions: com.promenar.infinity.data.model.RagOptions,
+    val isRerankAvailable: Boolean,
+    val onRagOptionsChange: ((com.promenar.infinity.data.model.RagOptions) -> com.promenar.infinity.data.model.RagOptions) -> Unit,
+    val onGraphRebind: (GraphChoice) -> Unit,
+    val onGraphReadOnlyChange: (Boolean) -> Unit,
+    val onGraphRetract: () -> Unit,
+)
+
+@Composable
+private fun rememberSessionContextPanelData(
+    session: com.promenar.infinity.data.model.Session?,
+    chatViewModel: ChatViewModel,
+): SessionContextPanelData {
+    val providerManager = rememberSessionProviderManager()
+    val rerankModelFlow = remember(providerManager) {
+        providerManager?.rerankModelId ?: kotlinx.coroutines.flow.flowOf("")
+    }
+    val presetRerankModel by rerankModelFlow.collectAsStateWithLifecycle(initialValue = "")
+    val memoryPolicy by androidx.compose.runtime.produceState(
+        initialValue = com.promenar.infinity.data.agent.AgentMemoryPolicy(), session?.agentId,
+    ) { value = chatViewModel.agentMemoryPolicy() }
+    val reachStats by androidx.compose.runtime.produceState(
+        initialValue = emptyMap<com.promenar.infinity.data.model.ConversationScope, com.promenar.infinity.data.rag.ConversationReachStats>(),
+        session?.id, memoryPolicy,
+    ) { value = runCatching { chatViewModel.conversationReachStats() }.getOrDefault(emptyMap()) }
+    val graphQueue by chatViewModel.sessionGraphQueue.collectAsStateWithLifecycle()
+    val ragOptions = session?.ragOptions ?: com.promenar.infinity.data.model.RagOptions()
+    val scope = rememberCoroutineScope()
+    var graphRefresh by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    val graphData by androidx.compose.runtime.produceState<com.promenar.infinity.data.rag.SessionGraphBindingData?>(
+        initialValue = null, session?.id, ragOptions.graphBinding, ragOptions.enableKnowledgeGraph, graphRefresh,
+    ) { value = runCatching { chatViewModel.sessionGraphBinding() }.getOrNull() }
+    val sharedTitle = stringResource(Res.string.kg_spaces_shared_collection_title)
+    val ownTitle = session?.title?.takeIf(String::isNotBlank) ?: stringResource(Res.string.ks_graph_group_own)
+    val graphChoices = remember(graphData, sharedTitle, ownTitle) {
+        graphData?.collections.orEmpty().map { it.toGraphChoice(sharedTitle, ownTitle) }
+    }
+    val graphBinding = remember(graphData, graphChoices) {
+        graphData?.let { data ->
+            graphChoices.firstOrNull { it.id == data.binding.collectionId }?.let { current ->
+                SessionGraphBindingUi(current, readOnly = !data.binding.writable, contribution = data.contribution)
+            }
+        }
+    }
+    val libraryCollections = remember(graphData) {
+        graphData?.collections.orEmpty().filter { it.kind != "session" }
+    }
+    return SessionContextPanelData(
+        memoryPolicy = memoryPolicy,
+        reachStats = reachStats,
+        graphQueue = graphQueue,
+        graphBinding = graphBinding,
+        graphChoices = graphChoices,
+        libraryCollections = libraryCollections,
+        ragOptions = ragOptions,
+        isRerankAvailable = presetRerankModel.isNotBlank(),
+        onRagOptionsChange = { update -> chatViewModel.updateRagOptions(update(chatViewModel.currentRagOptions.value)) },
+        onGraphRebind = { choice -> chatViewModel.updateGraphBinding(choice.id, readOnly = graphBinding?.readOnly ?: false) },
+        onGraphReadOnlyChange = { readOnly -> chatViewModel.updateGraphBinding(graphBinding?.current?.id, readOnly) },
+        onGraphRetract = {
+            val target = graphBinding?.current?.id
+            if (target != null) scope.launch {
+                runCatching { chatViewModel.retractSessionGraph(target) }
+                graphRefresh++
+            }
+        },
+    )
+}
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun SessionSettingsSheet(
@@ -188,9 +280,11 @@ fun SessionSettingsSheet(
     val uiState by chatViewModel.uiState.collectAsStateWithLifecycle()
     val compressionState by chatViewModel.compressionState.collectAsStateWithLifecycle()
     val session = uiState.session
+    val contextData = rememberSessionContextPanelData(session, chatViewModel)
     
     val scope = rememberCoroutineScope()
     val pagerState = rememberPagerState(initialPage = initialPage.coerceIn(0, 3), pageCount = { 4 })
+    var subpage by remember { mutableStateOf<SessionSettingsSubpage>(SessionSettingsSubpage.Main) }
     val tabTitles = listOf(
         stringResource(Res.string.sheet_tab_model),
         stringResource(Res.string.sheet_tab_thinking),
@@ -200,6 +294,9 @@ fun SessionSettingsSheet(
 
     InfinityModalSheet(onDismissRequest = onDismiss, height = InfinitySheetHeight.Large) {
         val sheetNotice = remember { InfinityNoticeController() }
+        BackHandler(enabled = subpage != SessionSettingsSubpage.Main) {
+            subpage = SessionSettingsSubpage.Main
+        }
         CompositionLocalProvider(LocalInfinityNoticeController provides sheetNotice) {
             ReportInfinityNoticeTopOffset(8.dp)
             Box(
@@ -207,64 +304,136 @@ fun SessionSettingsSheet(
                     .fillMaxWidth()
                     .weight(1f),
             ) {
-                Column(modifier = Modifier.fillMaxSize()) {
-                    Text(
-                        stringResource(Res.string.sheet_title),
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.padding(horizontal = 24.dp).padding(bottom = 8.dp),
-                    )
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f)
-                    ) {
-                        InfinityPanelTabs(
-                            tabs = tabTitles.mapIndexed { index, title -> InfinityPanelTab(index, title) },
-                            selected = pagerState.currentPage,
-                            onSelect = { index ->
-                                scope.launch { pagerState.animateScrollToPage(index) }
-                            },
-                            contentInset = InfinitySpacing.XLarge,
-                            pagerState = pagerState,
-                        )
+                AnimatedContent(
+                    targetState = subpage,
+                    transitionSpec = { hierarchicalTransition { it.depth } },
+                    modifier = Modifier.fillMaxSize(),
+                    label = "session_settings_subpage",
+                ) { activeSubpage ->
+                    when (activeSubpage) {
+                        SessionSettingsSubpage.Main -> Column(modifier = Modifier.fillMaxSize()) {
+                            Text(
+                                stringResource(Res.string.sheet_title),
+                                style = MaterialTheme.typography.titleLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(horizontal = 24.dp).padding(bottom = 8.dp),
+                            )
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f)
+                            ) {
+                                InfinityPanelTabs(
+                                    tabs = tabTitles.mapIndexed { index, title -> InfinityPanelTab(index, title) },
+                                    selected = pagerState.currentPage,
+                                    onSelect = { index ->
+                                        scope.launch { pagerState.animateScrollToPage(index) }
+                                    },
+                                    contentInset = InfinitySpacing.XLarge,
+                                    pagerState = pagerState,
+                                )
 
-                        Spacer(modifier = Modifier.height(InfinitySpacing.Small))
+                                Spacer(modifier = Modifier.height(InfinitySpacing.Small))
 
-                        HorizontalPager(
-                            state = pagerState,
-                            verticalAlignment = Alignment.Top,
+                                HorizontalPager(
+                                    state = pagerState,
+                                    verticalAlignment = Alignment.Top,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .weight(1f)
+                                ) { page ->
+                                    when (page) {
+                                        0 -> ModelPanel(
+                                            selectedModelId = session?.modelId ?: "",
+                                            onSelect = { modelId ->
+                                                chatViewModel.updateModelId(modelId)
+                                                onDismiss()
+                                            },
+                                            allModels = visibleProviderModels,
+                                            networkLights = rememberPlatformNetworkLightsUiState(),
+                                            onOpenTailscaleSettings = onOpenTailscaleSettings?.let { open -> { onDismiss(); open() } },
+                                        )
+                                        1 -> ParamsPanel(
+                                            session = session,
+                                            chatViewModel = chatViewModel
+                                        )
+                                        2 -> ToolsPanel(chatViewModel = chatViewModel, session = session, models = visibleProviderModels, onDismiss = onDismiss)
+                                        3 -> SettingsPanel(
+                                            session = session,
+                                            chatViewModel = chatViewModel,
+                                            contextData = contextData,
+                                            isGenerating = uiState.isGenerating,
+                                            isCompressing = compressionState.isCompressing,
+                                            onCompactNow = {
+                                                chatViewModel.compactNow()
+                                                onDismiss()
+                                            },
+                                            onOpenDocumentsSubpage = { subpage = SessionSettingsSubpage.Documents },
+                                            onOpenGraphRebindSubpage = { subpage = SessionSettingsSubpage.GraphRebind },
+                                            onDismiss = onDismiss,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        SessionSettingsSubpage.Documents -> Column(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .weight(1f)
-                        ) { page ->
-                            when (page) {
-                                0 -> ModelPanel(
-                                    selectedModelId = session?.modelId ?: "",
-                                    onSelect = { modelId ->
-                                        chatViewModel.updateModelId(modelId)
-                                        onDismiss()
-                                    },
-                                    allModels = visibleProviderModels,
-                                    networkLights = rememberPlatformNetworkLightsUiState(),
-                                    onOpenTailscaleSettings = onOpenTailscaleSettings?.let { open -> { onDismiss(); open() } },
+                                .fillMaxSize()
+                                .padding(horizontal = InfinitySpacing.XLarge),
+                        ) {
+                            InfinityNavigationHeader(
+                                title = stringResource(Res.string.memory_scope_row_documents),
+                                onBack = { subpage = SessionSettingsSubpage.Main },
+                                depth = 1,
+                                titleStyle = MaterialTheme.typography.titleLarge,
+                                backButtonTag = "session_scope_documents_back",
+                            )
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(bottom = InfinitySpacing.XLarge),
+                            ) {
+                                SessionDocumentsPickerContent(
+                                    ragOptions = contextData.ragOptions,
+                                    policy = contextData.memoryPolicy,
+                                    collections = contextData.libraryCollections,
+                                    onRagOptionsChange = contextData.onRagOptionsChange,
                                 )
-                                1 -> ParamsPanel(
-                                    session = session,
-                                    chatViewModel = chatViewModel
-                                )
-                                2 -> ToolsPanel(chatViewModel = chatViewModel, session = session, models = visibleProviderModels, onDismiss = onDismiss)
-                                3 -> SettingsPanel(
-                                    session = session,
-                                    chatViewModel = chatViewModel,
-                                    isGenerating = uiState.isGenerating,
-                                    isCompressing = compressionState.isCompressing,
-                                    onCompactNow = {
-                                        chatViewModel.compactNow()
-                                        onDismiss()
-                                    },
-                                    onDismiss = onDismiss,
-                                )
+                            }
+                        }
+                        SessionSettingsSubpage.GraphRebind -> Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = InfinitySpacing.XLarge),
+                        ) {
+                            InfinityNavigationHeader(
+                                title = stringResource(Res.string.ks_graph_rebind_title),
+                                onBack = { subpage = SessionSettingsSubpage.Main },
+                                depth = 1,
+                                titleStyle = MaterialTheme.typography.titleLarge,
+                                backButtonTag = "session_graph_rebind_back",
+                            )
+                            val activeBinding = contextData.graphBinding
+                            if (activeBinding != null) {
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxWidth()
+                                        .verticalScroll(rememberScrollState())
+                                        .padding(bottom = InfinitySpacing.XLarge),
+                                ) {
+                                    GraphRebindContent(
+                                        current = activeBinding.current,
+                                        choices = contextData.graphChoices,
+                                        onConfirm = { choice ->
+                                            contextData.onGraphRebind(choice)
+                                            subpage = SessionSettingsSubpage.Main
+                                        },
+                                        onDismiss = { subpage = SessionSettingsSubpage.Main },
+                                    )
+                                }
                             }
                         }
                     }
@@ -806,70 +975,38 @@ internal fun SessionToolsContent(
 private fun SettingsPanel(
     session: com.promenar.infinity.data.model.Session?,
     chatViewModel: ChatViewModel,
+    contextData: SessionContextPanelData,
     isGenerating: Boolean,
     isCompressing: Boolean,
     onCompactNow: () -> Unit,
+    onOpenDocumentsSubpage: () -> Unit,
+    onOpenGraphRebindSubpage: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val navigation = LocalSessionSettingsNavigation.current
-    val providerManager = rememberSessionProviderManager()
-    val rerankModelFlow = remember(providerManager) {
-        providerManager?.rerankModelId ?: kotlinx.coroutines.flow.flowOf("")
-    }
-    val presetRerankModel by rerankModelFlow.collectAsStateWithLifecycle(initialValue = "")
-    val memoryPolicy by androidx.compose.runtime.produceState(
-        initialValue = com.promenar.infinity.data.agent.AgentMemoryPolicy(), session?.agentId,
-    ) { value = chatViewModel.agentMemoryPolicy() }
-    val reachStats by androidx.compose.runtime.produceState(
-        initialValue = emptyMap<com.promenar.infinity.data.model.ConversationScope, com.promenar.infinity.data.rag.ConversationReachStats>(),
-        session?.id, memoryPolicy,
-    ) { value = runCatching { chatViewModel.conversationReachStats() }.getOrDefault(emptyMap()) }
-    val graphQueue by chatViewModel.sessionGraphQueue.collectAsStateWithLifecycle()
-    val ragOptions = session?.ragOptions ?: com.promenar.infinity.data.model.RagOptions()
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
-    var graphRefresh by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(0) }
-    val graphData by androidx.compose.runtime.produceState<com.promenar.infinity.data.rag.SessionGraphBindingData?>(
-        initialValue = null, session?.id, ragOptions.graphBinding, ragOptions.enableKnowledgeGraph, graphRefresh,
-    ) { value = runCatching { chatViewModel.sessionGraphBinding() }.getOrNull() }
-    val sharedTitle = stringResource(Res.string.kg_spaces_shared_collection_title)
-    val ownTitle = session?.title?.takeIf(String::isNotBlank) ?: stringResource(Res.string.ks_graph_group_own)
-    val graphChoices = androidx.compose.runtime.remember(graphData, sharedTitle, ownTitle) {
-        graphData?.collections.orEmpty().map { it.toGraphChoice(sharedTitle, ownTitle) }
-    }
-    val graphBinding = androidx.compose.runtime.remember(graphData, graphChoices) {
-        graphData?.let { data ->
-            graphChoices.firstOrNull { it.id == data.binding.collectionId }?.let { current ->
-                SessionGraphBindingUi(current, readOnly = !data.binding.writable, contribution = data.contribution)
-            }
-        }
-    }
     SessionContextPanelContent(
         params = session?.inferenceParams ?: com.promenar.infinity.data.model.InferenceParams(),
-        ragOptions = ragOptions,
-        memoryPolicy = memoryPolicy,
-        reachStats = reachStats,
-        graphQueue = graphQueue,
-        graphBinding = graphBinding,
-        graphChoices = graphChoices,
-        libraryCollections = graphData?.collections.orEmpty().filter { it.kind != "session" },
-        onGraphRebind = { choice -> chatViewModel.updateGraphBinding(choice.id, readOnly = graphBinding?.readOnly ?: false) },
-        onGraphReadOnlyChange = { readOnly -> chatViewModel.updateGraphBinding(graphBinding?.current?.id, readOnly) },
-        onGraphRetract = {
-            val target = graphBinding?.current?.id
-            if (target != null) scope.launch {
-                runCatching { chatViewModel.retractSessionGraph(target) }
-                graphRefresh++
-            }
-        },
+        ragOptions = contextData.ragOptions,
+        memoryPolicy = contextData.memoryPolicy,
+        reachStats = contextData.reachStats,
+        graphQueue = contextData.graphQueue,
+        graphBinding = contextData.graphBinding,
+        graphChoices = contextData.graphChoices,
+        libraryCollections = contextData.libraryCollections,
+        onGraphRebind = contextData.onGraphRebind,
+        onGraphReadOnlyChange = contextData.onGraphReadOnlyChange,
+        onGraphRetract = contextData.onGraphRetract,
         fontSize = session?.options?.fontSize ?: 15,
-        isRerankAvailable = presetRerankModel.isNotBlank(), isGenerating = isGenerating, isCompressing = isCompressing,
+        isRerankAvailable = contextData.isRerankAvailable, isGenerating = isGenerating, isCompressing = isCompressing,
         onParamsChange = chatViewModel::updateInferenceParams,
-        onRagOptionsChange = { update -> chatViewModel.updateRagOptions(update(chatViewModel.currentRagOptions.value)) },
+        onRagOptionsChange = contextData.onRagOptionsChange,
         onFontSizeChange = { chatViewModel.updateFontSizeLocally(it); chatViewModel.updateFontSize(it) },
         onCompactNow = onCompactNow,
         onOpenAgentSettings = navigation?.let { nav ->
             session?.agentId?.takeIf(String::isNotBlank)?.let { agentId -> { onDismiss(); nav.openAgentEdit(agentId) } }
         },
+        onOpenDocumentsSubpage = onOpenDocumentsSubpage,
+        onOpenGraphRebindSubpage = onOpenGraphRebindSubpage,
     )
 }
 
@@ -899,6 +1036,8 @@ internal fun SessionContextPanelContent(
     onCompactNow: () -> Unit = {},
     /** 检索范围页脚“智能体设置”的去向；为 null 时页脚不可点。 */
     onOpenAgentSettings: (() -> Unit)? = null,
+    onOpenDocumentsSubpage: (() -> Unit)? = null,
+    onOpenGraphRebindSubpage: (() -> Unit)? = null,
 ) {
     val retainedTurns = resolveKeepRecentTurns(params.keepRecentTurns, params.activeContextWindow)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
@@ -918,8 +1057,15 @@ internal fun SessionContextPanelContent(
             SettingsToggle(stringResource(Res.string.sheet_settings_kg), checked = ragOptions.enableKnowledgeGraph ?: false, icon = Icons.Rounded.Psychology,
                 onCheckedChange = { onRagOptionsChange { current -> current.withRetrievalToggle(SessionRetrievalToggle.KnowledgeGraph, it) } })
         }
-        SessionScopeSection(ragOptions, memoryPolicy, onRagOptionsChange, reachStats, onOpenAgentSettings,
-            collections = libraryCollections)
+        SessionScopeSection(
+            ragOptions = ragOptions,
+            policy = memoryPolicy,
+            onRagOptionsChange = onRagOptionsChange,
+            reachStats = reachStats,
+            onOpenAgentSettings = onOpenAgentSettings,
+            collections = libraryCollections,
+            onOpenDocuments = onOpenDocumentsSubpage,
+        )
         SessionGraphBindingSection(
             enabled = ragOptions.enableKnowledgeGraph == true,
             binding = graphBinding,
@@ -928,6 +1074,7 @@ internal fun SessionContextPanelContent(
             onReadOnlyChange = onGraphReadOnlyChange,
             onRetract = onGraphRetract,
             graphQueue = graphQueue,
+            onOpenRebind = onOpenGraphRebindSubpage,
         )
         InfinitySettingsSection(
             title = stringResource(Res.string.sheet_settings_ui_title),
@@ -963,12 +1110,16 @@ internal fun SessionContextSettingsSection(
         title = stringResource(Res.string.sheet_settings_section_context),
         modifier = modifier.testTag("session_context_management"),
     ) {
-        InfinityNumericSetting(
-            title = stringResource(Res.string.sheet_settings_summary_threshold), value = thresholdPercent,
+        // 原地步进调节自动压缩阈值（50%–95%，步长 5%），与紧邻的保留最近轮数一致，消除弹层套弹层。
+        InfinityStepperSetting(
+            title = stringResource(Res.string.sheet_settings_summary_threshold),
             description = stringResource(Res.string.sheet_settings_context_description, retainedTurns),
-            spec = NumericSettingSpec(50.0, 95.0, step = 5.0, defaultValue = 80.0, unit = "%",
-                presets = listOf(70.0, 80.0, 90.0).map { NumericSettingSpec.Preset(it) }),
-            onValueChange = { onThresholdChange(it / 100.0) },
+            value = "$thresholdPercent%",
+            canDecrease = thresholdPercent > 50,
+            canIncrease = thresholdPercent < 95,
+            onDecrease = { onThresholdChange((thresholdPercent - 5).coerceAtLeast(50) / 100.0) },
+            onIncrease = { onThresholdChange((thresholdPercent + 5).coerceAtMost(95) / 100.0) },
+            modifier = Modifier.testTag("session_context_summary_threshold"),
         )
         InfinityStepperSetting(
             title = stringResource(Res.string.sheet_settings_keep_recent_turns), value = retainedTurns.toString(),

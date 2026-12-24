@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -15,20 +16,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteForever
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -43,9 +42,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -105,6 +104,7 @@ import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonSize
 import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
+import com.promenar.infinity.ui.common.InfinityDropdownMenu
 import com.promenar.infinity.ui.common.InfinityMenuItem
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillMenuButton
@@ -113,8 +113,11 @@ import com.promenar.infinity.ui.common.InfinityPillTone
 import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.common.InfinitySegment
 import com.promenar.infinity.ui.common.InfinitySegmentedControl
+import com.promenar.infinity.ui.common.InfinitySettingsGroup
+import com.promenar.infinity.ui.common.InfinitySettingsItem
 import com.promenar.infinity.ui.common.InfinitySheetHeight
 import com.promenar.infinity.ui.common.InfinityTextField
+import com.promenar.infinity.ui.common.infinityMenuHost
 import com.promenar.infinity.ui.testing.UiTags
 import com.promenar.infinity.ui.theme.InfinityMonospace
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
@@ -674,7 +677,12 @@ internal fun SecretSaveAsContent(
                 if (targets.sshHosts.isEmpty()) {
                     SecretEmptyNote(stringResource(Res.string.secret_save_as_no_ssh))
                 } else {
-                    SecretTargetList(targets.sshHosts, sshHostId, enabled = !saving) { sshHostId = it }
+                    SecretTargetDropdown(
+                        title = stringResource(Res.string.secret_save_as_ssh),
+                        targets = targets.sshHosts,
+                        selected = sshHostId,
+                        enabled = !saving,
+                    ) { sshHostId = it }
                     InfinitySegmentedControl(
                         segments = listOf(
                             InfinitySegment(SshSecretField.PASSWORD, stringResource(Res.string.secret_save_as_ssh_password)),
@@ -690,7 +698,12 @@ internal fun SecretSaveAsContent(
             }
             SecretSaveAsKind.PROVIDER -> {
                 if (targets.providers.isEmpty()) SecretEmptyNote(stringResource(Res.string.secret_save_as_no_provider))
-                else SecretTargetList(targets.providers, providerId, enabled = !saving) { providerId = it }
+                else SecretTargetDropdown(
+                    title = stringResource(Res.string.secret_save_as_provider),
+                    targets = targets.providers,
+                    selected = providerId,
+                    enabled = !saving,
+                ) { providerId = it }
             }
         }
         if (error != null) {
@@ -724,34 +737,77 @@ internal fun SecretSaveAsContent(
     }
 }
 
+/** 单行目标选择器：行尾紧贴可滚动下拉选单，避免不可滚动 Content 弹层内平铺长列表溢出。 */
 @Composable
-private fun SecretTargetList(
+private fun SecretTargetDropdown(
+    title: String,
     targets: List<SecretSaveTargets.Target>,
     selected: String?,
     enabled: Boolean,
     onSelect: (String) -> Unit,
 ) {
-    Column(Modifier.padding(top = 8.dp).selectableGroup()) {
-        targets.forEach { target ->
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = InfinitySpacing.RowTwoLineHeight)
-                    .selectable(selected = target.id == selected, enabled = enabled, role = Role.RadioButton) { onSelect(target.id) },
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                RadioButton(selected = target.id == selected, onClick = null, enabled = enabled)
-                Spacer(Modifier.width(12.dp))
-                InfinityScrollingLine(Modifier.weight(1f)) {
-                    Text(
-                        text = target.label,
-                        style = MaterialTheme.typography.bodyLarge,
-                        maxLines = 1,
-                        softWrap = false,
-                    )
+    var menuOpen by remember(targets) { mutableStateOf(false) }
+    val activeMenu = menuOpen && enabled
+    val selectedTarget = targets.firstOrNull { it.id == selected } ?: targets.firstOrNull()
+    val selectedLabel = selectedTarget?.label.orEmpty()
+    InfinitySettingsGroup(modifier = Modifier.padding(top = 12.dp)) {
+        InfinitySettingsItem(
+            title = title,
+            onClick = { menuOpen = true },
+            enabled = enabled && targets.isNotEmpty(),
+            modifier = Modifier
+                .infinityMenuHost(active = activeMenu)
+                .semantics { stateDescription = selectedLabel }
+                .testTag("secret_save_as_target_picker"),
+            trailingContent = {
+                Box {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        InfinityScrollingLine(Modifier.widthIn(max = 180.dp)) {
+                            Text(
+                                text = selectedLabel,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Rounded.ExpandMore,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                    InfinityDropdownMenu(
+                        expanded = activeMenu,
+                        onDismissRequest = { menuOpen = false },
+                        alignToAnchorEnd = true,
+                    ) {
+                        targets.forEach { target ->
+                            InfinityMenuItem(
+                                text = {
+                                    Text(
+                                        text = target.label,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                },
+                                selected = target.id == selected,
+                                enabled = enabled,
+                                onClick = {
+                                    menuOpen = false
+                                    onSelect(target.id)
+                                },
+                            )
+                        }
+                    }
                 }
-            }
-        }
+            },
+        )
     }
 }
 

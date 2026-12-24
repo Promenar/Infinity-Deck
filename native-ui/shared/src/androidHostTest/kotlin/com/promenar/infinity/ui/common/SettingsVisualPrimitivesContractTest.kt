@@ -77,4 +77,12 @@ class SettingsVisualPrimitivesContractTest {
         assertThat(group).contains("MaterialTheme.colorScheme.surfaceContainerLow")
         assertThat(section).doesNotContain("InfinitySpacing.ScreenHorizontal +")
     }
+
+    @Test
+    fun `agent edit screen does not double-constrain width inside InfinitySettingsPageLayout`() {
+        val edit = resolveSharedSource(nativeUiRoot, "ui/hub/AgentEditScreen.kt").readText()
+
+        assertThat(edit).contains("InfinitySettingsPageLayout(")
+        assertThat(edit).doesNotContain(".widthIn(max = 640.dp)")
+    }
 }

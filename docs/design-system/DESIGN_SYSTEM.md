@@ -1,6 +1,6 @@
 # Infinity Deck 视觉与交互宪法（Design System）
 
-> Version: v1.9 (2026-12-24)
+> Version: v1.10 (2026-12-25)
 > Status: Active — 全站 UI 设计、原型评审、组件开发与视觉验收唯一权威规范
 > Code Truth: `native-ui/shared/src/jvmSharedMain/kotlin/com/promenar/infinity/ui/theme/` · `native-ui/shared/src/jvmSharedMain/kotlin/com/promenar/infinity/ui/common/` · `website/src/styles/global.css`
 
@@ -10,20 +10,27 @@
 
 > 本节集中列出全站**双端（Android / macOS）与所有评审原型**必须无条件遵守的强制约束，排在一切材质、色板与组件参考之前。任何新增页面、局部修改、重构与原型均按本节逐项验收。
 
-### 1.1 容器与交互组件第一性原理及选择器克制阶梯（就地优先 · 严禁越级 · 严禁弹层套弹层）
+### 1.1 容器与交互组件第一性原理、置顶组件零滥用白名单与防平铺铁律
 
-全站所有交互原语与容器形态（原地内联、顶栏展开、下拉选单、底部上滑面板、顶部命令浮窗、居中弹窗、独立子页）必须首先遵循三条**可举一反三的第一性原则**，绝不因某组件现成而跨语义偷懒套壳：
+全站所有交互原语与容器形态（原地内联、顶栏展开、下拉选单、底部上滑面板、顶部命令浮窗、居中弹窗、独立子页）必须首先遵循四条**可举一反三的第一性原则**，绝不因某组件现成而跨语义偷懒套壳：
 
 1. **就地优先，能内联不新开层**：页面既有标题栏、列表区或卡片槽位已能自然承接该交互时，必须就地展开或原地刷新，严禁为了省事额外叠加上滑面板、模态弹窗或抽屉。典型如列表页搜索/筛选（`对话` 首页、二级列表页），必须就地从顶栏搜索按钮单行原地展开输入框（`+0px` 零纵向撑高）并原位过滤下方列表；简单分组展开、二态切换同理。
-2. **载体形态与内容语义、输入方式及视口物理规律自洽**：容器弹出方向与锚点必须契合人机交互物理流向——搜索与跨页全局快速查找天然是“顶部输入 + 中部结果滚动 + 底部软键盘”布局，与自下而上的上滑抽屉天生冲突，因此无论窄屏还是宽屏均严禁使用上滑面板，须采用顶栏内联展开、顶部锚定浮层或顶部居中悬浮命令卡；同理，单步瞬时反馈不弹模态确认框，局部轻量状态不强占整页。
-3. **选择器容器四档克制阶梯（由轻到重取最轻可用档）**：
+2. **载体形态与内容语义、输入方式及视口物理规律自洽**：容器弹出方向与锚点必须契合人机交互物理流向——搜索与跨页全局快速查找天然是“顶部输入 + 中部结果滚动 + 底部软键盘”布局，与自下而上的上滑抽屉天生冲突，因此无论窄屏还是宽屏均严禁使用上滑面板，须采用顶栏内联展开、顶部锚定浮层或顶部居中悬浮命令卡；同理，桌面端从业务工作区进入系统设置页（如录音设置、默认模型、本地模型）必须路由至桌面端 `SettingsTwoPane` 对应分栏，严禁在原工作区内压栈孤立单栏全屏设置页。
+3. **顶层置顶组件零滥用白名单（弹窗 / 弹出面板 / 浮动面板三大类严控）**：
+   - **居中模态弹窗（`InfinityConfirmDialog` / `RecordingDialog` / `Dialog`）、底部弹出面板（`InfinityBottomSheet` / `InfinityModalSheet`）与浮动面板（`InfinityPopover` / 自定义 `Popup` 面板）**均属打断视线的**前台置顶性质组件**，如无 **100% 不可替代的白名单理由**，坚决禁止使用；
+   - **严禁伪装菜单**：凡点击 `⋯` / `⋮` / 选项按钮 / 模式按钮后展开的**纯动作菜单列表**或 **2–7 项闭合单选枚举**（点选即执行或生效关闭，无搜索、无多字段表单、无实时预览、非破坏性确认），双端**一律强制使用紧贴触发点展开的 `InfinityDropdownMenu` + `InfinityMenuItem`**，严禁套用任何居中弹窗、底部弹出面板或大块浮动面板；
+   - **唯一合法白名单**：仅当存在以下 100% 必要条件之一时才允许拉起置顶组件——① 不可逆破坏性确认或安全/权限审批（L3）；② 多字段表单、文本/密文输入、实时预览/取色盘/扫码（L2/L3）；③ 动态长列表（需搜索或多级目录钻取的模型/工作区/文件选择器）或多选集合（L2）；
+   - **严禁弹层套弹层**（任何 `InfinityBottomSheet` / `InfinityModalSheet` 内严禁再叠弹第二层弹层，须采用单层 `AnimatedContent` 页内钻取、原地折叠或 `InfinityDropdownMenu`）与**严禁业务层裸 `Dialog(`**。
+4. **设置项严禁无故平铺单选铁律（防越级也防平铺）**：
+   - 对于设置页、弹窗或表单内的 **2–7 项闭合单选枚举**及二态开关，**如无 100% 必要的同屏不可逆风险对比理由**（仅限破坏性删除时的数据命运分叉对比或首次引导整页选型向导），**坚决禁止直接平铺展开为多行 `RadioButton` / `selectableGroup()` 单选列表或卡片堆叠**；
+   - 一律收口为最轻单行原语：二态布尔用 `SettingsToggle`，2–3 个极短高频互斥词（每项 ≤ 4 汉字、无副标题）用单行 `InfinitySegmentedControl`，其余 2–7 项闭合单选枚举强制用**单行设置项 + 行尾 `⌄` 紧贴展开的 `InfinityDropdownMenu`**。
 
-| 档位 | 唯一标准载体 | 强制适用边界 | 严禁越级红线 |
+| 档位 | 唯一标准载体 | 强制适用边界 | 严禁违规红线 |
 | :--- | :--- | :--- | :--- |
-| **L0 · 原地切换与内联展开** | `SettingsToggle` / `InfinitySegmentedControl` / `InfinityTabHeader`·`InfinitySearchTopBar` 顶栏内联搜索 | 二态开关；2–3 个高频短词互斥项（每项 ≤ 4 汉字且无副标题）；列表页原地搜索与筛选 | 严禁为开关、2–3 字高频切换或列表页搜索引入任何上滑面板、抽屉或弹窗 |
-| **L1 · 轻量下拉选单 / 顶部命令浮窗** | `InfinityDropdownMenu` + `InfinityMenuItem`（紧贴触发点展开，`alignToAnchorEnd = true`，配 `Modifier.infinityMenuHost`）；跨页快速查找用顶部居中黑曜石命令浮窗或顶部锚定搜索浮层 | **2–7 项闭合单选枚举**或行级快捷菜单（无搜索、无长表滚动、点选即关）；或跨页/快捷键（`⌘K`/`Ctrl+K`）全局快速查找 | **闭合单选强制用贴合下拉选单，全局快速查找强制顶部锚定，严禁升格或套壳为 `InfinityBottomSheet` / `InfinityModalSheet` 底部上滑面板**；下拉菜单必须紧贴入口（内置 `4dp` 间距），严禁悬空脱节 |
-| **L2 · 底部上滑面板 / 桌面锚点浮层** | `InfinityBottomSheet` / `InfinityMultiChoiceSheet` / `InfinityValuePickerSheet` | 仅当**原地内联无法成立**且满足任一门槛时允许使用：① **≥ 8 项或动态数据选择器**（模型/工作区/设备/提供商预设，需在选择器内检索并回填字段）；② **多选集合**（需勾选多项再关闭）；③ **含富交互/预览/表单**（滑块输入、实时动效预览、取色盘、多字段表单、加载进度或二次确认） | **严禁拿上滑面板承载独立页面搜索/快速查找**；**严禁弹层套弹层**（`InfinityBottomSheet` 内子枚举严禁再弹第二层 `InfinityBottomSheet`，须原地切换或改用 `InfinityDropdownMenu`） |
-| **L3 · 居中确认弹窗** | `InfinityConfirmDialog` / `InfinityFullscreenDialog` | 破坏性操作确认、阻塞性权限/安全审批或必须打断用户的关键决策 | 严禁用模态确认框承载普通枚举选择、单步提示或非阻塞搜索 |
+| **L0 · 原地切换与内联展开** | `SettingsToggle` / `InfinitySegmentedControl` / `InfinityTabHeader`·`InfinitySearchTopBar` 顶栏内联搜索 | 二态开关；2–3 个高频短词互斥项（每项 ≤ 4 汉字且无副标题）；列表页原地搜索与筛选 | 严禁为开关、2–3 字高频切换或列表页搜索引入任何弹窗/弹出面板/浮动面板，也严禁将二态布尔平铺为 2 行单选列表 |
+| **L1 · 轻量下拉选单 / 顶部命令浮窗** | `InfinityDropdownMenu` + `InfinityMenuItem`（紧贴触发点展开，`alignToAnchorEnd = true`，配 `Modifier.infinityMenuHost`）；跨页快速查找用顶部居中黑曜石命令浮窗或顶部锚定搜索浮层 | **所有 `⋯` / 行级纯动作菜单**；**2–7 项闭合单选枚举**（无搜索、无长表滚动、点选即关）；或跨页/快捷键（`⌘K`/`Ctrl+K`）全局快速查找 | **纯动作菜单与闭合单选强制用贴合下拉选单，严禁升格或套壳为居中弹窗、底部上滑面板或浮动面板，也严禁在页面/弹窗内平铺展开为多行单选卡**；下拉菜单必须紧贴入口（内置 `4dp` 间距），严禁悬空脱节 |
+| **L2 · 底部弹出面板 / 桌面锚点浮层** | `InfinityBottomSheet` / `InfinityMultiChoiceSheet` / `InfinityValuePickerSheet` | 仅当**原地内联与 L1 均无法成立**且满足 100% 必要白名单之一时允许使用：① **≥ 8 项或动态数据选择器**（模型/工作区/目录/提供商预设，需检索或钻取）；② **多选集合**；③ **含富交互/预览/多字段表单**（滑块、动效预览、取色盘、多字段表单、进度反馈） | **严禁用弹出面板承载动作菜单、闭合单选或独立页面搜索**；**严禁弹层套弹层**（内部子项严禁再叠弹第二层 `InfinityBottomSheet`） |
+| **L3 · 居中模态确认弹窗** | `InfinityConfirmDialog` / `InfinityFullscreenDialog` | 不可逆破坏性确认、阻塞性权限/安全审批或全屏编辑器/媒体灯箱 | **严禁用居中弹窗承载纯动作菜单（如 `⋯` 菜单）、普通单选枚举、单步提示或非阻塞搜索**；**严禁业务层直调裸 `Dialog(`** |
 
 - **行尾指示图标语义强绑定（消除“一切都是 `>`”）**：
   - `Icons.Rounded.ExpandMore`（`⌄`）：明确表示原地展开 `InfinityDropdownMenu` 下拉选单；
@@ -216,10 +223,10 @@ Infinity Deck 的视觉定位是 **「黑曜石光学工作台（Obsidian Optica
 | 筛选芯片 | `InfinityFilterChip` / `InfinityChip` | 原生 MD3 `FilterChip`、`InputChip` |
 | 进度与加载指示器 | `InfinityLinearProgressIndicator`、`InfinityCircularProgressIndicator`、`InfinityLoadingIndicator` | 原生 MD3 `LinearProgressIndicator`、`CircularProgressIndicator` |
 | 设置分组与列表行 | `InfinitySettingsSection`（`footer` 默认留空）+ `InfinitySettingsItem` / `SettingsToggle` / `InfinityValueRow` | 零散手绘套盒卡片、多余小灰字脚注 |
-| 闭合单选枚举（2–7 项）与快捷菜单 | `InfinityDropdownMenu` + `InfinityMenuItem`（行尾配 `ExpandMore` `⌄`，贴合展开） | 裸 MD3 `DropdownMenu`、越级 `InfinityBottomSheet` / `InfinitySingleChoiceSheet` |
-| 富交互 / 长列表 / 多选底部弹层 | `InfinityBottomSheet` / `InfinityMultiChoiceSheet` / `InfinityValuePickerSheet` | 裸 MD3 `ModalBottomSheet`、弹层套弹层 |
-| 确认与提示弹窗 | `InfinityConfirmDialog` / `InfinityFullscreenDialog` | 已退役 `ConfirmDialog`、裸 MD3 `AlertDialog`、业务层裸 `Dialog(` |
-| 弹窗/弹层单选卡片 | `InfinityChoiceOptionCard` | 手写 `Surface`/`Row` 单选卡 |
+| 闭合单选枚举（2–7 项）与所有 `⋯`/行级纯动作菜单 | `InfinityDropdownMenu` + `InfinityMenuItem`（行尾配 `ExpandMore` `⌄`，贴合展开） | 裸 MD3 `DropdownMenu`、越级 `InfinityBottomSheet` / `RecordingDialog` / 居中弹窗 / 浮动面板、页面或弹窗内多行平铺单选列表 |
+| 富交互 / 动态长列表 / 多选弹出面板 | `InfinityBottomSheet` / `InfinityMultiChoiceSheet` / `InfinityValuePickerSheet`（仅限 100% 必要白名单） | 裸 MD3 `ModalBottomSheet`、弹层套弹层、用弹层冒充动作菜单或闭合单选 |
+| 破坏性确认与全屏查看/编辑弹窗 | `InfinityConfirmDialog` / `InfinityFullscreenDialog` | 已退役 `ConfirmDialog`、裸 MD3 `AlertDialog`、业务层裸 `Dialog(`、用居中弹窗承载动作菜单或设置项平铺 |
+| 不可逆风险分叉单选卡（极严苛例外） | `InfinityChoiceOptionCard`（仅限不可逆数据后果对比） | 手写 `Surface`/`Row`/`RadioButton` 平铺单选卡 |
 | 折叠分区 / 单选分段 / 滑块步进 | `InfinityCollapsibleSection` / `InfinitySegmentedControl` / `InfinitySlider` / `InfinityInlineStepper` | 已退役 `CollapsibleSection`、裸 MD3 `TabRow` / `Slider` |
 | 一次性反馈 vs 内联持久条带 | 一次性结果走 `LocalInfinityNoticeController`（顶部悬浮胶囊）或原地复用行内态；持久状态/失败/建议/警示统一走 `InfinityOpticalVeilContainer`（`InfinityStatusStrip` / `InfinityInlineFailureStrip`）+ `InfinityStripActionButton` | 页面私有 `SnackbarHost`、撑高布局的外挂临时条、封闭硬边框警示方盒与右侧孤立 `×` 图标 |
 

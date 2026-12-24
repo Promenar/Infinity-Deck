@@ -52,6 +52,7 @@
     <string name="sftp_mount_mode_readonly_title">只读（推荐）</string>
     <string name="sftp_mount_mode_readonly_desc">可浏览、预览与下载到工作区</string>
     <string name="sftp_mount_mode_rw_title">可读写归档</string>
+    <string name="sftp_mount_mode_rw_short">可读写</string>
     <string name="sftp_mount_mode_rw_desc">支持上传归档、新建与管理目录</string>
     <string name="sftp_mount_test_connection">测试连接</string>
     <string name="sftp_mount_testing">探测中…</string>

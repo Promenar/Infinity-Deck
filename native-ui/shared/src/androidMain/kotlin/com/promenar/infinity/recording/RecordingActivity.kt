@@ -389,7 +389,7 @@ private fun RecordingAndroidHost(
             null
         },
         showModelSettingsRow = false,
-        extraActionRows = { session, dismiss ->
+        overflowActions = { session ->
             val availability = remember(
                 session.id,
                 session.audioBytes,
@@ -399,25 +399,25 @@ private fun RecordingAndroidHost(
             ) {
                 controller.audioExportAvailability(session)
             }
-            if (!session.captureRollbackPending && availability.canExportM4a) {
-                RecordingDialogRow(
-                    title = exportM4aActionLabel,
-                    onClick = {
-                        dismiss()
-                        startAudioExport(session, RecordingExportFormat.M4A, share = false)
-                    },
-                    icon = Icons.Rounded.GraphicEq,
-                )
-            }
-            if (!session.captureRollbackPending && availability.canExportWav) {
-                RecordingDialogRow(
-                    title = exportWavActionLabel,
-                    onClick = {
-                        dismiss()
-                        startAudioExport(session, RecordingExportFormat.WAV, share = false)
-                    },
-                    icon = Icons.Rounded.GraphicEq,
-                )
+            buildList {
+                if (!session.captureRollbackPending && availability.canExportM4a) {
+                    add(
+                        RecordingOverflowAction(
+                            label = exportM4aActionLabel,
+                            icon = Icons.Rounded.GraphicEq,
+                            onClick = { startAudioExport(session, RecordingExportFormat.M4A, share = false) },
+                        ),
+                    )
+                }
+                if (!session.captureRollbackPending && availability.canExportWav) {
+                    add(
+                        RecordingOverflowAction(
+                            label = exportWavActionLabel,
+                            icon = Icons.Rounded.GraphicEq,
+                            onClick = { startAudioExport(session, RecordingExportFormat.WAV, share = false) },
+                        ),
+                    )
+                }
             }
         },
         onSwitchAudioInput = {

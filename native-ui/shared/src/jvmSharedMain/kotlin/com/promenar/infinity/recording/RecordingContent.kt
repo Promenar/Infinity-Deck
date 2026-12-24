@@ -58,7 +58,6 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.CloudOff
-import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Edit
@@ -142,6 +141,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.Placeholder
@@ -176,8 +177,8 @@ import com.promenar.infinity.resources.recording_allow
 import com.promenar.infinity.resources.recording_append_detail
 import com.promenar.infinity.resources.recording_append_start
 import com.promenar.infinity.resources.recording_asr_audio_only_live
-import com.promenar.infinity.resources.recording_asr_section
 import com.promenar.infinity.resources.recording_cancel
+import com.promenar.infinity.resources.recording_cleanup_settings_entry
 import com.promenar.infinity.resources.recording_capture_paused_bt
 import com.promenar.infinity.resources.recording_capture_paused_bt_hint
 import com.promenar.infinity.resources.recording_capture_paused_error
@@ -205,7 +206,7 @@ import com.promenar.infinity.resources.recording_device_sheet_title
 import com.promenar.infinity.resources.recording_device_system_default
 import com.promenar.infinity.resources.recording_device_system_default_sub
 import com.promenar.infinity.resources.recording_dialog_append_position
-import com.promenar.infinity.resources.recording_dialog_apply_language
+import com.promenar.infinity.resources.recording_dialog_apply
 import com.promenar.infinity.resources.recording_dialog_capture_options
 import com.promenar.infinity.resources.recording_dialog_finish_cleanup
 import com.promenar.infinity.resources.recording_dialog_hotword_scope
@@ -214,11 +215,9 @@ import com.promenar.infinity.resources.recording_dialog_manual_kept
 import com.promenar.infinity.resources.recording_dialog_mode_cloud
 import com.promenar.infinity.resources.recording_dialog_mode_local
 import com.promenar.infinity.resources.recording_dialog_mode_raw
-import com.promenar.infinity.resources.recording_dialog_recognize_keep
-import com.promenar.infinity.resources.recording_dialog_recognize_replace
+import com.promenar.infinity.resources.recording_dialog_organize_output
 import com.promenar.infinity.resources.recording_dialog_resources
 import com.promenar.infinity.resources.recording_dialog_save_hotwords
-import com.promenar.infinity.resources.recording_dialog_save_settings
 import com.promenar.infinity.resources.recording_dialog_scope_new
 import com.promenar.infinity.resources.recording_dialog_scope_one
 import com.promenar.infinity.resources.recording_dialog_start_recognition
@@ -255,7 +254,6 @@ import com.promenar.infinity.resources.recording_hotword_session_duplicate
 import com.promenar.infinity.resources.recording_hotword_session_limit
 import com.promenar.infinity.resources.recording_hotword_use_library
 import com.promenar.infinity.resources.recording_hotword_words
-import com.promenar.infinity.resources.recording_language_detail
 import com.promenar.infinity.resources.recording_language_next
 import com.promenar.infinity.resources.recording_live_setting
 import com.promenar.infinity.resources.recording_mode_auto
@@ -277,8 +275,8 @@ import com.promenar.infinity.resources.recording_playback_speed_cd
 import com.promenar.infinity.resources.recording_playing_source
 import com.promenar.infinity.resources.recording_raw
 import com.promenar.infinity.resources.recording_recognize
-import com.promenar.infinity.resources.recording_recognize_raw_only
-import com.promenar.infinity.resources.recording_recognize_rewrite
+import com.promenar.infinity.resources.recording_recognize_confirm_detail
+import com.promenar.infinity.resources.recording_recognize_rewrite_toggle
 import com.promenar.infinity.resources.recording_recognizing
 import com.promenar.infinity.resources.recording_rename_title
 import com.promenar.infinity.resources.recording_reorganize_language
@@ -361,6 +359,15 @@ import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 
+/** 录音顶栏 `⋯` 锚定下拉菜单的宿主扩展项（音频导出、在访达中显示等）。 */
+internal data class RecordingOverflowAction(
+    val label: String,
+    val icon: ImageVector,
+    val destructive: Boolean = false,
+    val enabled: Boolean = true,
+    val onClick: () -> Unit,
+)
+
 /** 跨端录音工作台宿主能力契约：由 Android / Desktop 入口注入采集、回放与导出桥接。 */
 internal class RecordingUiHost(
     val playback: RecordingUiPlayback,
@@ -374,7 +381,8 @@ internal class RecordingUiHost(
     val onQuickModels: () -> Unit = {},
     val onLocalModels: () -> Unit = {},
     val showModelSettingsRow: Boolean = false,
-    val extraActionRows: (@Composable (RecordingSession, () -> Unit) -> Unit)? = null,
+    val onOpenRecordingSettings: (() -> Unit)? = null,
+    val overflowActions: (@Composable (RecordingSession) -> List<RecordingOverflowAction>)? = null,
     val onSwitchAudioInput: (() -> Unit)? = null,
     val desktopMasterDetail: Boolean = false,
     val onRevealSessionInFinder: ((RecordingSession) -> Unit)? = null,
@@ -556,7 +564,6 @@ internal fun RecordingContent(
         showModelSettings = false
         showHotwords = false
         showVoice = false
-        dialog = "mode"
     }
     val effectiveHotwords = remember(current?.hotwords, current?.useHotwordLibrary, hotwords) {
         current?.let { effectiveRecordingHotwords(it, hotwords) }.orEmpty()
@@ -572,6 +579,86 @@ internal fun RecordingContent(
             host.onOpenExport.invoke(current)
         }
     } else null
+    val recordOverflowDropdown: @Composable (Boolean, () -> Unit) -> Unit = { expanded, dismiss ->
+        val session = current
+        if (session != null) {
+            val extraActions = if (!active) host.overflowActions?.invoke(session).orEmpty() else emptyList()
+            val hasExportGroup = openExport != null || extraActions.isNotEmpty()
+            InfinityDropdownMenu(
+                expanded = expanded,
+                onDismissRequest = dismiss,
+                alignToAnchorEnd = true,
+                minWidth = 204.dp,
+            ) {
+                InfinityMenuItem(
+                    leadingIcon = { Icon(Icons.Rounded.Tune, null, Modifier.size(17.dp)) },
+                    text = { Text(stringResource(Res.string.recording_settings), maxLines = 1, softWrap = false) },
+                    onClick = { dismiss(); dialog = "mode" },
+                )
+                InfinityMenuItem(
+                    leadingIcon = { Icon(Icons.Rounded.Description, null, Modifier.size(17.dp)) },
+                    text = { Text(stringResource(Res.string.recording_hotword_session), maxLines = 1, softWrap = false) },
+                    onClick = { dismiss(); dialog = "hotwords" },
+                )
+                if (state.ready && !active && session.segments.isNotEmpty()) {
+                    InfinityMenuItem(
+                        leadingIcon = { Icon(Icons.Rounded.Refresh, null, Modifier.size(17.dp)) },
+                        text = { Text(stringResource(Res.string.recording_ui_reprocess), maxLines = 1, softWrap = false) },
+                        onClick = { dismiss(); dialog = "organize" },
+                    )
+                }
+                if (active && route == RecordingRoute.Consent) {
+                    InfinityMenuItem(
+                        leadingIcon = { Icon(Icons.Rounded.Cloud, null, Modifier.size(17.dp)) },
+                        text = { Text(stringResource(Res.string.recording_enable_cloud), maxLines = 1, softWrap = false) },
+                        onClick = { dismiss(); dialog = "consent" },
+                    )
+                }
+                if (!active && session.documentId == null) {
+                    InfinityMenuItem(
+                        leadingIcon = { Icon(Icons.Rounded.Save, null, Modifier.size(17.dp)) },
+                        text = { Text(stringResource(Res.string.recording_save_library), maxLines = 1, softWrap = false) },
+                        onClick = { dismiss(); controller.publish(session.id) },
+                    )
+                }
+                if (hasExportGroup) {
+                    InfinityMenuDivider()
+                    if (openExport != null) {
+                        InfinityMenuItem(
+                            leadingIcon = { Icon(Icons.Rounded.IosShare, null, Modifier.size(17.dp)) },
+                            text = { Text(stringResource(Res.string.recording_export_action), maxLines = 1, softWrap = false) },
+                            onClick = { dismiss(); openExport() },
+                        )
+                    }
+                    extraActions.forEach { action ->
+                        InfinityMenuItem(
+                            leadingIcon = { Icon(action.icon, null, Modifier.size(17.dp)) },
+                            text = { Text(action.label, maxLines = 1, softWrap = false) },
+                            destructive = action.destructive,
+                            enabled = action.enabled,
+                            onClick = {
+                                dismiss()
+                                action.onClick()
+                            },
+                        )
+                    }
+                }
+                if (!active) {
+                    InfinityMenuDivider()
+                    InfinityMenuItem(
+                        leadingIcon = { Icon(Icons.Rounded.DeleteOutline, null, Modifier.size(17.dp)) },
+                        text = { Text(stringResource(Res.string.recording_ui_delete), maxLines = 1, softWrap = false) },
+                        destructive = true,
+                        onClick = {
+                            dismiss()
+                            contextTargetId = null
+                            dialog = "delete"
+                        },
+                    )
+                }
+            }
+        }
+    }
 
     InfinityPageStack(
         pages = listOfNotNull(subpage),
@@ -645,9 +732,8 @@ internal fun RecordingContent(
                         organized = true
                     }
                 },
-                onRecordMenu = { contextTargetId = null; dialog = "actions" },
+                recordOverflowDropdown = recordOverflowDropdown,
                 onRename = { contextTargetId = null; dialog = "rename" },
-                onLanguage = { pendingLanguage = null; dialog = "language" },
                 onSelectLanguage = { language ->
                     if (current != null && language != current.outputLanguage) {
                         controller.selectLanguage(current.id, language)
@@ -679,7 +765,6 @@ internal fun RecordingContent(
                     },
                 ),
                 onConsent = { dialog = "consent" },
-                onTranscriptMenu = { dialog = "transcript-actions" },
                 onPlay = play,
                 onTogglePlayback = {
                     if (playback.playing) playback.pause() else play(playback.position.toLong())
@@ -753,23 +838,36 @@ internal fun RecordingContent(
                 }
             }
             RecordingDialogGroup(stringResource(Res.string.recording_dialog_resources)) {
+                val showRecordingSettingsEntry = host.onOpenRecordingSettings != null ||
+                    (host.showModelSettingsRow && !host.desktopMasterDetail)
+                if (showRecordingSettingsEntry) {
+                    RecordingDialogRow(
+                        stringResource(Res.string.recording_cleanup_settings_entry),
+                        {
+                            dialog = null
+                            val openExternal = host.onOpenRecordingSettings
+                            if (openExternal != null) {
+                                openExternal()
+                            } else if (!host.desktopMasterDetail) {
+                                showModelSettings = true
+                            }
+                        },
+                        icon = Icons.Rounded.Settings,
+                    )
+                    InfinityGroupDivider()
+                }
                 RecordingDialogRow(
                     stringResource(Res.string.recording_setup_title),
                     { dialog = null; showSetup = true },
                     icon = Icons.Rounded.FileDownload,
                 )
-                if (host.showModelSettingsRow) {
-                    RecordingDialogRow(
-                        stringResource(Res.string.recording_asr_section),
-                        { dialog = null; showModelSettings = true },
-                        icon = Icons.Rounded.Tune,
-                    )
-                }
+                InfinityGroupDivider()
                 RecordingDialogRow(
                     stringResource(Res.string.recording_hotword_library),
                     { dialog = null; showHotwords = true },
                     icon = Icons.Rounded.Description,
                 )
+                InfinityGroupDivider()
                 RecordingDialogRow(
                     stringResource(Res.string.recording_speaker_library),
                     { dialog = null; showVoice = true },
@@ -874,80 +972,6 @@ internal fun RecordingContent(
             destructive = true,
         )
 
-        "actions" -> if (current != null) RecordingDialog(
-            stringResource(Res.string.recording_actions),
-            { dialog = null },
-            icon = Icons.Rounded.MoreHoriz,
-            width = 412.dp,
-        ) {
-            RecordingDialogGroup {
-                RecordingDialogRow(stringResource(Res.string.recording_settings), { dialog = "mode" }, icon = Icons.Rounded.Tune)
-                RecordingDialogRow(stringResource(Res.string.recording_hotword_session), { dialog = "hotwords" }, icon = Icons.Rounded.Description)
-                if (state.ready && !active && current.segments.isNotEmpty()) {
-                    RecordingDialogRow(stringResource(Res.string.recording_ui_reprocess), { dialog = "organize" }, icon = Icons.Rounded.Refresh)
-                }
-                if (active && route == RecordingRoute.Consent) {
-                    RecordingDialogRow(stringResource(Res.string.recording_enable_cloud), { dialog = "consent" }, icon = Icons.Rounded.Cloud)
-                }
-                if (!active && current.documentId == null) {
-                    RecordingDialogRow(
-                        stringResource(Res.string.recording_save_library),
-                        { controller.publish(current.id); dialog = null },
-                        icon = Icons.Rounded.Save,
-                    )
-                }
-                if (openExport != null) {
-                    RecordingDialogRow(stringResource(Res.string.recording_export_action), openExport, icon = Icons.Rounded.IosShare)
-                }
-                val extraRows = host.extraActionRows
-                if (!active && extraRows != null) {
-                    extraRows(current) { dialog = null }
-                }
-                if (!active) {
-                    RecordingDialogRow(
-                        stringResource(Res.string.recording_ui_delete),
-                        { dialog = "delete" },
-                        icon = Icons.Rounded.Delete,
-                        destructive = true,
-                    )
-                }
-            }
-        }
-
-        "language" -> if (current != null) {
-            var language by rememberSaveable(current.id) { mutableStateOf(current.outputLanguage) }
-            val dismiss = { dialog = null }
-            RecordingDialog(
-                stringResource(Res.string.recording_output_language),
-                dismiss,
-                icon = Icons.Rounded.Language,
-                width = 412.dp,
-                footer = {
-                    RecordingDialogActions(
-                        stringResource(Res.string.recording_dialog_apply_language),
-                        {
-                            if (language == current.outputLanguage) dismiss() else {
-                                controller.selectLanguage(current.id, language)
-                                pendingLanguage = language
-                                dialog = if (!active && current.organized.isNotBlank()) "organize" else null
-                            }
-                        },
-                        dismiss,
-                    )
-                },
-            ) {
-                RecordingDialogGroup {
-                    Column(
-                        modifier = Modifier.fillMaxWidth().padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        RecordingSharedLanguageChoices(language) { language = it }
-                    }
-                }
-                RecordingDialogNote(stringResource(Res.string.recording_language_detail))
-            }
-        }
-
         "consent" -> {
             val key = state.cloudKey
             val name = state.cloudLabel
@@ -1014,69 +1038,43 @@ internal fun RecordingContent(
             }
         }
 
-        "transcript-actions" -> if (current != null) RecordingDialog(
-            stringResource(Res.string.recording_transcript_actions),
-            { dialog = null },
-            icon = Icons.Rounded.Description,
-            width = 412.dp,
-        ) {
-            RecordingDialogGroup {
-                RecordingDialogRow(
-                    stringResource(Res.string.recording_recognize),
-                    { dialog = "recognize" },
-                    icon = Icons.Rounded.Refresh,
-                    enabled = canRecognize,
-                )
-                RecordingDialogRow(
-                    stringResource(Res.string.recording_hotword_session),
-                    { dialog = "hotwords" },
-                    icon = Icons.Rounded.Description,
-                )
-                RecordingDialogRow(
-                    stringResource(Res.string.recording_export_raw),
-                    { dialog = null; host.onExportRaw(current) },
-                    icon = Icons.Rounded.FileDownload,
-                    enabled = current.segments.isNotEmpty(),
-                )
-            }
-        }
-
         "recognize" -> if (current != null && canRecognize) {
-            var rewrite by rememberSaveable(current.id) { mutableStateOf(false) }
-            val dismiss = { dialog = null }
-            RecordingDialog(
-                stringResource(Res.string.recording_recognize),
-                dismiss,
-                icon = Icons.Rounded.Refresh,
-                subtitle = current.title,
-                width = 412.dp,
-                footer = {
-                    RecordingDialogActions(
-                        stringResource(Res.string.recording_dialog_start_recognition),
-                        {
-                            dismiss()
-                            controller.recognize(current.id, rewriteOrganized = route != RecordingRoute.Raw && rewrite)
-                        },
-                        dismiss,
-                    )
-                },
-            ) {
-                RecordingDialogGroup(modifier = Modifier.selectableGroup()) {
-                    RecordingDialogRow(
-                        stringResource(Res.string.recording_recognize_raw_only),
-                        { rewrite = false },
-                        stringResource(Res.string.recording_dialog_recognize_keep),
-                        selected = !rewrite || route == RecordingRoute.Raw,
-                    )
-                    if (route != RecordingRoute.Raw) {
-                        RecordingDialogRow(
-                            stringResource(Res.string.recording_recognize_rewrite),
-                            { rewrite = true },
-                            stringResource(Res.string.recording_dialog_recognize_replace),
-                            selected = rewrite,
-                        )
-                    }
-                }
+            if (route == RecordingRoute.Raw) {
+                RecordingConfirm(
+                    title = stringResource(Res.string.recording_recognize),
+                    message = stringResource(Res.string.recording_recognize_confirm_detail, current.title),
+                    confirm = stringResource(Res.string.recording_dialog_start_recognition),
+                    dismiss = { dialog = null },
+                    action = {
+                        dialog = null
+                        controller.recognize(current.id, rewriteOrganized = false)
+                    },
+                    icon = Icons.Rounded.Refresh,
+                )
+            } else {
+                var rewrite by rememberSaveable(current.id) { mutableStateOf(false) }
+                InfinityConfirmDialog(
+                    title = stringResource(Res.string.recording_recognize),
+                    message = stringResource(Res.string.recording_recognize_confirm_detail, current.title),
+                    confirmText = stringResource(Res.string.recording_dialog_start_recognition),
+                    cancelText = stringResource(Res.string.recording_cancel),
+                    onConfirm = {
+                        dialog = null
+                        controller.recognize(current.id, rewriteOrganized = rewrite)
+                    },
+                    onCancel = { dialog = null },
+                    modifier = Modifier.semantics { testTag = "recording_dialog" },
+                    icon = Icons.Rounded.Refresh,
+                    content = {
+                        BettboxListGroup {
+                            SettingsToggle(
+                                title = stringResource(Res.string.recording_recognize_rewrite_toggle),
+                                checked = rewrite,
+                                onCheckedChange = { rewrite = it },
+                            )
+                        }
+                    },
+                )
             }
         }
 
@@ -1167,19 +1165,6 @@ private fun RecordingSharedSessionHotwords(item: RecordingSession, dismiss: () -
 }
 
 @Composable
-private fun RecordingSharedLanguageChoices(output: RecordingLanguage, select: (RecordingLanguage) -> Unit) {
-    InfinitySegmentedControl(
-        segments = RecordingLanguage.entries.map { option ->
-            InfinitySegment(value = option, label = option.label)
-        },
-        selected = output,
-        onSelect = select,
-        fillWidth = true,
-        compact = true,
-    )
-}
-
-@Composable
 internal fun RecordingWorkspaceSettings(
     mode: RecordingMode,
     language: RecordingLanguage,
@@ -1192,60 +1177,135 @@ internal fun RecordingWorkspaceSettings(
     localInferenceAvailable: Boolean = AppBuildInfo.localInferenceAvailable,
     resources: @Composable () -> Unit,
 ) {
+    val scheme = MaterialTheme.colorScheme
     var route by rememberSaveable { mutableStateOf(mode) }
     var output by rememberSaveable { mutableStateOf(language) }
     var draft by rememberSaveable { mutableStateOf(live) }
     var separate by rememberSaveable { mutableStateOf(speakers) }
     var fallbackState by rememberSaveable { mutableStateOf(fallback) }
-    val wide = rememberInfinityWideWindow()
-    val modes = @Composable {
-        RecordingDialogGroup(stringResource(Res.string.recording_route_title), modifier = Modifier.selectableGroup()) {
-            listOf(
-                Triple(RecordingMode.Local, Res.string.recording_mode_local, Res.string.recording_dialog_mode_local),
-                Triple(RecordingMode.Auto, Res.string.recording_mode_auto, Res.string.recording_dialog_mode_cloud),
-                Triple(RecordingMode.Raw, Res.string.recording_mode_raw, Res.string.recording_dialog_mode_raw),
-            ).forEach { (option, label, detail) ->
-                if (option != RecordingMode.Local || localInferenceAvailable) {
-                    RecordingDialogRow(stringResource(label), { route = option }, stringResource(detail), selected = route == option)
-                }
+    var modeMenuOpen by remember { mutableStateOf(false) }
+    var languageMenuOpen by remember { mutableStateOf(false) }
+    val modeOptions = remember(localInferenceAvailable) {
+        buildList {
+            if (localInferenceAvailable) {
+                add(Triple(RecordingMode.Local, Res.string.recording_mode_local, Res.string.recording_dialog_mode_local))
             }
+            add(Triple(RecordingMode.Auto, Res.string.recording_mode_auto, Res.string.recording_dialog_mode_cloud))
+            add(Triple(RecordingMode.Raw, Res.string.recording_mode_raw, Res.string.recording_dialog_mode_raw))
         }
     }
-    val languages = @Composable {
-        RecordingDialogGroup(stringResource(if (single) Res.string.recording_output_language else Res.string.recording_default_language)) {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                RecordingSharedLanguageChoices(output) { output = it }
-            }
-        }
-    }
+    val currentModeLabel = stringResource(
+        when (route) {
+            RecordingMode.Local -> Res.string.recording_mode_local
+            RecordingMode.Auto -> Res.string.recording_mode_auto
+            RecordingMode.Raw -> Res.string.recording_mode_raw
+        },
+    )
     RecordingDialog(
         stringResource(Res.string.recording_settings),
         dismiss,
         icon = Icons.Rounded.Tune,
         subtitle = stringResource(if (single) Res.string.recording_dialog_scope_one else Res.string.recording_dialog_scope_new),
-        width = 640.dp,
+        width = 448.dp,
         footer = {
             RecordingDialogActions(
-                stringResource(Res.string.recording_dialog_save_settings),
+                stringResource(Res.string.recording_dialog_apply),
                 { onSave(route, output, draft, separate, fallbackState) },
                 dismiss,
             )
         },
     ) {
-        if (wide) Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            Box(Modifier.weight(1f)) { modes() }
-            Box(Modifier.weight(1f)) { languages() }
-        } else {
-            modes()
-            languages()
+        RecordingDialogGroup(stringResource(Res.string.recording_dialog_organize_output)) {
+            InfinitySettingsItem(
+                title = stringResource(Res.string.recording_route_title),
+                onClick = { modeMenuOpen = true },
+                modifier = Modifier
+                    .semantics { stateDescription = currentModeLabel }
+                    .infinityMenuHost(active = modeMenuOpen),
+                trailingContent = {
+                    Box {
+                        RecordingDropdownValueChip(
+                            value = currentModeLabel,
+                            active = modeMenuOpen,
+                        )
+                        InfinityDropdownMenu(
+                            expanded = modeMenuOpen,
+                            onDismissRequest = { modeMenuOpen = false },
+                            alignToAnchorEnd = true,
+                            minWidth = 220.dp,
+                        ) {
+                            modeOptions.forEach { (option, labelRes, detailRes) ->
+                                val selected = route == option
+                                InfinityMenuItem(
+                                    text = {
+                                        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                            Text(
+                                                text = stringResource(labelRes),
+                                                color = if (selected) scheme.primary else scheme.onSurface,
+                                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            Text(
+                                                text = stringResource(detailRes),
+                                                style = InfinityTypography.labelSmall.copy(fontSize = 11.sp),
+                                                color = scheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    },
+                                    selected = selected,
+                                    onClick = {
+                                        route = option
+                                        modeMenuOpen = false
+                                    },
+                                )
+                            }
+                        }
+                    }
+                },
+            )
+            InfinityGroupDivider()
+            InfinitySettingsItem(
+                title = stringResource(if (single) Res.string.recording_output_language else Res.string.recording_default_language),
+                onClick = { languageMenuOpen = true },
+                modifier = Modifier
+                    .semantics { stateDescription = output.label }
+                    .infinityMenuHost(active = languageMenuOpen),
+                trailingContent = {
+                    Box {
+                        RecordingDropdownValueChip(
+                            value = output.label,
+                            active = languageMenuOpen,
+                        )
+                        InfinityDropdownMenu(
+                            expanded = languageMenuOpen,
+                            onDismissRequest = { languageMenuOpen = false },
+                            alignToAnchorEnd = true,
+                            minWidth = 176.dp,
+                        ) {
+                            RecordingLanguage.entries.forEach { option ->
+                                InfinityMenuItem(
+                                    text = { Text(option.label, maxLines = 1, softWrap = false) },
+                                    selected = output == option,
+                                    onClick = {
+                                        output = option
+                                        languageMenuOpen = false
+                                    },
+                                )
+                            }
+                        }
+                    }
+                },
+            )
         }
         RecordingDialogGroup(stringResource(Res.string.recording_dialog_capture_options)) {
             RecordingDialogRow(stringResource(Res.string.recording_live_setting), { draft = !draft }, checked = draft)
+            InfinityGroupDivider()
             RecordingDialogRow(stringResource(Res.string.recording_speaker_distinguish), { separate = !separate }, checked = separate)
             if (!single && localInferenceAvailable) {
+                InfinityGroupDivider()
                 RecordingDialogRow(stringResource(Res.string.recording_fallback), { fallbackState = !fallbackState }, checked = fallbackState)
             }
         }
@@ -1334,15 +1394,13 @@ internal fun RecordingPageContent(
     onAnalyzeSpeakers: () -> Unit = {},
     onSpeakerSettings: () -> Unit = {},
     onSpeakerSelect: (RecordingSpeakerSelection) -> Unit = {},
-    onRecordMenu: () -> Unit = onMode,
+    recordOverflowDropdown: (@Composable (Boolean, () -> Unit) -> Unit)? = null,
     onRename: () -> Unit = onEdit,
-    onLanguage: () -> Unit = {},
-    onSelectLanguage: ((RecordingLanguage) -> Unit)? = null,
+    onSelectLanguage: (RecordingLanguage) -> Unit = {},
     onExport: (() -> Unit)? = null,
     onExportRaw: (() -> Unit)? = null,
     canRecognizeTranscript: Boolean = false,
-    onTranscriptMenu: () -> Unit = onRecognize,
-    onOpenHotwords: () -> Unit = onTranscriptMenu,
+    onOpenHotwords: () -> Unit = {},
     onDiscard: () -> Unit = {},
     onReturnActive: () -> Unit = onHistory,
     editor: RecordingInlineEditor? = null,
@@ -1438,7 +1496,6 @@ internal fun RecordingPageContent(
                     onRecognize = onRecognize,
                     onOpenHotwords = onOpenHotwords,
                     onExportRaw = onExportRaw,
-                    onLegacyMenu = onTranscriptMenu,
                 )
             }
             val speakerTools: @Composable () -> Unit = {
@@ -1489,7 +1546,7 @@ internal fun RecordingPageContent(
                 onOrganizedChange = onOrganizedChange,
                 onEdit = onEdit,
                 onConsent = onConsent,
-                onRecordMenu = onRecordMenu,
+                recordOverflowDropdown = recordOverflowDropdown,
                 onRename = onRename,
                 onRenameSession = { target ->
                     onRenameSession?.invoke(target) ?: run {
@@ -1500,12 +1557,10 @@ internal fun RecordingPageContent(
                 onDeleteSession = { target ->
                     onDeleteSession?.invoke(target) ?: run {
                         onSelect(target)
-                        onRecordMenu()
                     }
                 },
                 onExportSession = onExportSession,
                 onRevealSessionInFinder = onRevealSessionInFinder,
-                onLanguage = onLanguage,
                 onSelectLanguage = onSelectLanguage,
                 onExport = onExport,
                 transcriptDropdown = transcriptDropdown,
@@ -1573,12 +1628,28 @@ internal fun RecordingPageContent(
                         modifier = Modifier.padding(end = 4.dp),
                     )
                 }
-                InfinityIconButton(
-                    icon = if (current == null) Icons.Rounded.Settings else Icons.Rounded.MoreHoriz,
-                    contentDescription = stringResource(if (current == null) Res.string.recording_settings else Res.string.recording_actions),
-                    onClick = if (current == null) ({ clearSelection(); onMode() }) else onRecordMenu,
-                    enabled = !deleting,
-                )
+                if (current == null) {
+                    InfinityIconButton(
+                        icon = Icons.Rounded.Settings,
+                        contentDescription = stringResource(Res.string.recording_settings),
+                        onClick = { clearSelection(); onMode() },
+                        enabled = !deleting,
+                    )
+                } else {
+                    var overflowMenuOpen by remember(current.id) { mutableStateOf(false) }
+                    Box {
+                        InfinityIconButton(
+                            icon = Icons.Rounded.MoreHoriz,
+                            contentDescription = stringResource(Res.string.recording_actions),
+                            onClick = {
+                                if (recordOverflowDropdown != null) overflowMenuOpen = true else onMode()
+                            },
+                            enabled = !deleting,
+                            modifier = Modifier.infinityMenuHost(active = overflowMenuOpen),
+                        )
+                        recordOverflowDropdown?.invoke(overflowMenuOpen) { overflowMenuOpen = false }
+                    }
+                }
             },
         ) {
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
@@ -1622,7 +1693,6 @@ internal fun RecordingPageContent(
                             onRecognize = onRecognize,
                             onOpenHotwords = onOpenHotwords,
                             onExportRaw = onExportRaw,
-                            onLegacyMenu = onTranscriptMenu,
                         )
                     }
                     val speakerTools: @Composable () -> Unit = {
@@ -1683,14 +1753,14 @@ internal fun RecordingPageContent(
                                         view, onMode, onEdit, onConsent, transcriptDropdown, transcriptBanners, onPlay,
                                         onTogglePlayback, onPlaybackSpeedChange, onResumeCapture, onSwitchInputDevice,
                                         onSeek, onSeekFinished, onOrganize, onRetryOrganize, onCancelOrganize, onSwitchToLocal,
-                                        onLanguage, onSelectLanguage, onExport, editor, speakerTools, onSpeakerSelect,
+                                        onSelectLanguage, onExport, editor, speakerTools, onSpeakerSelect,
                                     )
                                 } else {
                                     RecordingNarrowBody(
                                         view, organized, pinned, compactNarrowChrome, onMode, onOrganizedChange, onEdit, onConsent,
                                         transcriptDropdown, transcriptBanners, onPlay, onTogglePlayback, onPlaybackSpeedChange,
                                         onResumeCapture, onSwitchInputDevice, onSeek, onSeekFinished, onOrganize, onRetryOrganize,
-                                        onCancelOrganize, onSwitchToLocal, onLanguage, onSelectLanguage, onExport, editor,
+                                        onCancelOrganize, onSwitchToLocal, onSelectLanguage, onExport, editor,
                                         speakerTools, onSpeakerSelect,
                                     )
                                 }
@@ -1824,8 +1894,7 @@ private fun RecordingNarrowBody(
     onRetryOrganize: () -> Unit,
     onCancelOrganize: () -> Unit,
     onSwitchToLocal: () -> Unit,
-    onLanguage: () -> Unit,
-    onSelectLanguage: ((RecordingLanguage) -> Unit)?,
+    onSelectLanguage: (RecordingLanguage) -> Unit,
     onExport: (() -> Unit)?,
     editor: RecordingInlineEditor?,
     speakerTools: @Composable () -> Unit,
@@ -1875,7 +1944,6 @@ private fun RecordingNarrowBody(
                         view = view,
                         compactLanguage = compactChrome,
                         editing = editor != null,
-                        onLanguage = onLanguage,
                         onSelectLanguage = onSelectLanguage,
                         onEdit = onEdit,
                         onExport = onExport,
@@ -2003,8 +2071,7 @@ private fun RecordingWideBody(
     onRetryOrganize: () -> Unit,
     onCancelOrganize: () -> Unit,
     onSwitchToLocal: () -> Unit,
-    onLanguage: () -> Unit,
-    onSelectLanguage: ((RecordingLanguage) -> Unit)?,
+    onSelectLanguage: (RecordingLanguage) -> Unit,
     onExport: (() -> Unit)?,
     editor: RecordingInlineEditor?,
     speakerTools: @Composable () -> Unit,
@@ -2079,7 +2146,6 @@ private fun RecordingWideBody(
                         view = view,
                         compactLanguage = false,
                         editing = editor != null,
-                        onLanguage = onLanguage,
                         onSelectLanguage = onSelectLanguage,
                         onEdit = onEdit,
                         onExport = onExport,
@@ -2435,6 +2501,44 @@ internal fun WorkspaceRecorder(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(if (wide) 12.dp else 8.dp),
             ) {
+                when {
+                    isAudioSyncing -> {
+                        val syncingLabel = stringResource(Res.string.recording_audio_syncing)
+                        Surface(
+                            shape = CircleShape,
+                            color = scheme.surfaceContainerHighest.copy(alpha = 0.95f),
+                            modifier = Modifier
+                                .size(40.dp)
+                                .semantics { contentDescription = syncingLabel },
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                InfinityCircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp,
+                                    color = scheme.primary,
+                                    trackColor = scheme.primary.copy(alpha = 0.22f),
+                                )
+                            }
+                        }
+                    }
+                    isAudioTextOnly -> InfinityIconButton(
+                        icon = Icons.Rounded.CloudOff,
+                        contentDescription = stringResource(Res.string.recording_audio_text_only),
+                        onClick = {},
+                        variant = InfinityIconButtonVariant.Surface,
+                        enabled = false,
+                    )
+                    else -> InfinityIconButton(
+                        icon = if (view.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        contentDescription = stringResource(if (view.playing) Res.string.recording_pause else Res.string.recording_play),
+                        onClick = {
+                            haptics.perform(if (view.playing) InfinityHapticEvent.TOGGLE_OFF else InfinityHapticEvent.TOGGLE_ON)
+                            onPlay()
+                        },
+                        variant = InfinityIconButtonVariant.Surface,
+                        enabled = canPlay,
+                    )
+                }
                 Column(
                     modifier = Modifier.widthIn(min = if (wide) 73.dp else 54.dp),
                     verticalArrangement = Arrangement.spacedBy(3.dp),
@@ -2685,44 +2789,6 @@ internal fun WorkspaceRecorder(
                         onPlaybackSpeedChange(nextRecordingPlaybackSpeed(view.playbackSpeed))
                     },
                 )
-                when {
-                    isAudioSyncing -> {
-                        val syncingLabel = stringResource(Res.string.recording_audio_syncing)
-                        Surface(
-                            shape = CircleShape,
-                            color = scheme.surfaceContainerHighest.copy(alpha = 0.95f),
-                            modifier = Modifier
-                                .size(40.dp)
-                                .semantics { contentDescription = syncingLabel },
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                InfinityCircularProgressIndicator(
-                                    modifier = Modifier.size(18.dp),
-                                    strokeWidth = 2.dp,
-                                    color = scheme.primary,
-                                    trackColor = scheme.primary.copy(alpha = 0.22f),
-                                )
-                            }
-                        }
-                    }
-                    isAudioTextOnly -> InfinityIconButton(
-                        icon = Icons.Rounded.CloudOff,
-                        contentDescription = stringResource(Res.string.recording_audio_text_only),
-                        onClick = {},
-                        variant = InfinityIconButtonVariant.Surface,
-                        enabled = false,
-                    )
-                    else -> InfinityIconButton(
-                        icon = if (view.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = stringResource(if (view.playing) Res.string.recording_pause else Res.string.recording_play),
-                        onClick = {
-                            haptics.perform(if (view.playing) InfinityHapticEvent.TOGGLE_OFF else InfinityHapticEvent.TOGGLE_ON)
-                            onPlay()
-                        },
-                        variant = InfinityIconButtonVariant.Surface,
-                        enabled = canPlay,
-                    )
-                }
             }
         }
     }
@@ -3194,7 +3260,6 @@ internal fun RecordingTranscriptDropdownControl(
     onRecognize: () -> Unit,
     onOpenHotwords: () -> Unit,
     onExportRaw: (() -> Unit)?,
-    onLegacyMenu: () -> Unit,
 ) {
     val current = view.current ?: return
     var expanded by remember(current.id) { mutableStateOf(false) }
@@ -3214,9 +3279,7 @@ internal fun RecordingTranscriptDropdownControl(
             active = expanded,
             contentDescription = stringResource(Res.string.recording_transcript_actions),
             enabled = !view.active,
-            onClick = {
-                if (onExportRaw != null) expanded = true else onLegacyMenu()
-            },
+            onClick = { expanded = true },
         )
         InfinityDropdownMenu(
             expanded = expanded,
@@ -3295,8 +3358,7 @@ internal fun OrganizedPaneTrailingActions(
     view: RecordingView,
     compactLanguage: Boolean,
     editing: Boolean,
-    onLanguage: () -> Unit,
-    onSelectLanguage: ((RecordingLanguage) -> Unit)?,
+    onSelectLanguage: (RecordingLanguage) -> Unit,
     onEdit: () -> Unit,
     onExport: (() -> Unit)?,
 ) {
@@ -3331,14 +3393,12 @@ internal fun OrganizedPaneTrailingActions(
                     leadingIcon = Icons.Rounded.Language,
                     active = languageMenuOpen,
                     contentDescription = stringResource(Res.string.recording_output_language),
-                    onClick = {
-                        if (onSelectLanguage != null) languageMenuOpen = true else onLanguage()
-                    },
+                    onClick = { languageMenuOpen = true },
                 )
                 InfinityDropdownMenu(
                     expanded = languageMenuOpen,
                     onDismissRequest = { languageMenuOpen = false },
-                    alignToAnchorEnd = false,
+                    alignToAnchorEnd = true,
                 ) {
                     RecordingLanguage.entries.forEach { language ->
                         InfinityMenuItem(
@@ -3346,7 +3406,7 @@ internal fun OrganizedPaneTrailingActions(
                             selected = language == current.outputLanguage,
                             onClick = {
                                 languageMenuOpen = false
-                                onSelectLanguage?.invoke(language)
+                                onSelectLanguage(language)
                             },
                         )
                     }

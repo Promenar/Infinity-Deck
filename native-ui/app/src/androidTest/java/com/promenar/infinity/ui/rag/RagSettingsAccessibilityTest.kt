@@ -8,6 +8,7 @@ import androidx.compose.ui.test.FontScale
 import androidx.compose.ui.test.WindowSize
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelectable
 import androidx.compose.ui.test.assertIsSelected
@@ -173,22 +174,16 @@ class RagSettingsAccessibilityTest {
             .assertHasClickAction()
             .assertHeightIsAtLeast(48.dp)
             .performClick()
-        rule.onNodeWithTag("rag_global_clear_graph_row", useUnmergedTree = true)
-            .assertIsSelectable()
-            .assertIsSelected()
-        rule.onNodeWithTag("rag_global_clear_graph_radio", useUnmergedTree = true)
-            .assert(!hasClickAction())
-        rule.onNodeWithTag("rag_global_clear_vectors_row", useUnmergedTree = true)
-            .assertIsSelectable()
+        rule.onNodeWithTag("rag_global_clear_graph_toggle", useUnmergedTree = true)
+            .assertIsToggleable()
+            .assertIsOn()
             .assertHasClickAction()
             .performClick()
-            .assertIsSelected()
-        rule.onNodeWithTag("rag_global_clear_vectors_radio", useUnmergedTree = true)
-            .assert(!hasClickAction())
-        rule.onNodeWithTag("rag_global_clear_graph_row", useUnmergedTree = true)
-            .assertHasClickAction()
+            .assertIsOff()
             .performClick()
-            .assertIsSelected()
+            .assertIsOn()
+        rule.onNodeWithTag("rag_global_clear_graph_checkbox", useUnmergedTree = true)
+            .assert(!hasClickAction())
         rule.onNodeWithTag("rag_global_clear_confirm", useUnmergedTree = true)
             .assertIsDisplayed()
             .assertHasClickAction()
@@ -315,11 +310,11 @@ class RagSettingsAccessibilityTest {
             }
         }
 
+        // 搜索引擎与搜索深度选项均已收口为轻量下拉菜单项（InfinityMenuItem 最小行高 44dp）。
         rule.onNodeWithTag("search_engine_tavily")
             .assertIsSelectable()
             .assertIsSelected()
-            .assertHeightIsAtLeast(48.dp)
-        // 搜索深度选项已降级为轻量下拉菜单项（InfinityMenuItem 最小行高 44dp）。
+            .assertHeightIsAtLeast(44.dp)
         rule.onNodeWithTag("search_depth_advanced")
             .assertIsSelectable()
             .assertIsSelected()
@@ -327,7 +322,7 @@ class RagSettingsAccessibilityTest {
         rule.onNodeWithTag("search_engine_keenable")
             .assertIsSelectable()
             .assertIsSelected()
-            .assertHeightIsAtLeast(48.dp)
+            .assertHeightIsAtLeast(44.dp)
     }
 
     @Test
@@ -347,8 +342,8 @@ class RagSettingsAccessibilityTest {
                     }
                 }
             }
-            rule.onNodeWithTag("search_engine_keenable").performScrollTo().performClick()
-            rule.onNodeWithTag("search_engine_keenable").assertIsSelected()
+            rule.onNodeWithTag("search_engine_picker").performScrollTo().performClick()
+            rule.onNodeWithTag("search_engine_keenable").performClick()
             rule.waitUntil { prefs.getString("search_engine", null) == "keenable" }
             rule.onNodeWithText(context.getString(R.string.search_keenable_keyless_hint))
                 .performScrollTo().assertIsDisplayed()
@@ -499,13 +494,14 @@ class RagSettingsAccessibilityTest {
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
             .performClick()
         rule.runOnIdle { assertThat(policy.globalMemory).isEqualTo(com.promenar.infinity.data.agent.GlobalMemoryPolicy.FORBID) }
+        rule.onNodeWithTag("agent_perm_global_memory").performClick()
         rule.onNodeWithTag("agent_perm_global_2").performClick()
+        rule.onNodeWithTag("agent_perm_reach").performClick()
         rule.onNodeWithTag("agent_perm_reach_0").performClick()
         rule.runOnIdle {
             assertThat(policy.globalMemory).isEqualTo(com.promenar.infinity.data.agent.GlobalMemoryPolicy.ALLOW_DEFAULT_ON)
             assertThat(policy.memoryCap).isEqualTo(com.promenar.infinity.data.model.ConversationScope.AGENT)
         }
-        androidx.test.espresso.Espresso.pressBack()
 
         rule.onNodeWithTag("agent_perm_collections").performClick()
         rule.onNodeWithTag("agent_perm_collections_all").assertIsToggleable().performClick()

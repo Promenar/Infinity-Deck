@@ -13,6 +13,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import com.android.tools.screenshot.PreviewTest
 import com.promenar.infinity.domain.export.SessionExportEstimate
 import com.promenar.infinity.domain.export.SessionExportFormat
+import com.promenar.infinity.recording.contracts.RecordingArchivePolicy
 import com.promenar.infinity.ui.theme.*
 import kotlinx.coroutines.flow.MutableStateFlow
 
@@ -324,20 +325,16 @@ fun recordingModesPreview() = RecordingFrame(InfinityThemeMode.LIGHT) {
     }
 }
 
-/** 录音页弹层里的整理方式列表；左右留白与弹层内容区一致。 */
+/** 录音设置页音频归档单行下拉策略分区。 */
 @PreviewTest
-@Preview(name = "录音方式弹层 深中360", widthDp = 360, locale = "zh-rCN")
-@Preview(name = "录音方式弹层 深英360 大字", widthDp = 360, locale = "en", fontScale = 1.3f)
+@Preview(name = "音频归档策略 深中360", widthDp = 360, locale = "zh-rCN")
+@Preview(name = "音频归档策略 深英360 大字", widthDp = 360, locale = "en", fontScale = 1.3f)
 @Composable
-fun recordingModeSheetPreview() = RecordingFrame(InfinityThemeMode.DARK) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = InfinitySpacing.XLarge, vertical = InfinitySpacing.Large)) {
-        RecordingModeSheetContent(
-            selected = RecordingMode.Auto,
-            cloudLabel = "DeepSeek · deepseek-v4-flash",
-            localLabel = null,
-            cloudAllowed = true,
+fun recordingArchivePolicyPreview() = RecordingFrame(InfinityThemeMode.DARK) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = InfinitySpacing.ScreenHorizontal, vertical = InfinitySpacing.Large)) {
+        RecordingArchivePolicySection(
+            policy = RecordingArchivePolicy.KEEP_PCM,
             onSelect = {},
-            onRevoke = {},
         )
     }
 }

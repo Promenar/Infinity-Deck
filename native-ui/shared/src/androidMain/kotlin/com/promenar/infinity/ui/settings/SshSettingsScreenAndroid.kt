@@ -15,7 +15,7 @@ import com.promenar.infinity.data.tailnet.TailnetPeer
 import com.promenar.infinity.platform.asKeyValueStore
 import com.promenar.infinity.ui.ssh.SshTailnetAvailability
 import com.promenar.infinity.ui.ssh.SshTailnetCandidate
-import com.promenar.infinity.ui.ssh.SshTailnetPickerSheet
+import com.promenar.infinity.ui.ssh.SshTailnetPickerContent
 import com.promenar.infinity.ui.ssh.sshTailnetAvailability
 import com.promenar.infinity.ui.ssh.sshTailnetCandidates
 
@@ -67,19 +67,14 @@ internal actual fun rememberSshTailnetEditorBridge(
             override val availability: SshTailnetAvailability = availability
 
             @Composable
-            override fun PickerSheet(
-                show: Boolean,
+            override fun PickerContent(
                 onPick: (SshTailnetCandidate) -> Unit,
-                onDismiss: () -> Unit,
             ) {
-                if (show) {
-                    SshTailnetPickerSheet(
-                        candidates = sshTailnetCandidates(tailnet.peers, hosts),
-                        tailnetName = tailnet.summary?.tailnetName,
-                        onPick = onPick,
-                        onDismiss = onDismiss,
-                    )
-                }
+                SshTailnetPickerContent(
+                    candidates = sshTailnetCandidates(tailnet.peers, hosts),
+                    tailnetName = tailnet.summary?.tailnetName,
+                    onPick = onPick,
+                )
             }
         }
     }

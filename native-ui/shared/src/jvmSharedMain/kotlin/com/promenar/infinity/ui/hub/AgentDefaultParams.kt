@@ -1,11 +1,18 @@
 package com.promenar.infinity.ui.hub
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -13,8 +20,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.promenar.infinity.data.model.params.ParameterScheme
 import com.promenar.infinity.data.model.params.ReasoningEffort
@@ -32,9 +42,11 @@ import com.promenar.infinity.ui.chat.ChatReasoningControl
 import com.promenar.infinity.ui.chat.ReasoningMenuContent
 import com.promenar.infinity.ui.chat.reasoningEffortLabel
 import com.promenar.infinity.ui.common.InfinityDropdownMenu
+import com.promenar.infinity.ui.common.InfinityScrollingLine
+import com.promenar.infinity.ui.common.InfinitySettingsItem
 import com.promenar.infinity.ui.common.InfinitySettingsSection
-import com.promenar.infinity.ui.common.InfinityValueRow
 import com.promenar.infinity.ui.common.UnavailableReasons
+import com.promenar.infinity.ui.common.infinityMenuHost
 import com.promenar.infinity.ui.common.params.ParameterSchemeSection
 import com.promenar.infinity.ui.common.params.SamplingEditorActions
 import com.promenar.infinity.ui.common.params.SamplingEditorState
@@ -88,34 +100,88 @@ internal fun AgentDefaultParamsContent(
         )
         if (reasoning != null) {
             var menuOpen by remember { mutableStateOf(false) }
+            val valueLabel = reasoning.effective?.let { reasoningEffortLabel(it) }
+                ?: stringResource(Res.string.params_scheme_model_default)
             InfinitySettingsSection(title = stringResource(Res.string.params_section_reasoning)) {
-                Box {
-                    InfinityValueRow(
-                        title = stringResource(Res.string.agent_edit_reasoning_effort),
-                        value = reasoning.effective?.let { reasoningEffortLabel(it) }
-                            ?: stringResource(Res.string.params_scheme_model_default),
-                        onClick = { menuOpen = true },
-                        modifier = Modifier.testTag("agent_params_reasoning"),
-                    )
-                    InfinityDropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, minWidth = 208.dp) {
-                        ReasoningMenuContent(reasoning) { effort ->
-                            menuOpen = false
-                            onReasoningChange(effort)
+                InfinitySettingsItem(
+                    title = stringResource(Res.string.agent_edit_reasoning_effort),
+                    onClick = { menuOpen = true },
+                    modifier = Modifier
+                        .infinityMenuHost(active = menuOpen)
+                        .semantics { stateDescription = valueLabel }
+                        .testTag("agent_params_reasoning"),
+                    trailingContent = {
+                        Box {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                InfinityScrollingLine(Modifier.widthIn(max = 160.dp)) {
+                                    Text(
+                                        text = valueLabel,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                }
+                                Icon(
+                                    imageVector = Icons.Rounded.ExpandMore,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            InfinityDropdownMenu(
+                                expanded = menuOpen,
+                                onDismissRequest = { menuOpen = false },
+                                minWidth = 208.dp,
+                                alignToAnchorEnd = true,
+                            ) {
+                                ReasoningMenuContent(reasoning) { effort ->
+                                    menuOpen = false
+                                    onReasoningChange(effort)
+                                }
+                            }
                         }
-                    }
-                }
+                    },
+                )
             }
         } else {
             // 模型不提供推理强度调节时保留该分组，灰显并说明原因。
+            val defaultLabel = stringResource(Res.string.params_scheme_model_default)
             InfinitySettingsSection(title = stringResource(Res.string.params_section_reasoning)) {
-                InfinityValueRow(
+                InfinitySettingsItem(
                     title = stringResource(Res.string.agent_edit_reasoning_effort),
-                    value = stringResource(Res.string.params_scheme_model_default),
                     subtitle = UnavailableReasons.reasoningEffortResource(modelSelected = modelName != null, reasoningAdjustable = false)
                         ?.let { stringResource(it) },
                     onClick = {},
                     enabled = false,
-                    modifier = Modifier.testTag("agent_params_reasoning"),
+                    modifier = Modifier
+                        .semantics { stateDescription = defaultLabel }
+                        .testTag("agent_params_reasoning"),
+                    trailingContent = {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            InfinityScrollingLine(Modifier.widthIn(max = 160.dp)) {
+                                Text(
+                                    text = defaultLabel,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.Rounded.ExpandMore,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    },
                 )
             }
         }

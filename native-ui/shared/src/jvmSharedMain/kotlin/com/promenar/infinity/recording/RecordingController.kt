@@ -10,6 +10,7 @@ import com.promenar.infinity.recording.contracts.RecordingHotwordDocumentReader
 import com.promenar.infinity.recording.contracts.RecordingHotwordExtractionResult
 import com.promenar.infinity.recording.contracts.RecordingHotwordKnowledgeSource
 import com.promenar.infinity.recording.contracts.RecordingKnowledgeDocumentSummary
+import com.promenar.infinity.ui.common.ModelSelectionUiModel
 import com.promenar.infinity.utils.InfinityLogger
 import java.io.File
 import java.io.OutputStream
@@ -77,6 +78,12 @@ internal data class RecordingScreenState(
     val ready: Boolean = false,
     val cloudKey: String? = null,
     val cloudLabel: String? = null,
+    val preferredCloudModelId: String? = null,
+    val cloudFollowingQuickModel: Boolean = true,
+    val cloudFellBackToQuickModel: Boolean = false,
+    val cloudEffectiveModelName: String? = null,
+    val quickCloudModelLabel: String? = null,
+    val availableCloudModels: List<ModelSelectionUiModel> = emptyList(),
     val localLabel: String? = null,
     val localModelOptions: List<RecordingLocalModelOption> = emptyList(),
     val preferredLocalModelFileName: String? = null,
@@ -163,6 +170,9 @@ internal class RecordingController(
     private val listLocalModelOptions: () -> List<RecordingLocalModelOption> = { emptyList() },
     private val readPreferredLocalModel: () -> String? = { null },
     private val writePreferredLocalModel: (String?) -> Unit = {},
+    private val listCloudModelOptions: () -> List<ModelSelectionUiModel> = { emptyList() },
+    private val resolveCloudRouteInfo: (String?) -> RecordingCloudRouteResolution? = { null },
+    private val readQuickCloudModelLabel: (List<ModelSelectionUiModel>) -> String? = { null },
 ) {
     val captureState: StateFlow<RecordingCaptureState> =
         captureResilience?.captureState ?: MutableStateFlow<RecordingCaptureState>(RecordingCaptureState.Idle).asStateFlow()
@@ -238,6 +248,7 @@ internal class RecordingController(
             val rollbacks = store.pendingDiscardIds()
             val hardware = runCatching { platform.assessHardware() }.getOrNull()
             val savedRefineMode = runCatching { store.refineMode }.getOrDefault(RecordingRefineMode.AUTO)
+            val initialCloud = readCloudModelSnapshot(refreshOptions = true)
             lock.withLock {
                 val hotwordFailure = try {
                     _hotwords.value = hotwordStore.read()
@@ -253,6 +264,14 @@ internal class RecordingController(
                         sessions = restored,
                         ready = true,
                         failure = hotwordFailure,
+                        cloudKey = initialCloud.cloudKey,
+                        cloudLabel = initialCloud.cloudLabel,
+                        preferredCloudModelId = initialCloud.preferredCloudModelId,
+                        cloudFollowingQuickModel = initialCloud.followingQuickModel,
+                        cloudFellBackToQuickModel = initialCloud.fellBackToQuickModel,
+                        cloudEffectiveModelName = initialCloud.effectiveModelName,
+                        quickCloudModelLabel = initialCloud.quickCloudModelLabel,
+                        availableCloudModels = initialCloud.availableCloudModels,
                         refineMode = savedRefineMode,
                         refineCapability = hardware?.capability ?: RecordingRefineCapability.STREAMING_ONLY,
                         archivePolicy = runCatching { store.archivePolicy }.getOrDefault(RecordingArchivePolicy.KEEP_PCM),
@@ -933,6 +952,89 @@ internal class RecordingController(
             )
         }
         refreshLocalModelOptions()
+    }
+
+    private data class CloudModelSnapshot(
+        val preferredCloudModelId: String?,
+        val cloudKey: String?,
+        val cloudLabel: String?,
+        val followingQuickModel: Boolean,
+        val fellBackToQuickModel: Boolean,
+        val effectiveModelName: String?,
+        val quickCloudModelLabel: String?,
+        val availableCloudModels: List<ModelSelectionUiModel>,
+    )
+
+    private fun readCloudModelSnapshot(refreshOptions: Boolean): CloudModelSnapshot {
+        val preferred = runCatching { store.cloudModelId }.getOrNull()
+        val options = if (refreshOptions) {
+            runCatching { listCloudModelOptions() }.getOrDefault(emptyList())
+        } else {
+            _state.value.availableCloudModels
+        }
+        val resolution = runCatching { resolveCloudRouteInfo(preferred) }.getOrNull()
+        val cloud = runCatching { model.cloud() }.getOrNull()
+        val quickLabel = runCatching { readQuickCloudModelLabel(options) }.getOrNull()
+        val followingQuick = resolution?.followingQuickModel ?: (preferred == null)
+        val fellBack = resolution?.fellBackToQuickModel ?: false
+        val effectiveName = resolveRecordingEffectiveCloudModelName(
+            resolved = resolution?.resolved,
+            availableCloudModels = options,
+            fallbackLabel = cloud?.label,
+        )
+        return CloudModelSnapshot(
+            preferredCloudModelId = preferred,
+            cloudKey = cloud?.key,
+            cloudLabel = cloud?.label,
+            followingQuickModel = followingQuick,
+            fellBackToQuickModel = fellBack,
+            effectiveModelName = effectiveName,
+            quickCloudModelLabel = quickLabel,
+            availableCloudModels = options,
+        )
+    }
+
+    /** 刷新录音独立云端整理模型状态、可用云端模型列表与全局快速模型信息。 */
+    fun refreshCloudModelState() {
+        io.launch {
+            val snapshot = readCloudModelSnapshot(refreshOptions = true)
+            _state.update {
+                it.copy(
+                    cloudKey = snapshot.cloudKey,
+                    cloudLabel = snapshot.cloudLabel,
+                    preferredCloudModelId = snapshot.preferredCloudModelId,
+                    cloudFollowingQuickModel = snapshot.followingQuickModel,
+                    cloudFellBackToQuickModel = snapshot.fellBackToQuickModel,
+                    cloudEffectiveModelName = snapshot.effectiveModelName,
+                    quickCloudModelLabel = snapshot.quickCloudModelLabel,
+                    availableCloudModels = snapshot.availableCloudModels,
+                )
+            }
+        }
+    }
+
+    /** 设定录音独立云端整理模型（传 null 或空串表示跟随全局快速模型）。 */
+    fun setPreferredCloudModel(modelId: String?) {
+        val normalized = modelId?.trim()?.takeIf(String::isNotBlank)
+        store.cloudModelId = normalized
+        val snapshot = readCloudModelSnapshot(refreshOptions = false)
+        _state.update {
+            it.copy(
+                cloudKey = snapshot.cloudKey,
+                cloudLabel = snapshot.cloudLabel,
+                preferredCloudModelId = snapshot.preferredCloudModelId,
+                cloudFollowingQuickModel = snapshot.followingQuickModel,
+                cloudFellBackToQuickModel = snapshot.fellBackToQuickModel,
+                cloudEffectiveModelName = snapshot.effectiveModelName,
+                quickCloudModelLabel = snapshot.quickCloudModelLabel,
+            )
+        }
+        refreshCloudModelState()
+        io.launch {
+            lock.withLock {
+                if (organizationEnabled) scheduleOrganization()
+            }
+        }
     }
 
     /** 同步后刷新磁盘快照，保留当前采集及待回滚会话的内存状态。 */
@@ -1844,9 +1946,21 @@ internal class RecordingController(
         (summaryPending || (!manualEdit && (organized.isBlank() || organizationCursor < segments.size)))
 
     private fun scheduleOrganization() {
+        val cloudSnapshot = readCloudModelSnapshot(refreshOptions = false)
         val cloud = model.cloud()
         val local = model.local()
-        _state.value = _state.value.copy(cloudKey = cloud?.key, cloudLabel = cloud?.label, localLabel = local?.modelName)
+        _state.update {
+            it.copy(
+                cloudKey = cloud?.key,
+                cloudLabel = cloud?.label,
+                preferredCloudModelId = cloudSnapshot.preferredCloudModelId,
+                cloudFollowingQuickModel = cloudSnapshot.followingQuickModel,
+                cloudFellBackToQuickModel = cloudSnapshot.fellBackToQuickModel,
+                cloudEffectiveModelName = cloudSnapshot.effectiveModelName,
+                quickCloudModelLabel = cloudSnapshot.quickCloudModelLabel,
+                localLabel = local?.modelName,
+            )
+        }
         val active = _state.value.activeId
         val foreground = isForeground()
         if (organize?.isCompleted == false) return

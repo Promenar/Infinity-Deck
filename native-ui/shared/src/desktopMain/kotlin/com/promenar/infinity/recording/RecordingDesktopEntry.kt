@@ -16,6 +16,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.promenar.infinity.desktop.DesktopRecordingRuntime
 import com.promenar.infinity.desktop.nativebridge.MacMicrophoneAuthStatus
@@ -296,6 +297,9 @@ private class DesktopRecordingPlayback(
     }
 }
 
+/** 桌面宿主提供的“直达系统双栏设置 → 录音整理”回调，严禁在录音工作区内压栈孤立单栏设置页。 */
+val LocalDesktopOpenRecordingSettings = staticCompositionLocalOf<(() -> Unit)?> { null }
+
 /**
  * macOS / Desktop 离线录音全功能主工作台入口：
  * 直连 [DesktopRecordingRuntime]，完整支持模型下载进度与取消、实时分段转写、
@@ -308,6 +312,7 @@ internal fun RecordingDesktopEntry(
     onBack: () -> Unit = {},
     onQuickModels: () -> Unit = {},
     onLocalModels: () -> Unit = {},
+    onOpenRecordingSettings: (() -> Unit)? = null,
     incomingDocument: String? = null,
     incomingRevision: Int = 0,
     onNotice: ((String) -> Unit)? = null,
@@ -338,6 +343,9 @@ internal fun RecordingDesktopEntry(
     val exportSaveFailedMsg = stringResource(Res.string.session_export_save_failed)
     val currentOnQuickModels by rememberUpdatedState(onQuickModels)
     val currentOnLocalModels by rememberUpdatedState(onLocalModels)
+    val inheritedOpenRecordingSettings = LocalDesktopOpenRecordingSettings.current
+    val resolvedOpenRecordingSettings = onOpenRecordingSettings ?: inheritedOpenRecordingSettings
+    val currentOnOpenRecordingSettings by rememberUpdatedState(resolvedOpenRecordingSettings)
     val currentOnNotice by rememberUpdatedState(onNotice)
     val saveAsLabel = if (isZh) "另存为" else "Save As"
     val saveAndRevealLabel = if (isZh) "保存并访达显示" else "Save & Reveal"
@@ -574,10 +582,11 @@ internal fun RecordingDesktopEntry(
         onAddTile = null,
         onQuickModels = { currentOnQuickModels() },
         onLocalModels = { currentOnLocalModels() },
-        showModelSettingsRow = true,
+        showModelSettingsRow = resolvedOpenRecordingSettings != null,
+        onOpenRecordingSettings = resolvedOpenRecordingSettings?.let { { currentOnOpenRecordingSettings?.invoke() } },
         desktopMasterDetail = true,
         onRevealSessionInFinder = ::revealExistingOrExport,
-        extraActionRows = { session, dismiss ->
+        overflowActions = { session ->
             val availability = remember(
                 session.id,
                 session.audioBytes,
@@ -587,36 +596,35 @@ internal fun RecordingDesktopEntry(
             ) {
                 controller.audioExportAvailability(session)
             }
-            if (!session.captureRollbackPending && availability.canExportM4a) {
-                RecordingDialogRow(
-                    title = exportM4aLabel,
-                    onClick = {
-                        dismiss()
-                        exportAudioFor(session, RecordingExportFormat.M4A, revealAfterSave = true)
-                    },
-                    icon = Icons.Rounded.GraphicEq,
-                )
-            }
-            if (!session.captureRollbackPending && availability.canExportWav) {
-                RecordingDialogRow(
-                    title = exportWavLabel,
-                    onClick = {
-                        dismiss()
-                        exportAudioFor(session, RecordingExportFormat.WAV, revealAfterSave = true)
-                    },
-                    icon = Icons.Rounded.GraphicEq,
-                )
-            }
             val hasLocalArtifact = savedPaths[session.id] != null || availability.wavFile != null || availability.m4aFile != null
-            if (hasLocalArtifact) {
-                RecordingDialogRow(
-                    title = revealFinderLabel,
-                    onClick = {
-                        dismiss()
-                        revealExistingOrExport(session)
-                    },
-                    icon = Icons.Rounded.FolderOpen,
-                )
+            buildList {
+                if (!session.captureRollbackPending && availability.canExportM4a) {
+                    add(
+                        RecordingOverflowAction(
+                            label = exportM4aLabel,
+                            icon = Icons.Rounded.GraphicEq,
+                            onClick = { exportAudioFor(session, RecordingExportFormat.M4A, revealAfterSave = true) },
+                        ),
+                    )
+                }
+                if (!session.captureRollbackPending && availability.canExportWav) {
+                    add(
+                        RecordingOverflowAction(
+                            label = exportWavLabel,
+                            icon = Icons.Rounded.GraphicEq,
+                            onClick = { exportAudioFor(session, RecordingExportFormat.WAV, revealAfterSave = true) },
+                        ),
+                    )
+                }
+                if (hasLocalArtifact) {
+                    add(
+                        RecordingOverflowAction(
+                            label = revealFinderLabel,
+                            icon = Icons.Rounded.FolderOpen,
+                            onClick = { revealExistingOrExport(session) },
+                        ),
+                    )
+                }
             }
         },
     )

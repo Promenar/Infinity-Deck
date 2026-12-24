@@ -38,10 +38,8 @@ private object HiddenDesktopSshTailnetEditorBridge : SshTailnetEditorBridge {
     override val availability: SshTailnetAvailability = SshTailnetAvailability.HIDDEN
 
     @Composable
-    override fun PickerSheet(
-        show: Boolean,
+    override fun PickerContent(
         onPick: (SshTailnetCandidate) -> Unit,
-        onDismiss: () -> Unit,
     ) = Unit
 }
 

@@ -102,7 +102,7 @@
     <string name="recording_transcript_menu_short">Tools</string>
     <string name="recording_append_summary_pending">Organize the added transcript</string>
     <string name="recording_dialog_close">Close</string>
-    <string name="recording_dialog_resources">Model and libraries</string>
+    <string name="recording_dialog_resources">Global resources</string>
     <string name="recording_dialog_capture_options">Recording options</string>
     <string name="recording_dialog_apply_language">Apply language</string>
     <string name="recording_dialog_language_support">For Japanese or other output languages, choose a cleanup model that supports the language.</string>
@@ -234,9 +234,9 @@
     <string name="recording_archive_badge_both">With archive</string>
     <string name="recording_archive_badge_saved">Saves ~81%</string>
     <string name="recording_archive_badge_raw">WAV only</string>
-    <string name="recording_archive_estimate_keep">8 hr estimate: ~1.09 GB (WAV + M4A)</string>
-    <string name="recording_archive_estimate_replace">8 hr estimate: ~168 MB (M4A only)</string>
-    <string name="recording_archive_estimate_disabled">8 hr estimate: ~922 MB (WAV only)</string>
+    <string name="recording_archive_estimate_keep">~1.09 GB per 8 hr</string>
+    <string name="recording_archive_estimate_replace">~168 MB per 8 hr</string>
+    <string name="recording_archive_estimate_disabled">~922 MB per 8 hr</string>
     <string name="recording_archive_footer">Archives in the background after recording and refinement finish, ready to export anytime.</string>
     <string name="recording_capture_paused_system">Paused by call or system</string>
     <string name="recording_capture_paused_system_hint">Audio saved; mic will not reopen automatically</string>
@@ -279,4 +279,23 @@
     <string name="recording_desktop_options">Recording options</string>
     <string name="recording_desktop_reveal_in_finder">Show in Finder</string>
     <string name="recording_desktop_batch_select">Select multiple</string>
+    <string name="recording_dialog_organize_output">Cleanup &amp; output</string>
+    <string name="recording_dialog_apply">Apply</string>
+    <string name="recording_cleanup_settings_entry">Recording cleanup settings</string>
+    <string name="recording_recognize_confirm_detail">Transcribe “%1$s” again from the saved audio and replace the current transcript.</string>
+    <string name="recording_recognize_rewrite_toggle">Regenerate summary after transcription</string>
+    <string name="recording_archive_policy_title">Archive policy</string>
+    <string name="recording_archive_keep_pcm_short">Keep original</string>
+    <string name="recording_archive_replace_pcm_short">Free WAV</string>
+    <string name="recording_archive_disabled_short">Archive off</string>
+    <string name="recording_archive_replace_pcm_menu_sub">Keep M4A only, saves ~81%</string>
+    <string name="recording_cloud_model_title">Cloud cleanup model</string>
+    <string name="recording_cloud_model_follow_quick">Follow fast model</string>
+    <string name="recording_cloud_model_fallback_quick">Fell back to fast model</string>
+    <string name="recording_cloud_model_follow_current">Current: %1$s</string>
+    <string name="recording_cloud_model_quick_unconfigured">Fast model not configured</string>
+    <string name="recording_cloud_model_search_placeholder">Search model name or provider</string>
+    <string name="recording_cloud_model_empty">No cloud chat models available</string>
+    <string name="recording_cloud_model_search_empty">No matching cloud models</string>
+    <string name="recording_cloud_model_manage_providers">Manage default models &amp; providers</string>
 </resources>

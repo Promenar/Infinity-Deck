@@ -24,6 +24,7 @@ import com.promenar.infinity.recording.host.InfinityRecordingTextProcessingGatew
 import com.promenar.infinity.recording.host.RecordingAsrHttpDownload
 import com.promenar.infinity.recording.host.RecordingRefineHttpDownload
 import com.promenar.infinity.recording.host.RecordingSpeakerHttpDownload
+import com.promenar.infinity.ui.common.ModelSelectionUiModel
 import com.promenar.infinity.utils.AtomicFileOps
 import java.io.File
 import java.nio.file.Files
@@ -53,6 +54,9 @@ internal class DesktopRecordingRuntime(
     readPreferredLocalModel: () -> String? = { null },
     writePreferredLocalModel: (String?) -> Unit = {},
     localTargetResolver: () -> RecordingLocalTarget? = { null },
+    resolveCloudModel: ((String?) -> RecordingCloudRouteResolution)? = null,
+    listCloudModelOptions: () -> List<ModelSelectionUiModel> = { emptyList() },
+    readQuickCloudModelLabel: (List<ModelSelectionUiModel>) -> String? = { null },
 ) : AutoCloseable {
     private val libraryFiles = DesktopRecordingLibraryFiles(paths)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -68,8 +72,15 @@ internal class DesktopRecordingRuntime(
         paths.filesDir.resolve("speaker-models/v1"), scope, RecordingSpeakerHttpDownload(ModelDownloader(models)),
         logger = InfinityRecordingLogger,
     )
+    internal val recordingStore = RecordingStore(paths, preferences.open("recording_defaults"))
     val textProcessingGateway: RecordingTextProcessingGateway = InfinityRecordingTextProcessingGateway(
-        cloudRoute, localModel, cloudProtocol, localProtocol, InfinityRecordingLogger,
+        cloudRoute = {
+            resolveCloudModel?.invoke(recordingStore.cloudModelId)?.resolved ?: cloudRoute()
+        },
+        localModel = localModel,
+        cloudProtocol = cloudProtocol,
+        localProtocol = localProtocol,
+        logger = InfinityRecordingLogger,
         localTargetResolver = localTargetResolver,
     )
     val modelAssetGateway: RecordingModelAssetGateway = InfinityRecordingModelAssetGateway(
@@ -77,7 +88,6 @@ internal class DesktopRecordingRuntime(
     )
     val libraryGateway: RecordingLibraryGateway = BackendRecordingLibraryGateway { libraryBackend }
     val library = RecordingLibrary { libraryBackend }
-    internal val recordingStore = RecordingStore(paths, preferences.open("recording_defaults"))
     val archiveCoordinator = RecordingAudioArchiveCoordinator(recordingStore, DesktopRecordingAudioArchiver())
     val exporter = RecordingExporter(
         cacheDir = { paths.cacheDir },
@@ -143,6 +153,9 @@ internal class DesktopRecordingRuntime(
         listLocalModelOptions = listLocalModelOptions,
         readPreferredLocalModel = readPreferredLocalModel,
         writePreferredLocalModel = writePreferredLocalModel,
+        listCloudModelOptions = listCloudModelOptions,
+        resolveCloudRouteInfo = { preferred -> resolveCloudModel?.invoke(preferred) },
+        readQuickCloudModelLabel = readQuickCloudModelLabel,
     )
 
     suspend fun shutdown() {

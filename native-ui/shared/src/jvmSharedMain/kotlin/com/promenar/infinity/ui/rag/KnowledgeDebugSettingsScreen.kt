@@ -18,7 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Delete
@@ -26,9 +26,9 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -56,7 +56,6 @@ import com.promenar.infinity.resources.rag_advanced_extract_prompt_placeholder
 import com.promenar.infinity.resources.rag_advanced_summary_template_title
 import com.promenar.infinity.resources.rag_config_clear_all
 import com.promenar.infinity.resources.rag_config_clear_message
-import com.promenar.infinity.resources.rag_config_clear_only_vectors
 import com.promenar.infinity.resources.rag_config_clear_vectors
 import com.promenar.infinity.resources.rag_config_clear_with_kg
 import com.promenar.infinity.resources.rag_config_summary_template_placeholder
@@ -115,6 +114,7 @@ import com.promenar.infinity.ui.common.InfinitySnackbar
 import com.promenar.infinity.ui.common.InfinitySnackbarData
 import com.promenar.infinity.ui.common.InfinityStripActionButton
 import com.promenar.infinity.ui.common.InfinityValueRow
+import com.promenar.infinity.ui.common.LocalInfinityHaptics
 import com.promenar.infinity.ui.common.LocalInfinityNoticeController
 import com.promenar.infinity.ui.common.SnackbarType
 import com.promenar.infinity.ui.common.UnifiedPromptEditor
@@ -567,10 +567,11 @@ private fun ColumnScope.AdvancedParameterRows(
     )
 }
 
-/** 清除向量：只清向量，或连同知识图谱一起清。 */
+/** 清除向量：默认只清向量，可勾选同时清除知识图谱数据。 */
 @Composable
 private fun ClearVectorsDialog(onDismiss: () -> Unit, onConfirm: (withGraph: Boolean) -> Unit) {
     var clearWithGraph by remember { mutableStateOf(false) }
+    val haptics = LocalInfinityHaptics.current
     InfinityConfirmDialog(
         modifier = Modifier.testTag("rag_global_clear_dialog"),
         onDismissRequest = onDismiss,
@@ -583,27 +584,33 @@ private fun ClearVectorsDialog(onDismiss: () -> Unit, onConfirm: (withGraph: Boo
         isDestructive = true,
         confirmButtonModifier = Modifier.testTag("rag_global_clear_confirm"),
         content = {
-            Column(
-                modifier = Modifier.heightIn(max = 200.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = InfinitySpacing.MinimumTouchTarget)
+                    .toggleable(
+                        value = clearWithGraph,
+                        onValueChange = {
+                            haptics.toggle(it)
+                            clearWithGraph = it
+                        },
+                        role = Role.Checkbox,
+                    )
+                    .testTag("rag_global_clear_graph_toggle"),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                listOf(
-                    Triple(false, Res.string.rag_config_clear_only_vectors, "rag_global_clear_vectors"),
-                    Triple(true, Res.string.rag_config_clear_with_kg, "rag_global_clear_graph"),
-                ).forEach { (withGraph, label, tag) ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("${tag}_row")
-                            .selectable(selected = clearWithGraph == withGraph, onClick = { clearWithGraph = withGraph }, role = Role.RadioButton)
-                            .padding(vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(selected = clearWithGraph == withGraph, onClick = null, modifier = Modifier.testTag("${tag}_radio"))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(stringResource(label), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-                    }
-                }
+                Checkbox(
+                    checked = clearWithGraph,
+                    onCheckedChange = null,
+                    modifier = Modifier.testTag("rag_global_clear_graph_checkbox"),
+                )
+                Spacer(modifier = Modifier.width(InfinitySpacing.Small))
+                Text(
+                    text = stringResource(Res.string.rag_config_clear_with_kg),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f),
+                )
             }
         },
     )

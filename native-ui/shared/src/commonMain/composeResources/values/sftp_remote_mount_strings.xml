@@ -52,6 +52,7 @@
     <string name="sftp_mount_mode_readonly_title">Read-only (recommended)</string>
     <string name="sftp_mount_mode_readonly_desc">Browse, preview, and download to workspaces</string>
     <string name="sftp_mount_mode_rw_title">Archivable read-write</string>
+    <string name="sftp_mount_mode_rw_short">Read-write</string>
     <string name="sftp_mount_mode_rw_desc">Upload archives and manage folders</string>
     <string name="sftp_mount_test_connection">Test connection</string>
     <string name="sftp_mount_testing">Testing…</string>

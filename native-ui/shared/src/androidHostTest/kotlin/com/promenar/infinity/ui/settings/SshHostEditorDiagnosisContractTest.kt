@@ -58,8 +58,10 @@ class SshHostEditorDiagnosisContractTest {
         val passwordBranch = Regex("""if \((?:\w+\.)?authType == SshAuthType\.PASSWORD\) \{""").find(editor)
         assertThat(passwordBranch).isNotNull()
         val keyBranch = editor.substring(passwordBranch!!.range.last).substringBefore("InfinitySettingsSection(")
-        assertWithMessage("密钥认证分支应打开钥匙串选钥面板").that(keyBranch).contains("onPickKey")
-        assertWithMessage("选钥面板应能现场生成与导入").that(editor).contains("SshKeyImportSheet(")
+        assertWithMessage("密钥认证分支应打开钥匙串选钥页").that(keyBranch).contains("onPickKey")
+        assertWithMessage("选钥页应能单弹层内嵌生成与导入，不叠加第二层弹层").that(editor).contains("SshKeyImportContent(")
+        assertWithMessage("选钥页应能单弹层内嵌生成密钥").that(editor).contains("SshKeyGenerateContent(")
+        assertWithMessage("主机编辑内嵌剪贴板导入后应清空剪贴板").that(editor).contains("platformIo.clearClipboard()")
         val importSheetAndroid = sharedSource("ui/keychain/KeychainSshKeyScreenAndroid.kt")
         assertWithMessage("从剪贴板导入私钥后应清空剪贴板").that(importSheetAndroid).contains("clearPrimaryClip()")
     }

@@ -68,8 +68,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.promenar.infinity.data.story.catalog.StoryActorKind
 import com.promenar.infinity.data.story.catalog.StoryCanonSpoilerPolicy
 import com.promenar.infinity.data.story.catalog.StoryExternalCollectionMount
@@ -87,6 +85,7 @@ import com.promenar.infinity.data.story.external.StoryExternalEntityCandidate
 import com.promenar.infinity.data.story.external.StoryExternalFileCandidate
 import com.promenar.infinity.data.story.external.StoryExternalMountDiagnostic
 import com.promenar.infinity.ui.common.BettboxListGroup
+import com.promenar.infinity.ui.common.InfinityBottomSheet
 import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonSize
 import com.promenar.infinity.ui.common.InfinityButtonVariant
@@ -104,10 +103,10 @@ import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.common.horizontalFadingEdges
 import com.promenar.infinity.ui.common.InfinitySegment
 import com.promenar.infinity.ui.common.InfinitySegmentedControl
+import com.promenar.infinity.ui.common.InfinitySheetHeight
 import com.promenar.infinity.ui.common.InfinitySwitch
 import com.promenar.infinity.ui.common.InfinityTextField
 import com.promenar.infinity.ui.common.LocalInfinityNoticeController
-import com.promenar.infinity.ui.common.obsidianTopGlint
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.InfinitySpacing
@@ -793,261 +792,227 @@ internal fun TheaterMountSourcePickerDialog(
     }
     val totalSelected = selectedCollectionIds.size + selectedFolderIds.size + selectedDocIds.size
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+    InfinityBottomSheet(
+        show = true,
+        onDismiss = onDismiss,
+        title = stringResource(Res.string.theater_ext_picker_title),
+        height = InfinitySheetHeight.Content,
+        centeredMaxWidth = 500.dp,
+        dragGesturesEnabled = false,
     ) {
-        Surface(
-            modifier = Modifier
-                .padding(horizontal = 16.dp, vertical = 20.dp)
-                .widthIn(max = 500.dp)
-                .fillMaxWidth()
-                .heightIn(max = 720.dp)
-                .obsidianTopGlint(color = scheme.onSurface.copy(alpha = 0.14f), cornerRadius = 24.dp),
-            shape = RoundedCornerShape(24.dp),
-            color = palette.chrome,
-            border = BorderStroke(0.9.dp, palette.hairline),
-        ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                // 固定顶栏
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 18.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = stringResource(Res.string.theater_ext_picker_title),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = scheme.onSurface,
-                        modifier = Modifier.weight(1f),
-                    )
-                    InfinityIconButton(
-                        onClick = onDismiss,
-                        variant = InfinityIconButtonVariant.Ghost,
-                        size = InfinityIconButtonSize.Compact,
-                        contentDescription = stringResource(Res.string.theater_action_cancel),
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                InfinitySegmentedControl(
+                    segments = listOf(
+                        InfinitySegment("COLLECTIONS", stringResource(Res.string.theater_ext_picker_tab_collections)),
+                        InfinitySegment("FILES", stringResource(Res.string.theater_ext_picker_tab_files)),
+                    ),
+                    selected = tab,
+                    onSelect = { tab = it },
+                    fillWidth = true,
+                    compact = true,
+                )
+
+                if (loading) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 24.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(18.dp))
+                        InfinityCircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = stringResource(Res.string.theater_ext_picker_loading),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onSurfaceVariant,
+                        )
                     }
-                }
-                HorizontalDivider(color = palette.hairline)
-
-                Column(
-                    modifier = Modifier
-                        .weight(1f, fill = false)
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    InfinitySegmentedControl(
-                        segments = listOf(
-                            InfinitySegment("COLLECTIONS", stringResource(Res.string.theater_ext_picker_tab_collections)),
-                            InfinitySegment("FILES", stringResource(Res.string.theater_ext_picker_tab_files)),
-                        ),
-                        selected = tab,
-                        onSelect = { tab = it },
-                        fillWidth = true,
-                        compact = true,
-                    )
-
-                    if (loading) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 24.dp),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            InfinityCircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Text(
-                                text = stringResource(Res.string.theater_ext_picker_loading),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = scheme.onSurfaceVariant,
-                            )
-                        }
-                    } else if (tab == "COLLECTIONS") {
-                        if (collections.isEmpty()) {
-                            Text(
-                                text = stringResource(Res.string.theater_ext_picker_empty_collections),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = scheme.onSurfaceVariant,
-                                modifier = Modifier.padding(vertical = 12.dp),
-                            )
-                        } else {
-                            BettboxListGroup {
-                                collections.forEachIndexed { idx, item ->
-                                    if (idx > 0) InfinityGroupDivider()
-                                    val isWork = item.kind == "work"
-                                    val selected = item.id in selectedCollectionIds
-                                    val vectorReady = item.vectorizedCount > 0
-                                    val segments = buildList {
-                                        add(stringResource(Res.string.theater_ext_meta_docs, item.documentCount))
-                                        add(
-                                            stringResource(
-                                                if (vectorReady) Res.string.theater_ext_meta_vector_ready
-                                                else Res.string.theater_ext_meta_lexical_only,
-                                            ),
-                                        )
-                                        if (item.nodeCount > 0) {
-                                            add(stringResource(Res.string.theater_ext_meta_entities, item.nodeCount))
-                                        }
-                                    }
-                                    TheaterMountCandidateRow(
-                                        icon = if (isWork) Icons.Rounded.AutoStories else Icons.AutoMirrored.Rounded.LibraryBooks,
-                                        title = item.title,
-                                        badgeText = stringResource(
-                                            if (isWork) Res.string.theater_ext_kind_work_short
-                                            else Res.string.theater_ext_kind_shared_short,
+                } else if (tab == "COLLECTIONS") {
+                    if (collections.isEmpty()) {
+                        Text(
+                            text = stringResource(Res.string.theater_ext_picker_empty_collections),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onSurfaceVariant,
+                            modifier = Modifier.padding(vertical = 12.dp),
+                        )
+                    } else {
+                        BettboxListGroup {
+                            collections.forEachIndexed { idx, item ->
+                                if (idx > 0) InfinityGroupDivider()
+                                val isWork = item.kind == "work"
+                                val selected = item.id in selectedCollectionIds
+                                val vectorReady = item.vectorizedCount > 0
+                                val segments = buildList {
+                                    add(stringResource(Res.string.theater_ext_meta_docs, item.documentCount))
+                                    add(
+                                        stringResource(
+                                            if (vectorReady) Res.string.theater_ext_meta_vector_ready
+                                            else Res.string.theater_ext_meta_lexical_only,
                                         ),
-                                        badgeAccent = if (isWork) scheme.primary else domain.success,
-                                        metaSegments = segments,
-                                        selected = selected,
-                                        dotTone = if (vectorReady) TheaterIndicatorTone.OK else TheaterIndicatorTone.DEGRADED,
-                                        onClick = {
-                                            val next = selectedCollectionIds.toMutableSet()
-                                            if (!next.add(item.id)) next.remove(item.id)
-                                            selectedCollectionIds = next
-                                        },
                                     )
+                                    if (item.nodeCount > 0) {
+                                        add(stringResource(Res.string.theater_ext_meta_entities, item.nodeCount))
+                                    }
                                 }
+                                TheaterMountCandidateRow(
+                                    icon = if (isWork) Icons.Rounded.AutoStories else Icons.AutoMirrored.Rounded.LibraryBooks,
+                                    title = item.title,
+                                    badgeText = stringResource(
+                                        if (isWork) Res.string.theater_ext_kind_work_short
+                                        else Res.string.theater_ext_kind_shared_short,
+                                    ),
+                                    badgeAccent = if (isWork) scheme.primary else domain.success,
+                                    metaSegments = segments,
+                                    selected = selected,
+                                    dotTone = if (vectorReady) TheaterIndicatorTone.OK else TheaterIndicatorTone.DEGRADED,
+                                    onClick = {
+                                        val next = selectedCollectionIds.toMutableSet()
+                                        if (!next.add(item.id)) next.remove(item.id)
+                                        selectedCollectionIds = next
+                                    },
+                                )
                             }
                         }
+                    }
+                } else {
+                    val visibleFiles = remember(files) {
+                        files.filterNot { it.isDirectory && it.parentUuid == null }
+                    }
+                    if (visibleFiles.isEmpty()) {
+                        Text(
+                            text = stringResource(Res.string.theater_ext_picker_empty_files),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onSurfaceVariant,
+                            modifier = Modifier.padding(vertical = 12.dp),
+                        )
                     } else {
-                        val visibleFiles = remember(files) {
-                            files.filterNot { it.isDirectory && it.parentUuid == null }
-                        }
-                        if (visibleFiles.isEmpty()) {
-                            Text(
-                                text = stringResource(Res.string.theater_ext_picker_empty_files),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = scheme.onSurfaceVariant,
-                                modifier = Modifier.padding(vertical = 12.dp),
-                            )
-                        } else {
-                            BettboxListGroup {
-                                visibleFiles.forEachIndexed { idx, file ->
-                                    if (idx > 0) InfinityGroupDivider()
-                                    val selected = if (file.isDirectory) {
-                                        file.uuid in selectedFolderIds
-                                    } else {
-                                        file.uuid in selectedDocIds
-                                    }
-                                    val segments = buildList {
-                                        add(
-                                            stringResource(
-                                                if (file.isDirectory) Res.string.theater_ext_kind_folder
-                                                else Res.string.theater_ext_kind_doc,
-                                            ),
-                                        )
-                                        if (!file.isDirectory) {
-                                            add(
-                                                stringResource(
-                                                    if (file.vectorized) Res.string.theater_ext_meta_vector_ready
-                                                    else Res.string.theater_ext_meta_lexical_only,
-                                                ),
-                                            )
-                                        }
-                                    }
-                                    TheaterMountCandidateRow(
-                                        icon = if (file.isDirectory) Icons.Rounded.Folder else Icons.Rounded.Description,
-                                        title = file.name,
-                                        badgeText = stringResource(
+                        BettboxListGroup {
+                            visibleFiles.forEachIndexed { idx, file ->
+                                if (idx > 0) InfinityGroupDivider()
+                                val selected = if (file.isDirectory) {
+                                    file.uuid in selectedFolderIds
+                                } else {
+                                    file.uuid in selectedDocIds
+                                }
+                                val segments = buildList {
+                                    add(
+                                        stringResource(
                                             if (file.isDirectory) Res.string.theater_ext_kind_folder
                                             else Res.string.theater_ext_kind_doc,
                                         ),
-                                        badgeAccent = if (file.isDirectory) scheme.primary else scheme.onSurfaceVariant,
-                                        metaSegments = segments,
-                                        selected = selected,
-                                        dotTone = if (file.vectorized || file.isDirectory) TheaterIndicatorTone.OK else TheaterIndicatorTone.DEGRADED,
-                                        onClick = {
-                                            if (file.isDirectory) {
-                                                val next = selectedFolderIds.toMutableSet()
-                                                if (!next.add(file.uuid)) next.remove(file.uuid)
-                                                selectedFolderIds = next
-                                            } else {
-                                                val next = selectedDocIds.toMutableSet()
-                                                if (!next.add(file.uuid)) next.remove(file.uuid)
-                                                selectedDocIds = next
-                                            }
-                                        },
                                     )
+                                    if (!file.isDirectory) {
+                                        add(
+                                            stringResource(
+                                                if (file.vectorized) Res.string.theater_ext_meta_vector_ready
+                                                else Res.string.theater_ext_meta_lexical_only,
+                                            ),
+                                        )
+                                    }
                                 }
+                                TheaterMountCandidateRow(
+                                    icon = if (file.isDirectory) Icons.Rounded.Folder else Icons.Rounded.Description,
+                                    title = file.name,
+                                    badgeText = stringResource(
+                                        if (file.isDirectory) Res.string.theater_ext_kind_folder
+                                        else Res.string.theater_ext_kind_doc,
+                                    ),
+                                    badgeAccent = if (file.isDirectory) scheme.primary else scheme.onSurfaceVariant,
+                                    metaSegments = segments,
+                                    selected = selected,
+                                    dotTone = if (file.vectorized || file.isDirectory) TheaterIndicatorTone.OK else TheaterIndicatorTone.DEGRADED,
+                                    onClick = {
+                                        if (file.isDirectory) {
+                                            val next = selectedFolderIds.toMutableSet()
+                                            if (!next.add(file.uuid)) next.remove(file.uuid)
+                                            selectedFolderIds = next
+                                        } else {
+                                            val next = selectedDocIds.toMutableSet()
+                                            if (!next.add(file.uuid)) next.remove(file.uuid)
+                                            selectedDocIds = next
+                                        }
+                                    },
+                                )
                             }
-                        }
-                    }
-
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
-                        color = palette.card,
-                        border = BorderStroke(0.7.dp, palette.hairline),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Icon(
-                                Icons.Rounded.Shield,
-                                contentDescription = null,
-                                tint = domain.success,
-                                modifier = Modifier.size(16.dp),
-                            )
-                            Text(
-                                text = stringResource(Res.string.theater_ext_picker_readonly_note),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = scheme.onSurfaceVariant,
-                            )
                         }
                     }
                 }
 
-                // 固定底栏
-                HorizontalDivider(color = palette.hairline)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 18.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    color = palette.card,
+                    border = BorderStroke(0.7.dp, palette.hairline),
                 ) {
-                    InfinityButton(
-                        text = stringResource(Res.string.theater_action_cancel),
-                        onClick = onDismiss,
-                        variant = InfinityButtonVariant.Surface,
-                        size = InfinityButtonSize.Standard,
-                        modifier = Modifier.weight(1f),
-                    )
-                    InfinityButton(
-                        text = stringResource(Res.string.theater_ext_picker_confirm, totalSelected),
-                        onClick = {
-                            val existingMounts = initialConfig.collections.associateBy { it.collectionId }
-                            val mergedMounts = selectedCollectionIds.map { id ->
-                                existingMounts[id] ?: StoryExternalCollectionMount(collectionId = id)
-                            }
-                            val keptGmFolders = initialConfig.gmOnlyFolderIds.filter { it in selectedFolderIds }.distinct()
-                            val keptGmDocs = initialConfig.gmOnlyDocumentIds.filter { it in selectedDocIds }.distinct()
-                            val gmFolderSet = keptGmFolders.toSet()
-                            val gmDocSet = keptGmDocs.toSet()
-                            onConfirm(
-                                initialConfig.copy(
-                                    enabled = if (totalSelected > 0) true else initialConfig.enabled,
-                                    collections = mergedMounts,
-                                    folderIds = selectedFolderIds.filterNot { it in gmFolderSet },
-                                    documentIds = selectedDocIds.filterNot { it in gmDocSet },
-                                    gmOnlyFolderIds = keptGmFolders,
-                                    gmOnlyDocumentIds = keptGmDocs,
-                                ),
-                            )
-                        },
-                        variant = InfinityButtonVariant.Primary,
-                        size = InfinityButtonSize.Standard,
-                        icon = Icons.Rounded.Check,
-                        modifier = Modifier.weight(1f),
-                    )
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            Icons.Rounded.Shield,
+                            contentDescription = null,
+                            tint = domain.success,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            text = stringResource(Res.string.theater_ext_picker_readonly_note),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = scheme.onSurfaceVariant,
+                        )
+                    }
                 }
+            }
+
+            Spacer(Modifier.height(14.dp))
+            HorizontalDivider(color = palette.hairline)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                InfinityButton(
+                    text = stringResource(Res.string.theater_action_cancel),
+                    onClick = onDismiss,
+                    variant = InfinityButtonVariant.Surface,
+                    size = InfinityButtonSize.Standard,
+                    modifier = Modifier.weight(1f),
+                )
+                InfinityButton(
+                    text = stringResource(Res.string.theater_ext_picker_confirm, totalSelected),
+                    onClick = {
+                        val existingMounts = initialConfig.collections.associateBy { it.collectionId }
+                        val mergedMounts = selectedCollectionIds.map { id ->
+                            existingMounts[id] ?: StoryExternalCollectionMount(collectionId = id)
+                        }
+                        val keptGmFolders = initialConfig.gmOnlyFolderIds.filter { it in selectedFolderIds }.distinct()
+                        val keptGmDocs = initialConfig.gmOnlyDocumentIds.filter { it in selectedDocIds }.distinct()
+                        val gmFolderSet = keptGmFolders.toSet()
+                        val gmDocSet = keptGmDocs.toSet()
+                        onConfirm(
+                            initialConfig.copy(
+                                enabled = if (totalSelected > 0) true else initialConfig.enabled,
+                                collections = mergedMounts,
+                                folderIds = selectedFolderIds.filterNot { it in gmFolderSet },
+                                documentIds = selectedDocIds.filterNot { it in gmDocSet },
+                                gmOnlyFolderIds = keptGmFolders,
+                                gmOnlyDocumentIds = keptGmDocs,
+                            ),
+                        )
+                    },
+                    variant = InfinityButtonVariant.Primary,
+                    size = InfinityButtonSize.Standard,
+                    icon = Icons.Rounded.Check,
+                    modifier = Modifier.weight(1f),
+                )
             }
         }
     }
@@ -1146,169 +1111,132 @@ internal fun TheaterChapterCutoffPickerDialog(
     onSelect: (StoryExternalChapterItem?) -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+    InfinityBottomSheet(
+        show = true,
+        onDismiss = onDismiss,
+        title = stringResource(Res.string.theater_ext_cutoff_dialog_title),
+        height = InfinitySheetHeight.Content,
+        centeredMaxWidth = 480.dp,
+        scrollContent = true,
+        dragGesturesEnabled = false,
     ) {
-        Surface(
-            modifier = Modifier
-                .padding(horizontal = 16.dp, vertical = 20.dp)
-                .widthIn(max = 480.dp)
-                .fillMaxWidth()
-                .heightIn(max = 640.dp)
-                .obsidianTopGlint(color = scheme.onSurface.copy(alpha = 0.14f), cornerRadius = 24.dp),
-            shape = RoundedCornerShape(24.dp),
-            color = palette.chrome,
-            border = BorderStroke(0.9.dp, palette.hairline),
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
+            Text(
+                text = stringResource(Res.string.theater_ext_cutoff_dialog_subtitle),
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.onSurfaceVariant,
+            )
+            if (loading) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 18.dp, vertical = 14.dp),
+                        .padding(vertical = 24.dp),
+                    horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = stringResource(Res.string.theater_ext_cutoff_dialog_title),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = scheme.onSurface,
-                        )
-                        Text(
-                            text = stringResource(Res.string.theater_ext_cutoff_dialog_subtitle),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = scheme.onSurfaceVariant,
-                        )
-                    }
-                    InfinityIconButton(
-                        onClick = onDismiss,
-                        variant = InfinityIconButtonVariant.Ghost,
-                        size = InfinityIconButtonSize.Compact,
-                        contentDescription = stringResource(Res.string.theater_action_cancel),
-                    ) {
-                        Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(18.dp))
-                    }
+                    InfinityCircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = stringResource(Res.string.theater_ext_picker_loading),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                    )
                 }
-                HorizontalDivider(color = palette.hairline)
-
-                Column(
-                    modifier = Modifier
-                        .weight(1f, fill = false)
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    if (loading) {
+            } else if (chapters.isEmpty()) {
+                Text(
+                    text = stringResource(Res.string.theater_ext_cutoff_empty),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = 12.dp),
+                )
+            } else {
+                // 选项 0（双行）与所有章节行（单行）统一按双行最小高度对齐，随大字号同步伸缩不裁切。
+                val typography = MaterialTheme.typography
+                val cutoffRowMinHeight = with(LocalDensity.current) {
+                    maxOf(
+                        InfinitySpacing.RowTwoLineHeight,
+                        InfinitySpacing.RowTwoLineVertical * 2 +
+                            typography.titleSmall.lineHeight.toDp() +
+                            InfinitySpacing.RowTwoLineGap +
+                            typography.labelSmall.lineHeight.toDp(),
+                    )
+                }
+                BettboxListGroup {
+                    // 选项 0：不限章节
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = cutoffRowMinHeight)
+                            .clickable { onSelect(null) }
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                                Text(
+                                    text = stringResource(Res.string.theater_ext_cutoff_none_option),
+                                    style = typography.titleSmall,
+                                    color = scheme.onSurface,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                            InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                                Text(
+                                    text = stringResource(Res.string.theater_ext_cutoff_none_desc),
+                                    style = typography.labelSmall,
+                                    color = scheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        }
+                        if (selectedDocId == null) {
+                            Icon(
+                                Icons.Rounded.Check,
+                                contentDescription = null,
+                                tint = scheme.primary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                    chapters.forEach { chapter ->
+                        InfinityGroupDivider()
+                        val chosen = chapter.docId == selectedDocId
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(vertical = 24.dp),
-                            horizontalArrangement = Arrangement.Center,
+                                .heightIn(min = cutoffRowMinHeight)
+                                .clickable { onSelect(chapter) }
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            InfinityCircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Text(
-                                text = stringResource(Res.string.theater_ext_picker_loading),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = scheme.onSurfaceVariant,
-                            )
-                        }
-                    } else if (chapters.isEmpty()) {
-                        Text(
-                            text = stringResource(Res.string.theater_ext_cutoff_empty),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = scheme.onSurfaceVariant,
-                            modifier = Modifier.padding(vertical = 12.dp),
-                        )
-                    } else {
-                        // 选项 0（双行）与所有章节行（单行）统一按双行最小高度对齐，随大字号同步伸缩不裁切。
-                        val typography = MaterialTheme.typography
-                        val cutoffRowMinHeight = with(LocalDensity.current) {
-                            maxOf(
-                                InfinitySpacing.RowTwoLineHeight,
-                                InfinitySpacing.RowTwoLineVertical * 2 +
-                                    typography.titleSmall.lineHeight.toDp() +
-                                    InfinitySpacing.RowTwoLineGap +
-                                    typography.labelSmall.lineHeight.toDp(),
-                            )
-                        }
-                        BettboxListGroup {
-                            // 选项 0：不限章节
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = cutoffRowMinHeight)
-                                    .clickable { onSelect(null) }
-                                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    InfinityScrollingLine(Modifier.fillMaxWidth()) {
-                                        Text(
-                                            text = stringResource(Res.string.theater_ext_cutoff_none_option),
-                                            style = typography.titleSmall,
-                                            color = scheme.onSurface,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                        )
-                                    }
-                                    InfinityScrollingLine(Modifier.fillMaxWidth()) {
-                                        Text(
-                                            text = stringResource(Res.string.theater_ext_cutoff_none_desc),
-                                            style = typography.labelSmall,
-                                            color = scheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                        )
-                                    }
-                                }
-                                if (selectedDocId == null) {
-                                    Icon(
-                                        Icons.Rounded.Check,
-                                        contentDescription = null,
-                                        tint = scheme.primary,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                }
+                            InfinityScrollingLine(Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(
+                                        Res.string.theater_ext_cutoff_chapter_label,
+                                        chapter.ordinal,
+                                        chapter.title,
+                                    ),
+                                    style = typography.bodyMedium,
+                                    fontWeight = if (chosen) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (chosen) scheme.primary else scheme.onSurface,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
                             }
-                            chapters.forEach { chapter ->
-                                InfinityGroupDivider()
-                                val chosen = chapter.docId == selectedDocId
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(min = cutoffRowMinHeight)
-                                        .clickable { onSelect(chapter) }
-                                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                ) {
-                                    InfinityScrollingLine(Modifier.weight(1f)) {
-                                        Text(
-                                            text = stringResource(
-                                                Res.string.theater_ext_cutoff_chapter_label,
-                                                chapter.ordinal,
-                                                chapter.title,
-                                            ),
-                                            style = typography.bodyMedium,
-                                            fontWeight = if (chosen) FontWeight.SemiBold else FontWeight.Normal,
-                                            color = if (chosen) scheme.primary else scheme.onSurface,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                        )
-                                    }
-                                    if (chosen) {
-                                        Icon(
-                                            Icons.Rounded.Check,
-                                            contentDescription = null,
-                                            tint = scheme.primary,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                    }
-                                }
+                            if (chosen) {
+                                Icon(
+                                    Icons.Rounded.Check,
+                                    contentDescription = null,
+                                    tint = scheme.primary,
+                                    modifier = Modifier.size(18.dp),
+                                )
                             }
                         }
                     }

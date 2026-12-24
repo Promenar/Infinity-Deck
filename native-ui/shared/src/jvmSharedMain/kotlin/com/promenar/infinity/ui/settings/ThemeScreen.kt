@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -37,7 +38,6 @@ import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -102,9 +102,7 @@ import com.promenar.infinity.resources.theme_text_scale_desc
 import com.promenar.infinity.resources.theme_title
 import com.promenar.infinity.resources.touch_lock_setting_title
 import com.promenar.infinity.resources.touch_lock_unlock_hold
-import com.promenar.infinity.resources.touch_lock_unlock_hold_desc
 import com.promenar.infinity.resources.touch_lock_unlock_slide
-import com.promenar.infinity.resources.touch_lock_unlock_slide_desc
 import com.promenar.infinity.resources.turn_collapse_setting_summary
 import com.promenar.infinity.resources.turn_collapse_setting_title
 import com.promenar.infinity.resources.turn_collapse_settings_section
@@ -115,6 +113,8 @@ import com.promenar.infinity.ui.common.InfinityMenuItem
 import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityNumericSetting
 import com.promenar.infinity.ui.common.InfinityScrollingLine
+import com.promenar.infinity.ui.common.InfinitySegment
+import com.promenar.infinity.ui.common.InfinitySegmentedControl
 import com.promenar.infinity.ui.common.InfinitySettingsItem
 import com.promenar.infinity.ui.common.InfinitySettingsPageLayout
 import com.promenar.infinity.ui.common.InfinitySettingsSection
@@ -136,6 +136,7 @@ import com.promenar.infinity.ui.theme.InfinityPresetColors
 import com.promenar.infinity.ui.theme.InfinityPureWhite
 import com.promenar.infinity.ui.theme.InfinitySchemeStyle
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
+import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.InfinityThemeMode
 import com.promenar.infinity.ui.theme.ThemePreferenceStore
 import com.promenar.infinity.ui.theme.TouchLockUnlock
@@ -586,28 +587,30 @@ private fun ThemeWallpaperEntryRow(
     }
 }
 
-/** 触摸锁的解锁方式：长按或滑动，以单选列表直接展示两种说明。 */
+/** 触摸锁的解锁方式：两项短词互斥，以单行分段胶囊直接切换。 */
 @Composable
 private fun TouchLockUnlockSelector(
     selected: TouchLockUnlock,
     onSelect: (TouchLockUnlock) -> Unit,
 ) {
     val options = listOf(
-        Triple(TouchLockUnlock.HOLD, Res.string.touch_lock_unlock_hold, Res.string.touch_lock_unlock_hold_desc),
-        Triple(TouchLockUnlock.SLIDE, Res.string.touch_lock_unlock_slide, Res.string.touch_lock_unlock_slide_desc),
+        TouchLockUnlock.HOLD to Res.string.touch_lock_unlock_hold,
+        TouchLockUnlock.SLIDE to Res.string.touch_lock_unlock_slide,
     )
-    options.forEach { (option, titleRes, descriptionRes) ->
-        val isSelected = selected == option
-        InfinitySettingsItem(
-            title = stringResource(titleRes),
-            subtitle = stringResource(descriptionRes),
-            onClick = { onSelect(option) },
-            modifier = Modifier.testTag("theme_touch_lock_${option.name.lowercase()}"),
-            role = Role.RadioButton,
-            selected = isSelected,
-            trailingContent = { RadioButton(selected = isSelected, onClick = null) },
-        )
-    }
+    InfinitySegmentedControl(
+        segments = options.map { (option, titleRes) ->
+            InfinitySegment(
+                value = option,
+                label = stringResource(titleRes),
+                tag = "theme_touch_lock_${option.name.lowercase()}",
+            )
+        },
+        selected = selected,
+        onSelect = onSelect,
+        fillWidth = true,
+        contentPadding = PaddingValues(horizontal = InfinitySpacing.RowHorizontal, vertical = 10.dp),
+        modifier = Modifier.testTag("theme_touch_lock_selector"),
+    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)

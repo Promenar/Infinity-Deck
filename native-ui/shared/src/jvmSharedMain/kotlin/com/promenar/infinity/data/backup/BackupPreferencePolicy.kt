@@ -93,7 +93,7 @@ internal object BackupPreferencePolicy {
     // 权限询问、本地执行能力与一次性提示属于设备状态，不能随备份迁移到能力或授权不同的新设备。
     private val exactDenied = mapOf(
         "provider" to setOf("last_local_model"),
-        "recording_defaults" to setOf("mode", "fallback", "distinguish_speakers", "summary_language", "live_organization", "refine_mode", "archive_policy", "recording_sync_mode"),
+        "recording_defaults" to setOf("mode", "fallback", "distinguish_speakers", "summary_language", "live_organization", "refine_mode", "archive_policy", "recording_sync_mode", "cloud_model_id"),
         "local_model_revision" to setOf("name", "sha256"),
         // 局域网实时同步本机开关与记住的对端地址仅描述当前设备，不随备份迁移。
         "realtime_sync" to setOf("enabled"),

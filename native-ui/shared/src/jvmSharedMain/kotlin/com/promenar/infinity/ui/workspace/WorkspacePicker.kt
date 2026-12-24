@@ -76,6 +76,7 @@ import com.promenar.infinity.resources.library_archived_workspaces_count
 import com.promenar.infinity.resources.library_archived_workspaces_empty
 import com.promenar.infinity.resources.library_page_archived_workspaces
 import com.promenar.infinity.ui.theme.InfinityIndication
+import com.promenar.infinity.resources.agent_reach_title
 import com.promenar.infinity.resources.desktop_storage_local_disk
 import com.promenar.infinity.resources.common_retry
 import com.promenar.infinity.resources.mount_operation_error
@@ -116,6 +117,7 @@ import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityIconButtonVariant
 import com.promenar.infinity.ui.common.InfinityLinearProgressIndicator
+import com.promenar.infinity.ui.common.InfinityNavigationHeader
 import com.promenar.infinity.ui.common.InfinityRetryButton
 import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.common.InfinitySettingsItem
@@ -334,6 +336,8 @@ fun WorkspacePickerSheet(
     runMode: SessionRunMode? = null,
     /** 从会话打开时的会话状态：首页顶部显示标签、可达范围链接与切换说明；非会话场景为 null。 */
     switchStatus: WorkspaceSwitchStatus? = null,
+    /** 非 null 时点击“可达范围”在同一底部弹层内切页展示，避免双 Large Sheet 堆叠。 */
+    reachPageContent: (@Composable (onBack: () -> Unit) -> Unit)? = null,
     /** 可选跨端数据源宿主；默认读取 [LocalWorkspacePickerHost] 或平台默认宿主。 */
     host: WorkspacePickerHost? = null,
 ) {
@@ -344,6 +348,7 @@ fun WorkspacePickerSheet(
     val scope = rememberCoroutineScope()
 
     var page by remember { mutableStateOf<WorkspacePickerPage>(WorkspacePickerPage.Home) }
+    var showingReach by remember { mutableStateOf(false) }
     var permission by remember(resolvedHost) { mutableStateOf(resolvedHost.hasSharedPermission()) }
     var roots by remember(resolvedHost) { mutableStateOf(resolvedHost.sharedRoots()) }
     var folders by remember { mutableStateOf<List<WorkspacePickerFolder>>(emptyList()) }
@@ -418,50 +423,82 @@ fun WorkspacePickerSheet(
         switchLocked = switchStatus?.busy == true,
     )
 
+    val effectiveSwitchStatus = if (switchStatus != null && reachPageContent != null) {
+        switchStatus.copy(onOpenReach = { showingReach = true })
+    } else {
+        switchStatus
+    }
+
     InfinityBottomSheet(
         show = true,
         onDismiss = onDismiss,
-        title = stringResource(Res.string.workspace_picker_title),
+        title = if (showingReach) null else stringResource(Res.string.workspace_picker_title),
         height = InfinitySheetHeight.Large,
         dismissEnabled = !busy,
     ) {
-        // 系统返回先逐级回到上一层目录，回到首页后再关闭面板。
-        BackHandler(enabled = page != WorkspacePickerPage.Home && !busy) {
-            page = page.parent()
-            selectedProject = null
-            error = null
-        }
-        WorkspacePickerContent(
-            state = state,
-            switchStatus = switchStatus,
-            onNavigate = { next ->
-                page = next
+        // 系统返回优先退出可达范围子页或逐级回到上一层目录，回到首页后再关闭面板。
+        BackHandler(enabled = (showingReach || page != WorkspacePickerPage.Home) && !busy) {
+            if (showingReach) {
+                showingReach = false
+            } else {
+                page = page.parent()
                 selectedProject = null
                 error = null
-            },
-            onPickRegistered = onPicked,
-            onPickPrivate = { onPickPrivate?.invoke() },
-            onPickLinuxHome = { onPicked(it) },
-            onSelectProject = { selectedProject = it },
-            onCreate = {
-                createError = null
-                creating = true
-            },
-            onUseFolder = {
-                when (val current = page) {
-                    WorkspacePickerPage.Projects -> selectedProject?.let { name -> register { resolvedHost.registerProject(name) } }
-                    is WorkspacePickerPage.Shared -> register { resolvedHost.registerShared(current.path) }
-                    is WorkspacePickerPage.Linux -> current.path?.let { path ->
-                        register { resolvedHost.registerLinux(path, linuxHomeName.takeIf { path == LINUX_HOME_DIRECTORY }) }
+            }
+        }
+        AnimatedContent(
+            targetState = showingReach,
+            transitionSpec = { hierarchicalTransition { if (it) 1 else 0 } },
+            modifier = Modifier.fillMaxSize(),
+            label = "workspace_picker_reach_page",
+        ) { inReach ->
+            if (inReach && reachPageContent != null) {
+                Column(Modifier.fillMaxSize()) {
+                    InfinityNavigationHeader(
+                        title = stringResource(Res.string.agent_reach_title),
+                        onBack = { showingReach = false },
+                        depth = 1,
+                        titleStyle = MaterialTheme.typography.titleLarge,
+                        backButtonTag = "workspace_picker_reach_back",
+                    )
+                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                        reachPageContent { showingReach = false }
                     }
-                    WorkspacePickerPage.Home, WorkspacePickerPage.Archived -> Unit
                 }
-            },
-            onGrantPermission = {
-                resolvedHost.requestSharedPermission(mountOperationError)?.let { error = it }
-            },
-            onRetry = { reload++ },
-        )
+            } else {
+                WorkspacePickerContent(
+                    state = state,
+                    switchStatus = effectiveSwitchStatus,
+                    onNavigate = { next ->
+                        page = next
+                        selectedProject = null
+                        error = null
+                    },
+                    onPickRegistered = onPicked,
+                    onPickPrivate = { onPickPrivate?.invoke() },
+                    onPickLinuxHome = { onPicked(it) },
+                    onSelectProject = { selectedProject = it },
+                    onCreate = {
+                        createError = null
+                        creating = true
+                    },
+                    onUseFolder = {
+                        when (val current = page) {
+                            WorkspacePickerPage.Projects -> selectedProject?.let { name -> register { resolvedHost.registerProject(name) } }
+                            is WorkspacePickerPage.Shared -> register { resolvedHost.registerShared(current.path) }
+                            is WorkspacePickerPage.Linux -> current.path?.let { path ->
+                                register { resolvedHost.registerLinux(path, linuxHomeName.takeIf { path == LINUX_HOME_DIRECTORY }) }
+                            }
+                            WorkspacePickerPage.Home, WorkspacePickerPage.Archived -> Unit
+                        }
+                    },
+                    onGrantPermission = {
+                        resolvedHost.requestSharedPermission(mountOperationError)?.let { error = it }
+                    },
+                    onRetry = { reload++ },
+                )
+            }
+        }
     }
 
     if (creating) {

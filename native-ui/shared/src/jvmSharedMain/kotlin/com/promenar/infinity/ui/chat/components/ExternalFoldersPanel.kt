@@ -40,7 +40,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -1158,18 +1157,6 @@ internal fun ExternalMountFormContent(
             .padding(top = InfinitySpacing.Small)
             .heightIn(min = InfinitySpacing.MinimumTouchTarget)
             .testTag("external_mount_confirm"),
-    )
-}
-
-@Composable
-private fun ExternalMountScopeOption(label: String, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
-    InfinitySettingsItem(
-        title = label,
-        onClick = onClick,
-        enabled = enabled,
-        role = Role.RadioButton,
-        selected = selected,
-        leadingContent = { RadioButton(selected = selected, onClick = null, enabled = enabled) },
     )
 }
 

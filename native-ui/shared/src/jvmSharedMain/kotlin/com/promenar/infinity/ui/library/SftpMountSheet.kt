@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.LinkOff
@@ -35,7 +36,6 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -50,9 +50,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.backhandler.BackHandler
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -70,6 +71,7 @@ import com.promenar.infinity.resources.fm_cancel
 import com.promenar.infinity.resources.fm_retry
 import com.promenar.infinity.resources.fm_up_level
 import com.promenar.infinity.resources.library_location_action_remove_list
+import com.promenar.infinity.resources.library_remote_readonly
 import com.promenar.infinity.resources.library_workspace_unlink_confirm
 import com.promenar.infinity.resources.library_workspace_unlink_title
 import com.promenar.infinity.resources.sftp_mount_alias_label
@@ -80,10 +82,7 @@ import com.promenar.infinity.resources.sftp_mount_browser_title
 import com.promenar.infinity.resources.sftp_mount_browser_use_here
 import com.promenar.infinity.resources.sftp_mount_host_pinned
 import com.promenar.infinity.resources.sftp_mount_host_tofu
-import com.promenar.infinity.resources.sftp_mount_mode_readonly_desc
-import com.promenar.infinity.resources.sftp_mount_mode_readonly_title
-import com.promenar.infinity.resources.sftp_mount_mode_rw_desc
-import com.promenar.infinity.resources.sftp_mount_mode_rw_title
+import com.promenar.infinity.resources.sftp_mount_mode_rw_short
 import com.promenar.infinity.resources.sftp_mount_no_hosts
 import com.promenar.infinity.resources.sftp_mount_no_hosts_desc
 import com.promenar.infinity.resources.sftp_mount_notice_saved
@@ -112,15 +111,18 @@ import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonSize
 import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
-import com.promenar.infinity.ui.common.InfinityGroupDivider
+import com.promenar.infinity.ui.common.InfinityDropdownMenu
 import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityLoadingIndicator
+import com.promenar.infinity.ui.common.InfinityMenuItem
 import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityNoticeSeverity
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillRow
 import com.promenar.infinity.ui.common.InfinityPillTone
-import com.promenar.infinity.ui.common.InfinityScrollingLine
+import com.promenar.infinity.ui.common.InfinitySegment
+import com.promenar.infinity.ui.common.InfinitySegmentedControl
+import com.promenar.infinity.ui.common.InfinitySettingsItem
 import com.promenar.infinity.ui.common.InfinitySettingsSection
 import com.promenar.infinity.ui.common.InfinitySheetHeight
 import com.promenar.infinity.ui.common.InfinityStatusKind
@@ -128,6 +130,7 @@ import com.promenar.infinity.ui.common.InfinityStatusStrip
 import com.promenar.infinity.ui.common.InfinityTextField
 import com.promenar.infinity.ui.common.LocalInfinityNoticeController
 import com.promenar.infinity.ui.common.SettingsSectionHeader
+import com.promenar.infinity.ui.common.infinityMenuHost
 import com.promenar.infinity.ui.production.ProductionStatusChip
 import com.promenar.infinity.ui.production.ProductionTone
 import com.promenar.infinity.ui.theme.InfinityMonospace
@@ -470,15 +473,97 @@ private fun SftpMountFormBody(
                         )
                     }
                 } else {
-                    hosts.forEachIndexed { index, host ->
-                        if (index > 0) InfinityGroupDivider()
-                        SshHostOptionRow(
-                            host = host,
-                            selected = host.alias == selectedHostAlias,
-                            enabled = !busy,
-                            onClick = { onSelectHost(host.alias) },
-                        )
-                    }
+                    var hostMenuOpen by remember { mutableStateOf(false) }
+                    val selectedHost = hosts.firstOrNull { it.alias == selectedHostAlias } ?: hosts.first()
+                    val selectedPinned = !selectedHost.trustedFingerprint.isNullOrBlank()
+                    val menuExpanded = hostMenuOpen && !busy
+                    InfinitySettingsItem(
+                        icon = Icons.Rounded.Dns,
+                        title = selectedHost.alias,
+                        subtitle = "${selectedHost.username}@${selectedHost.hostname}:${selectedHost.port}",
+                        subtitleIsIdentifier = true,
+                        enabled = !busy,
+                        onClick = { hostMenuOpen = true },
+                        modifier = Modifier
+                            .infinityMenuHost(active = menuExpanded)
+                            .semantics { stateDescription = selectedHost.alias }
+                            .testTag("sftp_mount_host_picker"),
+                        trailingContent = {
+                            Box {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    ProductionStatusChip(
+                                        text = stringResource(
+                                            if (selectedPinned) Res.string.sftp_mount_host_pinned else Res.string.sftp_mount_host_tofu,
+                                        ),
+                                        tone = if (selectedPinned) ProductionTone.INFO else ProductionTone.NEUTRAL,
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Rounded.ExpandMore,
+                                        contentDescription = null,
+                                        tint = scheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                                InfinityDropdownMenu(
+                                    expanded = menuExpanded,
+                                    onDismissRequest = { hostMenuOpen = false },
+                                    alignToAnchorEnd = true,
+                                    maxWidth = 280.dp,
+                                ) {
+                                    hosts.forEach { host ->
+                                        val pinned = !host.trustedFingerprint.isNullOrBlank()
+                                        InfinityMenuItem(
+                                            leadingIcon = {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Dns,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(18.dp),
+                                                )
+                                            },
+                                            text = {
+                                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                    ) {
+                                                        Text(
+                                                            text = host.alias,
+                                                            style = MaterialTheme.typography.bodyMedium,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                            modifier = Modifier.weight(1f, fill = false),
+                                                        )
+                                                        ProductionStatusChip(
+                                                            text = stringResource(
+                                                                if (pinned) Res.string.sftp_mount_host_pinned else Res.string.sftp_mount_host_tofu,
+                                                            ),
+                                                            tone = if (pinned) ProductionTone.INFO else ProductionTone.NEUTRAL,
+                                                        )
+                                                    }
+                                                    Text(
+                                                        text = "${host.username}@${host.hostname}:${host.port}",
+                                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = InfinityMonospace),
+                                                        color = scheme.onSurfaceVariant,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                }
+                                            },
+                                            selected = host.alias == selectedHostAlias,
+                                            modifier = Modifier.testTag("sftp_mount_host_${host.alias}"),
+                                            onClick = {
+                                                hostMenuOpen = false
+                                                onSelectHost(host.alias)
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                        },
+                    )
                 }
             }
 
@@ -537,28 +622,43 @@ private fun SftpMountFormBody(
                 )
             }
 
-            // 3. 访问权限（新建默认只读）
-            InfinitySettingsSection(
-                title = stringResource(Res.string.sftp_mount_section_permission),
-                footer = stringResource(Res.string.sftp_mount_section_permission_footer),
-                typographicFooter = true,
+            // 3. 访问权限（新建默认只读，单行 2 态分段控件）
+            Column(
+                modifier = Modifier.padding(bottom = InfinitySpacing.SectionGap),
+                verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
             ) {
-                PermissionModeRow(
-                    icon = Icons.Rounded.Lock,
-                    title = stringResource(Res.string.sftp_mount_mode_readonly_title),
-                    subtitle = stringResource(Res.string.sftp_mount_mode_readonly_desc),
-                    selected = readOnly,
-                    enabled = !busy,
-                    onClick = { onReadOnlyChange(true) },
+                SettingsSectionHeader(
+                    title = stringResource(Res.string.sftp_mount_section_permission),
+                    titleStyle = MaterialTheme.typography.labelMedium,
                 )
-                InfinityGroupDivider()
-                PermissionModeRow(
-                    icon = Icons.Rounded.LockOpen,
-                    title = stringResource(Res.string.sftp_mount_mode_rw_title),
-                    subtitle = stringResource(Res.string.sftp_mount_mode_rw_desc),
-                    selected = !readOnly,
+                InfinitySegmentedControl(
+                    segments = listOf(
+                        InfinitySegment(
+                            value = true,
+                            label = stringResource(Res.string.library_remote_readonly),
+                            tag = "sftp_mount_mode_readonly",
+                            leading = { Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                        ),
+                        InfinitySegment(
+                            value = false,
+                            label = stringResource(Res.string.sftp_mount_mode_rw_short),
+                            tag = "sftp_mount_mode_rw",
+                            leading = { Icon(Icons.Rounded.LockOpen, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                        ),
+                    ),
+                    selected = readOnly,
+                    onSelect = onReadOnlyChange,
                     enabled = !busy,
-                    onClick = { onReadOnlyChange(false) },
+                    fillWidth = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("sftp_mount_permission_segmented"),
+                )
+                Text(
+                    text = stringResource(Res.string.sftp_mount_section_permission_footer),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 4.dp),
                 )
             }
 
@@ -650,104 +750,6 @@ internal fun formatRemoteChecksumMethod(raw: String): String = when (raw.trim())
     "ssh_exec_python3" -> "python3"
     "ssh_exec_shasum" -> "shasum"
     else -> raw.trim().removePrefix("ssh_exec_")
-}
-
-@Composable
-private fun SshHostOptionRow(
-    host: SshHost,
-    selected: Boolean,
-    enabled: Boolean,
-    onClick: () -> Unit,
-) {
-    val scheme = MaterialTheme.colorScheme
-    val pinned = !host.trustedFingerprint.isNullOrBlank()
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = InfinitySpacing.RowTwoLineHeight)
-            .clickable(enabled = enabled, role = Role.RadioButton, onClick = onClick)
-            .padding(horizontal = InfinitySpacing.RowHorizontal, vertical = InfinitySpacing.RowTwoLineVertical),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Medium),
-    ) {
-        Icon(Icons.Rounded.Dns, contentDescription = null, tint = scheme.primary, modifier = Modifier.size(20.dp))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(InfinitySpacing.RowTwoLineGap)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                InfinityScrollingLine(Modifier.weight(1f, fill = false)) {
-                    Text(
-                        text = host.alias,
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = scheme.onSurface,
-                        maxLines = 1,
-                        softWrap = false,
-                    )
-                }
-                ProductionStatusChip(
-                    text = stringResource(if (pinned) Res.string.sftp_mount_host_pinned else Res.string.sftp_mount_host_tofu),
-                    tone = if (pinned) ProductionTone.INFO else ProductionTone.NEUTRAL,
-                )
-            }
-            InfinityScrollingLine(Modifier.fillMaxWidth()) {
-                Text(
-                    text = "${host.username}@${host.hostname}:${host.port}",
-                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = InfinityMonospace),
-                    color = scheme.onSurfaceVariant,
-                    maxLines = 1,
-                    softWrap = false,
-                )
-            }
-        }
-        RadioButton(selected = selected, onClick = null, enabled = enabled)
-    }
-}
-
-@Composable
-private fun PermissionModeRow(
-    icon: ImageVector,
-    title: String,
-    subtitle: String,
-    selected: Boolean,
-    enabled: Boolean,
-    onClick: () -> Unit,
-) {
-    val scheme = MaterialTheme.colorScheme
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = InfinitySpacing.RowTwoLineHeight)
-            .clickable(enabled = enabled, role = Role.RadioButton, onClick = onClick)
-            .padding(horizontal = InfinitySpacing.RowHorizontal, vertical = InfinitySpacing.RowTwoLineVertical),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Medium),
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = if (selected) scheme.primary else scheme.onSurfaceVariant,
-            modifier = Modifier.size(20.dp),
-        )
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(InfinitySpacing.RowTwoLineGap)) {
-            InfinityScrollingLine(Modifier.fillMaxWidth()) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = scheme.onSurface,
-                    maxLines = 1,
-                    softWrap = false,
-                )
-            }
-            InfinityScrollingLine(Modifier.fillMaxWidth()) {
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = scheme.onSurfaceVariant,
-                    maxLines = 1,
-                    softWrap = false,
-                )
-            }
-        }
-        RadioButton(selected = selected, onClick = null, enabled = enabled)
-    }
 }
 
 @Composable

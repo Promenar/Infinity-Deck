@@ -423,6 +423,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
 import com.promenar.infinity.ui.common.InfinityMenuItem
+import com.promenar.infinity.ui.common.infinityMenuHost
 import com.promenar.infinity.ui.common.LocalInfinityHaptics
 import com.promenar.infinity.ui.common.InfinityHapticEvent
 import com.promenar.infinity.ui.common.InfinityPopover
@@ -557,6 +558,10 @@ data class ChatScreenState(
     val startupWritePaused: Boolean = false,
     /** 侧载版顶栏标题旁的运行模式标识；Play 版为 null。 */
     val runMode: com.promenar.infinity.ui.chat.runmode.RunModeBadge? = null,
+    /** 运行模式紧贴下拉选单是否展开。 */
+    val runModeMenuExpanded: Boolean = false,
+    /** 当前设备是否支持本地 Linux 运行模式。 */
+    val runModeLinuxSupported: Boolean = true,
     /** 浮岛工具行的执行模式；会话关闭工具时为 null，不显示盾牌。 */
     val executionMode: com.promenar.infinity.ui.common.ExecutionMode? = null,
     /** 本会话有效的限时免审批：类别 → 到期 epoch 毫秒。 */
@@ -603,6 +608,10 @@ data class ChatScreenActions(
     val onOpenStartupIssues: () -> Unit = {},
     /** 点运行模式标识或菜单项：环境不可用时回到检查点，否则打开模式切换。 */
     val onOpenRunMode: () -> Unit = {},
+    /** 关闭运行模式紧贴下拉选单。 */
+    val onDismissRunModeMenu: () -> Unit = {},
+    /** 在运行模式紧贴下拉选单中选定模式。 */
+    val onSelectRunMode: (com.promenar.infinity.domain.model.SessionRunMode) -> Unit = {},
     /** 打开资源管理器并定位到给定的工作区虚拟目录（媒体不可用占位的“在资源管理器中定位”）。 */
     val onLocateWorkspacePath: (String) -> Unit = {},
     /** 制作面板的“发送”：把一轮审核消息发到本会话；开轮或入队返回 true，暂不能接收返回 false。 */
@@ -1812,6 +1821,10 @@ private fun ChatScreenContentBody(
                     onOpenGit = if (inspectorMode) ({ toggleInspectorPage(ChatPage.Git) }) else actions.onOpenGit,
                     runMode = effectiveRunMode,
                     onRunMode = actions.onOpenRunMode,
+                    runModeMenuExpanded = state.runModeMenuExpanded,
+                    runModeLinuxSupported = state.runModeLinuxSupported,
+                    onDismissRunModeMenu = actions.onDismissRunModeMenu,
+                    onSelectRunMode = actions.onSelectRunMode,
                     workspace = state.workspace,
                     onWorkspaceStatus = actions.onOpenWorkspaceStatus,
                     isBranch = uiState.session?.parentSessionId != null || uiState.session?.parentSessionDeleted == true,
@@ -3778,6 +3791,10 @@ internal fun ChatTopBar(
     onOpenGit: () -> Unit = {},
     runMode: com.promenar.infinity.ui.chat.runmode.RunModeBadge? = null,
     onRunMode: () -> Unit = {},
+    runModeMenuExpanded: Boolean = false,
+    runModeLinuxSupported: Boolean = true,
+    onDismissRunModeMenu: () -> Unit = {},
+    onSelectRunMode: (com.promenar.infinity.domain.model.SessionRunMode) -> Unit = {},
     /** 状态行中运行模式之后的会话工作区；为 null 时不显示。 */
     workspace: com.promenar.infinity.ui.workspace.SessionWorkspaceUi? = null,
     onWorkspaceStatus: () -> Unit = {},
@@ -3789,9 +3806,6 @@ internal fun ChatTopBar(
 ) {
     val haptics = LocalInfinityHaptics.current
     var showMenu by remember { mutableStateOf(false) }
-    // 运行模式面板贴着点按的入口弹出：标识或菜单按钮。
-    val runModeAnchor = LocalChatPopoverAnchors.current?.runMode
-    val runModeChipAnchor = rememberInfinityPopoverAnchor()
     val menuAnchor = rememberInfinityPopoverAnchor()
     val finder = com.promenar.infinity.ui.common.LocalTouchQuickFind.current
     
@@ -3881,18 +3895,22 @@ internal fun ChatTopBar(
                     Row(verticalAlignment = Alignment.Top) {
                         // 运行模式标识只在侧载版出现；模式、工作区、分支各是独立的点按目标。
                         if (runMode != null) {
-                            com.promenar.infinity.ui.chat.runmode.RunModeChip(
-                                runMode.mode,
-                                runMode.unavailable,
-                                onClick = {
-                                    if (runModeAnchor?.consumeRecentDismiss() != true) {
-                                        runModeAnchor?.pointAt(runModeChipAnchor)
-                                        onRunMode()
-                                    }
-                                },
-                                showLabel = fit != StatusLineFit.RUN_ICON,
-                                modifier = Modifier.infinityPopoverAnchor(runModeChipAnchor),
-                            )
+                            Box {
+                                com.promenar.infinity.ui.chat.runmode.RunModeChip(
+                                    runMode.mode,
+                                    runMode.unavailable,
+                                    onClick = onRunMode,
+                                    showLabel = fit != StatusLineFit.RUN_ICON,
+                                    modifier = Modifier.infinityMenuHost(active = runModeMenuExpanded),
+                                )
+                                com.promenar.infinity.ui.chat.runmode.RunModeDropdownMenu(
+                                    expanded = runModeMenuExpanded,
+                                    selected = runMode.mode,
+                                    linuxSupported = runModeLinuxSupported,
+                                    onDismissRequest = onDismissRunModeMenu,
+                                    onSelect = onSelectRunMode,
+                                )
+                            }
                         }
                         if (runMode != null && (workspace != null || git != null)) {
                             Box(

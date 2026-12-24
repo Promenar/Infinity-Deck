@@ -19,11 +19,14 @@ class WorkspaceStatusLineContractTest {
         assertThat(screen).contains("onWorkspaceStatus")
         val route = source("chat/ChatRoute.kt")
         assertThat(route).contains("AgentReachSheet(")
+        assertThat(route).contains("AgentReachSheetBody(")
         assertThat(route).contains("WorkspacePickerSheet(")
+        assertThat(route).contains("reachPageContent = {")
+        assertThat(route).contains("if (showAgentReach && !pickingWorkspace)")
         val openStatus = route.substringAfter("onOpenWorkspaceStatus = {").substringBefore("},")
         assertThat(openStatus).contains("pickingWorkspace = true")
         assertThat(openStatus).doesNotContain("showAgentReach")
-        assertThat(route).contains("onOpenAgentReach = { showAgentReach = true }")
+        assertThat(route).contains("pickingWorkspace = false")
         assertThat(route).contains("onOpenReach = onOpenAgentReach")
     }
 

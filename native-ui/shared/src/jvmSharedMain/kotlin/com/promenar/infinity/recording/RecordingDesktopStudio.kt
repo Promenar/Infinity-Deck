@@ -57,7 +57,7 @@ import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -287,14 +287,13 @@ internal fun DesktopRecordingMasterDetailLayout(
     onOrganizedChange: (Boolean) -> Unit,
     onEdit: () -> Unit,
     onConsent: () -> Unit,
-    onRecordMenu: () -> Unit,
+    recordOverflowDropdown: (@Composable (Boolean, () -> Unit) -> Unit)?,
     onRename: () -> Unit,
     onRenameSession: (RecordingSession) -> Unit,
     onDeleteSession: (RecordingSession) -> Unit,
     onExportSession: ((RecordingSession) -> Unit)?,
     onRevealSessionInFinder: ((RecordingSession) -> Unit)?,
-    onLanguage: () -> Unit,
-    onSelectLanguage: ((RecordingLanguage) -> Unit)?,
+    onSelectLanguage: (RecordingLanguage) -> Unit,
     onExport: (() -> Unit)?,
     transcriptDropdown: @Composable () -> Unit,
     transcriptBanners: @Composable () -> Unit,
@@ -396,9 +395,8 @@ internal fun DesktopRecordingMasterDetailLayout(
                 onOrganizedChange = onOrganizedChange,
                 onEdit = onEdit,
                 onConsent = onConsent,
-                onRecordMenu = onRecordMenu,
+                recordOverflowDropdown = recordOverflowDropdown,
                 onRename = onRename,
-                onLanguage = onLanguage,
                 onSelectLanguage = onSelectLanguage,
                 onExport = onExport,
                 transcriptDropdown = transcriptDropdown,
@@ -645,7 +643,7 @@ private fun DesktopRecordingSidebar(
                             onClick = { searchActive = true },
                         )
                         DesktopRecordingHeaderIcon(
-                            icon = Icons.Rounded.Tune,
+                            icon = Icons.Rounded.Settings,
                             contentDescription = stringResource(Res.string.recording_desktop_options),
                             enabled = enabled,
                             modifier = Modifier.testTag("recording_desktop_options_btn"),
@@ -1130,10 +1128,9 @@ private fun DesktopRecordingStudioPane(
     onOrganizedChange: (Boolean) -> Unit,
     onEdit: () -> Unit,
     onConsent: () -> Unit,
-    onRecordMenu: () -> Unit,
+    recordOverflowDropdown: (@Composable (Boolean, () -> Unit) -> Unit)?,
     onRename: () -> Unit,
-    onLanguage: () -> Unit,
-    onSelectLanguage: ((RecordingLanguage) -> Unit)?,
+    onSelectLanguage: (RecordingLanguage) -> Unit,
     onExport: (() -> Unit)?,
     transcriptDropdown: @Composable () -> Unit,
     transcriptBanners: @Composable () -> Unit,
@@ -1239,16 +1236,23 @@ private fun DesktopRecordingStudioPane(
                         enabled = !view.recognizing,
                     )
                 }
-                DesktopRecordingHeaderIcon(
-                    icon = Icons.Rounded.MoreHoriz,
-                    contentDescription = stringResource(Res.string.recording_actions),
-                    enabled = !deleting,
-                    onClick = onRecordMenu,
-                )
+                var overflowMenuOpen by remember(current.id) { mutableStateOf(false) }
+                Box {
+                    DesktopRecordingHeaderIcon(
+                        icon = Icons.Rounded.MoreHoriz,
+                        contentDescription = stringResource(Res.string.recording_actions),
+                        active = overflowMenuOpen,
+                        enabled = !deleting,
+                        onClick = {
+                            if (recordOverflowDropdown != null) overflowMenuOpen = true else onMode()
+                        },
+                    )
+                    recordOverflowDropdown?.invoke(overflowMenuOpen) { overflowMenuOpen = false }
+                }
             } else {
                 Spacer(Modifier.weight(1f))
                 DesktopRecordingHeaderIcon(
-                    icon = Icons.Rounded.Tune,
+                    icon = Icons.Rounded.Settings,
                     contentDescription = stringResource(Res.string.recording_desktop_options),
                     enabled = !deleting,
                     onClick = onMode,
@@ -1395,7 +1399,6 @@ private fun DesktopRecordingStudioPane(
                             view = view,
                             compactLanguage = false,
                             editing = editor != null,
-                            onLanguage = onLanguage,
                             onSelectLanguage = onSelectLanguage,
                             onEdit = onEdit,
                             onExport = onExport,
@@ -1455,7 +1458,6 @@ private fun DesktopRecordingStudioPane(
                                     view = view,
                                     compactLanguage = false,
                                     editing = editor != null,
-                                    onLanguage = onLanguage,
                                     onSelectLanguage = onSelectLanguage,
                                     onEdit = onEdit,
                                     onExport = onExport,

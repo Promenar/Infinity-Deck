@@ -16,6 +16,7 @@ import com.android.tools.screenshot.PreviewTest
 import com.promenar.infinity.R
 import com.promenar.infinity.data.ssh.SshAuthType
 import com.promenar.infinity.data.ssh.SshHost
+import com.promenar.infinity.ui.common.StaticMenuPanel
 import com.promenar.infinity.ui.theme.InfinityColorSource
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.InfinityTheme
@@ -52,29 +53,33 @@ fun mcpServersEmptyPreview() = PolishTheme(dark = false) { McpPreview(empty = tr
 @Preview(name = "SSH 主机操作 深色中文", widthDp = 412, heightDp = 760, locale = "zh-rCN")
 @Composable
 fun sshHostActionsDarkPreview() = PolishTheme(dark = true) {
-    SshHostActionsContent(
-        host = SshHost(
-            id = "preview-production", alias = "production", hostname = "server.example.com", username = "deploy",
-            trustedKeyType = "ssh-ed25519", trustedFingerprint = "SHA256:preview-public-fingerprint",
-            keepTerminal = true, localForwardPort = 8080, forwardPort = 3000,
-        ),
-        forwardPort = 8080, enabled = true,
-        onTerminal = {}, onVerify = {}, onCopyPublicKey = {}, onEdit = {}, onToggleForward = {}, onDelete = {},
-    )
+    StaticMenuPanel {
+        SshHostActionsMenuItems(
+            host = SshHost(
+                id = "preview-production", alias = "production", hostname = "server.example.com", username = "deploy",
+                trustedKeyType = "ssh-ed25519", trustedFingerprint = "SHA256:preview-public-fingerprint",
+                keepTerminal = true, localForwardPort = 8080, forwardPort = 3000,
+            ),
+            forwardPort = 8080, enabled = true,
+            onTerminal = {}, onEdit = {}, onVerify = {}, onCopyPublicKey = {}, onToggleForward = {}, onDelete = {},
+        )
+    }
 }
 
 @PreviewTest
 @Preview(name = "SSH 主机操作 浅色英文 未信任", widthDp = 412, heightDp = 620, locale = "en")
 @Composable
 fun sshHostActionsLightPreview() = PolishTheme(dark = false) {
-    SshHostActionsContent(
-        host = SshHost(
-            id = "preview-lab", alias = "homelab", hostname = "long-hostname.home-network.example.com",
-            username = "developer", authType = SshAuthType.PASSWORD,
-        ),
-        forwardPort = null, enabled = true,
-        onTerminal = {}, onVerify = {}, onCopyPublicKey = {}, onEdit = {}, onToggleForward = {}, onDelete = {},
-    )
+    StaticMenuPanel {
+        SshHostActionsMenuItems(
+            host = SshHost(
+                id = "preview-lab", alias = "homelab", hostname = "long-hostname.home-network.example.com",
+                username = "developer", authType = SshAuthType.PASSWORD,
+            ),
+            forwardPort = null, enabled = true,
+            onTerminal = {}, onEdit = {}, onVerify = {}, onCopyPublicKey = {}, onToggleForward = {}, onDelete = {},
+        )
+    }
 }
 
 @PreviewTest

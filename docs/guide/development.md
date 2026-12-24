@@ -2,7 +2,7 @@
 
 > 所属：[使用指南](README.md)
 
-当前源码版本位于 `native-ui/app/build.gradle.kts`（当前为 **`v0.145.0-beta` / `versionCode 401`，macOS `1.145.0`**），完整渠道说明与底层原生依赖细节见 [发行渠道构建说明](../distribution-builds.md)。
+当前源码版本位于 `native-ui/app/build.gradle.kts`（当前为 **`v0.146.0-beta` / `versionCode 402`，macOS `1.146.0`**），完整渠道说明与底层原生依赖细节见 [发行渠道构建说明](../distribution-builds.md)。
 
 ---
 

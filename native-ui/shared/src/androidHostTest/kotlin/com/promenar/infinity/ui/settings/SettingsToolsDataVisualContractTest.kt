@@ -122,6 +122,32 @@ class SettingsToolsDataVisualContractTest {
         assertThat(desktopSandbox).doesNotContain("只读命令默认走只读沙箱")
     }
 
+    @Test
+    fun `录音设置与工作台完成云端模型选择器及视觉宪法收口`() {
+        val recordingSettings = resolveSharedSource(nativeUiRoot, "recording/RecordingSettings.kt").readText()
+        assertThat(recordingSettings).contains("RecordingCloudModelPickerSheet(")
+        assertThat(recordingSettings).contains("ModelSelectionFollowDefaultRow(")
+        assertThat(recordingSettings).contains("ModelSelectionListItem(")
+        assertThat(recordingSettings).contains("InfinityDropdownMenu(")
+        assertThat(recordingSettings).contains("alignToAnchorEnd = true")
+        assertThat(recordingSettings).doesNotContain("recording_archive_section_meta")
+        assertThat(recordingSettings).doesNotContain("RecordingArchiveRadioMark")
+        assertThat(recordingSettings).doesNotContain("RecordingModeSheetContent")
+
+        val recordingContent = resolveSharedSource(nativeUiRoot, "recording/RecordingContent.kt").readText()
+        assertThat(recordingContent).contains("data class RecordingOverflowAction")
+        assertThat(recordingContent).contains("recording_cleanup_settings_entry")
+        assertThat(recordingContent).contains("recording_dialog_apply")
+        assertThat(recordingContent).contains("recording_recognize_rewrite_toggle")
+        assertThat(recordingContent).doesNotContain("\"actions\" ->")
+        assertThat(recordingContent).doesNotContain("\"transcript-actions\" ->")
+        assertThat(recordingContent).doesNotContain("\"language\" ->")
+
+        val desktopStudio = resolveSharedSource(nativeUiRoot, "recording/RecordingDesktopStudio.kt").readText()
+        assertThat(desktopStudio).contains("Icons.Rounded.Settings")
+        assertThat(desktopStudio).doesNotContain("Icons.Rounded.Tune")
+    }
+
     private fun source(fileName: String): String =
         resolveSharedSource(nativeUiRoot, "ui/settings/$fileName").readText()
 }

@@ -12,13 +12,13 @@ import com.promenar.infinity.data.local.inference.ModelStorageManager
 import com.promenar.infinity.data.local.inference.RecordingModelInstaller
 import com.promenar.infinity.data.manager.ProviderManager
 import com.promenar.infinity.data.model.catalog.ModelCatalogRuntime
-import com.promenar.infinity.data.remote.ProviderResolution
 import com.promenar.infinity.data.remote.protocol.LocalProtocol
 import com.promenar.infinity.recording.contracts.RecordingLocalTarget
 import com.promenar.infinity.recording.host.InfinityRecordingHotwordDocumentReader
 import com.promenar.infinity.recording.host.InfinityRecordingHotwordKnowledgeSource
 import com.promenar.infinity.recording.host.InfinityRecordingLogger
 import com.promenar.infinity.recording.host.InfinityRecordingTextProcessingGateway
+import com.promenar.infinity.ui.common.ModelSelectionUiModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -90,7 +90,7 @@ internal fun RecordingController(
     return RecordingController(
         store = store,
         recommendedModel = RecordingModelInstaller(app, io),
-        model = RecordingModel(app),
+        model = RecordingModel(app, readPreferredCloudModel = { store.cloudModelId }),
         asr = RecordingAsrModelManager(app, io),
         refine = RecordingRefineModelManager(app, io),
         speakerModels = RecordingSpeakerModelManager(app, io),
@@ -148,6 +148,32 @@ internal fun RecordingController(
         writePreferredLocalModel = { fileName ->
             runCatching { app.localModelOverrideStore.setPreferredRecordingModel(fileName) }
         },
+        listCloudModelOptions = { listAndroidRecordingCloudModelOptions() },
+        resolveCloudRouteInfo = { preferred -> resolveAndroidRecordingCloudRoute(app, preferred) },
+        readQuickCloudModelLabel = { available ->
+            resolveRecordingQuickCloudModelLabel(
+                quickModelId = runCatching { ProviderManager.getInstance().summaryModelId.value }.getOrNull(),
+                availableCloudModels = available,
+                resolveModel = { id -> app.providerRequestRouter.resolve(id) },
+            )
+        },
+    )
+}
+
+internal fun resolveAndroidRecordingCloudRoute(
+    app: InfinityApplication,
+    preferredCloudModelId: String?,
+): RecordingCloudRouteResolution = resolveRecordingCloudRoute(
+    preferredCloudModelId = preferredCloudModelId,
+    quickModelId = runCatching { ProviderManager.getInstance().summaryModelId.value }.getOrNull(),
+    resolveModel = { id -> app.providerRequestRouter.resolve(id) },
+)
+
+internal fun listAndroidRecordingCloudModelOptions(): List<ModelSelectionUiModel> {
+    val manager = runCatching { ProviderManager.getInstance() }.getOrNull() ?: return emptyList()
+    return listRecordingCloudModelOptions(
+        models = manager.providerModels.value,
+        providers = manager.providers.value,
     )
 }
 
@@ -178,12 +204,13 @@ internal fun resolveAndroidRecordingLocalTarget(app: InfinityApplication): Recor
     )
 }
 
-internal fun RecordingModel(app: InfinityApplication): RecordingModel = RecordingModel(
+internal fun RecordingModel(
+    app: InfinityApplication,
+    readPreferredCloudModel: () -> String? = { null },
+): RecordingModel = RecordingModel(
     gateway = InfinityRecordingTextProcessingGateway(
         cloudRoute = {
-            ProviderManager.getInstance().summaryModelId.value.takeIf(String::isNotBlank)?.let { id ->
-                (app.providerRequestRouter.resolve(id) as? ProviderResolution.Success)?.value
-            }
+            resolveAndroidRecordingCloudRoute(app, readPreferredCloudModel()).resolved
         },
         localModel = {
             if (app.localInferenceRuntimeGate.isAvailable &&

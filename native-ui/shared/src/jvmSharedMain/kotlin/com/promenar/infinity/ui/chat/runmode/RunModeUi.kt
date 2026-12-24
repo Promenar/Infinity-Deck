@@ -25,6 +25,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.promenar.infinity.domain.linux.LinuxRuntimeState
 import com.promenar.infinity.domain.model.SessionRunMode
@@ -36,10 +37,9 @@ import com.promenar.infinity.resources.run_mode_chip_unavailable_cd
 import com.promenar.infinity.resources.run_mode_linux
 import com.promenar.infinity.resources.run_mode_linux_desc
 import com.promenar.infinity.resources.run_mode_switch_note
-import com.promenar.infinity.resources.run_mode_title
 import com.promenar.infinity.resources.run_mode_unset
-import com.promenar.infinity.ui.common.InfinityBottomSheet
-import com.promenar.infinity.ui.common.InfinityPopoverSpec
+import com.promenar.infinity.ui.common.InfinityDropdownMenu
+import com.promenar.infinity.ui.common.InfinityMenuItem
 import com.promenar.infinity.ui.common.InfinitySettingsItem
 import com.promenar.infinity.ui.common.UnavailableReasons
 import com.promenar.infinity.ui.theme.InfinitySpacing
@@ -155,26 +155,52 @@ fun RunModeOptions(selected: SessionRunMode?, linuxSupported: Boolean, onSelect:
     )
 }
 
-/** 会话菜单里的手动切换；切换不搬文件，从 Linux 主目录工作区切到内置时提示导出。 */
+/** 顶栏运行模式标识的紧贴下拉选单：两项闭合单选（Linux / 内置），点选即切换并关闭。 */
 @Composable
-fun RunModePickerSheet(
-    show: Boolean,
+fun RunModeDropdownMenu(
+    expanded: Boolean,
     selected: SessionRunMode?,
     linuxSupported: Boolean,
-    onDismiss: () -> Unit,
+    onDismissRequest: () -> Unit,
     onSelect: (SessionRunMode) -> Unit,
-    /** 宽窗口下贴着点按的运行模式标识或顶栏菜单弹出。 */
-    popover: InfinityPopoverSpec? = null,
+    modifier: Modifier = Modifier,
 ) {
-    InfinityBottomSheet(
-        show = show,
-        onDismiss = onDismiss,
-        title = stringResource(Res.string.run_mode_title),
-        scrollContent = true,
-        modifier = Modifier.testTag(RunModeTags.PICKER),
-        popover = popover,
+    InfinityDropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismissRequest,
+        modifier = modifier.testTag(RunModeTags.PICKER),
     ) {
-        RunModeOptions(selected, linuxSupported) { mode -> onDismiss(); if (mode != selected) onSelect(mode) }
+        SessionRunMode.entries.forEach { mode ->
+            val unavailableReason = if (mode == SessionRunMode.LINUX) {
+                UnavailableReasons.linuxRunModeResource(linuxSupported)
+            } else {
+                null
+            }
+            InfinityMenuItem(
+                leadingIcon = {
+                    Icon(
+                        imageVector = if (mode == SessionRunMode.LINUX) Icons.Rounded.Terminal else Icons.Rounded.Inventory2,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                },
+                text = {
+                    Text(
+                        text = stringResource(mode.labelResource()),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+                enabled = unavailableReason == null,
+                selected = mode == selected,
+                modifier = Modifier.testTag(RunModeTags.option(mode)),
+                onClick = {
+                    onDismissRequest()
+                    if (mode != selected) onSelect(mode)
+                },
+            )
+        }
     }
 }
 

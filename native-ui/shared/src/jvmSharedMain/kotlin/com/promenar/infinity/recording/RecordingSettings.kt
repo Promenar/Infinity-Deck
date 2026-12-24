@@ -1,16 +1,6 @@
 package com.promenar.infinity.recording
 
-import com.promenar.infinity.ui.theme.infinityDomainColors
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,12 +12,15 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -36,9 +29,10 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -46,24 +40,33 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.promenar.infinity.distribution.AppBuildInfo
 import com.promenar.infinity.navigation.InfinityPageStack
+import com.promenar.infinity.platform.LocalPlatformCapabilities
 import com.promenar.infinity.recording.contracts.RecordingArchivePolicy
 import com.promenar.infinity.resources.Res
-import com.promenar.infinity.resources.recording_archive_badge_both
-import com.promenar.infinity.resources.recording_archive_badge_default
-import com.promenar.infinity.resources.recording_archive_badge_raw
-import com.promenar.infinity.resources.recording_archive_badge_saved
 import com.promenar.infinity.resources.recording_archive_disabled
+import com.promenar.infinity.resources.recording_archive_disabled_short
 import com.promenar.infinity.resources.recording_archive_disabled_sub
 import com.promenar.infinity.resources.recording_archive_estimate_disabled
 import com.promenar.infinity.resources.recording_archive_estimate_keep
 import com.promenar.infinity.resources.recording_archive_estimate_replace
 import com.promenar.infinity.resources.recording_archive_keep_pcm
+import com.promenar.infinity.resources.recording_archive_keep_pcm_short
 import com.promenar.infinity.resources.recording_archive_keep_pcm_sub
+import com.promenar.infinity.resources.recording_archive_policy_title
 import com.promenar.infinity.resources.recording_archive_replace_pcm
-import com.promenar.infinity.resources.recording_archive_replace_pcm_sub
+import com.promenar.infinity.resources.recording_archive_replace_pcm_menu_sub
+import com.promenar.infinity.resources.recording_archive_replace_pcm_short
 import com.promenar.infinity.resources.recording_archive_section
-import com.promenar.infinity.resources.recording_archive_section_meta
 import com.promenar.infinity.resources.recording_asr_section
+import com.promenar.infinity.resources.recording_cloud_model_empty
+import com.promenar.infinity.resources.recording_cloud_model_fallback_quick
+import com.promenar.infinity.resources.recording_cloud_model_follow_current
+import com.promenar.infinity.resources.recording_cloud_model_follow_quick
+import com.promenar.infinity.resources.recording_cloud_model_manage_providers
+import com.promenar.infinity.resources.recording_cloud_model_quick_unconfigured
+import com.promenar.infinity.resources.recording_cloud_model_search_empty
+import com.promenar.infinity.resources.recording_cloud_model_search_placeholder
+import com.promenar.infinity.resources.recording_cloud_model_title
 import com.promenar.infinity.resources.recording_hotword_count
 import com.promenar.infinity.resources.recording_hotword_library
 import com.promenar.infinity.resources.recording_local_model_auto
@@ -87,25 +90,27 @@ import com.promenar.infinity.resources.recording_speaker_count
 import com.promenar.infinity.resources.recording_speaker_distinguish
 import com.promenar.infinity.resources.recording_speaker_library
 import com.promenar.infinity.resources.recording_speaker_recognition_settings
-import com.promenar.infinity.resources.recording_ui_revoke_cloud
-import com.promenar.infinity.resources.settings_local_models
-import com.promenar.infinity.resources.settings_model_summary
+import com.promenar.infinity.ui.common.BettboxListGroup
+import com.promenar.infinity.ui.common.InfinityBottomSheet
+import com.promenar.infinity.ui.common.InfinityDropdownMenu
 import com.promenar.infinity.ui.common.InfinityGroupDivider
+import com.promenar.infinity.ui.common.InfinityMenuItem
 import com.promenar.infinity.ui.common.InfinityMetaLine
-import com.promenar.infinity.ui.common.InfinityPillButton
-import com.promenar.infinity.ui.common.InfinityPillTone
+import com.promenar.infinity.ui.common.InfinitySearchBar
 import com.promenar.infinity.ui.common.InfinitySegment
 import com.promenar.infinity.ui.common.InfinitySegmentedControl
 import com.promenar.infinity.ui.common.InfinitySettingsItem
 import com.promenar.infinity.ui.common.InfinitySettingsPageLayout
 import com.promenar.infinity.ui.common.InfinitySettingsSection
+import com.promenar.infinity.ui.common.InfinitySheetHeight
 import com.promenar.infinity.ui.common.LocalInfinitySettingsPaneRoot
-import com.promenar.infinity.ui.common.ProvideUniformRowHeight
+import com.promenar.infinity.ui.common.ModelSelectionFollowDefaultRow
+import com.promenar.infinity.ui.common.ModelSelectionListItem
+import com.promenar.infinity.ui.common.ModelSelectionUiModel
 import com.promenar.infinity.ui.common.SettingsToggle
-import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
-import com.promenar.infinity.ui.theme.InfinityMotion
-import com.promenar.infinity.ui.theme.InfinityShapeTokens
+import com.promenar.infinity.ui.common.infinityMenuHost
 import com.promenar.infinity.ui.theme.InfinitySpacing
+import com.promenar.infinity.ui.theme.InfinityTypography
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
@@ -120,53 +125,40 @@ private fun recordingModeLabel(mode: RecordingMode): StringResource = when (mode
     RecordingMode.Raw -> Res.string.recording_mode_raw
 }
 
-/** 录音页弹层里的整理方式：每项写明实际使用的模型，行文字与弹层标题左对齐。 */
+/** 单行设置项行尾紧贴下拉值胶囊（配 `⌄` 展开箭头），用于 2–7 项闭合单选枚举。 */
 @Composable
-internal fun RecordingModeSheetContent(
-    selected: RecordingMode,
-    cloudLabel: String?,
-    localLabel: String?,
-    cloudAllowed: Boolean,
-    onSelect: (RecordingMode) -> Unit,
-    onRevoke: () -> Unit,
+internal fun RecordingDropdownValueChip(
+    value: String,
+    active: Boolean,
+    modifier: Modifier = Modifier,
 ) {
-    val unavailable = stringResource(Res.string.recording_not_configured)
-    Column(verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Small)) {
-        ProvideUniformRowHeight {
-            Column(Modifier.selectableGroup()) {
-                recordingModes.forEach { mode ->
-                    val chosen = mode == selected
-                    InfinitySettingsItem(
-                        title = stringResource(recordingModeLabel(mode)),
-                        subtitle = when (mode) {
-                            RecordingMode.Auto -> cloudLabel ?: unavailable
-                            RecordingMode.Local -> localLabel ?: unavailable
-                            RecordingMode.Raw -> null
-                        },
-                        onClick = { onSelect(mode) },
-                        horizontalPadding = 0.dp,
-                        role = Role.RadioButton,
-                        selected = chosen,
-                        trailingContent = {
-                            if (chosen) {
-                                Icon(
-                                    Icons.Rounded.Check,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(20.dp),
-                                    tint = MaterialTheme.colorScheme.primary,
-                                )
-                            }
-                        },
-                    )
-                }
-            }
-        }
-        if (cloudAllowed) {
-            InfinityPillButton(
-                text = stringResource(Res.string.recording_ui_revoke_cloud),
-                onClick = onRevoke,
-                modifier = Modifier.fillMaxWidth(),
-                tone = InfinityPillTone.DANGER,
+    val scheme = MaterialTheme.colorScheme
+    Surface(
+        shape = CircleShape,
+        color = if (active) scheme.primary.copy(alpha = 0.14f) else scheme.surfaceContainerHigh,
+        border = BorderStroke(
+            0.75.dp,
+            if (active) scheme.primary.copy(alpha = 0.50f) else scheme.outlineVariant.copy(alpha = 0.65f),
+        ),
+        modifier = modifier,
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 10.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            Text(
+                text = value,
+                style = InfinityTypography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                color = if (active) scheme.primary else scheme.onSurface,
+                maxLines = 1,
+                softWrap = false,
+            )
+            Icon(
+                imageVector = Icons.Rounded.ExpandMore,
+                contentDescription = null,
+                tint = if (active) scheme.primary else scheme.onSurfaceVariant,
+                modifier = Modifier.size(16.dp),
             )
         }
     }
@@ -194,12 +186,14 @@ internal fun RecordingSettingsScreen(
 ) {
     val state by controller.state.collectAsStateWithLifecycle()
     LaunchedEffect(controller, localInferenceAvailable) {
+        controller.refreshCloudModelState()
         if (localInferenceAvailable) controller.refreshLocalModelOptions()
     }
     var showHotwords by rememberSaveable { mutableStateOf(false) }
     var showVoice by rememberSaveable { mutableStateOf(false) }
     var showSetup by rememberSaveable { mutableStateOf(false) }
     var showLocalModelPicker by rememberSaveable { mutableStateOf(false) }
+    var showCloudModelPicker by rememberSaveable { mutableStateOf(false) }
     val subpage = when {
         showSetup -> "setup"
         showVoice -> "voice"
@@ -238,6 +232,63 @@ internal fun RecordingSettingsScreen(
             else -> InfinitySettingsPageLayout(title = stringResource(Res.string.recording_settings), onBack = onBack) { padding ->
                 LazyColumn(contentPadding = padding) {
                     item {
+                        val notConfigured = stringResource(Res.string.recording_not_configured)
+                        val followQuick = stringResource(Res.string.recording_cloud_model_follow_quick)
+                        val fallbackQuick = stringResource(Res.string.recording_cloud_model_fallback_quick)
+                        val effectiveCloudName = state.cloudEffectiveModelName ?: state.cloudLabel
+                        val quickDisplayName = state.quickCloudModelLabel ?: effectiveCloudName
+                        val cloudSubtitleSegments = when {
+                            state.cloudFollowingQuickModel -> listOf(
+                                followQuick,
+                                quickDisplayName ?: notConfigured,
+                            )
+                            state.cloudFellBackToQuickModel -> if (quickDisplayName != null) {
+                                listOf(fallbackQuick, quickDisplayName)
+                            } else {
+                                listOf(notConfigured)
+                            }
+                            else -> listOf(effectiveCloudName ?: notConfigured)
+                        }
+                        val selectedOption = remember(state.localModelOptions, state.preferredLocalModelFileName) {
+                            state.preferredLocalModelFileName?.let { preferred ->
+                                state.localModelOptions.firstOrNull { it.fileName.equals(preferred, ignoreCase = true) }
+                            }
+                        }
+                        val localSubtitleSegments = when {
+                            !localInferenceAvailable -> listOf(stringResource(Res.string.recording_local_unavailable))
+                            selectedOption != null -> listOf(selectedOption.displayName)
+                            state.localLabel != null || state.localModelOptions.isNotEmpty() -> listOf(
+                                stringResource(Res.string.recording_local_model_auto),
+                                stringResource(Res.string.recording_local_model_auto_desc),
+                            )
+                            else -> listOf(notConfigured)
+                        }
+                        InfinitySettingsSection(title = stringResource(Res.string.recording_models)) {
+                            InfinitySettingsItem(
+                                title = stringResource(Res.string.recording_cloud_model_title),
+                                subtitleSegments = cloudSubtitleSegments,
+                                showChevron = true,
+                                onClick = {
+                                    controller.refreshCloudModelState()
+                                    showCloudModelPicker = true
+                                },
+                                modifier = Modifier.testTag("recording_cloud_model_row"),
+                            )
+                            InfinityGroupDivider()
+                            InfinitySettingsItem(
+                                title = stringResource(Res.string.recording_local_model_selector_title),
+                                subtitleSegments = localSubtitleSegments,
+                                showChevron = localInferenceAvailable,
+                                onClick = {
+                                    controller.refreshLocalModelOptions()
+                                    showLocalModelPicker = true
+                                },
+                                enabled = localInferenceAvailable,
+                                modifier = Modifier.testTag("recording_local_model_row"),
+                            )
+                        }
+                    }
+                    item {
                         RecordingArchivePolicySection(
                             policy = state.archivePolicy,
                             onSelect = controller::setArchivePolicy,
@@ -262,45 +313,185 @@ internal fun RecordingSettingsScreen(
                             RecordingModelSettings(controller, onHotwords = { showHotwords = true }, onVoice = { showVoice = true })
                         }
                     }
-                    item {
-                        val selectedOption = remember(state.localModelOptions, state.preferredLocalModelFileName) {
-                            state.preferredLocalModelFileName?.let { preferred ->
-                                state.localModelOptions.firstOrNull { it.fileName.equals(preferred, ignoreCase = true) }
-                            }
-                        }
-                        val localSubtitle = when {
-                            !localInferenceAvailable -> stringResource(Res.string.recording_local_unavailable)
-                            selectedOption != null -> selectedOption.displayName
-                            state.localLabel != null -> stringResource(Res.string.recording_local_model_auto)
-                            state.localModelOptions.isNotEmpty() -> stringResource(Res.string.recording_local_model_auto)
-                            else -> stringResource(Res.string.recording_not_configured)
-                        }
-                        InfinitySettingsSection(title = stringResource(Res.string.recording_models)) {
-                            InfinitySettingsItem(
-                                title = stringResource(Res.string.settings_model_summary),
-                                subtitle = state.cloudLabel ?: stringResource(Res.string.recording_not_configured),
-                                showChevron = true,
-                                onClick = onQuickModels,
-                            )
-                            InfinityGroupDivider()
-                            InfinitySettingsItem(
-                                title = stringResource(Res.string.recording_local_model_selector_title),
-                                subtitle = localSubtitle,
-                                showChevron = localInferenceAvailable,
-                                onClick = {
-                                    controller.refreshLocalModelOptions()
-                                    showLocalModelPicker = true
-                                },
-                                enabled = localInferenceAvailable,
-                            )
-                        }
-                    }
                     if (shortcutsSection != null) {
                         item {
                             shortcutsSection()
                         }
                     }
                 }
+            }
+        }
+    }
+
+    RecordingCloudModelPickerSheet(
+        show = showCloudModelPicker && subpage == null,
+        selectedModelId = if (state.cloudFollowingQuickModel) null else state.preferredCloudModelId,
+        quickModelLabel = state.quickCloudModelLabel,
+        availableModels = state.availableCloudModels,
+        onSelect = { modelId -> controller.setPreferredCloudModel(modelId) },
+        onOpenDefaultModels = {
+            showCloudModelPicker = false
+            onQuickModels()
+        },
+        onDismiss = { showCloudModelPicker = false },
+    )
+}
+
+/** 录音独立云端整理模型选择器：首行跟随快速模型，其余列出全部已启用非本地云端对话模型。 */
+@Composable
+internal fun RecordingCloudModelPickerSheet(
+    show: Boolean,
+    selectedModelId: String?,
+    quickModelLabel: String?,
+    availableModels: List<ModelSelectionUiModel>,
+    onSelect: (String?) -> Unit,
+    onOpenDefaultModels: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var searchQuery by remember { mutableStateOf("") }
+    LaunchedEffect(show) {
+        if (!show) searchQuery = ""
+    }
+    val trimmedQuery = searchQuery.trim()
+    val filteredModels = remember(availableModels, trimmedQuery) {
+        if (trimmedQuery.isBlank()) availableModels
+        else availableModels.filter { model ->
+            model.displayName.contains(trimmedQuery, ignoreCase = true) ||
+                model.remoteModelId.contains(trimmedQuery, ignoreCase = true) ||
+                model.providerName.contains(trimmedQuery, ignoreCase = true)
+        }
+    }
+    val showFollowRow = trimmedQuery.isBlank()
+    val followSelected = selectedModelId.isNullOrBlank()
+    val isDesktop = LocalPlatformCapabilities.current.isDesktop
+    val cardShape = if (isDesktop) RoundedCornerShape(14.dp) else RoundedCornerShape(20.dp)
+
+    InfinityBottomSheet(
+        show = show,
+        onDismiss = onDismiss,
+        title = stringResource(Res.string.recording_cloud_model_title),
+        height = InfinitySheetHeight.Large,
+        scrollContent = false,
+        dragGesturesEnabled = false,
+        centeredMaxWidth = 460.dp,
+    ) {
+        val scheme = MaterialTheme.colorScheme
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag("recording_cloud_model_picker_sheet"),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            InfinitySearchBar(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                placeholder = stringResource(Res.string.recording_cloud_model_search_placeholder),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Surface(
+                shape = cardShape,
+                color = scheme.surfaceContainerLow,
+                border = BorderStroke(0.5.dp, scheme.outlineVariant.copy(alpha = 0.55f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false),
+            ) {
+                LazyColumn(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(vertical = 4.dp),
+                ) {
+                    if (showFollowRow) {
+                        item(key = "__follow_quick_model__") {
+                            val followSubtitle = if (!quickModelLabel.isNullOrBlank()) {
+                                stringResource(Res.string.recording_cloud_model_follow_current, quickModelLabel)
+                            } else {
+                                stringResource(Res.string.recording_cloud_model_quick_unconfigured)
+                            }
+                            ModelSelectionFollowDefaultRow(
+                                title = stringResource(Res.string.recording_cloud_model_follow_quick),
+                                subtitle = followSubtitle,
+                                selected = followSelected,
+                                onClick = {
+                                    onSelect(null)
+                                    onDismiss()
+                                },
+                                groupIndex = null,
+                                modifier = Modifier
+                                    .padding(horizontal = 4.dp, vertical = 2.dp)
+                                    .testTag("recording_cloud_model_follow_quick"),
+                            )
+                        }
+                    }
+                    itemsIndexed(filteredModels, key = { _, model -> model.selectionId }) { index, model ->
+                        val isSelected = !followSelected && selectedModelId == model.selectionId
+                        val prevSelected = if (index == 0) {
+                            showFollowRow && followSelected
+                        } else {
+                            !followSelected && selectedModelId == filteredModels[index - 1].selectionId
+                        }
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            if ((showFollowRow || index > 0) && !isSelected && !prevSelected) {
+                                InfinityGroupDivider(startInset = 68.dp)
+                            }
+                            ModelSelectionListItem(
+                                model = model,
+                                selected = isSelected,
+                                onClick = {
+                                    onSelect(model.selectionId)
+                                    onDismiss()
+                                },
+                                groupIndex = null,
+                                modifier = Modifier
+                                    .padding(horizontal = 4.dp, vertical = 2.dp)
+                                    .testTag("recording_cloud_model_item_${model.selectionId}"),
+                            )
+                        }
+                    }
+                    if (filteredModels.isEmpty()) {
+                        item(key = "__empty_cloud_models__") {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                if (showFollowRow && !followSelected) {
+                                    InfinityGroupDivider(startInset = 16.dp)
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 20.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Cloud,
+                                        contentDescription = null,
+                                        tint = scheme.onSurfaceVariant.copy(alpha = 0.65f),
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Text(
+                                        text = stringResource(
+                                            if (showFollowRow) Res.string.recording_cloud_model_empty
+                                            else Res.string.recording_cloud_model_search_empty,
+                                        ),
+                                        style = InfinityTypography.bodySmall,
+                                        color = scheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            BettboxListGroup {
+                InfinitySettingsItem(
+                    title = stringResource(Res.string.recording_cloud_model_manage_providers),
+                    showChevron = true,
+                    onClick = onOpenDefaultModels,
+                    modifier = Modifier.testTag("recording_cloud_model_manage_providers"),
+                )
             }
         }
     }
@@ -322,12 +513,14 @@ internal fun RecordingModelSettings(
         onClick = onHotwords,
         showChevron = true,
     )
+    InfinityGroupDivider()
     InfinitySettingsItem(
         title = stringResource(Res.string.recording_speaker_library),
         subtitle = pluralStringResource(Res.plurals.recording_speaker_count, people.size, people.size),
         onClick = onVoice,
         showChevron = true,
     )
+    InfinityGroupDivider()
     SettingsToggle(
         title = stringResource(Res.string.recording_speaker_distinguish),
         checked = session?.distinguishSpeakers ?: defaultSpeakers,
@@ -367,176 +560,111 @@ internal fun RecordingModelDownloads(
     RecordingAsrControls(speakerModel, controller::downloadSpeakerModel, controller::cancelSpeakerModel, speaker = true)
 }
 
-/** 音频归档策略设置分区：提供三档单选及 8 小时体积预估对比，切换无高度跳变。 */
+/** 音频归档策略设置分区：单行紧贴下拉选单 + 8 小时动态容量预估，零平铺单选、零冗余说明。 */
 @Composable
 internal fun RecordingArchivePolicySection(
     policy: RecordingArchivePolicy,
     onSelect: (RecordingArchivePolicy) -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val domain = MaterialTheme.infinityDomainColors
-    val animationsEnabled = rememberAnimationsEnabled()
-    val defaultBadge = stringResource(Res.string.recording_archive_badge_default)
-    InfinitySettingsSection(
-        title = stringResource(Res.string.recording_archive_section),
-        trailingHeader = stringResource(Res.string.recording_archive_section_meta),
-    ) {
-        Column(Modifier.selectableGroup()) {
-            val options = listOf(
-                Triple(
-                    RecordingArchivePolicy.KEEP_PCM,
-                    Res.string.recording_archive_keep_pcm,
-                    Res.string.recording_archive_keep_pcm_sub,
-                ),
-                Triple(
-                    RecordingArchivePolicy.REPLACE_PCM_AFTER_VERIFICATION,
-                    Res.string.recording_archive_replace_pcm,
-                    Res.string.recording_archive_replace_pcm_sub,
-                ),
-                Triple(
-                    RecordingArchivePolicy.DISABLED,
-                    Res.string.recording_archive_disabled,
-                    Res.string.recording_archive_disabled_sub,
-                ),
-            )
-            options.forEachIndexed { index, (option, titleRes, subtitleRes) ->
-                val selected = policy == option
-                InfinitySettingsItem(
-                    title = stringResource(titleRes),
-                    subtitle = stringResource(subtitleRes),
-                    onClick = { onSelect(option) },
-                    role = Role.RadioButton,
-                    selected = selected,
-                    trailingContent = {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            if (option == RecordingArchivePolicy.KEEP_PCM) {
-                                Surface(
-                                    shape = InfinityShapeTokens.Capsule,
-                                    color = scheme.primary.copy(alpha = 0.12f),
-                                    border = BorderStroke(0.75.dp, scheme.primary.copy(alpha = 0.30f)),
-                                ) {
-                                    Text(
-                                        text = defaultBadge,
-                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                                        fontWeight = FontWeight.Medium,
-                                        color = scheme.primary,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        overflow = TextOverflow.Clip,
-                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                                    )
-                                }
-                            }
-                            RecordingArchiveRadioMark(selected = selected)
-                        }
-                    },
-                )
-                if (index < options.lastIndex) {
-                    InfinityGroupDivider()
-                }
-            }
-        }
-        InfinityGroupDivider()
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = InfinitySpacing.RowHorizontal, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
-        ) {
-            AnimatedContent(
-                targetState = policy,
-                transitionSpec = {
-                    if (animationsEnabled) {
-                        fadeIn(tween(InfinityMotion.DurationShort)) togetherWith fadeOut(tween(InfinityMotion.DurationShort))
-                    } else {
-                        EnterTransition.None togetherWith ExitTransition.None
-                    }
-                },
-                modifier = Modifier.weight(1f),
-                label = "recording_archive_estimate",
-            ) { current ->
-                val estimateRes = when (current) {
-                    RecordingArchivePolicy.KEEP_PCM -> Res.string.recording_archive_estimate_keep
-                    RecordingArchivePolicy.REPLACE_PCM_AFTER_VERIFICATION -> Res.string.recording_archive_estimate_replace
-                    RecordingArchivePolicy.DISABLED -> Res.string.recording_archive_estimate_disabled
-                }
-                Text(
-                    text = stringResource(estimateRes),
-                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                    color = scheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            val (badgeRes, badgeColor, badgeBg, badgeBorder) = when (policy) {
-                RecordingArchivePolicy.KEEP_PCM -> QuadStyle(
-                    Res.string.recording_archive_badge_both,
-                    domain.success,
-                    domain.success.copy(alpha = 0.12f),
-                    domain.success.copy(alpha = 0.30f),
-                )
-                RecordingArchivePolicy.REPLACE_PCM_AFTER_VERIFICATION -> QuadStyle(
-                    Res.string.recording_archive_badge_saved,
-                    domain.success,
-                    domain.success.copy(alpha = 0.14f),
-                    domain.success.copy(alpha = 0.34f),
-                )
-                RecordingArchivePolicy.DISABLED -> QuadStyle(
-                    Res.string.recording_archive_badge_raw,
-                    scheme.onSurfaceVariant,
-                    scheme.surfaceContainerHigh,
-                    scheme.outlineVariant,
-                )
-            }
-            Surface(
-                shape = InfinityShapeTokens.Capsule,
-                color = badgeBg,
-                border = BorderStroke(0.75.dp, badgeBorder),
-            ) {
-                Text(
-                    text = stringResource(badgeRes),
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 11.sp,
-                        fontFeatureSettings = "tnum",
-                    ),
-                    fontWeight = FontWeight.Medium,
-                    color = badgeColor,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Clip,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                )
-            }
-        }
+    var menuExpanded by remember { mutableStateOf(false) }
+    val estimateRes = when (policy) {
+        RecordingArchivePolicy.KEEP_PCM -> Res.string.recording_archive_estimate_keep
+        RecordingArchivePolicy.REPLACE_PCM_AFTER_VERIFICATION -> Res.string.recording_archive_estimate_replace
+        RecordingArchivePolicy.DISABLED -> Res.string.recording_archive_estimate_disabled
     }
-}
-
-private data class QuadStyle(
-    val labelRes: StringResource,
-    val content: Color,
-    val container: Color,
-    val border: Color,
-)
-
-@Composable
-private fun RecordingArchiveRadioMark(selected: Boolean) {
-    val scheme = MaterialTheme.colorScheme
-    Box(
-        modifier = Modifier
-            .size(20.dp)
-            .clip(CircleShape)
-            .background(if (selected) scheme.primary else Color.Transparent)
-            .border(
-                width = 1.5.dp,
-                color = if (selected) scheme.primary else scheme.outline,
-                shape = CircleShape,
-            ),
-        contentAlignment = Alignment.Center,
-    ) {
+    val currentShortLabel = stringResource(
+        when (policy) {
+            RecordingArchivePolicy.KEEP_PCM -> Res.string.recording_archive_keep_pcm_short
+            RecordingArchivePolicy.REPLACE_PCM_AFTER_VERIFICATION -> Res.string.recording_archive_replace_pcm_short
+            RecordingArchivePolicy.DISABLED -> Res.string.recording_archive_disabled_short
+        },
+    )
+    val options = listOf(
+        Triple(
+            RecordingArchivePolicy.KEEP_PCM,
+            Res.string.recording_archive_keep_pcm,
+            Res.string.recording_archive_keep_pcm_sub,
+        ),
+        Triple(
+            RecordingArchivePolicy.REPLACE_PCM_AFTER_VERIFICATION,
+            Res.string.recording_archive_replace_pcm,
+            Res.string.recording_archive_replace_pcm_menu_sub,
+        ),
+        Triple(
+            RecordingArchivePolicy.DISABLED,
+            Res.string.recording_archive_disabled,
+            Res.string.recording_archive_disabled_sub,
+        ),
+    )
+    InfinitySettingsSection(title = stringResource(Res.string.recording_archive_section)) {
+        InfinitySettingsItem(
+            title = stringResource(Res.string.recording_archive_policy_title),
+            subtitle = stringResource(estimateRes),
+            onClick = { menuExpanded = true },
+            modifier = Modifier
+                .semantics { stateDescription = currentShortLabel }
+                .infinityMenuHost(active = menuExpanded)
+                .testTag("recording_archive_policy_picker"),
+            trailingContent = {
+                Box {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = currentShortLabel,
+                            style = InfinityTypography.bodyMedium,
+                            color = if (menuExpanded) scheme.primary else scheme.onSurfaceVariant,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                        Icon(
+                            imageVector = Icons.Rounded.ExpandMore,
+                            contentDescription = null,
+                            tint = if (menuExpanded) scheme.primary else scheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                    InfinityDropdownMenu(
+                        expanded = menuExpanded,
+                        onDismissRequest = { menuExpanded = false },
+                        alignToAnchorEnd = true,
+                        minWidth = 248.dp,
+                    ) {
+                        options.forEach { (option, titleRes, subtitleRes) ->
+                            val selected = policy == option
+                            InfinityMenuItem(
+                                text = {
+                                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                        Text(
+                                            text = stringResource(titleRes),
+                                            color = if (selected) scheme.primary else scheme.onSurface,
+                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = stringResource(subtitleRes),
+                                            style = InfinityTypography.labelSmall.copy(fontSize = 11.sp),
+                                            color = scheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                },
+                                selected = selected,
+                                onClick = {
+                                    onSelect(option)
+                                    menuExpanded = false
+                                },
+                                modifier = Modifier.testTag("recording_archive_policy_${option.name.lowercase()}"),
+                            )
+                        }
+                    }
+                }
+            },
+        )
     }
 }
 

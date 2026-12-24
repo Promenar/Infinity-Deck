@@ -1,5 +1,8 @@
+@file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+
 package com.promenar.infinity.ui.settings
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
@@ -11,6 +14,7 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -39,6 +43,7 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Hub
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.SwapHoriz
@@ -66,12 +71,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -93,13 +100,20 @@ import com.promenar.infinity.data.ssh.SshKeyGenerator
 import com.promenar.infinity.data.ssh.SshRuntime
 import com.promenar.infinity.data.ssh.SshTerminalIdlePolicy
 import com.promenar.infinity.data.tailnet.TailnetPeer
+import com.promenar.infinity.domain.keychain.ImportSshKeyResult
 import com.promenar.infinity.domain.keychain.KeychainCategory
 import com.promenar.infinity.domain.keychain.KeychainItem
+import com.promenar.infinity.domain.keychain.KeychainOrigin
 import com.promenar.infinity.domain.keychain.KeychainRepository
 import com.promenar.infinity.platform.KeyValueStore
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.keychain_settings_entry_count
 import com.promenar.infinity.resources.keychain_settings_entry_count_zero
+import com.promenar.infinity.resources.keychain_ssh_already_exists
+import com.promenar.infinity.resources.keychain_ssh_generate_title
+import com.promenar.infinity.resources.keychain_ssh_import_name_default
+import com.promenar.infinity.resources.keychain_ssh_import_title
+import com.promenar.infinity.resources.keychain_ssh_passphrase_required
 import com.promenar.infinity.resources.keychain_ssh_pick_title
 import com.promenar.infinity.resources.settings_batch1_network_forwarding
 import com.promenar.infinity.resources.settings_batch1_ssh_forward_running_summary
@@ -132,8 +146,6 @@ import com.promenar.infinity.resources.ssh_forward_configure
 import com.promenar.infinity.resources.ssh_forward_local_port
 import com.promenar.infinity.resources.ssh_forward_remote_host
 import com.promenar.infinity.resources.ssh_forward_remote_port
-import com.promenar.infinity.resources.ssh_forward_route
-import com.promenar.infinity.resources.ssh_forward_stopped
 import com.promenar.infinity.resources.ssh_host_actions
 import com.promenar.infinity.resources.ssh_hostname
 import com.promenar.infinity.resources.ssh_idle_2h
@@ -158,6 +170,7 @@ import com.promenar.infinity.resources.ssh_settings_description
 import com.promenar.infinity.resources.ssh_settings_title
 import com.promenar.infinity.resources.ssh_tailnet_disconnected
 import com.promenar.infinity.resources.ssh_tailnet_pick_button
+import com.promenar.infinity.resources.ssh_tailnet_pick_title
 import com.promenar.infinity.resources.ssh_trust
 import com.promenar.infinity.resources.ssh_trust_title
 import com.promenar.infinity.resources.ssh_trusted
@@ -169,6 +182,7 @@ import com.promenar.infinity.resources.ssh_visual_manage_section
 import com.promenar.infinity.resources.ssh_visual_status_section
 import com.promenar.infinity.resources.ssh_visual_terminal_section
 import com.promenar.infinity.resources.ssh_visual_working
+import com.promenar.infinity.ui.chat.rememberSensitiveClipboardCopy
 import com.promenar.infinity.ui.common.InfinityBottomSheet
 import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonSize
@@ -177,8 +191,12 @@ import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.common.InfinityDropdownMenu
 import com.promenar.infinity.ui.common.InfinityIconButton
+import com.promenar.infinity.ui.common.InfinityIconButtonSize
+import com.promenar.infinity.ui.common.InfinityIconButtonVariant
+import com.promenar.infinity.ui.common.InfinityMenuDivider
 import com.promenar.infinity.ui.common.InfinityMenuItem
 import com.promenar.infinity.ui.common.InfinityMetaLine
+import com.promenar.infinity.ui.common.InfinityNavigationHeader
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinitySegment
 import com.promenar.infinity.ui.common.InfinitySegmentedControl
@@ -198,17 +216,28 @@ import com.promenar.infinity.ui.common.SettingsToggle
 import com.promenar.infinity.ui.common.SnackbarType
 import com.promenar.infinity.ui.common.UnavailableReasons
 import com.promenar.infinity.ui.common.excludeFromAutofill
+import com.promenar.infinity.ui.common.infinityMenuHost
+import com.promenar.infinity.ui.keychain.KEYCHAIN_TEXT_ERROR
+import com.promenar.infinity.ui.keychain.KeychainSshResult
+import com.promenar.infinity.ui.keychain.KeychainSshViewModel
 import com.promenar.infinity.ui.keychain.KeychainViewModel
-import com.promenar.infinity.ui.keychain.SshKeyGenerateSheet
-import com.promenar.infinity.ui.keychain.SshKeyImportSheet
+import com.promenar.infinity.ui.keychain.SshKeyGenerateContent
+import com.promenar.infinity.ui.keychain.SshKeyGenerateForm
+import com.promenar.infinity.ui.keychain.SshKeyImportContent
+import com.promenar.infinity.ui.keychain.SshKeyImportForm
+import com.promenar.infinity.ui.keychain.SshKeyImportSource
 import com.promenar.infinity.ui.keychain.SshKeyPickerContent
 import com.promenar.infinity.ui.keychain.keychainKeyTypeLabel
+import com.promenar.infinity.ui.keychain.rememberKeychainSshViewModelFactory
 import com.promenar.infinity.ui.keychain.rememberKeychainViewModelFactory
+import com.promenar.infinity.ui.keychain.rememberSshKeyPlatformIo
+import com.promenar.infinity.ui.keychain.sshCode
 import com.promenar.infinity.ui.keychain.sshKeyItems
 import com.promenar.infinity.ui.ssh.SshErrorMessages
 import com.promenar.infinity.ui.ssh.SshHostDraft
 import com.promenar.infinity.ui.ssh.SshHostEditorFieldsTarget
 import com.promenar.infinity.ui.ssh.SshInputException
+import com.promenar.infinity.ui.ssh.SshPrivateKeyInput
 import com.promenar.infinity.ui.ssh.SshTailnetAvailability
 import com.promenar.infinity.ui.ssh.SshTailnetCandidate
 import com.promenar.infinity.ui.ssh.SshUserTerminals
@@ -219,6 +248,7 @@ import com.promenar.infinity.ui.theme.InfinityMonospace
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.forInput
+import com.promenar.infinity.ui.theme.hierarchicalTransition
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import com.promenar.infinity.ui.theme.rememberLastNonNull
 import kotlinx.coroutines.Dispatchers
@@ -252,10 +282,8 @@ internal interface SshTailnetEditorBridge {
     val availability: SshTailnetAvailability
 
     @Composable
-    fun PickerSheet(
-        show: Boolean,
+    fun PickerContent(
         onPick: (SshTailnetCandidate) -> Unit,
-        onDismiss: () -> Unit,
     )
 }
 
@@ -565,7 +593,6 @@ internal fun SshSettingsContent(
     state: SshSettingsVisualState,
     actions: SshSettingsVisualActions,
     modifier: Modifier = Modifier,
-    initialActionHostId: String? = null,
     leadingContent: (LazyListScope.() -> Unit)? = null,
 ) {
     InfinitySettingsPageLayout(
@@ -573,7 +600,6 @@ internal fun SshSettingsContent(
         onBack = actions.onBack,
         modifier = modifier,
     ) { contentPadding ->
-        var actionHostId by remember { mutableStateOf(initialActionHostId) }
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = contentPadding,
@@ -598,7 +624,7 @@ internal fun SshSettingsContent(
                 }
             }
             item("manage") {
-                // 主机列表：每台主机一行，常用的“打开终端”在行尾，其余操作收进主机操作面板。
+                // 主机列表：每台主机一行，点击整行直接打开终端，其余动作收进紧贴行尾 ⋮ 的下拉菜单。
                 InfinitySettingsSection(
                     title = stringResource(Res.string.ssh_visual_manage_section),
                     footer = stringResource(Res.string.ssh_settings_description),
@@ -615,8 +641,7 @@ internal fun SshSettingsContent(
                                 host = host,
                                 forwardPort = state.forwards[host.alias],
                                 enabled = !state.busy,
-                                onOpen = { actionHostId = host.id },
-                                onTerminal = { actions.onTerminal(host) },
+                                actions = actions,
                             )
                         }
                     }
@@ -706,28 +731,19 @@ internal fun SshSettingsContent(
                 InfinityTypographicFootnote(text = stringResource(Res.string.ssh_backup_notice))
             }
         }
-        val selectedActionHost = state.hosts.firstOrNull { it.id == actionHostId }
-        if (selectedActionHost != null) {
-            SshHostActionsSheet(
-                host = selectedActionHost,
-                forwardPort = state.forwards[selectedActionHost.alias],
-                enabled = !state.busy,
-                actions = actions,
-                onDismiss = { actionHostId = null },
-            )
-        }
     }
 }
 
-/** 主机行：别名、地址与认证方式、主机指纹状态；行尾直接打开终端。 */
+/** 主机行：点击整行直接打开终端，行尾 ⋮ 紧贴展开主机全部动作下拉选单。 */
 @Composable
 private fun SshHostRow(
     host: SshHost,
     forwardPort: Int?,
     enabled: Boolean,
-    onOpen: () -> Unit,
-    onTerminal: () -> Unit,
+    actions: SshSettingsVisualActions,
 ) {
+    var menuOpen by remember(host.id) { mutableStateOf(false) }
+    val activeMenu = menuOpen && enabled
     val auth = stringResource(if (host.authType == SshAuthType.KEY) Res.string.ssh_auth_key else Res.string.ssh_auth_password)
     val address = stringResource(Res.string.ssh_visual_host_address, host.username, host.hostname, host.port)
     val trust = stringResource(if (host.trustedFingerprint == null) Res.string.settings_batch1_ssh_untrusted_summary else Res.string.ssh_trusted)
@@ -752,9 +768,9 @@ private fun SshHostRow(
                 )
             }
         },
-        onClick = onOpen,
+        onClick = { actions.onTerminal(host) },
         enabled = enabled,
-        onClickLabel = stringResource(Res.string.ssh_host_actions),
+        onClickLabel = stringResource(Res.string.ssh_open_terminal),
         modifier = Modifier.testTag("ssh_host:${host.alias}"),
         leadingContent = {
             Icon(
@@ -765,137 +781,93 @@ private fun SshHostRow(
             )
         },
         trailingContent = {
-            InfinityIconButton(
-                icon = Icons.Rounded.Terminal,
-                contentDescription = stringResource(Res.string.ssh_open_terminal),
-                onClick = onTerminal,
-                enabled = enabled,
-            )
+            Box {
+                InfinityIconButton(
+                    icon = Icons.Rounded.MoreVert,
+                    contentDescription = stringResource(Res.string.ssh_host_actions),
+                    onClick = { menuOpen = true },
+                    enabled = enabled,
+                    variant = InfinityIconButtonVariant.Ghost,
+                    size = InfinityIconButtonSize.Standard,
+                    modifier = Modifier
+                        .infinityMenuHost(active = activeMenu)
+                        .testTag("ssh_host_actions:${host.alias}"),
+                )
+                InfinityDropdownMenu(
+                    expanded = activeMenu,
+                    onDismissRequest = { menuOpen = false },
+                    alignToAnchorEnd = true,
+                ) {
+                    SshHostActionsMenuItems(
+                        host = host,
+                        forwardPort = forwardPort,
+                        enabled = enabled,
+                        onTerminal = { menuOpen = false; actions.onTerminal(host) },
+                        onEdit = { menuOpen = false; actions.onEdit(host) },
+                        onVerify = { menuOpen = false; actions.onVerify(host) },
+                        onCopyPublicKey = { menuOpen = false; actions.onCopyPublicKey(host) },
+                        onToggleForward = { menuOpen = false; actions.onToggleForward(host) },
+                        onDelete = { menuOpen = false; actions.onDelete(host) },
+                    )
+                }
+            }
         },
     )
 }
 
-/** 主机操作面板：连接信息在顶部，下方为核验、复制公钥、编辑、端口转发与删除。 */
+/** 主机行尾 ⋮ 下拉菜单项；无状态，供运行时菜单与截图预览复用。 */
 @Composable
-private fun SshHostActionsSheet(
-    host: SshHost,
-    forwardPort: Int?,
-    enabled: Boolean,
-    actions: SshSettingsVisualActions,
-    onDismiss: () -> Unit,
-) {
-    // 打开新界面或弹窗的操作先收起面板；端口转发开关就地切换。
-    fun then(action: (SshHost) -> Unit): () -> Unit = {
-        onDismiss()
-        action(host)
-    }
-    InfinityBottomSheet(
-        show = true,
-        onDismiss = onDismiss,
-        title = host.alias,
-        height = InfinitySheetHeight.Content,
-    ) {
-        SshHostActionsContent(
-            host = host,
-            forwardPort = forwardPort,
-            enabled = enabled,
-            onTerminal = then(actions.onTerminal),
-            onVerify = then(actions.onVerify),
-            onCopyPublicKey = then(actions.onCopyPublicKey),
-            onEdit = then(actions.onEdit),
-            onToggleForward = { actions.onToggleForward(host) },
-            onDelete = then(actions.onDelete),
-        )
-    }
-}
-
-/** 主机操作面板的内容；无状态，便于截图预览。 */
-@Composable
-internal fun SshHostActionsContent(
+internal fun ColumnScope.SshHostActionsMenuItems(
     host: SshHost,
     forwardPort: Int?,
     enabled: Boolean,
     onTerminal: () -> Unit,
+    onEdit: () -> Unit,
     onVerify: () -> Unit,
     onCopyPublicKey: () -> Unit,
-    onEdit: () -> Unit,
     onToggleForward: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(bottom = InfinitySpacing.Medium)) {
-            InfinityMetaLine(
-                segments = listOf(
-                    stringResource(Res.string.ssh_visual_host_address, host.username, host.hostname, host.port),
-                    stringResource(if (host.authType == SshAuthType.KEY) Res.string.ssh_auth_key else Res.string.ssh_auth_password),
-                ),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            val localPort = host.localForwardPort
-            if (localPort != null) {
-                Text(
-                    text = stringResource(Res.string.ssh_forward_route, localPort, host.forwardHost, host.forwardPort ?: 0),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-        InfinitySettingsGroup {
-            SshActionItem(
-                Icons.Rounded.Terminal,
-                stringResource(Res.string.ssh_open_terminal),
-                enabled,
-                onTerminal,
-                subtitle = stringResource(if (host.trustedFingerprint == null) Res.string.settings_batch1_ssh_untrusted_summary else Res.string.ssh_trusted),
-            )
-            SshActionItem(Icons.Rounded.Security, stringResource(Res.string.ssh_verify), enabled, onVerify)
-            val publicKeyReason = UnavailableReasons.sshCopyPublicKeyResource(host.authType)
-            SshActionItem(
-                Icons.Rounded.ContentCopy,
-                stringResource(Res.string.ssh_copy_public_key),
-                enabled && publicKeyReason == null,
-                onCopyPublicKey,
-                subtitle = if (publicKeyReason != null) stringResource(publicKeyReason) else null,
-            )
-            SshActionItem(Icons.Rounded.Edit, stringResource(Res.string.ssh_edit_host), enabled, onEdit)
-            val forwardReason = UnavailableReasons.sshForwardResource(host.localForwardPort)
-            SettingsToggle(
-                title = stringResource(Res.string.ssh_forward_configure),
-                description = when {
-                    forwardReason != null -> stringResource(forwardReason)
-                    forwardPort == null -> stringResource(Res.string.ssh_forward_stopped)
-                    else -> stringResource(Res.string.settings_batch1_ssh_forward_running_summary, forwardPort)
-                },
-                checked = forwardPort != null,
-                icon = Icons.Rounded.SwapHoriz,
-                onCheckedChange = { onToggleForward() },
-                enabled = enabled && forwardReason == null,
-            )
-            SshActionItem(Icons.Rounded.DeleteOutline, stringResource(Res.string.ssh_delete), enabled, onDelete, destructive = true)
-        }
-    }
-}
-
-@Composable
-private fun SshActionItem(
-    icon: ImageVector,
-    title: String,
-    enabled: Boolean,
-    onClick: () -> Unit,
-    subtitle: String? = null,
-    showChevron: Boolean = false,
-    destructive: Boolean = false,
-) {
-    InfinitySettingsItem(
-        icon = icon,
-        title = title,
-        subtitle = subtitle,
-        onClick = onClick,
+    val publicKeyReason = UnavailableReasons.sshCopyPublicKeyResource(host.authType)
+    val forwardReason = UnavailableReasons.sshForwardResource(host.localForwardPort)
+    InfinityMenuItem(
+        leadingIcon = { Icon(Icons.Rounded.Terminal, contentDescription = null, modifier = Modifier.size(18.dp)) },
+        text = { Text(stringResource(Res.string.ssh_open_terminal), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
         enabled = enabled,
-        showChevron = showChevron,
-        titleColor = if (destructive) MaterialTheme.colorScheme.error else null,
-        modifier = Modifier.heightIn(min = InfinitySpacing.MinimumTouchTarget),
+        onClick = onTerminal,
+    )
+    InfinityMenuItem(
+        leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(18.dp)) },
+        text = { Text(stringResource(Res.string.ssh_edit_host), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
+        enabled = enabled,
+        onClick = onEdit,
+    )
+    InfinityMenuItem(
+        leadingIcon = { Icon(Icons.Rounded.Security, contentDescription = null, modifier = Modifier.size(18.dp)) },
+        text = { Text(stringResource(Res.string.ssh_verify), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
+        enabled = enabled,
+        onClick = onVerify,
+    )
+    InfinityMenuItem(
+        leadingIcon = { Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp)) },
+        text = { Text(stringResource(Res.string.ssh_copy_public_key), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
+        enabled = enabled && publicKeyReason == null,
+        onClick = onCopyPublicKey,
+    )
+    InfinityMenuItem(
+        leadingIcon = { Icon(Icons.Rounded.SwapHoriz, contentDescription = null, modifier = Modifier.size(18.dp)) },
+        text = { Text(stringResource(Res.string.ssh_forward_configure), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
+        enabled = enabled && forwardReason == null,
+        selected = forwardPort != null,
+        onClick = onToggleForward,
+    )
+    InfinityMenuDivider()
+    InfinityMenuItem(
+        leadingIcon = { Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp)) },
+        text = { Text(stringResource(Res.string.ssh_delete), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
+        enabled = enabled,
+        destructive = true,
+        onClick = onDelete,
     )
 }
 
@@ -988,9 +960,10 @@ private fun SshHostEditorSheet(
     val takenAliases = remember(hosts) { hosts.mapTo(mutableSetOf()) { it.alias } }
     val tailnetBridge = rememberSshTailnetEditorBridge(existing = existing, hosts = hosts, initialPeer = initialPeer)
     val fields = remember { SshHostEditorFields(existing, tailnetBridge.initialCandidate) }
-    var showTailnetPicker by remember { mutableStateOf(false) }
     val scrollState = rememberScrollState()
     var busy by remember { mutableStateOf(false) }
+    var subpageBusy by remember { mutableStateOf(false) }
+    val effectiveBusy = busy || subpageBusy
     var errorCode by remember { mutableStateOf<String?>(null) }
     val keychainFactory = rememberKeychainViewModelFactory() ?: return
     val keychain: KeychainViewModel = viewModel(factory = keychainFactory)
@@ -998,7 +971,7 @@ private fun SshHostEditorSheet(
     val sshKeys = sshKeyItems(keychainItems)
     // 改用密钥时保留的登录密码仍在钥匙串里，切回密码认证可留空沿用。
     val hasStoredPassword = existing != null && keychainItems.orEmpty().any { it.ref == "ssh-password:${existing.id}" }
-    var keySheet by remember { mutableStateOf<SshEditorKeySheet?>(null) }
+    var editorPage by remember { mutableStateOf(SshHostEditorPage.FORM) }
 
     fun clearSecrets() {
         fields.password = ""
@@ -1050,68 +1023,254 @@ private fun SshHostEditorSheet(
         }
     }
 
+    val pageTitle = when (editorPage) {
+        SshHostEditorPage.FORM -> stringResource(if (existing == null) Res.string.ssh_add_host else Res.string.ssh_edit_host)
+        SshHostEditorPage.PICK_KEY -> stringResource(Res.string.keychain_ssh_pick_title)
+        SshHostEditorPage.GENERATE_KEY -> stringResource(Res.string.keychain_ssh_generate_title)
+        SshHostEditorPage.IMPORT_KEY -> stringResource(Res.string.keychain_ssh_import_title)
+        SshHostEditorPage.PICK_TAILNET -> stringResource(Res.string.ssh_tailnet_pick_title)
+    }
+
     InfinityBottomSheet(
         show = true,
-        onDismiss = { if (!busy) onDismiss() },
-        dismissEnabled = !busy,
+        onDismiss = { if (!effectiveBusy) onDismiss() },
+        dismissEnabled = !effectiveBusy,
         dragGesturesEnabled = false,
-        title = stringResource(if (existing == null) Res.string.ssh_add_host else Res.string.ssh_edit_host),
+        title = null,
         height = InfinitySheetHeight.Large,
         modifier = Modifier.imePadding(),
     ) {
-        SshHostEditorForm(
-            fields = fields,
-            existing = existing,
-            aliasSuggestion = if (existing == null) SshHostDraft.suggestAlias(fields.tailnetPeer?.name ?: fields.hostname, takenAliases) else null,
-            busy = busy,
-            selectedKey = sshKeys.firstOrNull { it.ref == fields.keyEntryId },
-            errorCode = errorCode,
-            scrollState = scrollState,
-            onAuthTypeChange = { fields.authType = it; clearSecrets() },
-            onPickKey = { keySheet = SshEditorKeySheet.PICK },
-            onCancel = onDismiss,
-            onSave = ::save,
-            tailnet = tailnetBridge.availability,
-            onPickTailnet = { showTailnetPicker = true },
-        )
-    }
-    when (keySheet) {
-        SshEditorKeySheet.PICK -> InfinityBottomSheet(
-            show = true,
-            onDismiss = { keySheet = null },
-            title = stringResource(Res.string.keychain_ssh_pick_title),
-            height = InfinitySheetHeight.Content,
-            scrollContent = true,
-        ) {
-            SshKeyPickerContent(
-                keys = sshKeys,
-                hosts = hosts,
-                selected = fields.keyEntryId,
-                onPick = { fields.keyEntryId = it.ref; if (errorCode == "SSH_KEY_REQUIRED") errorCode = null; keySheet = null },
-                onGenerate = { keySheet = SshEditorKeySheet.GENERATE },
-                onImport = { keySheet = SshEditorKeySheet.IMPORT },
+        BackHandler(enabled = editorPage != SshHostEditorPage.FORM && !effectiveBusy) {
+            editorPage = editorPage.parent()
+        }
+        Column(Modifier.fillMaxSize()) {
+            InfinityNavigationHeader(
+                title = pageTitle,
+                onBack = if (editorPage != SshHostEditorPage.FORM && !effectiveBusy) {
+                    { editorPage = editorPage.parent() }
+                } else null,
+                depth = editorPage.depth,
+                titleStyle = MaterialTheme.typography.titleLarge,
+                backButtonTag = "ssh_editor_subpage_back",
             )
+            AnimatedContent(
+                targetState = editorPage,
+                transitionSpec = { hierarchicalTransition { it.depth } },
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                label = "ssh_host_editor_page",
+            ) { page ->
+                when (page) {
+                    SshHostEditorPage.FORM -> SshHostEditorForm(
+                        fields = fields,
+                        existing = existing,
+                        aliasSuggestion = if (existing == null) SshHostDraft.suggestAlias(fields.tailnetPeer?.name ?: fields.hostname, takenAliases) else null,
+                        busy = busy,
+                        selectedKey = sshKeys.firstOrNull { it.ref == fields.keyEntryId },
+                        errorCode = errorCode,
+                        scrollState = scrollState,
+                        onAuthTypeChange = { fields.authType = it; clearSecrets() },
+                        onPickKey = { editorPage = SshHostEditorPage.PICK_KEY },
+                        onCancel = onDismiss,
+                        onSave = ::save,
+                        tailnet = tailnetBridge.availability,
+                        onPickTailnet = { editorPage = SshHostEditorPage.PICK_TAILNET },
+                    )
+                    SshHostEditorPage.PICK_KEY -> Column(
+                        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+                    ) {
+                        SshKeyPickerContent(
+                            keys = sshKeys,
+                            hosts = hosts,
+                            selected = fields.keyEntryId,
+                            onPick = {
+                                fields.keyEntryId = it.ref
+                                if (errorCode == "SSH_KEY_REQUIRED") errorCode = null
+                                editorPage = SshHostEditorPage.FORM
+                            },
+                            onGenerate = { editorPage = SshHostEditorPage.GENERATE_KEY },
+                            onImport = { editorPage = SshHostEditorPage.IMPORT_KEY },
+                        )
+                    }
+                    SshHostEditorPage.GENERATE_KEY -> Column(
+                        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+                    ) {
+                        SshEditorKeyGeneratePage(
+                            onBusyChange = { subpageBusy = it },
+                            onCancel = { editorPage = SshHostEditorPage.PICK_KEY },
+                            onGenerated = { item ->
+                                fields.keyEntryId = item.ref
+                                if (errorCode == "SSH_KEY_REQUIRED") errorCode = null
+                                editorPage = SshHostEditorPage.FORM
+                            },
+                        )
+                    }
+                    SshHostEditorPage.IMPORT_KEY -> Column(
+                        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+                    ) {
+                        SshEditorKeyImportPage(
+                            onBusyChange = { subpageBusy = it },
+                            onCancel = { editorPage = SshHostEditorPage.PICK_KEY },
+                            onImported = { item ->
+                                fields.keyEntryId = item.ref
+                                if (errorCode == "SSH_KEY_REQUIRED") errorCode = null
+                                editorPage = SshHostEditorPage.FORM
+                            },
+                        )
+                    }
+                    SshHostEditorPage.PICK_TAILNET -> Column(
+                        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+                    ) {
+                        tailnetBridge.PickerContent(
+                            onPick = { candidate ->
+                                fields.applyTailnetCandidate(candidate)
+                                if (errorCode == "SSH_HOST_INVALID") errorCode = null
+                                editorPage = SshHostEditorPage.FORM
+                            },
+                        )
+                    }
+                }
+            }
         }
-        SshEditorKeySheet.GENERATE -> SshKeyGenerateSheet(onDismiss = { keySheet = SshEditorKeySheet.PICK }) { item ->
-            fields.keyEntryId = item.ref
-            if (errorCode == "SSH_KEY_REQUIRED") errorCode = null
-            keySheet = null
-        }
-        SshEditorKeySheet.IMPORT -> SshKeyImportSheet(onDismiss = { keySheet = SshEditorKeySheet.PICK }) { item, _ ->
-            fields.keyEntryId = item.ref
-            if (errorCode == "SSH_KEY_REQUIRED") errorCode = null
-            keySheet = null
-        }
-        null -> Unit
     }
-    tailnetBridge.PickerSheet(
-        show = showTailnetPicker,
-        onPick = { candidate ->
-            fields.applyTailnetCandidate(candidate)
-            if (errorCode == "SSH_HOST_INVALID") errorCode = null
-            showTailnetPicker = false
+}
+
+/** 主机编辑面板内嵌的 SSH 密钥生成子页：与钥匙串共用无状态表单，避免弹层套弹层。 */
+@Composable
+private fun SshEditorKeyGeneratePage(
+    onBusyChange: (Boolean) -> Unit,
+    onCancel: () -> Unit,
+    onGenerated: (KeychainItem) -> Unit,
+) {
+    val sshFactory = rememberKeychainSshViewModelFactory() ?: return
+    val ssh: KeychainSshViewModel = viewModel(factory = sshFactory)
+    val copySensitive = rememberSensitiveClipboardCopy()
+    val scope = rememberCoroutineScope()
+    var form by remember { mutableStateOf(SshKeyGenerateForm()) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(busy) { onBusyChange(busy) }
+    DisposableEffect(Unit) {
+        onDispose {
+            onBusyChange(false)
+            form = form.copy(passphrase = "")
+        }
+    }
+    SshKeyGenerateContent(
+        form = form,
+        busy = busy,
+        error = error,
+        onChange = { form = it; error = null },
+        onCancel = onCancel,
+        onGenerate = {
+            busy = true
+            val phrase = form.passphrase.toCharArray()
+            form = form.copy(passphrase = "")
+            scope.launch {
+                when (val result = ssh.generate(form.name, form.type, phrase)) {
+                    is KeychainSshResult.Ok -> {
+                        result.value.publicKey?.let { keyText ->
+                            val chars = keyText.toCharArray()
+                            try { copySensitive(result.value.name, chars) } finally { chars.fill('\u0000') }
+                        }
+                        onGenerated(result.value)
+                    }
+                    is KeychainSshResult.Failed -> error = result.code
+                }
+                busy = false
+            }
         },
-        onDismiss = { showTailnetPicker = false },
+    )
+}
+
+/** 主机编辑面板内嵌的 SSH 私钥导入子页：剪贴板导入后清空剪贴板，离开时清零私钥字节。 */
+@Composable
+private fun SshEditorKeyImportPage(
+    onBusyChange: (Boolean) -> Unit,
+    onCancel: () -> Unit,
+    onImported: (KeychainItem) -> Unit,
+) {
+    val sshFactory = rememberKeychainSshViewModelFactory() ?: return
+    val ssh: KeychainSshViewModel = viewModel(factory = sshFactory)
+    val platformIo = rememberSshKeyPlatformIo()
+    val scope = rememberCoroutineScope()
+    var form by remember { mutableStateOf(SshKeyImportForm()) }
+    var keyBytes by remember { mutableStateOf<ByteArray?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val defaultName = stringResource(Res.string.keychain_ssh_import_name_default)
+    val passphraseRequired = stringResource(Res.string.keychain_ssh_passphrase_required)
+    val alreadyTemplate = stringResource(Res.string.keychain_ssh_already_exists, "%s")
+    LaunchedEffect(busy) { onBusyChange(busy) }
+    DisposableEffect(Unit) {
+        onDispose {
+            onBusyChange(false)
+            keyBytes?.fill(0)
+            keyBytes = null
+        }
+    }
+
+    fun accept(source: SshKeyImportSource, fileName: String?, read: () -> ByteArray) {
+        busy = true
+        error = null
+        scope.launch {
+            try {
+                val bytes = withContext(Dispatchers.IO) { read() }
+                keyBytes?.fill(0)
+                keyBytes = bytes
+                form = SshKeyImportForm(source, fileName, fileName?.substringBeforeLast('.')?.takeIf { it.isNotBlank() } ?: defaultName)
+            } catch (failure: Exception) {
+                error = failure.sshCode()
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    SshKeyImportContent(
+        form = form,
+        busy = busy,
+        error = error,
+        onPickFile = {
+            platformIo.launchPickPrivateKeyFile { fileName, read ->
+                accept(SshKeyImportSource.FILE, fileName, read)
+            }
+        },
+        onPickClipboard = {
+            val text = platformIo.readClipboardText()
+            if (text.isNullOrBlank()) error = "SSH_KEY_CLIPBOARD_EMPTY"
+            else accept(SshKeyImportSource.CLIPBOARD, null) { SshPrivateKeyInput.read(text.trim().byteInputStream(Charsets.UTF_8)) }
+        },
+        onChange = { form = it; error = null },
+        onCancel = onCancel,
+        onImport = {
+            val bytes = keyBytes?.copyOf() ?: return@SshKeyImportContent
+            val phrase = form.passphrase.toCharArray()
+            val source = form.source
+            busy = true
+            scope.launch {
+                val origin = if (source == SshKeyImportSource.CLIPBOARD) KeychainOrigin.CLIPBOARD_IMPORT else KeychainOrigin.FILE_IMPORT
+                when (val result = ssh.import(form.name, bytes, phrase, origin)) {
+                    is KeychainSshResult.Failed -> error = result.code
+                    is KeychainSshResult.Ok -> when (val imported = result.value) {
+                        is ImportSshKeyResult.Imported -> {
+                            if (source == SshKeyImportSource.CLIPBOARD) {
+                                platformIo.clearClipboard()
+                            }
+                            keyBytes?.fill(0)
+                            keyBytes = null
+                            form = form.copy(passphrase = "")
+                            onImported(imported.item)
+                        }
+                        is ImportSshKeyResult.AlreadyExists -> error = KEYCHAIN_TEXT_ERROR + alreadyTemplate.replace("%s", imported.item.name)
+                        ImportSshKeyResult.PassphraseRequired -> error = KEYCHAIN_TEXT_ERROR + passphraseRequired
+                        ImportSshKeyResult.WrongPassphrase -> error = "INVALID_KEY_PASSPHRASE"
+                        is ImportSshKeyResult.InvalidFormat -> error = imported.code
+                        ImportSshKeyResult.UnsupportedKeyType -> error = "UNSUPPORTED_USER_KEY"
+                    }
+                }
+                busy = false
+            }
+        },
     )
 }
 
@@ -1367,34 +1526,65 @@ private fun SshTailnetPickButton(enabled: Boolean, onClick: () -> Unit) {
 @Composable
 internal fun SshTerminalIdleSection(policy: SshTerminalIdlePolicy, enabled: Boolean, onChange: (SshTerminalIdlePolicy) -> Unit) {
     var menuOpen by remember { mutableStateOf(false) }
+    val activeMenu = menuOpen && enabled
+    val currentLabel = stringResource(policy.labelResource)
     InfinitySettingsSection(
         title = stringResource(Res.string.ssh_visual_terminal_section),
     ) {
-        Box {
-            InfinitySettingsItem(
-                icon = Icons.Rounded.TimerOff,
-                title = stringResource(Res.string.ssh_idle_title),
-                subtitle = stringResource(Res.string.ssh_idle_summary),
-                onClick = { menuOpen = true },
-                enabled = enabled,
-                modifier = Modifier.testTag("ssh_terminal_idle"),
-                trailingContent = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(stringResource(policy.labelResource), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Icon(Icons.Rounded.ExpandMore, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        InfinitySettingsItem(
+            icon = Icons.Rounded.TimerOff,
+            title = stringResource(Res.string.ssh_idle_title),
+            subtitle = stringResource(Res.string.ssh_idle_summary),
+            onClick = { menuOpen = true },
+            enabled = enabled,
+            modifier = Modifier
+                .infinityMenuHost(active = activeMenu)
+                .semantics { stateDescription = currentLabel }
+                .testTag("ssh_terminal_idle"),
+            trailingContent = {
+                Box {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = currentLabel,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Icon(
+                            imageVector = Icons.Rounded.ExpandMore,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
+                        )
                     }
-                },
-            )
-            InfinityDropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                SshTerminalIdlePolicy.entries.forEach { option ->
-                    InfinityMenuItem(
-                        text = { Text(stringResource(option.labelResource)) },
-                        onClick = { onChange(option); menuOpen = false },
-                        selected = option == policy,
-                    )
+                    InfinityDropdownMenu(
+                        expanded = activeMenu,
+                        onDismissRequest = { menuOpen = false },
+                        alignToAnchorEnd = true,
+                    ) {
+                        SshTerminalIdlePolicy.entries.forEach { option ->
+                            InfinityMenuItem(
+                                text = {
+                                    Text(
+                                        text = stringResource(option.labelResource),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                },
+                                onClick = { onChange(option); menuOpen = false },
+                                selected = option == policy,
+                            )
+                        }
+                    }
                 }
-            }
-        }
+            },
+        )
     }
 }
 
@@ -1405,8 +1595,20 @@ private val SshTerminalIdlePolicy.labelResource: StringResource
         SshTerminalIdlePolicy.HOURS_2 -> Res.string.ssh_idle_2h
     }
 
-/** 主机编辑面板里的密钥面板：选择、生成、导入。 */
-private enum class SshEditorKeySheet { PICK, GENERATE, IMPORT }
+/** 主机编辑面板内的页面层级：表单为根，选钥与 Tailscale 为二级，生成/导入密钥为三级。 */
+private enum class SshHostEditorPage(val depth: Int) {
+    FORM(0),
+    PICK_KEY(1),
+    GENERATE_KEY(2),
+    IMPORT_KEY(2),
+    PICK_TAILNET(1);
+
+    fun parent(): SshHostEditorPage = when (this) {
+        FORM -> FORM
+        PICK_KEY, PICK_TAILNET -> FORM
+        GENERATE_KEY, IMPORT_KEY -> PICK_KEY
+    }
+}
 
 /** SSH 主机页顶部进入钥匙串的 SSH 密钥列表。 */
 @Composable

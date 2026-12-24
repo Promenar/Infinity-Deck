@@ -180,17 +180,6 @@ fun sessionRetrievalScopeCappedPreview() = SessionFrame(3, light = true) {
     )
 }
 
-/** 档位选择面板内容：超出助手上限的档位不可选并注明原因。 */
-@PreviewTest
-@Preview(name = "检索范围选择 深中411", widthDp = 411, heightDp = 420, locale = "zh-rCN")
-@Preview(name = "检索范围选择 深中360 字号130", widthDp = 360, heightDp = 560, locale = "zh-rCN", fontScale = 1.3f)
-@Composable
-fun retrievalScopeChoicesPreview() = SessionFrame(3) {
-    Column(Modifier.padding(horizontal = 16.dp)) {
-        ScopeChoiceList(ScopeResource.Memory, selectedOrdinal = 1, onSelect = {}, maxOrdinal = 1)
-    }
-}
-
 /** 助手编辑页“记忆与知识”分组：私密助手，对话记忆上限为“本助手”。 */
 @PreviewTest
 @Preview(name = "助手记忆与知识 深中411", widthDp = 411, heightDp = 640, locale = "zh-rCN")

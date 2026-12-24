@@ -26,7 +26,6 @@ import com.promenar.infinity.resources.ks_graph_rebind
 import com.promenar.infinity.resources.ks_graph_rebind_adds_docs
 import com.promenar.infinity.resources.ks_graph_rebind_confirm
 import com.promenar.infinity.resources.ks_graph_rebind_desc
-import com.promenar.infinity.resources.ks_graph_rebind_title
 import com.promenar.infinity.resources.ks_graph_retract
 import com.promenar.infinity.resources.ks_graph_retract_confirm
 import com.promenar.infinity.resources.ks_graph_retract_count
@@ -66,7 +65,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.promenar.infinity.data.rag.SessionGraphQueueStatus
-import com.promenar.infinity.ui.common.InfinityBottomSheet
 import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonSize
 import com.promenar.infinity.ui.common.InfinityButtonVariant
@@ -117,8 +115,10 @@ internal fun SessionGraphBindingSection(
     onReadOnlyChange: (Boolean) -> Unit,
     onRetract: () -> Unit,
     graphQueue: SessionGraphQueueStatus? = null,
+    /** 由会话设置面板注入的单弹层改绑子页入口；为 null 时原地展开，不叠加第二层弹层。 */
+    onOpenRebind: (() -> Unit)? = null,
 ) {
-    var picking by rememberSaveable { mutableStateOf(false) }
+    var inlinePicking by rememberSaveable { mutableStateOf(false) }
     var confirmRetract by rememberSaveable { mutableStateOf(false) }
     val footer = when {
         !enabled || binding == null -> null
@@ -152,12 +152,27 @@ internal fun SessionGraphBindingSection(
                 trailingContent = {
                     InfinityButton(
                         text = stringResource(Res.string.ks_graph_rebind),
-                        onClick = { picking = true },
+                        onClick = {
+                            if (onOpenRebind != null) onOpenRebind() else inlinePicking = !inlinePicking
+                        },
                         variant = InfinityButtonVariant.Surface,
                         size = InfinityButtonSize.Compact,
                         modifier = Modifier.testTag("session_graph_rebind"),
                     )
                 },
+            )
+        }
+        AnimatedVisibility(
+            visible = onOpenRebind == null && inlinePicking,
+            enter = InfinityMotion.expandIn,
+            exit = InfinityMotion.shrinkOut,
+        ) {
+            GraphRebindContent(
+                current = binding.current,
+                choices = choices,
+                onConfirm = { onRebind(it); inlinePicking = false },
+                onDismiss = { inlinePicking = false },
+                modifier = Modifier.padding(horizontal = InfinitySpacing.RowHorizontal, vertical = InfinitySpacing.Small),
             )
         }
         ReadModeRow(readOnly = binding.readOnly, onChange = onReadOnlyChange)
@@ -184,14 +199,6 @@ internal fun SessionGraphBindingSection(
                 modifier = Modifier.testTag("session_graph_queue"),
             )
         }
-    }
-    if (picking && binding != null) {
-        GraphRebindSheet(
-            current = binding.current,
-            choices = choices,
-            onConfirm = { onRebind(it); picking = false },
-            onDismiss = { picking = false },
-        )
     }
     if (confirmRetract && binding != null) {
         val (entities, relations) = binding.contribution ?: (0 to 0)
@@ -240,96 +247,94 @@ internal fun graphSubtitle(choice: GraphChoice): String {
 }
 
 /**
- * 改绑面板：按本会话、资料合集、通用知识、其它会话分组；先选再确认。
- * 绑定资料合集时提示其文档会自动加入资料范围。
+ * 改绑正文：按本会话、资料合集、通用知识、其它会话分组；先选再确认。
+ * 嵌入会话设置面板的单弹层子页或原地展开区，严禁叠加第二层底部弹层。
  */
 @Composable
-internal fun GraphRebindSheet(
+internal fun GraphRebindContent(
     current: GraphChoice,
     choices: List<GraphChoice>,
     onConfirm: (GraphChoice) -> Unit,
     onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    var pendingId by rememberSaveable { mutableStateOf(current.id) }
+    var pendingId by rememberSaveable(current.id) { mutableStateOf(current.id) }
     val pending = remember(pendingId, choices) { choices.firstOrNull { it.id == pendingId } ?: current }
-    InfinityBottomSheet(show = true, onDismiss = onDismiss, title = stringResource(Res.string.ks_graph_rebind_title),
-        scrollContent = true) {
-        Column {
+    Column(modifier = modifier.fillMaxWidth()) {
+        Text(
+            stringResource(Res.string.ks_graph_rebind_desc).keepCjkTailTogether(),
+            style = MaterialTheme.typography.bodyMedium.forReading(),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(bottom = 4.dp),
+        )
+        GraphGroup.entries.forEach { group ->
+            val items = choices.filter { it.group == group }
+            if (items.isEmpty()) return@forEach
             Text(
-                stringResource(Res.string.ks_graph_rebind_desc).keepCjkTailTogether(),
-                style = MaterialTheme.typography.bodyMedium.forReading(),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(bottom = 4.dp),
+                stringResource(groupLabel(group)),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(top = 16.dp, bottom = 4.dp),
             )
-            GraphGroup.entries.forEach { group ->
-                val items = choices.filter { it.group == group }
-                if (items.isEmpty()) return@forEach
-                Text(
-                    stringResource(groupLabel(group)),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(top = 16.dp, bottom = 4.dp),
-                )
-                items.forEach { choice ->
-                    val locked = choice.lock != null
-                    InfinitySettingsItem(
-                        horizontalPadding = 0.dp,
-                        title = choice.title,
-                        subtitle = choice.lock?.let { stringResource(lockLabel(it)) } ?: graphSubtitle(choice),
-                        role = Role.RadioButton,
-                        selected = choice.id == pendingId,
-                        enabled = !locked,
-                        onClick = { pendingId = choice.id },
-                        modifier = Modifier.testTag("graph_choice_${choice.id}"),
-                        trailingContent = if (choice.id == current.id) {
-                            {
-                                Text(
-                                    stringResource(Res.string.ks_graph_current),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                )
-                            }
-                        } else null,
-                    )
-                }
-            }
-            AnimatedVisibility(
-                visible = pending.group == GraphGroup.Collection && pending.id != current.id,
-                enter = InfinityMotion.expandIn,
-                exit = InfinityMotion.shrinkOut,
-            ) {
-                Text(
-                    stringResource(Res.string.ks_graph_rebind_adds_docs, pending.title).keepCjkTailTogether(),
-                    style = MaterialTheme.typography.bodySmall.forReading(),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 12.dp),
+            items.forEach { choice ->
+                val locked = choice.lock != null
+                InfinitySettingsItem(
+                    horizontalPadding = 0.dp,
+                    title = choice.title,
+                    subtitle = choice.lock?.let { stringResource(lockLabel(it)) } ?: graphSubtitle(choice),
+                    role = Role.RadioButton,
+                    selected = choice.id == pendingId,
+                    enabled = !locked,
+                    onClick = { pendingId = choice.id },
+                    modifier = Modifier.testTag("graph_choice_${choice.id}"),
+                    trailingContent = if (choice.id == current.id) {
+                        {
+                            Text(
+                                stringResource(Res.string.ks_graph_current),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    } else null,
                 )
             }
-            Row(
-                Modifier.fillMaxWidth().padding(top = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                InfinityButton(
-                    text = stringResource(Res.string.common_btn_cancel),
-                    onClick = onDismiss,
-                    variant = InfinityButtonVariant.Surface,
-                    size = InfinityButtonSize.Standard,
-                )
-                InfinityButton(
-                    text = stringResource(Res.string.ks_graph_rebind_confirm),
-                    onClick = { onConfirm(pending) },
-                    variant = InfinityButtonVariant.Primary,
-                    size = InfinityButtonSize.Standard,
-                    enabled = pending.id != current.id && pending.lock == null,
-                    icon = Icons.Rounded.Hub,
-                    modifier = Modifier.testTag("graph_rebind_confirm"),
-                )
-            }
+        }
+        AnimatedVisibility(
+            visible = pending.group == GraphGroup.Collection && pending.id != current.id,
+            enter = InfinityMotion.expandIn,
+            exit = InfinityMotion.shrinkOut,
+        ) {
+            Text(
+                stringResource(Res.string.ks_graph_rebind_adds_docs, pending.title).keepCjkTailTogether(),
+                style = MaterialTheme.typography.bodySmall.forReading(),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 12.dp),
+            )
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(top = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            InfinityButton(
+                text = stringResource(Res.string.common_btn_cancel),
+                onClick = onDismiss,
+                variant = InfinityButtonVariant.Surface,
+                size = InfinityButtonSize.Standard,
+            )
+            InfinityButton(
+                text = stringResource(Res.string.ks_graph_rebind_confirm),
+                onClick = { onConfirm(pending) },
+                variant = InfinityButtonVariant.Primary,
+                size = InfinityButtonSize.Standard,
+                enabled = pending.id != current.id && pending.lock == null,
+                icon = Icons.Rounded.Hub,
+                modifier = Modifier.testTag("graph_rebind_confirm"),
+            )
         }
     }
 }

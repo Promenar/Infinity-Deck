@@ -105,7 +105,6 @@ import com.promenar.infinity.resources.p2_go_review
 import com.promenar.infinity.resources.p2_image_count
 import com.promenar.infinity.resources.p2_image_number
 import com.promenar.infinity.resources.p2_inputs_by_channel
-import com.promenar.infinity.resources.p2_look
 import com.promenar.infinity.resources.p2_media_models
 import com.promenar.infinity.resources.p2_missing_look
 import com.promenar.infinity.resources.p2_mode
@@ -169,7 +168,6 @@ import com.promenar.infinity.resources.shot_plan_overflow
 import com.promenar.infinity.resources.shot_plan_unlocked
 import org.jetbrains.compose.resources.stringResource
 
-private enum class PlanningSheet { CHANNEL, LOOK }
 private enum class PlanningDialog { PROMPT, RECOMPILE, CONTENT }
 
 /**
@@ -273,10 +271,9 @@ internal fun ProductionShotDetail(
     var dialog by rememberSaveable(episodeId, shot.code) { mutableStateOf<PlanningDialog?>(null) }
     val sceneReviewTarget = ReviewTarget.scene(episodeId, location.scene.code)
     var sceneReviewOpen by rememberSaveable(episodeId, location.scene.code) { mutableStateOf(false) }
-    var sheet by remember { mutableStateOf<PlanningSheet?>(null) }
+    var showChannelSheet by remember { mutableStateOf(false) }
     var modeMenuOpen by remember { mutableStateOf(false) }
     var specsExpanded by rememberSaveable(episodeId, shot.code) { mutableStateOf(false) }
-    var lookCharacter by remember { mutableStateOf<String?>(null) }
     var localBusy by remember { mutableStateOf(false) }
     var localError by remember { mutableStateOf<String?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
@@ -517,7 +514,9 @@ internal fun ProductionShotDetail(
                                         enabled = !working,
                                         inputMode = effectiveMode,
                                         onOpen = { onOpenCharacter(appearance.characterAssetId) },
-                                        onLook = { lookCharacter = appearance.characterAssetId; sheet = PlanningSheet.LOOK },
+                                        onSelectLook = { lookId ->
+                                            onRun(ProductionUserAction.SetCharacterLook(episodeId, shot.code, appearance.characterAssetId, lookId))
+                                        },
                                     ) { look, slotId ->
                                         val updated = appearance.toggleSlot(look, slotId)
                                         onRun(ProductionUserAction.ToggleReferenceSlot(episodeId, shot.code, appearance.characterAssetId, slotId, slotId in updated.referenceSlotIds))
@@ -601,7 +600,7 @@ internal fun ProductionShotDetail(
                                 },
                                 onClick = { modeMenuOpen = true },
                             )
-                            ProductionRow(stringResource(Res.string.p2_channel), valueSegments = channelName + listOfNotNull(defaultLabel), enabled = !working, onClick = { sheet = PlanningSheet.CHANNEL })
+                            ProductionRow(stringResource(Res.string.p2_channel), valueSegments = channelName + listOfNotNull(defaultLabel), enabled = !working, onClick = { showChannelSheet = true })
                             AnimatedVisibility(
                                 visible = noChannel && (!loading || preview != null || services.planner == null),
                                 enter = InfinityMotion.expandIn,
@@ -835,70 +834,57 @@ internal fun ProductionShotDetail(
             }
         }
     }
-    when (sheet) {
-        PlanningSheet.CHANNEL -> {
-            val choices = channelChoices(channels, channelOrder, shot.mode)
-            val cloudChoices = choices.filterNot { it.id.startsWith("comfy:") }
-            val comfyChoices = choices.filter { it.id.startsWith("comfy:") }
-            val cloudLabel = stringResource(Res.string.p2_channel_cloud_group)
-            val singleLabel = stringResource(Res.string.media_settings_exec_single)
-            val chainLabel = stringResource(Res.string.media_settings_exec_chain)
-            val hostNames = comfyHosts.associate { it.id to it.name }
-            val workflowsByChannel = comfyWorkflows.associateBy { it.workflow.channelId }
-            val options = buildList {
-                cloudChoices.forEach { ch ->
+    if (showChannelSheet) {
+        val choices = channelChoices(channels, channelOrder, shot.mode)
+        val cloudChoices = choices.filterNot { it.id.startsWith("comfy:") }
+        val comfyChoices = choices.filter { it.id.startsWith("comfy:") }
+        val cloudLabel = stringResource(Res.string.p2_channel_cloud_group)
+        val singleLabel = stringResource(Res.string.media_settings_exec_single)
+        val chainLabel = stringResource(Res.string.media_settings_exec_chain)
+        val hostNames = comfyHosts.associate { it.id to it.name }
+        val workflowsByChannel = comfyWorkflows.associateBy { it.workflow.channelId }
+        val options = buildList {
+            cloudChoices.forEach { ch ->
+                add(
+                    ProductionChoice(
+                        value = ch.id,
+                        label = ch.id,
+                        detail = cloudLabel,
+                        icon = Icons.Rounded.Cloud,
+                        labelSegments = services.channelLabelSegments(ch.id),
+                    ),
+                )
+            }
+            val groupedComfy = comfyChoices.groupBy { ch -> workflowsByChannel[ch.id]?.workflow?.hostId ?: "comfy" }
+            groupedComfy.forEach { (hostId, hostChoices) ->
+                val hostTitle = hostNames[hostId] ?: hostId
+                val comfyDetail = stringResource(Res.string.p2_channel_comfy_group, hostTitle)
+                hostChoices.forEach { ch ->
+                    val wf = workflowsByChannel[ch.id]?.workflow
+                    val isChain = wf?.executionMode == com.promenar.infinity.domain.mediagen.WorkflowExecutionMode.STATEFUL_CHAIN
                     add(
                         ProductionChoice(
                             value = ch.id,
                             label = ch.id,
-                            detail = cloudLabel,
-                            icon = Icons.Rounded.Cloud,
+                            detail = comfyDetail,
+                            icon = Icons.Rounded.Dns,
+                            chip = ProductionChipSpec(
+                                if (isChain) chainLabel else singleLabel,
+                                if (isChain) ProductionTone.INFO else ProductionTone.NEUTRAL,
+                            ),
                             labelSegments = services.channelLabelSegments(ch.id),
                         ),
                     )
                 }
-                val groupedComfy = comfyChoices.groupBy { ch -> workflowsByChannel[ch.id]?.workflow?.hostId ?: "comfy" }
-                groupedComfy.forEach { (hostId, hostChoices) ->
-                    val hostTitle = hostNames[hostId] ?: hostId
-                    val comfyDetail = stringResource(Res.string.p2_channel_comfy_group, hostTitle)
-                    hostChoices.forEach { ch ->
-                        val wf = workflowsByChannel[ch.id]?.workflow
-                        val isChain = wf?.executionMode == com.promenar.infinity.domain.mediagen.WorkflowExecutionMode.STATEFUL_CHAIN
-                        add(
-                            ProductionChoice(
-                                value = ch.id,
-                                label = ch.id,
-                                detail = comfyDetail,
-                                icon = Icons.Rounded.Dns,
-                                chip = ProductionChipSpec(
-                                    if (isChain) chainLabel else singleLabel,
-                                    if (isChain) ProductionTone.INFO else ProductionTone.NEUTRAL,
-                                ),
-                                labelSegments = services.channelLabelSegments(ch.id),
-                            ),
-                        )
-                    }
-                }
             }
-            ProductionChoiceSheet(
-                title = stringResource(Res.string.p2_channel),
-                options = options,
-                selected = shot.channelId ?: choices.firstOrNull()?.id,
-                onDismiss = { sheet = null },
-                emptyText = stringResource(Res.string.p2_no_channels),
-            ) { onRun(ProductionUserAction.SetShotPlan(episodeId, shot.code, it, shot.mode)) }
         }
-        PlanningSheet.LOOK -> {
-            val character = production.findAsset(lookCharacter.orEmpty())
-            ProductionOptionSheet(
-                title = stringResource(Res.string.p2_look),
-                options = character?.looks.orEmpty().map { it.id to it.name },
-                selected = shot.appearances.firstOrNull { it.characterAssetId == character?.id }?.lookId,
-                onDismiss = { sheet = null },
-                emptyText = stringResource(Res.string.p2_no_looks),
-            ) { id -> character?.let { onRun(ProductionUserAction.SetCharacterLook(episodeId, shot.code, it.id, id)) } }
-        }
-        null -> Unit
+        ProductionChoiceSheet(
+            title = stringResource(Res.string.p2_channel),
+            options = options,
+            selected = shot.channelId ?: choices.firstOrNull()?.id,
+            onDismiss = { showChannelSheet = false },
+            emptyText = stringResource(Res.string.p2_no_channels),
+        ) { onRun(ProductionUserAction.SetShotPlan(episodeId, shot.code, it, shot.mode)) }
     }
     when (dialog) {
         PlanningDialog.RECOMPILE -> InfinityConfirmDialog(stringResource(Res.string.p2_recompile), stringResource(Res.string.p2_recompile_message), stringResource(Res.string.p2_recompile), onConfirm = {
@@ -966,15 +952,20 @@ private fun CharacterReferenceCard(
     enabled: Boolean,
     inputMode: ReferenceInputMode,
     onOpen: () -> Unit,
-    onLook: () -> Unit,
+    onSelectLook: (String) -> Unit,
     onToggle: (CharacterLook, String) -> Unit,
 ) {
     val asset = production.findAsset(appearance.characterAssetId)
-    val look = asset?.looks?.firstOrNull { it.id == appearance.lookId }
+    val looks = asset?.looks.orEmpty()
+    val look = looks.firstOrNull { it.id == appearance.lookId }
     val thumbPath = asset?.coverPreviewPath()
-    val usesVersionFallback = look == null && asset?.looks.isNullOrEmpty()
+    val usesVersionFallback = look == null && looks.isEmpty()
     val hasVersion = asset?.currentPath() != null
     val scheme = MaterialTheme.colorScheme
+    var lookMenuOpen by remember(appearance.characterAssetId) { mutableStateOf(false) }
+    LaunchedEffect(enabled) {
+        if (!enabled) lookMenuOpen = false
+    }
     BettboxListGroup {
         if (usesVersionFallback) {
             Row(
@@ -1016,14 +1007,57 @@ private fun CharacterReferenceCard(
                             modifier = Modifier.weight(1f),
                         )
                     }
-                    InfinityButton(
-                        text = look?.name ?: stringResource(Res.string.p2_missing_look),
-                        onClick = onLook,
-                        variant = InfinityButtonVariant.Surface,
-                        size = InfinityButtonSize.Compact,
-                        enabled = enabled,
-                        trailingIcon = Icons.Rounded.ExpandMore,
-                    )
+                    // 角色造型闭合单选使用紧贴按钮的下拉选单，与按钮尾部 ⌄ 图标语义一致。
+                    val activeLookMenu = lookMenuOpen && enabled
+                    Box {
+                        InfinityButton(
+                            text = look?.name ?: stringResource(Res.string.p2_missing_look),
+                            onClick = { lookMenuOpen = true },
+                            variant = InfinityButtonVariant.Surface,
+                            size = InfinityButtonSize.Compact,
+                            enabled = enabled,
+                            trailingIcon = Icons.Rounded.ExpandMore,
+                            modifier = Modifier.infinityMenuHost(active = activeLookMenu),
+                        )
+                        InfinityDropdownMenu(
+                            expanded = activeLookMenu,
+                            onDismissRequest = { lookMenuOpen = false },
+                            alignToAnchorEnd = true,
+                        ) {
+                            if (looks.isEmpty()) {
+                                InfinityMenuItem(
+                                    text = {
+                                        Text(
+                                            text = stringResource(Res.string.p2_no_looks),
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    },
+                                    enabled = false,
+                                    onClick = {},
+                                )
+                            } else {
+                                looks.forEach { option ->
+                                    InfinityMenuItem(
+                                        text = {
+                                            Text(
+                                                text = option.name,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        },
+                                        selected = option.id == appearance.lookId,
+                                        onClick = {
+                                            lookMenuOpen = false
+                                            onSelectLook(option.id)
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
                 if (look != null) {
                     if (inputMode == ReferenceInputMode.SHEET && !look.sheetPath.isNullOrBlank()) {

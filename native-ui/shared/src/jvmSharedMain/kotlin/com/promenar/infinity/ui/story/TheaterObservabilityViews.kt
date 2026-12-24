@@ -11,8 +11,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -26,7 +27,6 @@ import androidx.compose.material.icons.automirrored.rounded.LibraryBooks
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Hub
@@ -53,8 +53,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.promenar.infinity.data.story.catalog.StoryRoomConfig
 import com.promenar.infinity.data.story.catalog.StoryRoomScenario
 import com.promenar.infinity.data.story.orchestration.StoryBackgroundStageState
@@ -62,6 +60,7 @@ import com.promenar.infinity.data.story.orchestration.StoryExternalStatus
 import com.promenar.infinity.data.story.orchestration.StoryRetrievalStatus
 import com.promenar.infinity.data.story.orchestration.StoryRetrievalTrace
 import com.promenar.infinity.data.story.orchestration.StoryRoomBackgroundStatus
+import com.promenar.infinity.ui.common.InfinityBottomSheet
 import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonSize
 import com.promenar.infinity.ui.common.InfinityButtonVariant
@@ -69,10 +68,10 @@ import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityIconButtonSize
 import com.promenar.infinity.ui.common.InfinityIconButtonVariant
 import com.promenar.infinity.ui.common.InfinityMetaLine
+import com.promenar.infinity.ui.common.InfinitySheetHeight
 import com.promenar.infinity.ui.common.InfinityTextField
 import com.promenar.infinity.ui.common.horizontalFadingEdges
 import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
-import com.promenar.infinity.ui.common.obsidianTopGlint
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinityObsidianGlassTint
 import com.promenar.infinity.ui.theme.InfinityPureWhite
@@ -715,183 +714,154 @@ internal fun TheaterScenarioEditorDialog(
     var worldTimeline by remember(initial) { mutableStateOf(initial.worldTimeline) }
     var privateObjective by remember(initial) { mutableStateOf(initial.privateObjective) }
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+    InfinityBottomSheet(
+        show = true,
+        onDismiss = onDismiss,
+        title = stringResource(Res.string.theater_scenario_dialog_title),
+        height = InfinitySheetHeight.Content,
+        centeredMaxWidth = 560.dp,
+        dragGesturesEnabled = false,
     ) {
-        Surface(
+        Column(
             modifier = Modifier
-                .padding(horizontal = 16.dp, vertical = 20.dp)
-                .widthIn(max = 560.dp)
                 .fillMaxWidth()
-                .heightIn(max = 720.dp)
-                .imePadding()
-                .obsidianTopGlint(color = scheme.onSurface.copy(alpha = 0.14f), cornerRadius = 24.dp),
-            shape = RoundedCornerShape(24.dp),
-            color = palette.chrome,
-            border = BorderStroke(0.9.dp, palette.hairline),
+                .imePadding(),
         ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 18.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = stringResource(Res.string.theater_scenario_dialog_title),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = scheme.onSurface,
-                        modifier = Modifier.weight(1f),
-                    )
-                    InfinityIconButton(
-                        onClick = onDismiss,
-                        variant = InfinityIconButtonVariant.Ghost,
-                        size = InfinityIconButtonSize.Compact,
-                        contentDescription = stringResource(Res.string.theater_action_cancel),
+            Column(
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    text = stringResource(Res.string.theater_scenario_public_section),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = scheme.primary,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                InfinityTextField(
+                    value = currentAct,
+                    onValueChange = { currentAct = it.take(80) },
+                    label = { Text(stringResource(Res.string.theater_scenario_act_label)) },
+                    placeholder = { Text(stringResource(Res.string.theater_scenario_act_hint)) },
+                    singleLine = true,
+                    compact = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                InfinityTextField(
+                    value = publicObjective,
+                    onValueChange = { publicObjective = it },
+                    label = { Text(stringResource(Res.string.theater_scenario_public_goal_label)) },
+                    minLines = 2,
+                    maxLines = 4,
+                    compact = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                InfinityTextField(
+                    value = premise,
+                    onValueChange = { premise = it },
+                    label = { Text(stringResource(Res.string.theater_scenario_premise_label)) },
+                    minLines = 2,
+                    maxLines = 4,
+                    compact = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                if (isDirectorView) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = InfinityShapeTokens.Large,
+                        color = domain.warning.copy(alpha = 0.06f),
+                        border = BorderStroke(0.8.dp, domain.warning.copy(alpha = 0.42f)),
                     ) {
-                        Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(18.dp))
-                    }
-                }
-                HorizontalDivider(color = palette.hairline)
-
-                Column(
-                    modifier = Modifier
-                        .weight(1f, fill = false)
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 18.dp, vertical = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Text(
-                        text = stringResource(Res.string.theater_scenario_public_section),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = scheme.primary,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    InfinityTextField(
-                        value = currentAct,
-                        onValueChange = { currentAct = it.take(80) },
-                        label = { Text(stringResource(Res.string.theater_scenario_act_label)) },
-                        placeholder = { Text(stringResource(Res.string.theater_scenario_act_hint)) },
-                        singleLine = true,
-                        compact = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    InfinityTextField(
-                        value = publicObjective,
-                        onValueChange = { publicObjective = it },
-                        label = { Text(stringResource(Res.string.theater_scenario_public_goal_label)) },
-                        minLines = 2,
-                        maxLines = 4,
-                        compact = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    InfinityTextField(
-                        value = premise,
-                        onValueChange = { premise = it },
-                        label = { Text(stringResource(Res.string.theater_scenario_premise_label)) },
-                        minLines = 2,
-                        maxLines = 4,
-                        compact = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-
-                    if (isDirectorView) {
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = InfinityShapeTokens.Large,
-                            color = domain.warning.copy(alpha = 0.06f),
-                            border = BorderStroke(0.8.dp, domain.warning.copy(alpha = 0.42f)),
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            Column(
-                                modifier = Modifier.padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    Icon(
-                                        Icons.Rounded.Lock,
-                                        contentDescription = null,
-                                        tint = domain.warning,
-                                        modifier = Modifier.size(14.dp),
-                                    )
-                                    Text(
-                                        text = stringResource(Res.string.theater_scenario_gm_section),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = domain.warning,
-                                        fontWeight = FontWeight.SemiBold,
-                                    )
-                                }
-                                InfinityTextField(
-                                    value = hiddenTruth,
-                                    onValueChange = { hiddenTruth = it },
-                                    label = { Text(stringResource(Res.string.theater_scenario_truth_label)) },
-                                    minLines = 2,
-                                    maxLines = 5,
-                                    compact = true,
-                                    modifier = Modifier.fillMaxWidth(),
+                                Icon(
+                                    Icons.Rounded.Lock,
+                                    contentDescription = null,
+                                    tint = domain.warning,
+                                    modifier = Modifier.size(14.dp),
                                 )
-                                InfinityTextField(
-                                    value = worldTimeline,
-                                    onValueChange = { worldTimeline = it },
-                                    label = { Text(stringResource(Res.string.theater_scenario_timeline_label)) },
-                                    supportingText = { Text(stringResource(Res.string.theater_scenario_timeline_hint)) },
-                                    minLines = 3,
-                                    maxLines = 6,
-                                    compact = true,
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
-                                InfinityTextField(
-                                    value = privateObjective,
-                                    onValueChange = { privateObjective = it },
-                                    label = { Text(stringResource(Res.string.theater_scenario_private_goal_label)) },
-                                    minLines = 2,
-                                    maxLines = 3,
-                                    compact = true,
-                                    modifier = Modifier.fillMaxWidth(),
+                                Text(
+                                    text = stringResource(Res.string.theater_scenario_gm_section),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = domain.warning,
+                                    fontWeight = FontWeight.SemiBold,
                                 )
                             }
+                            InfinityTextField(
+                                value = hiddenTruth,
+                                onValueChange = { hiddenTruth = it },
+                                label = { Text(stringResource(Res.string.theater_scenario_truth_label)) },
+                                minLines = 2,
+                                maxLines = 5,
+                                compact = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            InfinityTextField(
+                                value = worldTimeline,
+                                onValueChange = { worldTimeline = it },
+                                label = { Text(stringResource(Res.string.theater_scenario_timeline_label)) },
+                                supportingText = { Text(stringResource(Res.string.theater_scenario_timeline_hint)) },
+                                minLines = 3,
+                                maxLines = 6,
+                                compact = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            InfinityTextField(
+                                value = privateObjective,
+                                onValueChange = { privateObjective = it },
+                                label = { Text(stringResource(Res.string.theater_scenario_private_goal_label)) },
+                                minLines = 2,
+                                maxLines = 3,
+                                compact = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
                         }
                     }
                 }
+            }
 
-                HorizontalDivider(color = palette.hairline)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 18.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    InfinityButton(
-                        text = stringResource(Res.string.theater_action_cancel),
-                        onClick = onDismiss,
-                        variant = InfinityButtonVariant.Surface,
-                        size = InfinityButtonSize.Standard,
-                        modifier = Modifier.weight(1f),
-                    )
-                    InfinityButton(
-                        text = stringResource(Res.string.theater_scenario_save_btn),
-                        onClick = {
-                            onSave(
-                                StoryRoomScenario(
-                                    currentAct = currentAct.trim(),
-                                    publicObjective = publicObjective.trim(),
-                                    premise = premise.trim(),
-                                    hiddenTruth = if (isDirectorView) hiddenTruth.trim() else initial.hiddenTruth,
-                                    worldTimeline = if (isDirectorView) worldTimeline.trim() else initial.worldTimeline,
-                                    privateObjective = if (isDirectorView) privateObjective.trim() else initial.privateObjective,
-                                ),
-                            )
-                        },
-                        variant = InfinityButtonVariant.Primary,
-                        size = InfinityButtonSize.Standard,
-                        icon = Icons.Rounded.Check,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
+            Spacer(Modifier.height(14.dp))
+            HorizontalDivider(color = palette.hairline)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                InfinityButton(
+                    text = stringResource(Res.string.theater_action_cancel),
+                    onClick = onDismiss,
+                    variant = InfinityButtonVariant.Surface,
+                    size = InfinityButtonSize.Standard,
+                    modifier = Modifier.weight(1f),
+                )
+                InfinityButton(
+                    text = stringResource(Res.string.theater_scenario_save_btn),
+                    onClick = {
+                        onSave(
+                            StoryRoomScenario(
+                                currentAct = currentAct.trim(),
+                                publicObjective = publicObjective.trim(),
+                                premise = premise.trim(),
+                                hiddenTruth = if (isDirectorView) hiddenTruth.trim() else initial.hiddenTruth,
+                                worldTimeline = if (isDirectorView) worldTimeline.trim() else initial.worldTimeline,
+                                privateObjective = if (isDirectorView) privateObjective.trim() else initial.privateObjective,
+                            ),
+                        )
+                    },
+                    variant = InfinityButtonVariant.Primary,
+                    size = InfinityButtonSize.Standard,
+                    icon = Icons.Rounded.Check,
+                    modifier = Modifier.weight(1f),
+                )
             }
         }
     }

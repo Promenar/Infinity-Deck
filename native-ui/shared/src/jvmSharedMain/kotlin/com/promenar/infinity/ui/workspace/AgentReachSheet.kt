@@ -171,15 +171,41 @@ internal expect fun platformHasDefaultNetworkAccessTable(): Boolean
 internal expect fun PlatformDefaultNetworkAccessTable(network: AgentNetworkSnapshot, mode: SessionRunMode)
 
 /**
- * 会话的“智能体可达范围”面板，从工作区选择器顶部的链接打开；[executionMode] 为会话保存的执行模式原值。
- * [workspaceKey] 变化（切换了工作区）时重新解析工作区。
- * [networkAccessSlot] 用于解耦 Wave 4 网络访问总表；未传入时 Android 走默认网络明细实现，桌面端按槽位展开。
+ * 会话的“智能体可达范围”面板；从工作区选择器进入时优先经 [AgentReachSheetBody] 单弹层切页承载，
+ * 独立入口打开时以 [AgentReachSheet] 展示。
  */
 @Composable
 internal fun AgentReachSheet(
     sessionId: String,
     executionMode: String?,
     onDismiss: () -> Unit,
+    onOpenTailscaleSettings: (() -> Unit)? = null,
+    workspaceKey: Any? = null,
+    networkAccessSlot: (@Composable () -> Unit)? = null,
+) {
+    InfinityBottomSheet(
+        show = true,
+        onDismiss = onDismiss,
+        title = stringResource(Res.string.agent_reach_title),
+        height = InfinitySheetHeight.Large,
+    ) {
+        AgentReachSheetBody(
+            sessionId = sessionId,
+            executionMode = executionMode,
+            onNavigateAway = onDismiss,
+            onOpenTailscaleSettings = onOpenTailscaleSettings,
+            workspaceKey = workspaceKey,
+            networkAccessSlot = networkAccessSlot,
+        )
+    }
+}
+
+/** 可达范围面板正文宿主：同时服务于独立 [AgentReachSheet] 与工作区选择器内的单弹层切页。 */
+@Composable
+internal fun AgentReachSheetBody(
+    sessionId: String,
+    executionMode: String?,
+    onNavigateAway: () -> Unit,
     onOpenTailscaleSettings: (() -> Unit)? = null,
     workspaceKey: Any? = null,
     networkAccessSlot: (@Composable () -> Unit)? = null,
@@ -195,22 +221,15 @@ internal fun AgentReachSheet(
     val runMode by viewModel.runMode.collectAsStateWithLifecycle()
     val supportsLinux = LocalPlatformCapabilities.current.supportsLocalLinuxRuntime
     val openLinux = if (supportsLinux) rememberPlatformOpenLinuxAction() else null
-    InfinityBottomSheet(
-        show = true,
-        onDismiss = onDismiss,
-        title = stringResource(Res.string.agent_reach_title),
-        height = InfinitySheetHeight.Large,
-    ) {
-        AgentReachContent(
-            state = state.copy(executionMode = ExecutionModeCodec.parseOrWorkspace(executionMode)),
-            runMode = runMode,
-            actions = AgentReachActions(
-                onOpenTailscale = onOpenTailscaleSettings?.let { open -> { onDismiss(); open() } },
-                onOpenLinux = openLinux?.let { open -> { onDismiss(); open() } },
-            ),
-            networkAccessSlot = networkAccessSlot,
-        )
-    }
+    AgentReachContent(
+        state = state.copy(executionMode = ExecutionModeCodec.parseOrWorkspace(executionMode)),
+        runMode = runMode,
+        actions = AgentReachActions(
+            onOpenTailscale = onOpenTailscaleSettings?.let { open -> { onNavigateAway(); open() } },
+            onOpenLinux = openLinux?.let { open -> { onNavigateAway(); open() } },
+        ),
+        networkAccessSlot = networkAccessSlot,
+    )
 }
 
 /**

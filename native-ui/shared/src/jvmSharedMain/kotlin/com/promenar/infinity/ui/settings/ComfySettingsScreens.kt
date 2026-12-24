@@ -2,12 +2,10 @@ package com.promenar.infinity.ui.settings
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -17,15 +15,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.promenar.infinity.data.mediagen.comfy.*
 import com.promenar.infinity.domain.mediagen.*
 import com.promenar.infinity.resources.Res
@@ -136,7 +131,6 @@ import com.promenar.infinity.ui.production.ProductionStatusChip
 import com.promenar.infinity.ui.production.ProductionTone
 import com.promenar.infinity.ui.theme.InfinityMonospace
 import com.promenar.infinity.ui.theme.InfinityMotion
-import com.promenar.infinity.ui.theme.InfinityPureWhite
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.forInput
@@ -932,22 +926,22 @@ private fun ComfySubmitterEditorDialog(
         },
     )
 
-    val dark = MaterialTheme.infinityDomainColors.isDark
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    val containerColor = infinitySheetContainerColor()
+    InfinityFullscreenDialog(
+        onDismissRequest = onDismiss,
+        systemBarColor = containerColor,
+    ) {
         Surface(
-            modifier = Modifier.fillMaxSize().padding(top = 24.dp),
-            shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-            color = infinitySheetContainerColor(),
+            modifier = Modifier.fillMaxSize(),
+            color = containerColor,
             contentColor = MaterialTheme.colorScheme.onSurface,
-            border = if (dark) BorderStroke(1.dp, InfinityPureWhite.copy(alpha = 0.12f)) else null,
         ) {
             Column(
                 Modifier
-                    .obsidianTopGlint(
-                        color = if (dark) InfinityPureWhite.copy(alpha = 0.14f) else Color.Transparent,
-                        cornerRadius = 20.dp,
-                    )
-                    .fillMaxSize(),
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .fullscreenBodyInsets()
+                    .imePadding(),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),

@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+
 package com.promenar.infinity.ui.story
 
 import androidx.compose.animation.AnimatedContent
@@ -30,11 +32,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.NotificationImportant
@@ -58,6 +63,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -71,6 +77,7 @@ import com.promenar.infinity.data.story.catalog.storyId
 import com.promenar.infinity.data.story.state.StoryProjectedField
 import com.promenar.infinity.data.story.state.StoryRuleThresholdBand
 import com.promenar.infinity.data.story.state.StoryRuleWeightedTerm
+import com.promenar.infinity.data.story.state.StoryStateFieldRef
 import com.promenar.infinity.data.story.state.StoryStateRule
 import com.promenar.infinity.data.story.state.StoryStateRuleEngine
 import com.promenar.infinity.data.story.state.StoryStateRuleKind
@@ -78,12 +85,14 @@ import com.promenar.infinity.ui.common.BettboxListGroup
 import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonSize
 import com.promenar.infinity.ui.common.InfinityButtonVariant
+import com.promenar.infinity.ui.common.InfinityDropdownMenu
 import com.promenar.infinity.ui.common.InfinityGroupDivider
 import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityIconButtonSize
 import com.promenar.infinity.ui.common.InfinityIconButtonVariant
 import com.promenar.infinity.ui.common.InfinityInlineStepper
 import com.promenar.infinity.ui.common.InfinityLinearProgressIndicator
+import com.promenar.infinity.ui.common.InfinityMenuItem
 import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityModalSheet
 import com.promenar.infinity.ui.common.InfinityPillButton
@@ -94,9 +103,11 @@ import com.promenar.infinity.ui.common.InfinitySegmentedControl
 import com.promenar.infinity.ui.common.InfinitySheetHeight
 import com.promenar.infinity.ui.common.InfinitySwitch
 import com.promenar.infinity.ui.common.InfinityTextField
+import com.promenar.infinity.ui.common.infinityMenuHost
 import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
+import com.promenar.infinity.ui.theme.hierarchicalTransition
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.common_cancel
@@ -1143,10 +1154,28 @@ internal fun TheaterMicroRuleEditorCard(
         )
     }
 
-    var pickerPurpose by remember { mutableStateOf<RuleFieldPickerPurpose?>(null) }
+    // 字段选择：≤7 项就地锚定 InfinityDropdownMenu，>7 项在当前弹层内 AnimatedContent 切子页，彻底消除弹层套弹层。
+    var dropdownAnchor by remember { mutableStateOf<RuleFieldDropdownAnchor?>(null) }
+    var subpagePicker by remember { mutableStateOf<RuleFieldPickerPurpose?>(null) }
     var editingSumTermIndex by remember { mutableStateOf<Int?>(null) }
 
     val targetOption = selectedTarget
+    val sourceCandidates = remember(numericSources, targetOption?.ref) {
+        numericSources.filter { it.ref != targetOption?.ref }
+    }
+    val applyFieldPick: (RuleFieldPickerPurpose, TheaterRuleFieldOption, Int?) -> Unit = { purpose, opt, termIdx ->
+        when (purpose) {
+            RuleFieldPickerPurpose.TARGET -> selectedTarget = opt
+            RuleFieldPickerPurpose.THRESHOLD_SOURCE -> thresholdSource = opt
+            RuleFieldPickerPurpose.SUM_TERM -> {
+                if (termIdx != null && termIdx in sumTerms.indices) {
+                    sumTerms[termIdx] = sumTerms[termIdx].copy(option = opt)
+                } else if (sumTerms.size < StoryStateRuleEngine.MAX_LINEAR_SUM_TERMS) {
+                    sumTerms.add(EditableRuleTerm(opt, "1"))
+                }
+            }
+        }
+    }
     val aclValid = remember(selectedKind, targetOption, thresholdSource, sumTerms.toList()) {
         if (targetOption == null) {
             true
@@ -1180,6 +1209,10 @@ internal fun TheaterMicroRuleEditorCard(
         StoryStateRuleKind.LINEAR_SUM -> parsedTerms.isNotEmpty() && parsedTerms.size == sumTerms.size
     }
 
+    BackHandler(enabled = subpagePicker != null) {
+        subpagePicker = null
+    }
+
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = InfinityShapeTokens.Large,
@@ -1187,6 +1220,74 @@ internal fun TheaterMicroRuleEditorCard(
         contentColor = scheme.onSurface,
         border = BorderStroke(0.75.dp, palette.hairline),
     ) {
+        AnimatedContent(
+            targetState = subpagePicker,
+            transitionSpec = { hierarchicalTransition { if (it != null) 1 else 0 } },
+            label = "theater_micro_rule_editor_subpage",
+        ) { activeSubpage ->
+            if (activeSubpage != null) {
+                val candidates = when (activeSubpage) {
+                    RuleFieldPickerPurpose.TARGET -> eligibleTargets
+                    RuleFieldPickerPurpose.THRESHOLD_SOURCE,
+                    RuleFieldPickerPurpose.SUM_TERM -> sourceCandidates
+                }
+                val selectedRef = when (activeSubpage) {
+                    RuleFieldPickerPurpose.TARGET -> selectedTarget?.ref
+                    RuleFieldPickerPurpose.THRESHOLD_SOURCE -> thresholdSource?.ref
+                    RuleFieldPickerPurpose.SUM_TERM -> editingSumTermIndex?.let { sumTerms.getOrNull(it)?.option?.ref }
+                }
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        InfinityIconButton(
+                            onClick = { subpagePicker = null },
+                            variant = InfinityIconButtonVariant.Ghost,
+                            size = InfinityIconButtonSize.Compact,
+                            contentDescription = stringResource(Res.string.common_cancel),
+                        ) {
+                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null, modifier = Modifier.size(18.dp))
+                        }
+                        Text(
+                            text = stringResource(Res.string.theater_rules_select_field_title),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = scheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    if (candidates.isEmpty()) {
+                        Text(
+                            text = stringResource(Res.string.theater_rules_no_eligible_fields),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onSurfaceVariant,
+                            modifier = Modifier.padding(vertical = 8.dp),
+                        )
+                    } else {
+                        BettboxListGroup {
+                            candidates.forEachIndexed { idx, opt ->
+                                if (idx > 0) InfinityGroupDivider()
+                                TheaterPickerOptionRow(
+                                    label = opt.fieldLabel,
+                                    subtitle = opt.ownerLabel,
+                                    selected = selectedRef == opt.ref,
+                                    onClick = {
+                                        applyFieldPick(activeSubpage, opt, editingSumTermIndex)
+                                        subpagePicker = null
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+            } else {
         Column(
             modifier = Modifier.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -1270,12 +1371,31 @@ internal fun TheaterMicroRuleEditorCard(
                             }
                         }
                         if (eligibleTargets.isNotEmpty()) {
-                            TheaterEvolutionPillButton(
-                                label = stringResource(Res.string.theater_rules_switch_field),
-                                icon = Icons.Rounded.SwapHoriz,
-                                accent = scheme.primary,
-                                onClick = { pickerPurpose = RuleFieldPickerPurpose.TARGET },
-                            )
+                            val useDropdown = eligibleTargets.size <= RULE_FIELD_DROPDOWN_MAX
+                            Box {
+                                TheaterEvolutionPillButton(
+                                    label = stringResource(Res.string.theater_rules_switch_field),
+                                    icon = if (useDropdown) Icons.Rounded.ExpandMore else Icons.Rounded.SwapHoriz,
+                                    accent = scheme.primary,
+                                    onClick = {
+                                        if (useDropdown) {
+                                            dropdownAnchor = RuleFieldDropdownAnchor.Target
+                                        } else {
+                                            subpagePicker = RuleFieldPickerPurpose.TARGET
+                                        }
+                                    },
+                                )
+                                RuleFieldOptionDropdownMenu(
+                                    expanded = dropdownAnchor == RuleFieldDropdownAnchor.Target,
+                                    candidates = eligibleTargets,
+                                    selectedRef = selectedTarget?.ref,
+                                    onDismiss = { dropdownAnchor = null },
+                                    onSelect = { opt ->
+                                        applyFieldPick(RuleFieldPickerPurpose.TARGET, opt, null)
+                                        dropdownAnchor = null
+                                    },
+                                )
+                            }
                         }
                     }
 
@@ -1372,13 +1492,32 @@ internal fun TheaterMicroRuleEditorCard(
                                         )
                                     }
                                 }
-                                if (numericSources.isNotEmpty()) {
-                                    TheaterEvolutionPillButton(
-                                        label = stringResource(Res.string.theater_rules_switch_field),
-                                        icon = Icons.Rounded.SwapHoriz,
-                                        accent = scheme.primary,
-                                        onClick = { pickerPurpose = RuleFieldPickerPurpose.THRESHOLD_SOURCE },
-                                    )
+                                if (sourceCandidates.isNotEmpty()) {
+                                    val useDropdown = sourceCandidates.size <= RULE_FIELD_DROPDOWN_MAX
+                                    Box {
+                                        TheaterEvolutionPillButton(
+                                            label = stringResource(Res.string.theater_rules_switch_field),
+                                            icon = if (useDropdown) Icons.Rounded.ExpandMore else Icons.Rounded.SwapHoriz,
+                                            accent = scheme.primary,
+                                            onClick = {
+                                                if (useDropdown) {
+                                                    dropdownAnchor = RuleFieldDropdownAnchor.ThresholdSource
+                                                } else {
+                                                    subpagePicker = RuleFieldPickerPurpose.THRESHOLD_SOURCE
+                                                }
+                                            },
+                                        )
+                                        RuleFieldOptionDropdownMenu(
+                                            expanded = dropdownAnchor == RuleFieldDropdownAnchor.ThresholdSource,
+                                            candidates = sourceCandidates,
+                                            selectedRef = thresholdSource?.ref,
+                                            onDismiss = { dropdownAnchor = null },
+                                            onSelect = { opt ->
+                                                applyFieldPick(RuleFieldPickerPurpose.THRESHOLD_SOURCE, opt, null)
+                                                dropdownAnchor = null
+                                            },
+                                        )
+                                    }
                                 }
                             }
                             HorizontalDivider(thickness = 0.5.dp, color = palette.hairline)
@@ -1457,23 +1596,56 @@ internal fun TheaterMicroRuleEditorCard(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
-                                    Surface(
-                                        onClick = {
-                                            editingSumTermIndex = idx
-                                            pickerPurpose = RuleFieldPickerPurpose.SUM_TERM
-                                        },
-                                        shape = InfinityShapeTokens.Chip,
-                                        color = palette.card,
-                                        border = BorderStroke(0.5.dp, palette.hairline),
-                                        modifier = Modifier.weight(1f),
-                                    ) {
-                                        Text(
-                                            text = term.option.fieldLabel,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = scheme.onSurface,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                    val useDropdown = sourceCandidates.size <= RULE_FIELD_DROPDOWN_MAX
+                                    val termDropdownOpen = dropdownAnchor == RuleFieldDropdownAnchor.SumTermReplace(idx)
+                                    Box(modifier = Modifier.weight(1f)) {
+                                        Surface(
+                                            onClick = {
+                                                if (sourceCandidates.isEmpty()) return@Surface
+                                                if (useDropdown) {
+                                                    dropdownAnchor = RuleFieldDropdownAnchor.SumTermReplace(idx)
+                                                } else {
+                                                    editingSumTermIndex = idx
+                                                    subpagePicker = RuleFieldPickerPurpose.SUM_TERM
+                                                }
+                                            },
+                                            shape = InfinityShapeTokens.Chip,
+                                            color = palette.card,
+                                            border = BorderStroke(0.5.dp, palette.hairline),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .infinityMenuHost(active = termDropdownOpen),
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            ) {
+                                                Text(
+                                                    text = term.option.fieldLabel,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = scheme.onSurface,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f),
+                                                )
+                                                Icon(
+                                                    imageVector = if (useDropdown) Icons.Rounded.ExpandMore else Icons.Rounded.ChevronRight,
+                                                    contentDescription = null,
+                                                    tint = scheme.onSurfaceVariant,
+                                                    modifier = Modifier.size(16.dp),
+                                                )
+                                            }
+                                        }
+                                        RuleFieldOptionDropdownMenu(
+                                            expanded = termDropdownOpen,
+                                            candidates = sourceCandidates,
+                                            selectedRef = term.option.ref,
+                                            onDismiss = { dropdownAnchor = null },
+                                            onSelect = { opt ->
+                                                applyFieldPick(RuleFieldPickerPurpose.SUM_TERM, opt, idx)
+                                                dropdownAnchor = null
+                                            },
                                         )
                                     }
                                     InfinityTextField(
@@ -1497,16 +1669,33 @@ internal fun TheaterMicroRuleEditorCard(
                                     }
                                 }
                             }
-                            if (sumTerms.size < StoryStateRuleEngine.MAX_LINEAR_SUM_TERMS && numericSources.isNotEmpty()) {
-                                TheaterEvolutionPillButton(
-                                    label = stringResource(Res.string.theater_rules_term_add),
-                                    icon = Icons.Rounded.Add,
-                                    accent = scheme.primary,
-                                    onClick = {
-                                        editingSumTermIndex = null
-                                        pickerPurpose = RuleFieldPickerPurpose.SUM_TERM
-                                    },
-                                )
+                            if (sumTerms.size < StoryStateRuleEngine.MAX_LINEAR_SUM_TERMS && sourceCandidates.isNotEmpty()) {
+                                val useDropdown = sourceCandidates.size <= RULE_FIELD_DROPDOWN_MAX
+                                Box {
+                                    TheaterEvolutionPillButton(
+                                        label = stringResource(Res.string.theater_rules_term_add),
+                                        icon = Icons.Rounded.Add,
+                                        accent = scheme.primary,
+                                        onClick = {
+                                            if (useDropdown) {
+                                                dropdownAnchor = RuleFieldDropdownAnchor.SumTermAdd
+                                            } else {
+                                                editingSumTermIndex = null
+                                                subpagePicker = RuleFieldPickerPurpose.SUM_TERM
+                                            }
+                                        },
+                                    )
+                                    RuleFieldOptionDropdownMenu(
+                                        expanded = dropdownAnchor == RuleFieldDropdownAnchor.SumTermAdd,
+                                        candidates = sourceCandidates,
+                                        selectedRef = null,
+                                        onDismiss = { dropdownAnchor = null },
+                                        onSelect = { opt ->
+                                            applyFieldPick(RuleFieldPickerPurpose.SUM_TERM, opt, null)
+                                            dropdownAnchor = null
+                                        },
+                                    )
+                                }
                             }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -1654,61 +1843,56 @@ internal fun TheaterMicroRuleEditorCard(
                 )
             }
         }
-    }
-
-    val activePicker = pickerPurpose
-    if (activePicker != null) {
-        val candidates = when (activePicker) {
-            RuleFieldPickerPurpose.TARGET -> eligibleTargets
-            RuleFieldPickerPurpose.THRESHOLD_SOURCE,
-            RuleFieldPickerPurpose.SUM_TERM -> numericSources.filter { it.ref != targetOption?.ref }
+            }
         }
-        TheaterCompactOptionSheet(
-            show = true,
-            onDismiss = { pickerPurpose = null },
-            title = stringResource(Res.string.theater_rules_select_field_title),
-            centeredMaxWidth = 440.dp,
-        ) {
-            if (candidates.isEmpty()) {
-                Text(
-                    text = stringResource(Res.string.theater_rules_no_eligible_fields),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = scheme.onSurfaceVariant,
-                    modifier = Modifier.padding(vertical = 8.dp),
-                )
-            } else {
-                BettboxListGroup {
-                    candidates.forEachIndexed { idx, opt ->
-                        if (idx > 0) InfinityGroupDivider()
-                        TheaterPickerOptionRow(
-                            label = opt.fieldLabel,
-                            subtitle = opt.ownerLabel,
-                            selected = when (activePicker) {
-                                RuleFieldPickerPurpose.TARGET -> selectedTarget?.ref == opt.ref
-                                RuleFieldPickerPurpose.THRESHOLD_SOURCE -> thresholdSource?.ref == opt.ref
-                                RuleFieldPickerPurpose.SUM_TERM -> editingSumTermIndex?.let {
-                                    sumTerms.getOrNull(it)?.option?.ref == opt.ref
-                                } == true
-                            },
-                            onClick = {
-                                when (activePicker) {
-                                    RuleFieldPickerPurpose.TARGET -> selectedTarget = opt
-                                    RuleFieldPickerPurpose.THRESHOLD_SOURCE -> thresholdSource = opt
-                                    RuleFieldPickerPurpose.SUM_TERM -> {
-                                        val idxToReplace = editingSumTermIndex
-                                        if (idxToReplace != null && idxToReplace in sumTerms.indices) {
-                                            sumTerms[idxToReplace] = sumTerms[idxToReplace].copy(option = opt)
-                                        } else if (sumTerms.size < StoryStateRuleEngine.MAX_LINEAR_SUM_TERMS) {
-                                            sumTerms.add(EditableRuleTerm(opt, "1"))
-                                        }
-                                    }
-                                }
-                                pickerPurpose = null
-                            },
+    }
+}
+
+private const val RULE_FIELD_DROPDOWN_MAX = 7
+
+private sealed interface RuleFieldDropdownAnchor {
+    data object Target : RuleFieldDropdownAnchor
+    data object ThresholdSource : RuleFieldDropdownAnchor
+    data class SumTermReplace(val index: Int) : RuleFieldDropdownAnchor
+    data object SumTermAdd : RuleFieldDropdownAnchor
+}
+
+@Composable
+private fun RuleFieldOptionDropdownMenu(
+    expanded: Boolean,
+    candidates: List<TheaterRuleFieldOption>,
+    selectedRef: StoryStateFieldRef?,
+    onDismiss: () -> Unit,
+    onSelect: (TheaterRuleFieldOption) -> Unit,
+) {
+    InfinityDropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismiss,
+        alignToAnchorEnd = true,
+        maxWidth = 280.dp,
+    ) {
+        candidates.forEach { opt ->
+            InfinityMenuItem(
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = opt.fieldLabel,
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = opt.ownerLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
-                }
-            }
+                },
+                selected = selectedRef != null && selectedRef == opt.ref,
+                onClick = { onSelect(opt) },
+            )
         }
     }
 }

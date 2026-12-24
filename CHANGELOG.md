@@ -14,6 +14,21 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.146.0-beta] - 2026-12-25
+
+- **录音独立「云端整理模型」与桌面端双栏设置直达（Android + macOS 共享，Room 保持 v43 零迁移；对照已确认原型 `RecordingAndConstraintCleanupV1Prototype`）**：
+  - **独立云端整理模型**：在 `RecordingStore` 新增 `cloud_model_id` 偏好并登记备份排除白名单，新增 `RecordingCloudModelSupport` 路由解析（屏蔽本地模型，未配置时自动跟随全局快速模型，指定模型失效时安全回退并标明状态，同步刷新单条录音云端授权签名）；在「设置 → 录音整理」置顶「整理模型」分组并列呈现「云端整理模型」与「端侧整理模型」，提供可搜索且带长名自动横向滚动的独立云端模型选择器（首行一键切回「跟随快速模型」，底部直达「管理默认模型与提供商」）；同步补充 `RecordingCloudModelSupportTest` 与 `BackupPreferenceInventoryTest` 单测覆盖。
+  - **桌面端跨工作区直达双栏设置**：在 `RecordingWorkspaceSettings` 将入口统一为「录音整理设置」，经 `LocalDesktopOpenRecordingSettings` 与 `DesktopAppRoot` 路由至桌面双栏 `SettingsTwoPane`「录音整理」分栏，彻底消除录音工作区内压栈孤立单栏全屏设置页，并移除关闭子页后自动重弹设置框的旧逻辑。
+- **全站双端视觉宪法升级（`v1.10`）与 757 文件系统性 UI 收口（置顶组件零滥用 / 防平铺单选 / 零弹层套弹层 / 零业务层裸 `Dialog(`）**：
+  - **宪法升级与静态防线**：升级 `docs/design-system/DESIGN_SYSTEM.md` 至 `v1.10` 并同步 `AGENTS.md` 第 1 节，确立顶层置顶组件（弹窗 / 弹出面板 / 浮动面板）零滥用白名单与设置项严禁无故平铺单选双边硬约束；在 `scripts/ci/android-static-checks.sh` 新增业务层裸 `Dialog(` 零命中静态拦截，并将 `check-design-system.py` 的 `RAW_DIALOG_ALLOWLIST` 从 18 条收窄至 6 个核心基础设施原语。
+  - **录音工作台与设置页收口**：删除 `RecordingContent` 中 `actions` / `transcript-actions` / `language` 三个居中弹窗，双端顶栏 `⋯` 统一改为紧贴锚定的 `InfinityDropdownMenu` 分组动作菜单（桌面目录设置图标区分为齿轮、回放播放键移至左侧避让右上菜单）；「录音整理」弹窗收紧为 `448dp` 单列并以紧贴下拉替代 3 行平铺单选，「音频归档」收口为单行策略下拉并移除分组头冲突换算说明，「重新识别」改单开关确认框。
+  - **全站设置 / 对话 / 智能体 / 剧场 / 资料 / 知识库全量收口**：
+    - 对话顶栏运行模式（`RunModeUi`）、分镜造型（`ProductionShotPlanning`）、剧场表情槽位（`TheaterEditorsScreens`）、智能体全局记忆（`AgentMemoryPolicySection`）与 SSH 主机行操作（`SshSettingsScreen` 行尾 `⋮`）全部由置顶面板收口为紧贴 `InfinityDropdownMenu`；
+    - 彻底消除 7 处弹层套弹层（`SshHostEditorSheet` 密钥/Tailnet 选择、`SessionSettingsSheet` 记忆/文档/图谱重绑/压缩阈值步进器、`WorkspacePickerSheet` 可达范围子页、`TheaterMicroRuleEditorSheet` 字段选择与窄屏 `LibraryDocumentPage` 详情子面板）；
+    - 将 7 处业务层裸 `Dialog(`（Comfy 提交器与工作流字段、剧场外挂源/章节截断/词条/情景/立绘灯箱）全部迁入 `InfinityBottomSheet` / `InfinityFullscreenDialog`；
+    - 将防误触解锁方式（`ThemeScreen`）、搜索引擎（`SkillsScreen`）、子代理模型（`AgentSubagentModelSection`）、保密输出目标（`SecretOutputCardView`）、目录图谱模式（`KgCollectionSheets`）、SFTP 主机与只读/读写权限（`SftpMountSheet`）、清除向量选项（`KnowledgeDebugSettingsScreen`）全部消除平铺单选，修正 `SshTerminalIdleSection` 与 `AgentDefaultParams` 推理强度（`>` 改 `⌄`）锚点对齐，并清理 `FloatingCodeEditor`、`RetrievalPermissionControlsAndroid`、`ScopeChoiceList`、`PermissionChoiceList` 等 7 处废弃死代码。
+- **修复桌面宽屏「编辑智能体」页面塌陷**：移除 `AgentEditScreen` 在 `InfinitySettingsPageLayout` 内部重复叠加的 `.widthIn(max = 640.dp)` 容器，消除宽屏下 `contentPadding` 双重扣减导致正文挤压为单字竖条的严重布局缺陷，并补充 `SettingsVisualPrimitivesContractTest` 回归契约。
+
 ## [0.145.0-beta] - 2026-12-25
 
 - **macOS 桌面端原生主从双栏「录音工作台」（对照已确认原型 `DesktopRecordingWorkspaceV1Prototype`；Android 手机与折叠屏保持零改动）**：

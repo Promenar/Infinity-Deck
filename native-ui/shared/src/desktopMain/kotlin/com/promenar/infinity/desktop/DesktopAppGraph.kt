@@ -59,7 +59,6 @@ import com.promenar.infinity.data.rag.DocumentReferenceExtractor
 import com.promenar.infinity.data.rag.FileIndexEvent
 import com.promenar.infinity.data.rag.FileIndexEventSink
 import com.promenar.infinity.data.remote.ProviderRequestRouter
-import com.promenar.infinity.data.remote.ProviderResolution
 import com.promenar.infinity.data.remote.mcp.DesktopChromeMcpPreset
 import com.promenar.infinity.data.remote.protocol.LlmProtocol
 import com.promenar.infinity.data.remote.protocol.LocalProtocol
@@ -121,8 +120,11 @@ import com.promenar.infinity.recording.RecordingMaintenanceGate
 import com.promenar.infinity.recording.RecordingMaintenanceLease
 import com.promenar.infinity.recording.RecordingStore
 import com.promenar.infinity.recording.host.InfinityRecordingHotwordKnowledgeSource
+import com.promenar.infinity.recording.listRecordingCloudModelOptions
 import com.promenar.infinity.recording.listRecordingLocalModelOptions
+import com.promenar.infinity.recording.resolveRecordingCloudRoute
 import com.promenar.infinity.recording.resolveRecordingLocalTarget
+import com.promenar.infinity.recording.resolveRecordingQuickCloudModelLabel
 import com.promenar.infinity.utils.InfinityLogger
 import io.ktor.client.HttpClient
 import java.io.File
@@ -609,10 +611,25 @@ class DesktopAppGraph private constructor(
             recordingFactory = {
                 DesktopRecordingRuntime(
                     platformPaths, preferences, platformAssets, libraryBackend = recordingLibraryBackend(),
-                    cloudRoute = {
-                        providerManager.summaryModelId.value.takeIf(String::isNotBlank)?.let { id ->
-                            (providerRouter.resolve(id) as? ProviderResolution.Success)?.value
-                        }
+                    resolveCloudModel = { preferredCloudModelId ->
+                        resolveRecordingCloudRoute(
+                            preferredCloudModelId = preferredCloudModelId,
+                            quickModelId = providerManager.summaryModelId.value,
+                            resolveModel = { id -> providerRouter.resolve(id) },
+                        )
+                    },
+                    listCloudModelOptions = {
+                        listRecordingCloudModelOptions(
+                            models = providerManager.providerModels.value,
+                            providers = providerManager.providers.value,
+                        )
+                    },
+                    readQuickCloudModelLabel = { available ->
+                        resolveRecordingQuickCloudModelLabel(
+                            quickModelId = providerManager.summaryModelId.value,
+                            availableCloudModels = available,
+                            resolveModel = { id -> providerRouter.resolve(id) },
+                        )
                     },
                     cloudProtocol = { providerRouter.createProtocol(it, "recording") },
                     localModel = {

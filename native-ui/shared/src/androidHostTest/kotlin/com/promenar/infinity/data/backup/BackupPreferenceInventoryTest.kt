@@ -447,6 +447,7 @@ class BackupPreferenceInventoryTest {
             "recording_defaults" to "distinguish_speakers", "recording_defaults" to "summary_language",
             "recording_defaults" to "live_organization", "recording_defaults" to "refine_mode",
             "recording_defaults" to "archive_policy", "recording_defaults" to "recording_sync_mode",
+            "recording_defaults" to "cloud_model_id",
             "local_model_revision" to "name", "local_model_revision" to "sha256").forEach { (scope, key) ->
             assertThat(BackupPreferencePolicy.isKnown(scope, key)).isTrue()
             assertThat(BackupPreferencePolicy.isAllowed(scope, key)).isFalse()

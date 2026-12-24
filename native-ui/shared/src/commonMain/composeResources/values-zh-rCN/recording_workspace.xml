@@ -97,7 +97,7 @@
     <string name="recording_transcript_menu_short">转写</string>
     <string name="recording_append_summary_pending">整理新增的逐字稿</string>
     <string name="recording_dialog_close">关闭</string>
-    <string name="recording_dialog_resources">管理资源</string>
+    <string name="recording_dialog_resources">全局资源</string>
     <string name="recording_dialog_capture_options">录制选项</string>
     <string name="recording_dialog_apply_language">应用语言</string>
     <string name="recording_dialog_language_support">日文等输出语言需要整理模型支持。</string>
@@ -228,9 +228,9 @@
     <string name="recording_archive_badge_both">含归档副本</string>
     <string name="recording_archive_badge_saved">省约 81% 空间</string>
     <string name="recording_archive_badge_raw">仅原音</string>
-    <string name="recording_archive_estimate_keep">8 小时约占 1.09 GB（原 WAV 与 M4A）</string>
-    <string name="recording_archive_estimate_replace">8 小时约占 168 MB（仅 M4A 归档）</string>
-    <string name="recording_archive_estimate_disabled">8 小时约占 922 MB（仅原 WAV）</string>
+    <string name="recording_archive_estimate_keep">8 小时约占 1.09 GB</string>
+    <string name="recording_archive_estimate_replace">8 小时约占 168 MB</string>
+    <string name="recording_archive_estimate_disabled">8 小时约占 922 MB</string>
     <string name="recording_archive_footer">录音与转写精修完成后在后台自动归档，不中断当前录音，随时可导出分享。</string>
     <string name="recording_capture_paused_system">因通话或系统占用已暂停</string>
     <string name="recording_capture_paused_system_hint">已保存当前音频，不会自动重开麦</string>
@@ -273,4 +273,23 @@
     <string name="recording_desktop_options">录音选项</string>
     <string name="recording_desktop_reveal_in_finder">在访达中显示</string>
     <string name="recording_desktop_batch_select">批量选择</string>
+    <string name="recording_dialog_organize_output">整理与输出</string>
+    <string name="recording_dialog_apply">应用</string>
+    <string name="recording_cleanup_settings_entry">录音整理设置</string>
+    <string name="recording_recognize_confirm_detail">对「%1$s」的原音重新听写，替换当前逐字稿。</string>
+    <string name="recording_recognize_rewrite_toggle">识别后同步重新生成整理稿</string>
+    <string name="recording_archive_policy_title">归档策略</string>
+    <string name="recording_archive_keep_pcm_short">保留原音频</string>
+    <string name="recording_archive_replace_pcm_short">释放 WAV</string>
+    <string name="recording_archive_disabled_short">关闭归档</string>
+    <string name="recording_archive_replace_pcm_menu_sub">仅留 M4A 归档，省约 81% 空间</string>
+    <string name="recording_cloud_model_title">云端整理模型</string>
+    <string name="recording_cloud_model_follow_quick">跟随快速模型</string>
+    <string name="recording_cloud_model_fallback_quick">已回退快速模型</string>
+    <string name="recording_cloud_model_follow_current">当前：%1$s</string>
+    <string name="recording_cloud_model_quick_unconfigured">快速模型尚未配置</string>
+    <string name="recording_cloud_model_search_placeholder">搜索模型名称或提供商</string>
+    <string name="recording_cloud_model_empty">暂无可用的云端对话模型</string>
+    <string name="recording_cloud_model_search_empty">未找到匹配的云端模型</string>
+    <string name="recording_cloud_model_manage_providers">管理默认模型与提供商</string>
 </resources>

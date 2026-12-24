@@ -65,25 +65,13 @@ RETIRED_RE = re.compile(
 )
 RAW_DIALOG_RE = re.compile(r"(?<![A-Za-z0-9_.])Dialog\s*\(")
 
-# 允许直接调用原生 Dialog(...) 的受控底座与存量全屏/宽弹层白名单（只减不增）
+# 允许直接调用原生 Dialog(...) 的受控底座白名单（只减不增）
 RAW_DIALOG_ALLOWLIST: set[str] = {
-    "native-ui/shared/src/androidMain/kotlin/com/promenar/infinity/ui/common/FloatingCodeEditor.kt",
     "native-ui/shared/src/androidMain/kotlin/com/promenar/infinity/ui/common/InfinityBottomSheet.kt",
     "native-ui/shared/src/androidMain/kotlin/com/promenar/infinity/ui/common/InfinityConfirmDialog.kt",
     "native-ui/shared/src/androidMain/kotlin/com/promenar/infinity/ui/common/InfinityFullscreenDialog.kt",
     "native-ui/shared/src/androidMain/kotlin/com/promenar/infinity/ui/chat/TouchLock.kt",
     "native-ui/shared/src/androidMain/kotlin/com/promenar/infinity/ui/chat/components/BackgroundJobLogDialog.kt",
-    "native-ui/shared/src/androidMain/kotlin/com/promenar/infinity/ui/media/WorkspaceMediaPlayers.kt",
-    "native-ui/shared/src/androidMain/kotlin/com/promenar/infinity/ui/renderer/EChartsRenderer.kt",
-    "native-ui/shared/src/androidMain/kotlin/com/promenar/infinity/ui/renderer/HtmlArtifactRenderer.kt",
-    "native-ui/shared/src/androidMain/kotlin/com/promenar/infinity/ui/renderer/ImageLightbox.kt",
-    "native-ui/shared/src/androidMain/kotlin/com/promenar/infinity/ui/renderer/MermaidRenderer.kt",
-    "native-ui/shared/src/androidMain/kotlin/com/promenar/infinity/ui/settings/ComfySettingsScreens.kt",
-    "native-ui/shared/src/androidMain/kotlin/com/promenar/infinity/ui/settings/ComfyWorkflowEditorScreen.kt",
-    "native-ui/shared/src/androidMain/kotlin/com/promenar/infinity/ui/story/TheaterEditorsScreens.kt",
-    "native-ui/shared/src/androidMain/kotlin/com/promenar/infinity/ui/story/TheaterExternalKnowledgeViews.kt",
-    "native-ui/shared/src/androidMain/kotlin/com/promenar/infinity/ui/story/TheaterObservabilityViews.kt",
-    "native-ui/shared/src/androidMain/kotlin/com/promenar/infinity/ui/story/TheaterPortraitViews.kt",
     "native-ui/shared/src/androidMain/kotlin/com/promenar/infinity/recording/RecordingDialog.kt",
 }
 

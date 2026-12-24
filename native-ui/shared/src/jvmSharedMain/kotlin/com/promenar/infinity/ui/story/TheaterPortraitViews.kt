@@ -1,9 +1,8 @@
 package com.promenar.infinity.ui.story
 
 import com.promenar.infinity.ui.common.fullscreenBodyInsets
-import com.promenar.infinity.platform.platformFullscreenDialogProperties
-import com.promenar.infinity.platform.PlatformSystemBarEffect
 import com.promenar.infinity.ui.common.FullscreenHeader
+import com.promenar.infinity.ui.common.InfinityFullscreenDialog
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -74,7 +73,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -111,7 +109,6 @@ import com.promenar.infinity.ui.theme.InfinityPureWhite
 import java.io.File
 import java.util.Locale
 import coil3.compose.LocalPlatformContext
-import com.promenar.infinity.platform.PlatformDialogWindowEffect
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.theater_action_close
 import com.promenar.infinity.resources.theater_mood_angry
@@ -133,17 +130,13 @@ import com.promenar.infinity.resources.theater_portrait_lightbox_cd
 import com.promenar.infinity.resources.theater_portrait_lightbox_pack_badge
 import com.promenar.infinity.resources.theater_portrait_lightbox_room_badge
 import com.promenar.infinity.resources.theater_portrait_mode_ambient
-import com.promenar.infinity.resources.theater_portrait_mode_ambient_desc
 import com.promenar.infinity.resources.theater_portrait_mode_ambient_short
 import com.promenar.infinity.resources.theater_portrait_mode_card_backdrop
-import com.promenar.infinity.resources.theater_portrait_mode_card_backdrop_desc
 import com.promenar.infinity.resources.theater_portrait_mode_card_backdrop_short
 import com.promenar.infinity.resources.theater_portrait_mode_follow_default
 import com.promenar.infinity.resources.theater_portrait_mode_inline
-import com.promenar.infinity.resources.theater_portrait_mode_inline_desc
 import com.promenar.infinity.resources.theater_portrait_mode_inline_short
 import com.promenar.infinity.resources.theater_portrait_mode_off
-import com.promenar.infinity.resources.theater_portrait_mode_off_desc
 import com.promenar.infinity.resources.theater_portrait_override_slot_default
 import com.promenar.infinity.resources.theater_portrait_pause_cd
 import com.promenar.infinity.resources.theater_portrait_play_cd
@@ -1093,12 +1086,10 @@ internal fun TheaterPortraitLightbox(
         stringResource(storyMoodLabelRes(currentSlot.mood.key))
     }
 
-    Dialog(
+    InfinityFullscreenDialog(
         onDismissRequest = onDismiss,
-        properties = platformFullscreenDialogProperties(),
+        systemBarColor = InfinityPureBlack,
     ) {
-        PlatformDialogWindowEffect(dimAmount = 0f, fullscreen = true)
-        PlatformSystemBarEffect(darkTheme = true)
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -1299,78 +1290,6 @@ internal fun TheaterPortraitLightbox(
                         )
                     }
                 }
-            }
-        }
-    }
-}
-
-@Composable
-internal fun TheaterPortraitModePickerSheet(
-    show: Boolean,
-    title: String,
-    selectedMode: StoryPortraitDisplayMode?,
-    followDefaultMode: StoryPortraitDisplayMode?,
-    onSelect: (StoryPortraitDisplayMode?) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    TheaterCompactOptionSheet(
-        show = show,
-        onDismiss = onDismiss,
-        title = title,
-        centeredMaxWidth = 460.dp,
-    ) {
-        BettboxListGroup {
-            var itemIndex = 0
-            if (followDefaultMode != null) {
-                TheaterPickerOptionRow(
-                    label = stringResource(
-                        Res.string.theater_portrait_mode_follow_default,
-                        stringResource(storyPortraitModeLabelRes(followDefaultMode)),
-                    ),
-                    selected = selectedMode == null,
-                    leadingIcon = storyPortraitModeIcon(followDefaultMode),
-                    onClick = {
-                        onSelect(null)
-                        onDismiss()
-                    },
-                )
-                itemIndex++
-            }
-            val options = listOf(
-                Triple(
-                    StoryPortraitDisplayMode.AMBIENT,
-                    Res.string.theater_portrait_mode_ambient,
-                    Res.string.theater_portrait_mode_ambient_desc,
-                ),
-                Triple(
-                    StoryPortraitDisplayMode.CARD_BACKDROP,
-                    Res.string.theater_portrait_mode_card_backdrop,
-                    Res.string.theater_portrait_mode_card_backdrop_desc,
-                ),
-                Triple(
-                    StoryPortraitDisplayMode.INLINE_CARD,
-                    Res.string.theater_portrait_mode_inline,
-                    Res.string.theater_portrait_mode_inline_desc,
-                ),
-                Triple(
-                    StoryPortraitDisplayMode.OFF,
-                    Res.string.theater_portrait_mode_off,
-                    Res.string.theater_portrait_mode_off_desc,
-                ),
-            )
-            options.forEach { (mode, labelRes, descRes) ->
-                if (itemIndex > 0) InfinityGroupDivider()
-                TheaterPickerOptionRow(
-                    label = stringResource(labelRes),
-                    subtitle = stringResource(descRes),
-                    selected = selectedMode == mode,
-                    leadingIcon = storyPortraitModeIcon(mode),
-                    onClick = {
-                        onSelect(mode)
-                        onDismiss()
-                    },
-                )
-                itemIndex++
             }
         }
     }

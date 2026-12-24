@@ -110,6 +110,7 @@ import com.promenar.infinity.desktop.shell.rememberDesktopThemePreferenceStore
 import com.promenar.infinity.desktop.shell.resolveDesktopDarkTheme
 import com.promenar.infinity.navigation.NavDestinations
 import com.promenar.infinity.onboarding.OnboardingStep
+import com.promenar.infinity.recording.LocalDesktopOpenRecordingSettings
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.desktop_chat
 import com.promenar.infinity.resources.desktop_library
@@ -393,7 +394,9 @@ internal fun DesktopAppRoot(
             openChatSession(route.removePrefix("chat_hero/"))
         } else {
             fullPaneDestination = null
-            if (route == NavDestinations.CROSS_DEVICE_SYNC && uiState.workspace != DesktopWorkspace.SETTINGS) {
+            if ((route == NavDestinations.CROSS_DEVICE_SYNC || route == NavDestinations.RECORDING_SETTINGS) &&
+                uiState.workspace != DesktopWorkspace.SETTINGS
+            ) {
                 mainTabsState.settingsLastRoot = route
                 mainTabsState.settingsStack = listOf(route)
             }
@@ -574,6 +577,11 @@ internal fun DesktopAppRoot(
                         DesktopVerticalDivider()
 
                         Box(Modifier.weight(1f).fillMaxHeight().background(scheme.background)) {
+                            CompositionLocalProvider(
+                                LocalDesktopOpenRecordingSettings provides {
+                                    dispatchSecondaryRoute(NavDestinations.RECORDING_SETTINGS)
+                                },
+                            ) {
                             val activeOverlay = fullPaneDestination
                             val effectiveWorkspace = if (uiState.workspace == DesktopWorkspace.SYNC) {
                                 DesktopWorkspace.SETTINGS
@@ -743,6 +751,7 @@ internal fun DesktopAppRoot(
                                     }
                                 }
                             }
+                        }
                         }
                     }
 

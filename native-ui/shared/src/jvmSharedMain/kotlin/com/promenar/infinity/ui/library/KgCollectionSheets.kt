@@ -3,14 +3,17 @@ package com.promenar.infinity.ui.library
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material3.Icon
@@ -29,6 +32,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.promenar.infinity.data.local.db.InfinityDatabase
@@ -85,7 +90,6 @@ import com.promenar.infinity.resources.kgc_order_reset
 import com.promenar.infinity.resources.kgc_order_up
 import com.promenar.infinity.resources.kgc_settings_title
 import com.promenar.infinity.resources.kgc_type_header
-import com.promenar.infinity.resources.ks_folder_desc
 import com.promenar.infinity.resources.ks_folder_mode_merge
 import com.promenar.infinity.resources.ks_folder_mode_merge_desc
 import com.promenar.infinity.resources.ks_folder_mode_shared
@@ -97,12 +101,16 @@ import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonSize
 import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
+import com.promenar.infinity.ui.common.InfinityDropdownMenu
 import com.promenar.infinity.ui.common.InfinityIconButton
+import com.promenar.infinity.ui.common.InfinityMenuItem
 import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillTone
+import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.common.InfinitySettingsItem
 import com.promenar.infinity.ui.common.ProvideUniformRowHeight
+import com.promenar.infinity.ui.common.infinityMenuHost
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.forReading
@@ -398,23 +406,80 @@ internal fun KgCollectionSettingsHost(
             }
             val mode = current.folderMode
             if (mode != null) {
-                SectionHeader(Res.string.kgc_type_header)
-                SheetNote(stringResource(Res.string.ks_folder_desc))
-                ProvideUniformRowHeight(twoLine = true) {
-                    FolderGraphMode.entries.forEach { option ->
-                        InfinitySettingsItem(
-                            horizontalPadding = 0.dp,
-                            title = stringResource(option.labelResource),
-                            subtitle = stringResource(option.descriptionResource),
-                            role = Role.RadioButton,
-                            selected = option == mode,
-                            enabled = !busy,
-                            onClick = { if (option != mode) mutate { repository.setFolderSetting(requireNotNull(folderId), option.toSetting()) } },
-                            modifier = Modifier.testTag("folder_graph_mode_${option.name.lowercase()}"),
-                            trailingContent = if (option == mode) { { SelectedMark() } } else null,
-                        )
-                    }
-                }
+                var modeMenuOpen by remember { mutableStateOf(false) }
+                val currentModeLabel = stringResource(mode.labelResource)
+                val menuExpanded = modeMenuOpen && !busy
+                InfinitySettingsItem(
+                    horizontalPadding = 0.dp,
+                    title = stringResource(Res.string.kgc_type_header),
+                    subtitle = stringResource(mode.descriptionResource),
+                    enabled = !busy,
+                    onClick = { modeMenuOpen = true },
+                    modifier = Modifier
+                        .infinityMenuHost(active = menuExpanded)
+                        .semantics { stateDescription = currentModeLabel }
+                        .testTag("folder_graph_mode_row"),
+                    trailingContent = {
+                        Box {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                InfinityScrollingLine(Modifier.widthIn(max = 160.dp)) {
+                                    Text(
+                                        text = currentModeLabel,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                }
+                                Icon(
+                                    imageVector = Icons.Rounded.ExpandMore,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                            InfinityDropdownMenu(
+                                expanded = menuExpanded,
+                                onDismissRequest = { modeMenuOpen = false },
+                                alignToAnchorEnd = true,
+                                maxWidth = 280.dp,
+                            ) {
+                                FolderGraphMode.entries.forEach { option ->
+                                    InfinityMenuItem(
+                                        text = {
+                                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                Text(
+                                                    text = stringResource(option.labelResource),
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                                Text(
+                                                    text = stringResource(option.descriptionResource),
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
+                                        },
+                                        selected = option == mode,
+                                        modifier = Modifier.testTag("folder_graph_mode_${option.name.lowercase()}"),
+                                        onClick = {
+                                            modeMenuOpen = false
+                                            if (option != mode) {
+                                                mutate { repository.setFolderSetting(requireNotNull(folderId), option.toSetting()) }
+                                            }
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    },
+                )
             }
             ArticleOrderSection(
                 current.articles,

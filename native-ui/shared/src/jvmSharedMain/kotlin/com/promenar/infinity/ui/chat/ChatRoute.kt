@@ -183,6 +183,7 @@ import com.promenar.infinity.ui.git.GitEntrySummary
 import com.promenar.infinity.ui.startup.affectsSession
 import com.promenar.infinity.ui.theme.InfinityThemePreferences
 import com.promenar.infinity.ui.workspace.AgentReachSheet
+import com.promenar.infinity.ui.workspace.AgentReachSheetBody
 import com.promenar.infinity.ui.workspace.DeleteSessionDialog
 import com.promenar.infinity.ui.workspace.DeleteSessionFileSummary
 import com.promenar.infinity.ui.workspace.SessionWorkspaceUi
@@ -337,6 +338,10 @@ class ChatRunModeState(
     val currentMode: SessionRunMode?,
     val blocksMotion: Boolean,
     val onOpen: () -> Unit,
+    val menuExpanded: Boolean = false,
+    val linuxSupported: Boolean = true,
+    val onDismissMenu: () -> Unit = {},
+    val onSelectMode: (mode: SessionRunMode, showError: (String) -> Unit) -> Unit = { _, _ -> },
     val overlays: @Composable (
         workspaceId: String?,
         popoverAnchors: ChatPopoverAnchors,
@@ -1504,6 +1509,8 @@ private fun SharedChatRouteBody(
                         gitEntry = gitEntry,
                         startupWritePaused = startupWritePaused,
                         runMode = runModeState?.badge,
+                        runModeMenuExpanded = runModeState?.menuExpanded == true,
+                        runModeLinuxSupported = runModeState?.linuxSupported == true,
                         workspace = workspaceStatus,
                         executionMode = resolvedExecutionMode,
                         timedGrants = timedGrants,
@@ -1519,6 +1526,12 @@ private fun SharedChatRouteBody(
                     actions = ChatScreenActions(
                         onOpenStartupIssues = { showStartupIssues = true },
                         onOpenRunMode = { runModeState?.onOpen?.invoke() },
+                        onDismissRunModeMenu = { runModeState?.onDismissMenu?.invoke() },
+                        onSelectRunMode = { mode ->
+                            runModeState?.onSelectMode?.invoke(mode) { errorMessage ->
+                                showNotice(InfinityNoticeSeverity.ERROR, errorMessage, null, null, null)
+                            }
+                        },
                         onNavigateBack = onNavigateBack,
                         onResolveSubagentApproval = { id, approved -> host.subagentApprovalBroker.resolve(id, approved) },
                         onOpenWorkspace = { openChatPage(ChatPage.Explorer) },
@@ -1737,7 +1750,10 @@ private fun SharedChatRouteBody(
         onClearWorkspaceSwitchFailed = { workspaceSwitchFailed = false },
         onWorkspaceSwitched = onWorkspaceSwitched,
         showAgentReach = showAgentReach,
-        onOpenAgentReach = { showAgentReach = true },
+        onOpenAgentReach = {
+            pickingWorkspace = false
+            showAgentReach = true
+        },
         onDismissAgentReach = { showAgentReach = false },
         boundWorkspaceId = boundWorkspaceId,
         workspaceRefresh = workspaceRefresh,
@@ -2185,7 +2201,7 @@ private fun ChatRouteOverlays(
             showNotice(InfinityNoticeSeverity.ERROR, errorMessage, null, null, null)
         }
     }
-    // 顶栏状态行的工作区打开选择器；选择器顶部链接打开可达范围面板，叠在选择器之上。
+    // 顶栏状态行的工作区打开选择器；选择器顶部“可达范围”入口在同一弹层内切页展示，严禁双 Large Sheet 堆叠。
     // 生成进行中或有待审批时选择器照常打开，说明原因并只保留当前工作区可点。切换失败时选择器保持打开并提示。
     val closePickerAfter: (WorkspaceSwitchResult) -> Unit = { result ->
         onWorkspaceSwitched(result)
@@ -2216,8 +2232,17 @@ private fun ChatRouteOverlays(
             // 与输入区停止按钮同一入口；只在本会话确有生成进行时提供，待审批造成的停用不显示。
             onStopGeneration = if (uiState.isGenerating) chatViewModel::stopGeneration else null,
         ),
+        reachPageContent = {
+            AgentReachSheetBody(
+                sessionId = sessionId,
+                executionMode = uiState.session?.executionMode,
+                onNavigateAway = onDismissPickingWorkspace,
+                onOpenTailscaleSettings = onOpenTailscaleSettings,
+                workspaceKey = boundWorkspaceId to workspaceRefresh,
+            )
+        },
     )
-    if (showAgentReach) {
+    if (showAgentReach && !pickingWorkspace) {
         AgentReachSheet(
             sessionId = sessionId,
             executionMode = uiState.session?.executionMode,
@@ -2267,7 +2292,6 @@ private fun ChatRouteOverlays(
 }
 
 private val TurnMemoryPopoverWidth = 340.dp
-internal val RunModePopoverWidth = 300.dp
 
 /** 会话顶栏的 Git 状态最长复用时间：仓库元数据变化与工具写入另行失效。 */
 private const val GIT_HEADER_MAX_AGE_MILLIS = 5 * 60_000L

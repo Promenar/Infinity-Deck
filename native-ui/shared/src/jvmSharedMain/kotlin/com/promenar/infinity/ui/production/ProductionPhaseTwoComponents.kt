@@ -22,7 +22,6 @@ import com.promenar.infinity.resources.p2_edited
 import com.promenar.infinity.resources.p2_format_generic
 import com.promenar.infinity.resources.p2_format_h3
 import com.promenar.infinity.resources.p2_format_seedance
-import com.promenar.infinity.resources.p2_no_options
 import com.promenar.infinity.resources.p2_separate
 import com.promenar.infinity.resources.p2_slot_back
 import com.promenar.infinity.resources.p2_slot_front
@@ -61,23 +60,6 @@ internal fun ProductionBackHeader(title: String, subtitle: String, onBack: () ->
 internal fun ProductionCommand(text: String, enabled: Boolean = true, primary: Boolean = false, onClick: () -> Unit) {
     InfinityPillButton(text = text, onClick = onClick, enabled = enabled, tone = if (primary) InfinityPillTone.PRIMARY else InfinityPillTone.NEUTRAL, modifier = Modifier.heightIn(min = 48.dp))
 }
-
-@Composable
-internal fun <T> ProductionOptionSheet(
-    title: String,
-    options: List<Pair<T, String>>,
-    selected: T?,
-    onDismiss: () -> Unit,
-    emptyText: String? = null,
-    onSelect: (T) -> Unit,
-) = ProductionChoiceSheet(
-    title = title,
-    options = options.map { (value, label) -> ProductionChoice(value, label) },
-    selected = selected,
-    onDismiss = onDismiss,
-    emptyText = emptyText ?: stringResource(Res.string.p2_no_options),
-    onSelect = onSelect,
-)
 
 internal fun AssetKind.icon(): ImageVector = when (this) {
     AssetKind.CHARACTER -> Icons.Rounded.Person

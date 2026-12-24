@@ -85,6 +85,10 @@ internal class RecordingStore(
             ?: RecordingRefineMode.AUTO
         set(value) { prefs.putString("refine_mode", value.name) }
 
+    var cloudModelId: String?
+        get() = prefs.getString("cloud_model_id")?.trim()?.takeIf(String::isNotBlank)
+        set(value) { prefs.putString("cloud_model_id", value?.trim().orEmpty()) }
+
     fun newSession(title: String) = RecordingSession(
         id = UUID.randomUUID().toString(),
         createdAt = System.currentTimeMillis(),

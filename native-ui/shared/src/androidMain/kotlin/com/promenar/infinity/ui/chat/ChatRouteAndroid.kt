@@ -46,13 +46,9 @@ import com.promenar.infinity.domain.repository.ITaskRepository
 import com.promenar.infinity.ui.chat.runmode.RunModeBadge
 import com.promenar.infinity.ui.chat.runmode.RunModeCheckpointSheet
 import com.promenar.infinity.ui.chat.runmode.RunModeCheckpointStage
-import com.promenar.infinity.ui.chat.runmode.RunModePickerSheet
 import com.promenar.infinity.ui.chat.runmode.initialStage
 import com.promenar.infinity.ui.chat.runmode.switchRunMode
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
-import com.promenar.infinity.ui.common.InfinityPopoverAlign
-import com.promenar.infinity.ui.common.InfinityPopoverSide
-import com.promenar.infinity.ui.common.InfinityPopoverSpec
 import com.promenar.infinity.ui.startup.StartupIssuesSheet
 import com.promenar.infinity.ui.testing.UiTags
 import com.promenar.infinity.ui.workspace.DeleteSessionFileSummary
@@ -292,30 +288,21 @@ private fun rememberAndroidChatRunModeState(
             val pending = check?.let { initialStage(it) }
             if (pending != null) runModeCheckpoint = pending else showRunModePicker = true
         },
-        overlays = { workspaceId, popoverAnchors, showError ->
-            RunModePickerSheet(
-                show = showRunModePicker,
-                selected = runModeStatus?.mode,
-                linuxSupported = linuxSupported,
-                onDismiss = { showRunModePicker = false },
-                popover = InfinityPopoverSpec(
-                    popoverAnchors.runMode,
-                    InfinityPopoverSide.Below,
-                    InfinityPopoverAlign.Auto,
-                    RunModePopoverWidth,
-                ),
-                onSelect = { mode ->
-                    runModeScope.launch {
-                        try {
-                            runModeCheckpoint = switchRunMode(application, sessionId, mode)
-                        } catch (cancelled: CancellationException) {
-                            throw cancelled
-                        } catch (_: Exception) {
-                            showError(runModeSwitchFailed)
-                        }
-                    }
-                },
-            )
+        menuExpanded = showRunModePicker,
+        linuxSupported = linuxSupported,
+        onDismissMenu = { showRunModePicker = false },
+        onSelectMode = { mode, showError ->
+            runModeScope.launch {
+                try {
+                    runModeCheckpoint = switchRunMode(application, sessionId, mode)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    showError(runModeSwitchFailed)
+                }
+            }
+        },
+        overlays = { workspaceId, _, _ ->
             val activeCheckpoint = runModeCheckpoint
             if (activeCheckpoint != null) {
                 RunModeCheckpointSheet(
