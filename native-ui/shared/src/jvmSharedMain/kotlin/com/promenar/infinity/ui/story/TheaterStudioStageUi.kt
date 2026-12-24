@@ -269,6 +269,7 @@ import com.promenar.infinity.ui.common.InfinitySwitch
 import com.promenar.infinity.ui.common.InfinityTextField
 import com.promenar.infinity.ui.common.infinityMenuHost
 import com.promenar.infinity.ui.common.infinityPointerHand
+import com.promenar.infinity.ui.common.infinitySheetContainerColor
 import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.media.FullscreenVideoDialog
@@ -1280,13 +1281,19 @@ internal fun TheaterGenerateMediaSheet(
         scrollContent = false,
         dragGesturesEnabled = false,
     ) {
+        val sheetScroll = rememberScrollState()
+        val sheetFadeBg = infinitySheetContainerColor()
         Column(modifier = Modifier.fillMaxWidth()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false),
+            ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f, fill = false)
-                    .verticalScroll(rememberScrollState())
-                    .padding(vertical = 8.dp),
+                    .verticalScroll(sheetScroll)
+                    .padding(top = 8.dp, bottom = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 if (snapshot.studioSessionId == null) {
@@ -1639,10 +1646,20 @@ internal fun TheaterGenerateMediaSheet(
                     }
                 }
             }
+            if (sheetScroll.canScrollForward) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(22.dp)
+                        .background(Brush.verticalGradient(listOf(Color.Transparent, sheetFadeBg))),
+                )
+            }
+            }
 
             // 吸底分隔线 + 底部唯一主按钮
             HorizontalDivider(
-                modifier = Modifier.padding(top = 4.dp, bottom = 10.dp),
+                modifier = Modifier.padding(bottom = 10.dp),
                 color = scheme.outlineVariant.copy(alpha = 0.35f),
             )
             InfinityButton(
@@ -2605,7 +2622,7 @@ internal fun TheaterStudioAccordionPicker(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 212.dp)
+                .heightIn(max = 194.dp)
                 .drawWithContent {
                     drawContent()
                     val maxScroll = pickerScroll.maxValue

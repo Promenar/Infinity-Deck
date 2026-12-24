@@ -521,7 +521,7 @@ internal fun TheaterCharacterEditorScreen(
     )
 
     suspend fun ensureCharacterSavedForAsset(): CharacterCardEntity {
-        val tags = tagsText.split(',', '，').map(String::trim).filter(String::isNotEmpty).distinct()
+        val tags = tagsText.split(',', '，', '、').map(String::trim).filter(String::isNotEmpty).distinct()
         val now = System.currentTimeMillis()
         val existing = loaded
         val entity = (existing ?: CharacterCardEntity(
@@ -1416,7 +1416,7 @@ internal fun TheaterCharacterEditorScreen(
                 onClick = {
                     if (saving || name.isBlank()) return@InfinityButton
                     saving = true
-                    val tags = tagsText.split(',', '，').map(String::trim).filter(String::isNotEmpty).distinct()
+                    val tags = tagsText.split(',', '，', '、').map(String::trim).filter(String::isNotEmpty).distinct()
                     val now = System.currentTimeMillis()
                     val existing = loaded
                     val entity = (existing ?: CharacterCardEntity(

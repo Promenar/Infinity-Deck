@@ -7,8 +7,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -16,6 +18,9 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -24,6 +29,7 @@ import androidx.compose.material.icons.rounded.Casino
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -63,6 +69,7 @@ import com.promenar.infinity.ui.common.InfinityGroupDivider
 import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityMetaSeparator
 import com.promenar.infinity.ui.common.InfinityScrollingLine
+import com.promenar.infinity.ui.common.infinitySheetContainerColor
 import com.promenar.infinity.ui.common.InfinitySearchBar
 import com.promenar.infinity.ui.common.InfinitySheetHeight
 import com.promenar.infinity.ui.common.ModelSelectionFollowDefaultRow
@@ -672,47 +679,75 @@ internal fun TheaterModelPickerSheet(
                 it.providerName.contains(q, ignoreCase = true)
         }
     }
-    TheaterCompactOptionSheet(
+    InfinityBottomSheet(
         show = show,
         onDismiss = onDismiss,
         title = title,
+        height = InfinitySheetHeight.Large,
+        scrollContent = false,
+        dragGesturesEnabled = false,
         centeredMaxWidth = 460.dp,
     ) {
-        if (resolvedModels.size >= 6) {
-            InfinitySearchBar(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                placeholder = stringResource(Res.string.common_model_picker_search),
-                modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
-            )
-        }
-        val showFollowRow = searchQuery.isBlank()
-        val totalCount = filteredModels.size + if (showFollowRow) 1 else 0
-        Column(modifier = Modifier.fillMaxWidth()) {
-            if (showFollowRow) {
-                ModelSelectionFollowDefaultRow(
-                    title = defaultLabel,
-                    selected = selectedModelId.isNullOrBlank(),
-                    onClick = {
-                        onSelect(null)
-                        onDismiss()
-                    },
-                    groupIndex = 0,
-                    groupSize = totalCount,
+        val scheme = MaterialTheme.colorScheme
+        val sheetFadeBg = infinitySheetContainerColor()
+        val listState = rememberLazyListState()
+        Column(modifier = Modifier.fillMaxSize()) {
+            if (resolvedModels.size >= 6) {
+                InfinitySearchBar(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = stringResource(Res.string.common_model_picker_search),
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
                 )
             }
-            filteredModels.forEachIndexed { idx, model ->
-                val isSelected = selectedModelId == model.selectionId
-                ModelSelectionListItem(
-                    model = model,
-                    selected = isSelected,
-                    onClick = {
-                        onSelect(model.selectionId)
-                        onDismiss()
-                    },
-                    groupIndex = idx + if (showFollowRow) 1 else 0,
-                    groupSize = totalCount,
-                )
+            if (listState.canScrollBackward) {
+                HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.45f))
+            }
+            val showFollowRow = searchQuery.isBlank()
+            val totalCount = filteredModels.size + if (showFollowRow) 1 else 0
+            Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(top = 4.dp, bottom = 20.dp),
+                ) {
+                    if (showFollowRow) {
+                        item(key = "__follow_default__") {
+                            ModelSelectionFollowDefaultRow(
+                                title = defaultLabel,
+                                selected = selectedModelId.isNullOrBlank(),
+                                onClick = {
+                                    onSelect(null)
+                                    onDismiss()
+                                },
+                                groupIndex = 0,
+                                groupSize = totalCount,
+                            )
+                        }
+                    }
+                    itemsIndexed(filteredModels, key = { _, m -> m.selectionId }) { idx, model ->
+                        val isSelected = selectedModelId == model.selectionId
+                        ModelSelectionListItem(
+                            model = model,
+                            selected = isSelected,
+                            onClick = {
+                                onSelect(model.selectionId)
+                                onDismiss()
+                            },
+                            groupIndex = idx + if (showFollowRow) 1 else 0,
+                            groupSize = totalCount,
+                        )
+                    }
+                }
+                if (listState.canScrollForward) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .height(22.dp)
+                            .background(Brush.verticalGradient(listOf(Color.Transparent, sheetFadeBg))),
+                    )
+                }
             }
         }
     }
