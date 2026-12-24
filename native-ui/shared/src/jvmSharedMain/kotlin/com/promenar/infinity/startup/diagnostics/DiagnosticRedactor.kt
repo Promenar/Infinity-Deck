@@ -49,6 +49,15 @@ object DiagnosticRedactor {
                         setOf("fromId", "toId", "label", "attitude", "note", "visibility"))) }
                 },
             )))
+            "SCENE_CHANGE_EVENT" -> buildJsonObject {
+                (payload["sceneBindingId"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+                    ?.let { put("sceneBindingId", correlationId(it)) }
+                (payload["viewId"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+                    ?.let { put("viewId", AdbTraceRedactor.sceneViewReference(it)) }
+                val actor = (payload["updatedBy"] as? JsonPrimitive)?.content
+                if (actor in setOf("USER", "GM", "AGENT")) put("updatedBy", actor)
+                put("hasReason", (payload["reason"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.isNotBlank() == true)
+            }
             "STAGE_MEDIA" -> buildJsonObject {
                 val id = (payload["id"] as? JsonPrimitive)?.takeIf { it.isString && it.content.isNotBlank() }
                 id?.let { put("id", correlationId(it.content)) }
@@ -59,6 +68,9 @@ object DiagnosticRedactor {
                 val rawPath = (payload["mediaPath"] as? JsonPrimitive)?.takeIf { it.isString }?.content
                 put("mediaPath", rawPath?.let(::safeStageMediaPath))
                 put("selected", (payload["selected"] as? JsonPrimitive)?.booleanOrNull ?: true)
+                put("purpose", stageMediaPurpose(payload))
+                put("replaceActiveScene", (payload["replaceActiveScene"] as? JsonPrimitive)?.booleanOrNull == true)
+                put("hasTargetSceneName", (payload["targetSceneName"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.isNotBlank() == true)
                 (payload["errorMessage"] as? JsonPrimitive)?.takeIf { it.isString }?.content
                     ?.takeIf(String::isNotBlank)?.let { put("errorSummary", AdbTraceRedactor.error(it)) }
             }
@@ -70,6 +82,8 @@ object DiagnosticRedactor {
                 (payload["title"] as? JsonPrimitive)?.takeIf { it.isString }?.content
                     ?.let { put("title", AdbTraceRedactor.title(it)) }
                 put("dismissed", (payload["dismissed"] as? JsonPrimitive)?.booleanOrNull ?: false)
+                put("purpose", stageMediaPurpose(payload))
+                put("hasSceneName", (payload["sceneName"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.isNotBlank() == true)
             }
             "CAST_PROPOSAL" -> buildJsonObject {
                 val id = (payload["id"] as? JsonPrimitive)?.takeIf { it.isString && it.content.isNotBlank() }
@@ -93,6 +107,8 @@ object DiagnosticRedactor {
                         ?.takeIf { it in STORY_CAST_PROFILE_PATCH_FIELDS }
                 }.distinct()
                 if (fields.isNotEmpty()) put("profileChangeFields", JsonArray(fields.map(::JsonPrimitive)))
+                val soulFields = AdbTraceRedactor.soulFieldNames(payload)
+                if (soulFields.isNotEmpty()) put("soulFields", JsonArray(soulFields.map(::JsonPrimitive)))
             }
             "CAST_ARCHIVE_EVENT" -> buildJsonObject {
                 (payload["participantId"] as? JsonPrimitive)?.takeIf { it.isString && it.content.isNotBlank() }?.content
@@ -108,6 +124,9 @@ object DiagnosticRedactor {
             else -> JsonObject(emptyMap())
         }
     }
+
+    private fun stageMediaPurpose(payload: JsonObject): String =
+        if (payload["purpose"] == JsonPrimitive("scene_backdrop")) "scene_backdrop" else "illustration"
 
     private fun safeStageMediaPath(raw: String): String? {
         val path = runCatching { workspaceVirtualPath(raw) }.getOrNull() ?: return null

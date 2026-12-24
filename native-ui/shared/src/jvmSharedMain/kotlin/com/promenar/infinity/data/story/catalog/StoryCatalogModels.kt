@@ -49,6 +49,10 @@ data class StoryParticipantDraft(
     val saveToLibrary: Boolean = false,
     val present: Boolean = true,
     val absenceNote: String = "",
+    val appearance: String = "",
+    val speechStyle: String = "",
+    val mannerisms: String = "",
+    val boundaries: String = "",
 ) {
     companion object {
         fun host(
@@ -123,6 +127,9 @@ data class StoryRoomConfig(
     val narrativeStyle: StoryNarrativeStyle = StoryNarrativeStyle.RPG_DIALOGUE,
     val sceneCastMap: Map<String, List<String>> = emptyMap(),
     val hostCastProposalsEnabled: Boolean = true,
+    val sceneBackdropModeOverride: StorySceneBackdropMode? = null,
+    val sceneScrimLevelOverride: StorySceneScrimLevel? = null,
+    val opaquePortraitScenePolicyOverride: StoryOpaquePortraitScenePolicy? = null,
 ) {
     internal fun normalized() = copy(
         ragTopK = ragTopK.coerceIn(0, 20),
@@ -211,6 +218,10 @@ data class StoryParticipantPatch(
     val updateSamplingJson: Boolean = false,
     val avatarPath: String? = null,
     val updateAvatarPath: Boolean = false,
+    val appearance: String? = null,
+    val speechStyle: String? = null,
+    val mannerisms: String? = null,
+    val boundaries: String? = null,
 )
 
 data class StoryCharacterImport(
@@ -248,6 +259,10 @@ internal data class StoryActorSnapshot(
     val archiveRevision: Long = 0,
     val archiveBaseline: StoryCastArchiveBaseline? = null,
     val archiveArtifactId: String? = null,
+    val appearance: String = "",
+    val speechStyle: String = "",
+    val mannerisms: String = "",
+    val boundaries: String = "",
 )
 
 @Serializable
@@ -287,7 +302,8 @@ internal val storySnapshotJson = Json {
 
 internal fun StoryParticipantDraft.snapshot() =
     StoryActorSnapshot(description, personality, scenario, messageExamples, postHistoryInstructions, prompt, avatarIcon, avatarColor,
-        portraitManifest = portraitManifest)
+        portraitManifest = portraitManifest, appearance = appearance.trim(), speechStyle = speechStyle.trim(),
+        mannerisms = mannerisms.trim(), boundaries = boundaries.trim())
 
 internal fun SessionParticipantEntity.snapshot(): StoryActorSnapshot =
     storySnapshotJson.decodeFromString(characterSnapshotJson)
@@ -342,12 +358,17 @@ internal data class StoryParticipantProfile(
     val archivedReason: String = "",
     val archivedUpdatedBy: String? = null,
     val notYetJoinedOnBranch: Boolean = false,
+    val appearance: String = "",
+    val speechStyle: String = "",
+    val mannerisms: String = "",
+    val boundaries: String = "",
 )
 
 internal fun SessionParticipantEntity.profile(): StoryParticipantProfile = snapshot().let {
     StoryParticipantProfile(it.description, it.personality, it.scenario, it.messageExamples,
         it.postHistoryInstructions, it.systemPrompt, it.avatarIcon, it.avatarColor, it.retired,
-        it.absenceNote, it.absenceUpdatedBy, it.archived, it.archivedReason, it.archivedUpdatedBy, it.notYetJoinedOnBranch)
+        it.absenceNote, it.absenceUpdatedBy, it.archived, it.archivedReason, it.archivedUpdatedBy, it.notYetJoinedOnBranch,
+        it.appearance, it.speechStyle, it.mannerisms, it.boundaries)
 }
 
 internal data class StoryPlayerProfile(val name: String, val description: String, val secretNotes: String)
@@ -383,7 +404,7 @@ internal fun StoryParticipantDraft.toCharacterCard(now: Long) = CharacterCardEnt
     systemPrompt = prompt, postHistoryInstructions = postHistoryInstructions, secretNotes = secretNotes,
     modelId = modelId, samplingJson = samplingJson, speechModelId = speechModelId, voiceId = voiceId,
     createdAt = now, updatedAt = now,
-)
+).withSoulProfile(StoryCharacterSoulProfile(appearance, speechStyle, mannerisms, boundaries))
 
 /** 建房引用在席位生成后解析，保留规则的声明式参数。 */
 @Serializable

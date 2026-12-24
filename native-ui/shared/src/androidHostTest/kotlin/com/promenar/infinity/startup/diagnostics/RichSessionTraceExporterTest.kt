@@ -13,7 +13,21 @@ import com.promenar.infinity.data.local.db.entity.ToolExecutionLedgerEntity
 import com.promenar.infinity.data.local.db.entity.ToolLedgerStatus
 import com.promenar.infinity.data.model.MessageDocumentEnvelope
 import com.promenar.infinity.data.model.ToolCall
+import com.promenar.infinity.data.story.access.StoryAccessPolicy
+import com.promenar.infinity.data.story.catalog.StoryCatalogRepository
 import com.promenar.infinity.data.story.catalog.StoryExternalKnowledgeConfig
+import com.promenar.infinity.data.story.catalog.StoryMediaSuggestionPayload
+import com.promenar.infinity.data.story.catalog.StoryParticipantDraft
+import com.promenar.infinity.data.story.catalog.StoryRoomDraft
+import com.promenar.infinity.data.story.catalog.StoryRoomManager
+import com.promenar.infinity.data.story.catalog.StorySceneAssetDraft
+import com.promenar.infinity.data.story.catalog.StorySceneBackdropMode
+import com.promenar.infinity.data.story.catalog.StoryStageMediaKind
+import com.promenar.infinity.data.story.catalog.StoryStageMediaPayload
+import com.promenar.infinity.data.story.catalog.StoryStageMediaPurpose
+import com.promenar.infinity.data.story.catalog.StoryStageMediaStatus
+import com.promenar.infinity.data.story.catalog.withSuggestionIntent
+import com.promenar.infinity.data.story.orchestration.StoryRunStore
 import com.promenar.infinity.data.story.catalog.StoryNarrativeStyle
 import com.promenar.infinity.data.story.catalog.StoryParticipationMode
 import com.promenar.infinity.data.story.catalog.StoryPlayerSnapshot
@@ -47,6 +61,60 @@ class RichSessionTraceExporterTest {
     }
 
     @After fun close() = db.close()
+
+    @Test fun `剧场轨迹投影分支视角换景用途与灵魂字段存在性并遵守发行限制`() = runBlocking<Unit> {
+        val directory = java.nio.file.Files.createTempDirectory("story-scene-trace").toFile()
+        try {
+            val catalog = StoryCatalogRepository(db, directory.resolve("avatars"))
+            val manager = StoryRoomManager(db, catalog)
+            val room = manager.createRoom(StoryRoomDraft("车站", listOf(StoryParticipantDraft(
+                "向导", appearance = "fixture-avatar-detail", speechStyle = "fixture-speech-detail",
+                secretNotes = "fixture-unpublished-notes",
+            )), opening = "开场"))
+            val id = room.sessionId
+            val anchor = room.activeHeadMessageId!!
+            manager.updateScenePresentation(id, StorySceneBackdropMode.TOP_AMBIENT, null, null)
+            val scene = catalog.bindSceneToRoom(id, catalog.createSceneAsset(StorySceneAssetDraft("站台")).id)
+            val other = catalog.bindSceneToRoom(id, catalog.createSceneAsset(StorySceneAssetDraft("其他场景")).id)
+            catalog.setActiveRoomScene(id, scene.id, "default", anchor)
+            db.storyRoomDao().insertMessage(MessageEntity("other-scene-branch", id, "user", "未选分支",
+                parentMessageId = anchor, storyAuthorKind = "PLAYER", createdAt = 5))
+            catalog.setActiveRoomScene(id, other.id, anchorMessageId = "other-scene-branch")
+            db.sessionDao().insert(SessionEntity("trace-studio", "agent", "画室", createdAt = 1, updatedAt = 1))
+            catalog.bindStudioSession(id, "trace-studio")
+            val store = StoryRunStore(db, StoryAccessPolicy(db)) { 10L }
+            val suggestion = StoryMediaSuggestionPayload("suggestion", StoryStageMediaKind.IMAGE, "新景", "fixture-only-prompt",
+                purpose = StoryStageMediaPurpose.SCENE_BACKDROP, sceneName = "fixture-scene-name")
+            store.upsertMediaSuggestionArtifact(id, anchor, suggestion)
+            store.upsertStageMediaArtifact(id, anchor, StoryStageMediaPayload(
+                "media", StoryStageMediaKind.IMAGE, StoryStageMediaStatus.QUEUED, "fixture-only-prompt",
+                studioSessionId = "trace-studio",
+            ).withSuggestionIntent(suggestion))
+
+            for (format in listOf("rich-jsonl", "jsonl")) {
+                val trace = records("--trace", id, "--format", format)
+                val header = trace.single { it.field("event") == "trace.story_room" }
+                assertThat(header.field("activeSceneBindingId")).isEqualTo(DiagnosticRedactor.correlationId(scene.id))
+                assertThat(header.field("activeSceneViewId")).isEqualTo("default")
+                assertThat(header.field("sceneBackdropMode")).isEqualTo("TOP_AMBIENT")
+                assertThat(trace.single { it.field("event") == "trace.scene_change_event" }.field("viewId")).isEqualTo("default")
+                assertThat(trace.single { it.field("event") == "trace.stage_media" }["replaceActiveScene"]).isEqualTo(JsonPrimitive(true))
+                assertThat(trace.single { it.field("event") == "trace.media_suggestion" }.field("purpose")).isEqualTo("scene_backdrop")
+                assertThat(trace.single { it.field("event") == "trace.actor_soul_profile" }["soulFields"].toString())
+                    .isEqualTo("""["appearance","speech_style"]""")
+                for (omitted in listOf("fixture-avatar-detail", "fixture-speech-detail", "fixture-unpublished-notes",
+                    "fixture-only-prompt", "fixture-scene-name", DiagnosticRedactor.correlationId(other.id))) {
+                    assertThat(trace.toString()).doesNotContain(omitted)
+                }
+                val restricted = records("--trace", id, "--format", format, allowText = false)
+                assertThat(restricted.map { it.field("event") }).containsNoneOf(
+                    "trace.story_room", "trace.scene_change_event", "trace.actor_soul_profile", "trace.stage_media", "trace.media_suggestion",
+                )
+            }
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
 
     @Test fun `用户附件轨迹只输出文档数和仅工作区文档数`() = runBlocking {
         val files = """{"schema":"${MessageDocumentEnvelope.SCHEMA}","documents":[

@@ -159,6 +159,11 @@ data class StoryRoomSnapshot(
     val isDirectorParticipation: Boolean = participationMode == StoryParticipationMode.DIRECTOR,
     val sceneCastMap: Map<String, List<String>> = roomConfig.sceneCastMap,
     val castProposalsByAnchor: Map<String, List<StoryCastProposalPayload>> = emptyMap(),
+    val activeSceneViewId: String? = null,
+    val effectiveSceneBackdropMode: StorySceneBackdropMode = roomConfig.sceneBackdropModeOverride ?: StorySceneBackdropMode.FULLSCREEN,
+    val effectiveSceneScrimLevel: StorySceneScrimLevel = roomConfig.sceneScrimLevelOverride ?: StorySceneScrimLevel.BALANCED,
+    val effectiveOpaquePortraitScenePolicy: StoryOpaquePortraitScenePolicy =
+        roomConfig.opaquePortraitScenePolicyOverride ?: StoryOpaquePortraitScenePolicy.SCENE_FIRST,
 )
 
 internal data class StoryRoomSnapshotWindow(val limit: Int, val snapshot: StoryRoomSnapshot?)
@@ -190,7 +195,7 @@ class StoryRoomSnapshotService(
 
     fun observeRoomsOverview(): Flow<List<StoryRoomOverviewItem>> =
         db.invalidationTracker.createFlow(
-            "story_rooms", "sessions", "session_participants", "session_lorebooks", "lorebooks", "messages", "character_cards", "session_scene_assets",
+            "story_rooms", "sessions", "session_participants", "session_lorebooks", "lorebooks", "messages", "character_cards", "session_scene_assets", "story_artifacts",
         )
             .combine(indexStatus) { _, indexes ->
                 db.runInDatabaseTransaction {
@@ -203,6 +208,8 @@ class StoryRoomSnapshotService(
                             StoryReader.Director
                         } else StoryReader.Player
                         val scope = access.openScope(session.id, viewer, StoryReader.Player)
+                        val scenes = db.storySceneAssetDao().listRoomScenes(session.id)
+                        val activeScene = db.resolveStoryScene(scope, scenes)
                         val cast = scope.participants.values.filter { it.isActiveOnBranch() }.map { it.withoutHostProfile() }
                         val availableCast = cast.filter { it.presence == "PRESENT" }
                         val bindings = rooms.getLorebookBindings(session.id).mapNotNull { it.forViewer(scope) }
@@ -220,7 +227,7 @@ class StoryRoomSnapshotService(
                             absentCount = cast.count { it.presence == "ABSENT" },
                             roomModelId = session.modelId?.takeIf(String::isNotBlank),
                             participationMode = room.participationMode(),
-                            backdropMedia = resolveStoryRoomBackdrop(scope, db.storySceneAssetDao().listRoomScenes(session.id)) { cardId ->
+                            backdropMedia = resolveStoryRoomBackdrop(scope, scenes, activeScene.sceneBindingId, activeScene.viewId) { cardId ->
                                 cardPortraits.getOrPut(cardId) {
                                     cards.getById(cardId)?.portraitManifest() ?: StoryPortraitManifest()
                                 }
@@ -557,7 +564,11 @@ class StoryRoomSnapshotService(
             }.sortedWith(compareByDescending<Pair<String, StoryStageMediaPayload>> { it.second.createdAt }.thenBy { it.second.id })
         val suggestions = artifacts.getArtifacts(sessionId, StoryArtifactKind.MEDIA_SUGGESTION.name)
             .filter(::visibleMedia).mapNotNull { row ->
-                StoryMediaSuggestionCodec.decode(row.payloadJson)?.let { row.anchorMessageId to it }
+                val anchor = rowsById[row.anchorMessageId] ?: return@mapNotNull null
+                val displayId = if (anchor.isPublicSilentHostAnchor()) {
+                    effectTargets[anchor.id] ?: return@mapNotNull null
+                } else anchor.id
+                StoryMediaSuggestionCodec.decode(row.payloadJson)?.let { displayId to it }
             }.distinctBy { it.first }.toMap()
         val castProposals = artifacts.getArtifacts(sessionId, StoryArtifactKind.CAST_PROPOSAL.name)
             .filter { row ->
@@ -575,6 +586,7 @@ class StoryRoomSnapshotService(
                 artifacts.getArtifacts(sessionId, StoryArtifactKind.CAST_ARCHIVE_EVENT.name))
             cast.map { archiveHistory.projectSeat(it, scope.activeChain.lastOrNull()?.id) }
         } else cast.toList()
+        val activeScene = db.resolveStoryScene(scope, scenes)
         val snapshot = StoryRoomSnapshot(presentedRoom, session.copy(lastMessage = visiblePreview(scope)),
             projectedCast.map { it.forViewer(viewer) }, bindings,
             timeline, projectBoard(scope), if (config.graphEnabled) projectGraph(scope) else emptyGraph,
@@ -606,7 +618,11 @@ class StoryRoomSnapshotService(
             studioAgentId = studio?.agentId,
             studioConfig = config.studio,
             scenes = scenes,
-            activeSceneBindingId = scope.room.activeSceneBindingId?.takeIf { id -> scenes.any { it.id == id } },
+            activeSceneBindingId = activeScene.sceneBindingId,
+            activeSceneViewId = activeScene.viewId,
+            effectiveSceneBackdropMode = config.sceneBackdropModeOverride ?: inputs.defaults.sceneBackdropMode,
+            effectiveSceneScrimLevel = config.sceneScrimLevelOverride ?: inputs.defaults.sceneScrimLevel,
+            effectiveOpaquePortraitScenePolicy = config.opaquePortraitScenePolicyOverride ?: inputs.defaults.opaquePortraitScenePolicy,
             stageMediaByAnchor = stageMedia.groupBy({ it.first }, { it.second }),
             allStageMedia = stageMedia.map { it.second },
             mediaSuggestionsByAnchor = suggestions,

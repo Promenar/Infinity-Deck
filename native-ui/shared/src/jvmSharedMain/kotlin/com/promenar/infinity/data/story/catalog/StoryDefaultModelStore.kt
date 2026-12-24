@@ -48,11 +48,25 @@ class StoryDefaultModelStore internal constructor(
 
     fun setPortraitDisplayMode(mode: StoryPortraitDisplayMode) = write(KEY_DEFAULT_PORTRAIT_MODE, mode.key)
 
+    fun setSceneBackdropMode(mode: StorySceneBackdropMode) = write(KEY_DEFAULT_SCENE_BACKDROP_MODE, mode.name)
+
+    fun setSceneScrimLevel(level: StorySceneScrimLevel) = write(KEY_DEFAULT_SCENE_SCRIM_LEVEL, level.name)
+
+    fun setOpaquePortraitScenePolicy(policy: StoryOpaquePortraitScenePolicy) = write(KEY_DEFAULT_OPAQUE_PORTRAIT_SCENE_POLICY, policy.name)
+
+    private inline fun <reified T : Enum<T>> readEnum(key: String, default: T): T {
+        val stored = preferences.getString(key, null)
+        return enumValues<T>().firstOrNull { it.name == stored } ?: default
+    }
+
     private fun read() = StoryDefaultModels(
         preferences.getString(KEY_DEFAULT_CHAT_MODEL, null)?.takeIf(String::isNotBlank),
         preferences.getString(KEY_DEFAULT_SPEECH_MODEL, null)?.takeIf(String::isNotBlank),
         StoryPortraitDisplayMode.fromKey(preferences.getString(KEY_DEFAULT_PORTRAIT_MODE, null)),
         hostModelId = preferences.getString(KEY_DEFAULT_HOST_MODEL, null)?.takeIf(String::isNotBlank),
+        sceneBackdropMode = readEnum(KEY_DEFAULT_SCENE_BACKDROP_MODE, StorySceneBackdropMode.FULLSCREEN),
+        sceneScrimLevel = readEnum(KEY_DEFAULT_SCENE_SCRIM_LEVEL, StorySceneScrimLevel.BALANCED),
+        opaquePortraitScenePolicy = readEnum(KEY_DEFAULT_OPAQUE_PORTRAIT_SCENE_POLICY, StoryOpaquePortraitScenePolicy.SCENE_FIRST),
     )
 
     private fun write(key: String, modelId: String?) = synchronized(lock) {
@@ -68,7 +82,12 @@ class StoryDefaultModelStore internal constructor(
         const val KEY_DEFAULT_PORTRAIT_MODE = "theater_default_portrait_mode"
         const val KEY_DEFAULT_SPEECH_MODEL = "theater_default_speech_model"
         const val KEY_DEFAULT_HOST_MODEL = "theater_default_host_model"
-        private val keys = setOf(KEY_DEFAULT_CHAT_MODEL, KEY_DEFAULT_SPEECH_MODEL, KEY_DEFAULT_PORTRAIT_MODE, KEY_DEFAULT_HOST_MODEL)
+        const val KEY_DEFAULT_SCENE_BACKDROP_MODE = "theater_default_scene_backdrop_mode"
+        const val KEY_DEFAULT_SCENE_SCRIM_LEVEL = "theater_default_scene_scrim_level"
+        const val KEY_DEFAULT_OPAQUE_PORTRAIT_SCENE_POLICY = "theater_default_opaque_portrait_scene_policy"
+        private val keys = setOf(KEY_DEFAULT_CHAT_MODEL, KEY_DEFAULT_SPEECH_MODEL, KEY_DEFAULT_PORTRAIT_MODE,
+            KEY_DEFAULT_HOST_MODEL, KEY_DEFAULT_SCENE_BACKDROP_MODE, KEY_DEFAULT_SCENE_SCRIM_LEVEL,
+            KEY_DEFAULT_OPAQUE_PORTRAIT_SCENE_POLICY)
         internal fun observes(key: String?): Boolean = key == null || key in keys
     }
 }

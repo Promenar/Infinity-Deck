@@ -102,6 +102,7 @@ import com.promenar.infinity.data.story.catalog.StoryExternalKnowledgeConfig
 import com.promenar.infinity.data.story.catalog.StoryIntentPov
 import com.promenar.infinity.data.story.catalog.StoryMood
 import com.promenar.infinity.data.story.catalog.StoryNarrativeStyle
+import com.promenar.infinity.data.story.catalog.StoryOpaquePortraitScenePolicy
 import com.promenar.infinity.data.story.catalog.StoryParticipantPatch
 import com.promenar.infinity.data.story.catalog.StoryPlayerInputMode
 import com.promenar.infinity.data.story.catalog.StoryPortraitAsset
@@ -111,6 +112,8 @@ import com.promenar.infinity.data.story.external.StoryExternalFileCandidate
 import com.promenar.infinity.data.story.catalog.StoryPortraitDisplayMode
 import com.promenar.infinity.data.story.catalog.StoryRoomScenario
 import com.promenar.infinity.data.story.catalog.StoryRoomStudioConfig
+import com.promenar.infinity.data.story.catalog.StorySceneBackdropMode
+import com.promenar.infinity.data.story.catalog.StorySceneScrimLevel
 import com.promenar.infinity.data.story.catalog.StoryScheduling
 import com.promenar.infinity.data.story.catalog.StoryStageMediaPayload
 import com.promenar.infinity.data.story.catalog.effectivePortraitManifest
@@ -212,10 +215,14 @@ import com.promenar.infinity.resources.theater_cast_set_absent
 import com.promenar.infinity.resources.theater_cast_set_present
 import com.promenar.infinity.resources.theater_clone_locked_hint
 import com.promenar.infinity.resources.theater_empty_characters_desc
+import com.promenar.infinity.resources.theater_field_appearance
+import com.promenar.infinity.resources.theater_field_boundaries
+import com.promenar.infinity.resources.theater_field_mannerisms
 import com.promenar.infinity.resources.theater_field_personality
 import com.promenar.infinity.resources.theater_field_post_history
 import com.promenar.infinity.resources.theater_field_scenario
 import com.promenar.infinity.resources.theater_field_speech_default
+import com.promenar.infinity.resources.theater_field_speech_style
 import com.promenar.infinity.resources.theater_field_system_prompt
 import com.promenar.infinity.resources.theater_field_voice_id
 import com.promenar.infinity.resources.theater_follow_room_model_plain
@@ -441,6 +448,11 @@ internal fun TheaterInspectorTabContent(
     onNarrowNpcPublicFields: (cardId: String, fieldIds: List<String>) -> Unit = { _, _ -> },
     onUpdateRoomModel: (String?) -> Unit,
     onUpdateRoomPortraitMode: (StoryPortraitDisplayMode?) -> Unit,
+    onUpdateScenePresentation: (
+        sceneBackdropModeOverride: StorySceneBackdropMode?,
+        sceneScrimLevelOverride: StorySceneScrimLevel?,
+        opaquePortraitScenePolicyOverride: StoryOpaquePortraitScenePolicy?,
+    ) -> Unit = { _, _, _ -> },
     onBindLorebook: (bookId: String, title: String) -> Unit,
     onUnbindLorebook: (bindingId: String, title: String) -> Unit,
     onRefreshLorebook: (bindingId: String, title: String) -> Unit,
@@ -634,6 +646,7 @@ internal fun TheaterInspectorTabContent(
                         settingsSectionNonce = settingsSectionNonce,
                         onUpdateRoomModel = onUpdateRoomModel,
                         onUpdateRoomPortraitMode = onUpdateRoomPortraitMode,
+                        onUpdateScenePresentation = onUpdateScenePresentation,
                         onBindLorebook = onBindLorebook,
                         onUnbindLorebook = onUnbindLorebook,
                         onRefreshLorebook = onRefreshLorebook,
@@ -683,6 +696,11 @@ internal fun TheaterInspectorPanel(
     onNarrowNpcPublicFields: (cardId: String, fieldIds: List<String>) -> Unit = { _, _ -> },
     onUpdateRoomModel: (String?) -> Unit,
     onUpdateRoomPortraitMode: (StoryPortraitDisplayMode?) -> Unit,
+    onUpdateScenePresentation: (
+        sceneBackdropModeOverride: StorySceneBackdropMode?,
+        sceneScrimLevelOverride: StorySceneScrimLevel?,
+        opaquePortraitScenePolicyOverride: StoryOpaquePortraitScenePolicy?,
+    ) -> Unit = { _, _, _ -> },
     onBindLorebook: (bookId: String, title: String) -> Unit,
     onUnbindLorebook: (bindingId: String, title: String) -> Unit,
     onRefreshLorebook: (bindingId: String, title: String) -> Unit,
@@ -1575,7 +1593,11 @@ private fun TheaterInPaneSeatEditor(
     var speechModelId by remember(seat.id) { mutableStateOf(seat.speechModelId) }
     var voiceId by remember(seat.id) { mutableStateOf(seat.voiceId.orEmpty()) }
     var description by remember(seat.id) { mutableStateOf(profile.description) }
+    var appearance by remember(seat.id) { mutableStateOf(profile.appearance) }
     var personality by remember(seat.id) { mutableStateOf(profile.personality) }
+    var speechStyle by remember(seat.id) { mutableStateOf(profile.speechStyle) }
+    var mannerisms by remember(seat.id) { mutableStateOf(profile.mannerisms) }
+    var boundaries by remember(seat.id) { mutableStateOf(profile.boundaries) }
     var scenario by remember(seat.id) { mutableStateOf(profile.scenario) }
     var systemPrompt by remember(seat.id) { mutableStateOf(seat.promptOverride ?: profile.systemPrompt) }
     var postHistory by remember(seat.id) { mutableStateOf(profile.postHistoryInstructions) }
@@ -2012,11 +2034,47 @@ private fun TheaterInPaneSeatEditor(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 InfinityTextField(
+                    value = appearance,
+                    onValueChange = { appearance = it },
+                    label = { Text(stringResource(Res.string.theater_field_appearance)) },
+                    minLines = 2,
+                    maxLines = 3,
+                    compact = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                InfinityTextField(
                     value = personality,
                     onValueChange = { personality = it },
                     label = { Text(stringResource(Res.string.theater_field_personality)) },
                     minLines = 2,
                     maxLines = 4,
+                    compact = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                InfinityTextField(
+                    value = speechStyle,
+                    onValueChange = { speechStyle = it },
+                    label = { Text(stringResource(Res.string.theater_field_speech_style)) },
+                    minLines = 2,
+                    maxLines = 3,
+                    compact = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                InfinityTextField(
+                    value = mannerisms,
+                    onValueChange = { mannerisms = it },
+                    label = { Text(stringResource(Res.string.theater_field_mannerisms)) },
+                    minLines = 1,
+                    maxLines = 3,
+                    compact = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                InfinityTextField(
+                    value = boundaries,
+                    onValueChange = { boundaries = it },
+                    label = { Text(stringResource(Res.string.theater_field_boundaries)) },
+                    minLines = 1,
+                    maxLines = 3,
                     compact = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -2137,7 +2195,11 @@ private fun TheaterInPaneSeatEditor(
                         StoryParticipantPatch(
                             displayName = displayName.trim(),
                             description = description,
+                            appearance = appearance,
                             personality = personality,
+                            speechStyle = speechStyle,
+                            mannerisms = mannerisms,
+                            boundaries = boundaries,
                             scenario = scenario,
                             systemPrompt = if (isDirectorView) systemPrompt else null,
                             postHistoryInstructions = if (isDirectorView) postHistory else null,
@@ -2251,6 +2313,11 @@ private fun TheaterRoomSettingsTab(
     settingsSectionNonce: Int = 0,
     onUpdateRoomModel: (String?) -> Unit,
     onUpdateRoomPortraitMode: (StoryPortraitDisplayMode?) -> Unit,
+    onUpdateScenePresentation: (
+        sceneBackdropModeOverride: StorySceneBackdropMode?,
+        sceneScrimLevelOverride: StorySceneScrimLevel?,
+        opaquePortraitScenePolicyOverride: StoryOpaquePortraitScenePolicy?,
+    ) -> Unit = { _, _, _ -> },
     onBindLorebook: (bookId: String, title: String) -> Unit,
     onUnbindLorebook: (bindingId: String, title: String) -> Unit,
     onRefreshLorebook: (bindingId: String, title: String) -> Unit,
@@ -2323,7 +2390,6 @@ private fun TheaterRoomSettingsTab(
     var showHostModelPicker by remember { mutableStateOf(false) }
     var showNarratorModelPicker by remember { mutableStateOf(false) }
     var showExpanderModelPicker by remember { mutableStateOf(false) }
-    var showRoomPortraitModePicker by remember { mutableStateOf(false) }
     var showLorebookPicker by remember { mutableStateOf(false) }
     var showPersonaPicker by remember { mutableStateOf(false) }
     var showScenarioEditor by remember { mutableStateOf(false) }
@@ -2455,6 +2521,29 @@ private fun TheaterRoomSettingsTab(
                 )
             }
         }
+
+        // 0.30 舞台呈现（角色立绘 / 场景立绘 / 遮罩浓度 / 实底立绘同屏，全紧贴下拉选单，对齐 P6）
+        TheaterStagePresentationSection(
+            portraitModeOverride = room.portraitDisplayModeOverride(),
+            defaultPortraitMode = theaterDefaultModels.portraitDisplayMode,
+            sceneBackdropModeOverride = config.sceneBackdropModeOverride,
+            defaultSceneBackdropMode = theaterDefaultModels.sceneBackdropMode,
+            sceneScrimLevelOverride = config.sceneScrimLevelOverride,
+            defaultSceneScrimLevel = theaterDefaultModels.sceneScrimLevel,
+            opaquePolicyOverride = config.opaquePortraitScenePolicyOverride,
+            defaultOpaquePolicy = theaterDefaultModels.opaquePortraitScenePolicy,
+            allowFollowDefault = true,
+            onSelectPortraitMode = onUpdateRoomPortraitMode,
+            onSelectSceneBackdropMode = { next ->
+                onUpdateScenePresentation(next, config.sceneScrimLevelOverride, config.opaquePortraitScenePolicyOverride)
+            },
+            onSelectSceneScrimLevel = { next ->
+                onUpdateScenePresentation(config.sceneBackdropModeOverride, next, config.opaquePortraitScenePolicyOverride)
+            },
+            onSelectOpaquePolicy = { next ->
+                onUpdateScenePresentation(config.sceneBackdropModeOverride, config.sceneScrimLevelOverride, next)
+            },
+        )
 
         // 0.35 视觉画室（绑定普通智能体会话、默认画幅、画风锚点与触发方式）
         TheaterRoomSettingsStudioSection(
@@ -2734,22 +2823,13 @@ private fun TheaterRoomSettingsTab(
             )
         }
 
-        // 1. 模型与立绘（含内置旁白独立模型）
+        // 1. 房间模型（含内置旁白独立模型）
         Text(
             text = stringResource(Res.string.theater_room_model_section),
             style = MaterialTheme.typography.labelMedium,
             color = scheme.primary,
             fontWeight = FontWeight.SemiBold,
         )
-        val roomPortraitOverride = room.portraitDisplayModeOverride()
-        val roomPortraitValue = if (roomPortraitOverride != null) {
-            stringResource(storyPortraitModeLabelRes(roomPortraitOverride))
-        } else {
-            stringResource(
-                Res.string.theater_portrait_mode_follow_default,
-                stringResource(storyPortraitModeLabelRes(theaterDefaultModels.portraitDisplayMode)),
-            )
-        }
         BettboxListGroup {
             TheaterSelectRow(
                 icon = Icons.Rounded.SmartToy,
@@ -2787,13 +2867,6 @@ private fun TheaterRoomSettingsTab(
                     onClick = { showExpanderModelPicker = true },
                 )
             }
-            InfinityGroupDivider()
-            TheaterSelectRow(
-                icon = storyPortraitModeIcon(snapshot.effectivePortraitDisplayMode),
-                title = stringResource(Res.string.theater_room_portrait_mode),
-                value = roomPortraitValue,
-                onClick = { showRoomPortraitModePicker = true },
-            )
         }
 
         // 2. Bound Lorebooks
@@ -3229,15 +3302,6 @@ private fun TheaterRoomSettingsTab(
             }
         }
     }
-
-    TheaterPortraitModePickerSheet(
-        show = showRoomPortraitModePicker,
-        title = stringResource(Res.string.theater_room_portrait_mode),
-        selectedMode = room.portraitDisplayModeOverride(),
-        followDefaultMode = theaterDefaultModels.portraitDisplayMode,
-        onSelect = onUpdateRoomPortraitMode,
-        onDismiss = { showRoomPortraitModePicker = false },
-    )
 
     if (showScenarioEditor) {
         TheaterScenarioEditorDialog(

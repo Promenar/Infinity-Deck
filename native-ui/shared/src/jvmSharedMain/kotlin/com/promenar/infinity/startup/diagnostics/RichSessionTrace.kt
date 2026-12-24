@@ -46,8 +46,15 @@ internal class RichSessionTrace(
         return if (page == null) rows.asReversed() else rows
     }
 
-    override fun activeTheaterSnapshots(sessionId: String, deadline: AdbTraceDeadline): List<JsonObject> =
-        records(deadline, sessionId, policy.allowText).storySnapshotRecords(sessionId)
+    override suspend fun activeTheaterSnapshots(sessionId: String, deadline: AdbTraceDeadline): List<JsonObject> =
+        activeTheaterSnapshots(sessionId, deadline, records(deadline, sessionId, policy.allowText))
+
+    private suspend fun activeTheaterSnapshots(
+        sessionId: String, deadline: AdbTraceDeadline, records: RichTraceRecords,
+    ): List<JsonObject> {
+        if (!policy.allowText) return emptyList()
+        return db.projectStorySceneAndSoulTrace(sessionId, records.storySnapshotRecords(sessionId), deadline)
+    }
 
     override suspend fun export(
         requestedSession: String,
@@ -155,7 +162,7 @@ internal class RichSessionTrace(
                         }
                     })
                     if (session.isTheaterTrace() && target.page.beforeMessageId == null) {
-                        store.storySnapshotRecords(sessionId).forEach { row -> output.append(listOf(row)) }
+                        activeTheaterSnapshots(sessionId, deadline, store).forEach { row -> output.append(listOf(row)) }
                     }
                     readTimeline(target, output)
                 }
@@ -669,11 +676,17 @@ private class TraceResponse(private val format: RichTraceFormat, var cursor: Str
                 "trace.story_dice" -> append("判定日志 [${if (row["isSecret"] == JsonPrimitive(true)) "暗骰" else "公开"}] ${row.text("expression")} = ${row["total"]}")
                 "trace.chapter_bookmark" -> append("章节存档点 · ${row.text("title").orEmpty()}")
                 "trace.relation_snapshot" -> append("双向关系快照 · ${row["relations"] ?: JsonNull}")
-                "trace.story_room" -> append(
-                    "剧场房间 · 模式 ${row.text("participationMode") ?: "ROLEPLAY"} · 文体 ${row.text("narrativeStyle") ?: "RPG_DIALOGUE"} · 画室 ${row.text("studioSessionId") ?: "无"} · 活跃场景 ${row.text("activeSceneBindingId") ?: "无"} · 已绑场景 ${row["boundSceneCount"]} · 场景演员组 ${row["sceneCastCount"] ?: 0} · 仅主持资料 ${row["gmOnlyExternalCount"] ?: 0}",
-                )
-                "trace.stage_media" -> append("舞台媒体 · ${row.text("id")} · ${row.text("kind")} · ${row.text("status")} · 锚点 ${row.text("anchorMessageId")} · 已选 ${row["selected"]} · ${row.text("mediaPath") ?: "无路径"}")
-                "trace.media_suggestion" -> append("舞台媒体建议 · ${row.text("id")} · ${row.text("kind")} · ${row.text("title")} · 已忽略 ${row["dismissed"]}")
+                "trace.story_room" -> {
+                    append("剧场房间 · 模式 ${row.text("participationMode") ?: "ROLEPLAY"} · 文体 ${row.text("narrativeStyle") ?: "RPG_DIALOGUE"}")
+                    append(" · 画室 ${row.text("studioSessionId") ?: "无"} · 活跃场景 ${row.text("activeSceneBindingId") ?: "无"}")
+                    append(" · 视角 ${row.text("activeSceneViewId") ?: "默认"} · 场景呈现 ${row.text("sceneBackdropMode") ?: "跟随全局"}")
+                    append(" · 遮罩 ${row.text("sceneScrimLevel") ?: "跟随全局"} · 立绘策略 ${row.text("opaquePortraitScenePolicy") ?: "跟随全局"}")
+                    append(" · 已绑场景 ${row["boundSceneCount"]} · 场景演员组 ${row["sceneCastCount"] ?: 0} · 仅主持资料 ${row["gmOnlyExternalCount"] ?: 0}")
+                }
+                "trace.stage_media" -> append("舞台媒体 · ${row.text("id")} · ${row.text("kind")} · ${row.text("status")} · 锚点 ${row.text("anchorMessageId")} · 已选 ${row["selected"]} · 用途 ${row.text("purpose")} · ${row.text("mediaPath") ?: "无路径"}")
+                "trace.media_suggestion" -> append("舞台媒体建议 · ${row.text("id")} · ${row.text("kind")} · ${row.text("title")} · 已忽略 ${row["dismissed"]} · 用途 ${row.text("purpose")}")
+                "trace.scene_change_event" -> append("分支切景 · ${row.text("anchorMessageId")} · 场景 ${row.text("sceneBindingId") ?: "无"} · 视角 ${row.text("viewId") ?: "默认"}")
+                "trace.actor_soul_profile" -> append("角色灵魂档案 · ${row.text("participantId")} · ${row["soulFields"]}")
                 "trace.end" -> append("消息 ${row["turnCount"]} 条 · 游标 ${row.text("nextBeforeMessageId") ?: "无"}")
                 else -> if (row.text("event")?.let(DiagnosticRedactor::isTheaterEvent) == true) {
                     append(row.entries.joinToString(" · ") { (key, value) -> "$key=${value.toString()}" })

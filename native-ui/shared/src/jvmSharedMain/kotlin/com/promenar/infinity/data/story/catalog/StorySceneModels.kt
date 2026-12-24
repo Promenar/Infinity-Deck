@@ -6,6 +6,34 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 @Serializable
+enum class StorySceneBackdropMode { FULLSCREEN, TOP_AMBIENT, OFF }
+
+@Serializable
+enum class StorySceneScrimLevel { IMMERSIVE, BALANCED, READABLE }
+
+@Serializable
+enum class StoryOpaquePortraitScenePolicy { SCENE_FIRST, PORTRAIT_FIRST }
+
+@Serializable
+data class StorySceneChangeEvent(
+    val sceneBindingId: String?,
+    val viewId: String? = null,
+    val reason: String = "",
+    val updatedBy: String? = null,
+)
+
+object StorySceneChangeEventCodec {
+    fun encode(event: StorySceneChangeEvent): String = storySnapshotJson.encodeToString(event)
+
+    fun decode(json: String): StorySceneChangeEvent? =
+        runCatching { storySnapshotJson.decodeFromString<StorySceneChangeEvent>(json) }.getOrNull()
+            ?.takeIf { (it.sceneBindingId == null || it.sceneBindingId.isNotBlank()) &&
+                (it.viewId == null || (it.viewId.isNotBlank() && it.sceneBindingId != null)) }
+}
+
+internal const val STORY_DEFAULT_SCENE_VIEW = "default"
+
+@Serializable
 data class StorySceneViewSlot(val id: String, val label: String, val asset: StoryPortraitAsset)
 
 @Serializable
@@ -14,6 +42,13 @@ data class StorySceneManifest(
     val views: List<StorySceneViewSlot> = emptyList(),
 ) {
     fun primaryImagePath(): String? = default?.path ?: views.firstOrNull()?.asset?.path
+
+    fun resolveImagePath(viewId: String? = null): String? =
+        viewId?.takeUnless { it == STORY_DEFAULT_SCENE_VIEW }
+            ?.let { id -> views.firstOrNull { it.id == id }?.asset?.path } ?: primaryImagePath()
+
+    internal fun supportsView(viewId: String): Boolean =
+        viewId == STORY_DEFAULT_SCENE_VIEW || views.any { it.id == viewId }
     fun allAssets(): List<StoryPortraitAsset> = listOfNotNull(default) + views.map { it.asset }
     fun allPaths(): Set<String> = allAssets().flatMapTo(linkedSetOf()) { it.paths() }
 }

@@ -2,6 +2,15 @@ package com.promenar.infinity.ui.story
 
 import com.promenar.infinity.ui.chat.rememberMergedProviderModels
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -33,12 +42,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Crop
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Lock
@@ -46,7 +60,10 @@ import androidx.compose.material.icons.rounded.MotionPhotosOn
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Portrait
 import androidx.compose.material.icons.rounded.RecordVoiceOver
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SmartToy
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -72,11 +89,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.promenar.infinity.data.story.catalog.StoryCharacterSoulProfile
 import com.promenar.infinity.data.story.catalog.StoryMood
 import com.promenar.infinity.data.story.catalog.StoryPortraitAsset
 import com.promenar.infinity.data.story.catalog.StoryPortraitManifest
 import com.promenar.infinity.data.story.catalog.portraitManifest
+import com.promenar.infinity.data.story.catalog.soulProfile
 import com.promenar.infinity.data.story.catalog.storyId
+import com.promenar.infinity.data.story.catalog.withSoulProfile
+import com.promenar.infinity.data.story.studio.TheaterAssetGenerationRequest
+import com.promenar.infinity.data.story.studio.TheaterAssetGenerationTarget
 import com.promenar.infinity.ui.theme.InfinityPureBlack
 import com.promenar.infinity.ui.theme.InfinityPureWhite
 import com.promenar.infinity.data.story.interop.CardSpecVersion
@@ -110,14 +132,22 @@ import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityIconButtonSize
 import com.promenar.infinity.ui.common.InfinityIconButtonVariant
 import com.promenar.infinity.ui.common.InfinityInlineStepper
+import com.promenar.infinity.ui.common.InfinityMenuDivider
+import com.promenar.infinity.ui.common.InfinityMenuItem
+import com.promenar.infinity.ui.common.InfinityNoticeAction
 import com.promenar.infinity.ui.common.InfinityNoticeSeverity
+import com.promenar.infinity.ui.common.InfinityPillTone
 import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.common.InfinitySegment
 import com.promenar.infinity.ui.common.InfinitySegmentedControl
+import com.promenar.infinity.ui.common.InfinitySettingsItem
 import com.promenar.infinity.ui.common.InfinitySettingsSection
+import com.promenar.infinity.ui.common.InfinitySplitPillButton
 import com.promenar.infinity.ui.common.InfinitySwitch
 import com.promenar.infinity.ui.common.InfinityTextField
 import com.promenar.infinity.ui.common.horizontalFadingEdges
+import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
+import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.common.obsidianTopGlint
 import com.promenar.infinity.ui.common.LocalInfinityNoticeController
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
@@ -139,12 +169,27 @@ import com.promenar.infinity.resources.theater_action_cancel
 import com.promenar.infinity.resources.theater_action_close
 import com.promenar.infinity.resources.theater_action_delete
 import com.promenar.infinity.resources.theater_action_save
+import com.promenar.infinity.resources.theater_asset_all_expressions_filled
+import com.promenar.infinity.resources.theater_asset_complete_expressions
+import com.promenar.infinity.resources.theater_asset_menu_open_studio
+import com.promenar.infinity.resources.theater_asset_menu_redraw_portrait
+import com.promenar.infinity.resources.theater_asset_menu_replace_local
+import com.promenar.infinity.resources.theater_asset_refine_close_cd
+import com.promenar.infinity.resources.theater_asset_refine_placeholder
+import com.promenar.infinity.resources.theater_asset_refine_send
+import com.promenar.infinity.resources.theater_asset_split_draw
+import com.promenar.infinity.resources.theater_asset_split_more_cd
+import com.promenar.infinity.resources.theater_asset_split_refine
+import com.promenar.infinity.resources.theater_asset_split_refining
+import com.promenar.infinity.resources.theater_asset_workshop_title
 import com.promenar.infinity.resources.theater_delete_character_message
 import com.promenar.infinity.resources.theater_delete_character_title
 import com.promenar.infinity.resources.theater_delete_lorebook_message
 import com.promenar.infinity.resources.theater_delete_lorebook_title
 import com.promenar.infinity.resources.theater_delete_persona_message
 import com.promenar.infinity.resources.theater_delete_persona_title
+import com.promenar.infinity.resources.theater_editor_advanced_summary
+import com.promenar.infinity.resources.theater_editor_advanced_title
 import com.promenar.infinity.resources.theater_editor_character_edit
 import com.promenar.infinity.resources.theater_editor_character_new
 import com.promenar.infinity.resources.theater_editor_lorebook_edit
@@ -155,10 +200,14 @@ import com.promenar.infinity.resources.theater_export_failed
 import com.promenar.infinity.resources.theater_export_json
 import com.promenar.infinity.resources.theater_export_png
 import com.promenar.infinity.resources.theater_export_success
+import com.promenar.infinity.resources.theater_field_appearance
+import com.promenar.infinity.resources.theater_field_appearance_hint
+import com.promenar.infinity.resources.theater_field_boundaries
 import com.promenar.infinity.resources.theater_field_default_persona
 import com.promenar.infinity.resources.theater_field_description
 import com.promenar.infinity.resources.theater_field_examples
 import com.promenar.infinity.resources.theater_field_first_message
+import com.promenar.infinity.resources.theater_field_mannerisms
 import com.promenar.infinity.resources.theater_field_model_default
 import com.promenar.infinity.resources.theater_field_model_override
 import com.promenar.infinity.resources.theater_field_name
@@ -170,6 +219,8 @@ import com.promenar.infinity.resources.theater_field_secret_notes
 import com.promenar.infinity.resources.theater_field_short_desc
 import com.promenar.infinity.resources.theater_field_speech_default
 import com.promenar.infinity.resources.theater_field_speech_model
+import com.promenar.infinity.resources.theater_field_speech_style
+import com.promenar.infinity.resources.theater_field_speech_style_hint
 import com.promenar.infinity.resources.theater_field_system_prompt
 import com.promenar.infinity.resources.theater_field_tags
 import com.promenar.infinity.resources.theater_field_voice_id
@@ -249,7 +300,11 @@ internal fun TheaterCharacterEditorScreen(
     val stagedPortraits = remember(cardId) { mutableStateListOf<StoryPortraitAsset>() }
     val stagedAvatars = remember(cardId) { mutableStateListOf<String>() }
     var description by remember(cardId) { mutableStateOf("") }
+    var appearance by remember(cardId) { mutableStateOf("") }
     var personality by remember(cardId) { mutableStateOf("") }
+    var speechStyle by remember(cardId) { mutableStateOf("") }
+    var mannerisms by remember(cardId) { mutableStateOf("") }
+    var boundaries by remember(cardId) { mutableStateOf("") }
     var scenario by remember(cardId) { mutableStateOf("") }
     var firstMessage by remember(cardId) { mutableStateOf("") }
     var examples by remember(cardId) { mutableStateOf("") }
@@ -261,6 +316,24 @@ internal fun TheaterCharacterEditorScreen(
     var speechModelId by remember(cardId) { mutableStateOf<String?>(null) }
     var voiceId by remember(cardId) { mutableStateOf("") }
     var saving by remember(cardId) { mutableStateOf(false) }
+    var refineBarExpanded by remember(cardId) { mutableStateOf(false) }
+    var refineNote by remember(cardId) { mutableStateOf("") }
+    var assetBusy by remember(cardId) { mutableStateOf(false) }
+    var advancedExpanded by remember(cardId) { mutableStateOf(false) }
+
+    val animationsEnabled = rememberAnimationsEnabled()
+    val expandEnter = if (animationsEnabled) {
+        expandVertically(
+            animationSpec = tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate),
+            expandFrom = Alignment.Top,
+        ) + fadeIn(tween(180))
+    } else EnterTransition.None
+    val collapseExit = if (animationsEnabled) {
+        shrinkVertically(
+            animationSpec = tween(180, easing = InfinityMotion.EmphasizedAccelerate),
+            shrinkTowards = Alignment.Top,
+        ) + fadeOut(tween(140))
+    } else ExitTransition.None
 
     var showModelPicker by remember(cardId) { mutableStateOf(false) }
     var showSpeechPicker by remember(cardId) { mutableStateOf(false) }
@@ -271,12 +344,17 @@ internal fun TheaterCharacterEditorScreen(
             val row = withContext(Dispatchers.IO) { host.catalog.getCharacter(cardId) }
             if (row != null) {
                 loaded = row
+                val soul = row.soulProfile()
                 name = row.name
                 shortDesc = row.descriptionShort
                 avatarPath = row.avatarPath
                 portraitManifest = row.portraitManifest()
                 description = row.description
+                appearance = soul.appearance
                 personality = row.personality
+                speechStyle = soul.speechStyle
+                mannerisms = soul.mannerisms
+                boundaries = soul.boundaries
                 scenario = row.scenario
                 firstMessage = row.firstMessage
                 examples = row.messageExamples
@@ -436,6 +514,88 @@ internal fun TheaterCharacterEditorScreen(
             }
         },
     )
+
+    suspend fun ensureCharacterSavedForAsset(): CharacterCardEntity {
+        val tags = tagsText.split(',', '，').map(String::trim).filter(String::isNotEmpty).distinct()
+        val now = System.currentTimeMillis()
+        val existing = loaded
+        val entity = (existing ?: CharacterCardEntity(
+            id = storyId(),
+            name = name.trim().ifBlank { "未命名角色" },
+            createdAt = now,
+            updatedAt = now,
+        )).copy(
+            name = name.trim().ifBlank { existing?.name ?: "未命名角色" },
+            descriptionShort = shortDesc.trim(),
+            avatarPath = avatarPath,
+            description = description,
+            personality = personality,
+            scenario = scenario,
+            firstMessage = firstMessage,
+            messageExamples = examples,
+            systemPrompt = systemPrompt,
+            postHistoryInstructions = postHistory,
+            secretNotes = secretNotes,
+            tagsJson = JsonArray(tags.map(::JsonPrimitive)).toString(),
+            modelId = modelId?.takeIf(String::isNotBlank),
+            speechModelId = speechModelId?.takeIf(String::isNotBlank),
+            voiceId = voiceId.trim().takeIf(String::isNotBlank),
+        ).withSoulProfile(
+            StoryCharacterSoulProfile(
+                appearance = appearance,
+                speechStyle = speechStyle,
+                mannerisms = mannerisms,
+                boundaries = boundaries,
+            ),
+        )
+        val saved = host.catalog.saveCharacter(entity)
+        host.catalog.updateCharacterPortraitManifest(saved.id, portraitManifest)
+        val reloaded = host.catalog.getCharacter(saved.id) ?: saved
+        loaded = reloaded
+        return reloaded
+    }
+
+    fun triggerCharacterAssetGeneration(targetBuilder: (String) -> TheaterAssetGenerationTarget, note: String = "") {
+        if (assetBusy || saving) return
+        scope.launch {
+            assetBusy = true
+            runCatching {
+                val savedCard = withContext(Dispatchers.IO) { ensureCharacterSavedForAsset() }
+                val res = withContext(Dispatchers.IO) {
+                    host.studioActions.dispatchAssetGeneration(
+                        TheaterAssetGenerationRequest(
+                            target = targetBuilder(savedCard.id),
+                            feedbackNote = note.trim(),
+                        ),
+                    )
+                }
+                val refreshed = withContext(Dispatchers.IO) { host.catalog.getCharacter(savedCard.id) }
+                if (refreshed != null) {
+                    loaded = refreshed
+                    portraitManifest = refreshed.portraitManifest()
+                }
+                res
+            }.onSuccess { res ->
+                if (res.waitingApproval) {
+                    notice?.show(
+                        severity = InfinityNoticeSeverity.WARNING,
+                        message = res.message,
+                        action = InfinityNoticeAction(
+                            label = getString(Res.string.theater_asset_menu_open_studio),
+                            onClick = { host.studioActions.openStudioSession(res.studioSessionId, false) },
+                        ),
+                    )
+                } else {
+                    refineNote = ""
+                    refineBarExpanded = false
+                    notice?.show(InfinityNoticeSeverity.SUCCESS, res.message)
+                }
+            }.onFailure { err ->
+                notice?.show(InfinityNoticeSeverity.ERROR, err.message ?: err.javaClass.simpleName)
+            }
+            assetBusy = false
+        }
+    }
 
     val chatModels = remember(providerModels) { providerModels.theaterChatModels() }
     val speechModels = remember(providerModels) { providerModels.theaterSpeechModels() }
@@ -650,45 +810,125 @@ internal fun TheaterCharacterEditorScreen(
                                 }
                             }
                             Text(
-                                text = stringResource(Res.string.theater_portrait_main_hint),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = scheme.onSurfaceVariant,
+                                text = stringResource(Res.string.theater_asset_workshop_title),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = scheme.primary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                InfinityButton(
-                                    text = stringResource(
-                                        if (mainPortrait != null) Res.string.theater_portrait_replace else Res.string.theater_portrait_pick,
-                                    ),
-                                    onClick = { mainPortraitCropLauncher.launch() },
-                                    enabled = !importingPortrait,
-                                    variant = InfinityButtonVariant.AccentSurface,
-                                    size = InfinityButtonSize.Compact,
-                                    icon = Icons.Rounded.Image,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                if (mainPortrait != null) {
-                                    InfinityButton(
-                                        text = stringResource(Res.string.theater_portrait_slot_preview),
-                                        onClick = {
-                                            lightboxMood = StoryMood.NEUTRAL.key
-                                            showLightbox = true
-                                        },
-                                        variant = InfinityButtonVariant.Surface,
-                                        size = InfinityButtonSize.Compact,
-                                        icon = Icons.Rounded.Fullscreen,
-                                    )
-                                    InfinityIconButton(
-                                        onClick = { portraitManifest = portraitManifest.copy(default = null) },
-                                        size = InfinityIconButtonSize.Compact,
-                                        contentDescription = stringResource(Res.string.theater_portrait_clear),
-                                    ) {
-                                        Icon(Icons.Rounded.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
+                            InfinitySplitPillButton(
+                                text = stringResource(
+                                    when {
+                                        refineBarExpanded -> Res.string.theater_asset_split_refining
+                                        mainPortrait != null -> Res.string.theater_asset_split_refine
+                                        else -> Res.string.theater_asset_split_draw
+                                    },
+                                ),
+                                icon = Icons.Rounded.AutoAwesome,
+                                tone = if (refineBarExpanded) InfinityPillTone.NEUTRAL else InfinityPillTone.PRIMARY,
+                                enabled = !importingPortrait && !assetBusy,
+                                moreContentDescription = stringResource(Res.string.theater_asset_split_more_cd),
+                                menuMinWidth = 204.dp,
+                                onClick = {
+                                    if (mainPortrait != null) {
+                                        refineBarExpanded = !refineBarExpanded
+                                    } else {
+                                        triggerCharacterAssetGeneration({ TheaterAssetGenerationTarget.CharacterMainPortrait(it) })
                                     }
-                                }
-                            }
+                                },
+                                menuContent = { dismiss ->
+                                    InfinityMenuItem(
+                                        leadingIcon = { Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                                        text = { Text(stringResource(Res.string.theater_asset_menu_open_studio)) },
+                                        onClick = {
+                                            dismiss()
+                                            scope.launch {
+                                                runCatching { host.studioActions.ensureAssetWorkshopSession() }
+                                                    .onSuccess { sid -> host.studioActions.openStudioSession(sid, false) }
+                                                    .onFailure { err -> notice?.show(InfinityNoticeSeverity.ERROR, err.message ?: "无法打开画室") }
+                                            }
+                                        },
+                                    )
+                                    InfinityMenuItem(
+                                        leadingIcon = { Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                                        text = { Text(stringResource(Res.string.theater_asset_menu_redraw_portrait)) },
+                                        onClick = {
+                                            dismiss()
+                                            triggerCharacterAssetGeneration({ TheaterAssetGenerationTarget.CharacterMainPortrait(it) })
+                                        },
+                                    )
+                                    InfinityMenuItem(
+                                        leadingIcon = { Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                                        text = { Text(stringResource(Res.string.theater_asset_menu_replace_local)) },
+                                        onClick = {
+                                            dismiss()
+                                            mainPortraitCropLauncher.launch()
+                                        },
+                                    )
+                                    if (mainPortrait != null) {
+                                        InfinityMenuDivider()
+                                        InfinityMenuItem(
+                                            leadingIcon = { Icon(Icons.Rounded.Fullscreen, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                                            text = { Text(stringResource(Res.string.theater_portrait_slot_preview)) },
+                                            onClick = {
+                                                dismiss()
+                                                lightboxMood = StoryMood.NEUTRAL.key
+                                                showLightbox = true
+                                            },
+                                        )
+                                        InfinityMenuItem(
+                                            leadingIcon = { Icon(Icons.Rounded.Delete, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                                            text = { Text(stringResource(Res.string.theater_portrait_clear)) },
+                                            destructive = true,
+                                            onClick = {
+                                                dismiss()
+                                                portraitManifest = portraitManifest.copy(default = null)
+                                            },
+                                        )
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                    AnimatedVisibility(
+                        visible = refineBarExpanded,
+                        enter = expandEnter,
+                        exit = collapseExit,
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            InfinityTextField(
+                                value = refineNote,
+                                onValueChange = { refineNote = it },
+                                placeholder = { Text(stringResource(Res.string.theater_asset_refine_placeholder)) },
+                                singleLine = true,
+                                compact = true,
+                                modifier = Modifier.weight(1f),
+                            )
+                            InfinityButton(
+                                text = stringResource(Res.string.theater_asset_refine_send),
+                                icon = Icons.AutoMirrored.Rounded.Send,
+                                variant = InfinityButtonVariant.Primary,
+                                size = InfinityButtonSize.Compact,
+                                enabled = !assetBusy && refineNote.trim().isNotEmpty(),
+                                onClick = {
+                                    triggerCharacterAssetGeneration(
+                                        { TheaterAssetGenerationTarget.CharacterMainPortrait(it) },
+                                        note = refineNote,
+                                    )
+                                },
+                            )
+                            InfinityIconButton(
+                                icon = Icons.Rounded.Close,
+                                contentDescription = stringResource(Res.string.theater_asset_refine_close_cd),
+                                variant = InfinityIconButtonVariant.Surface,
+                                size = InfinityIconButtonSize.Compact,
+                                onClick = { refineBarExpanded = false },
+                            )
                         }
                     }
                     HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.4f))
@@ -813,9 +1053,26 @@ internal fun TheaterCharacterEditorScreen(
                         )
                     }
                     InfinityButton(
+                        text = stringResource(Res.string.theater_asset_complete_expressions),
+                        onClick = {
+                            val missing = StoryMood.entries.filter { portraitManifest.expressions[it.key] == null }
+                            if (missing.isEmpty()) {
+                                scope.launch {
+                                    notice?.show(InfinityNoticeSeverity.INFO, getString(Res.string.theater_asset_all_expressions_filled))
+                                }
+                            } else {
+                                triggerCharacterAssetGeneration({ TheaterAssetGenerationTarget.CharacterBatchExpressions(it, missing) })
+                            }
+                        },
+                        enabled = !importingPortrait && !assetBusy,
+                        variant = InfinityButtonVariant.AccentSurface,
+                        size = InfinityButtonSize.Compact,
+                        icon = Icons.Rounded.AutoAwesome,
+                    )
+                    InfinityButton(
                         text = stringResource(Res.string.theater_portrait_batch_import),
                         onClick = batchImportExpressions,
-                        enabled = !importingPortrait,
+                        enabled = !importingPortrait && !assetBusy,
                         variant = InfinityButtonVariant.Surface,
                         size = InfinityButtonSize.Compact,
                         icon = Icons.Rounded.Add,
@@ -877,19 +1134,12 @@ internal fun TheaterCharacterEditorScreen(
                 modifier = Modifier.fillMaxWidth(),
             )
             InfinityTextField(
-                value = tagsText,
-                onValueChange = { tagsText = it },
-                label = { Text(stringResource(Res.string.theater_field_tags)) },
-                singleLine = true,
-                compact = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            InfinityTextField(
-                value = description,
-                onValueChange = { description = it },
-                label = { Text(stringResource(Res.string.theater_field_description)) },
-                minLines = 3,
-                maxLines = 6,
+                value = appearance,
+                onValueChange = { appearance = it },
+                label = { Text(stringResource(Res.string.theater_field_appearance)) },
+                placeholder = { Text(stringResource(Res.string.theater_field_appearance_hint)) },
+                minLines = 2,
+                maxLines = 4,
                 modifier = Modifier.fillMaxWidth(),
             )
             InfinityTextField(
@@ -901,19 +1151,12 @@ internal fun TheaterCharacterEditorScreen(
                 modifier = Modifier.fillMaxWidth(),
             )
             InfinityTextField(
-                value = scenario,
-                onValueChange = { scenario = it },
-                label = { Text(stringResource(Res.string.theater_field_scenario)) },
+                value = speechStyle,
+                onValueChange = { speechStyle = it },
+                label = { Text(stringResource(Res.string.theater_field_speech_style)) },
+                placeholder = { Text(stringResource(Res.string.theater_field_speech_style_hint)) },
                 minLines = 2,
                 maxLines = 4,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            InfinityTextField(
-                value = firstMessage,
-                onValueChange = { firstMessage = it },
-                label = { Text(stringResource(Res.string.theater_field_first_message)) },
-                minLines = 2,
-                maxLines = 5,
                 modifier = Modifier.fillMaxWidth(),
             )
             InfinityTextField(
@@ -925,19 +1168,19 @@ internal fun TheaterCharacterEditorScreen(
                 modifier = Modifier.fillMaxWidth(),
             )
             InfinityTextField(
-                value = systemPrompt,
-                onValueChange = { systemPrompt = it },
-                label = { Text(stringResource(Res.string.theater_field_system_prompt)) },
-                minLines = 2,
-                maxLines = 5,
+                value = description,
+                onValueChange = { description = it },
+                label = { Text(stringResource(Res.string.theater_field_description)) },
+                minLines = 3,
+                maxLines = 6,
                 modifier = Modifier.fillMaxWidth(),
             )
             InfinityTextField(
-                value = postHistory,
-                onValueChange = { postHistory = it },
-                label = { Text(stringResource(Res.string.theater_field_post_history)) },
-                minLines = 2,
-                maxLines = 4,
+                value = tagsText,
+                onValueChange = { tagsText = it },
+                label = { Text(stringResource(Res.string.theater_field_tags)) },
+                singleLine = true,
+                compact = true,
                 modifier = Modifier.fillMaxWidth(),
             )
 
@@ -964,6 +1207,95 @@ internal fun TheaterCharacterEditorScreen(
                         maxLines = 5,
                         modifier = Modifier.fillMaxWidth(),
                     )
+                }
+            }
+
+            // 折叠高阶设定分组（习惯动作 · 底线原则 · 开场情境 · 开场白 · 高级指令，平滑展开）
+            BettboxListGroup(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(
+                        if (animationsEnabled) {
+                            Modifier.animateContentSize(
+                                tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate),
+                            )
+                        } else Modifier,
+                    ),
+            ) {
+                InfinitySettingsItem(
+                    title = stringResource(Res.string.theater_editor_advanced_title),
+                    subtitle = stringResource(Res.string.theater_editor_advanced_summary),
+                    icon = Icons.Rounded.Tune,
+                    trailingContent = {
+                        Icon(
+                            imageVector = if (advancedExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                            contentDescription = null,
+                            tint = scheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    },
+                    onClick = { advancedExpanded = !advancedExpanded },
+                )
+                AnimatedVisibility(
+                    visible = advancedExpanded,
+                    enter = expandEnter,
+                    exit = collapseExit,
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        InfinityTextField(
+                            value = mannerisms,
+                            onValueChange = { mannerisms = it },
+                            label = { Text(stringResource(Res.string.theater_field_mannerisms)) },
+                            minLines = 2,
+                            maxLines = 4,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        InfinityTextField(
+                            value = boundaries,
+                            onValueChange = { boundaries = it },
+                            label = { Text(stringResource(Res.string.theater_field_boundaries)) },
+                            minLines = 2,
+                            maxLines = 4,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        InfinityTextField(
+                            value = scenario,
+                            onValueChange = { scenario = it },
+                            label = { Text(stringResource(Res.string.theater_field_scenario)) },
+                            minLines = 2,
+                            maxLines = 4,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        InfinityTextField(
+                            value = firstMessage,
+                            onValueChange = { firstMessage = it },
+                            label = { Text(stringResource(Res.string.theater_field_first_message)) },
+                            minLines = 2,
+                            maxLines = 5,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        InfinityTextField(
+                            value = systemPrompt,
+                            onValueChange = { systemPrompt = it },
+                            label = { Text(stringResource(Res.string.theater_field_system_prompt)) },
+                            minLines = 2,
+                            maxLines = 5,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        InfinityTextField(
+                            value = postHistory,
+                            onValueChange = { postHistory = it },
+                            label = { Text(stringResource(Res.string.theater_field_post_history)) },
+                            minLines = 2,
+                            maxLines = 4,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                 }
             }
 
@@ -1086,6 +1418,13 @@ internal fun TheaterCharacterEditorScreen(
                         modelId = modelId?.takeIf(String::isNotBlank),
                         speechModelId = speechModelId?.takeIf(String::isNotBlank),
                         voiceId = voiceId.trim().takeIf(String::isNotBlank),
+                    ).withSoulProfile(
+                        StoryCharacterSoulProfile(
+                            appearance = appearance,
+                            speechStyle = speechStyle,
+                            mannerisms = mannerisms,
+                            boundaries = boundaries,
+                        ),
                     )
                     scope.launch {
                         runCatching {

@@ -36,6 +36,7 @@ internal suspend fun resolveStoryRoomBackdrop(
     scope: StoryScope,
     scenes: List<SessionSceneAssetEntity> = emptyList(),
     activeSceneBindingId: String? = scope.room.activeSceneBindingId,
+    activeSceneViewId: String? = null,
     loadCardPortrait: suspend (String) -> StoryPortraitManifest? = { null },
 ): List<StoryRoomBackdropItem> {
     val hideAbsent = scope.room.spoilerLocked && scope.viewer != StoryReader.Director
@@ -49,11 +50,13 @@ internal suspend fun resolveStoryRoomBackdrop(
     val seen = HashSet<String>(MAX_BACKDROP_ITEMS)
     return buildList(MAX_BACKDROP_ITEMS) {
         val roomScenes = scenes.filter { it.sessionId == scope.sessionId }.sortedWith(compareBy({ it.sortIndex }, { it.id }))
-        fun sceneItem(scene: SessionSceneAssetEntity): StoryRoomBackdropItem? {
-            val path = scene.manifest().allAssets().firstNotNullOfOrNull { it.backdropPath() } ?: return null
+        fun sceneItem(scene: SessionSceneAssetEntity, viewId: String? = null): StoryRoomBackdropItem? {
+            val manifest = scene.manifest()
+            val path = viewId?.let { manifest.resolveImagePath(it).localImagePath() }
+                ?: manifest.allAssets().firstNotNullOfOrNull { it.backdropPath() } ?: return null
             return if (seen.add(path)) StoryRoomBackdropItem(path, isPortrait = false, label = scene.name) else null
         }
-        roomScenes.firstOrNull { it.id == activeSceneBindingId }?.let(::sceneItem)?.let(::add)
+        roomScenes.firstOrNull { it.id == activeSceneBindingId }?.let { sceneItem(it, activeSceneViewId) }?.let(::add)
         for ((actor, snapshot) in cast) {
             val manifest = snapshot.portraitManifest
             val override = snapshot.effectivePortraitOverrideManifest()

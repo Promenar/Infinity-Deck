@@ -149,6 +149,7 @@ fun DesktopChatHubHost(
                         createAgentUseCase = createAgentUseCase,
                         defaultAgents = graph.presetAgents,
                         deleteAgentUseCase = deleteAgentUseCase,
+                        directorySessions = graph.database.sessionDao().observeAll(),
                     )
                 }
             }

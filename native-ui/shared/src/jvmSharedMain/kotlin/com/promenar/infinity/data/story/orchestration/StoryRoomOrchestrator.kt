@@ -17,6 +17,7 @@ import com.promenar.infinity.data.story.catalog.StoryParticipantDraft
 import com.promenar.infinity.data.story.catalog.StoryParticipantPatch
 import com.promenar.infinity.data.story.catalog.isActiveOnBranch
 import com.promenar.infinity.data.story.catalog.portraitManifest
+import com.promenar.infinity.data.story.catalog.soulProfile
 import com.promenar.infinity.data.story.lore.StoryJson
 import com.promenar.infinity.data.story.lore.storyObject
 import com.promenar.infinity.data.story.lore.storyString
@@ -845,10 +846,17 @@ class StoryRoomOrchestrator(
                         }
                         return@runInDatabaseTransaction proposal
                     }
-                    val draft = (overrideDraft ?: StoryParticipantDraft(
+                    val requested = overrideDraft ?: StoryParticipantDraft(
                         name = proposal.actorName, description = proposal.description, personality = proposal.personality,
                         scenario = proposal.scenario, messageExamples = proposal.messageExamples,
-                    )).copy(kind = StoryActorKind.CHARACTER, characterCardId = null, sourceAgentId = null, saveToLibrary = false)
+                    )
+                    val draft = requested.copy(
+                        kind = StoryActorKind.CHARACTER, characterCardId = null, sourceAgentId = null, saveToLibrary = false,
+                        appearance = requested.appearance.ifBlank { proposal.appearance },
+                        speechStyle = requested.speechStyle.ifBlank { proposal.speechStyle },
+                        mannerisms = requested.mannerisms.ifBlank { proposal.mannerisms },
+                        boundaries = requested.boundaries.ifBlank { proposal.boundaries },
+                    )
                     require(manager.getCast(sessionId).none {
                         (it.kind == "GM" || it.isActiveOnBranch()) && it.displayName.trim().equals(draft.name.trim(), ignoreCase = true)
                     }) { "角色名称不能与活跃角色或主持人重名" }
@@ -896,7 +904,10 @@ class StoryRoomOrchestrator(
     // 沿用角色库转席位草稿的字段映射，保留卡片完整人设及媒体引用。
     private fun CharacterCardEntity.toCastProposalDraft(): StoryParticipantDraft {
         val raw = StoryJson.decode(rawSpecJson).storyObject()
+        val soul = soulProfile()
         return StoryParticipantDraft(
+            appearance = soul.appearance, speechStyle = soul.speechStyle,
+            mannerisms = soul.mannerisms, boundaries = soul.boundaries,
             name = name, characterCardId = id, avatarPath = avatarPath,
             description = description, personality = personality, scenario = scenario,
             messageExamples = messageExamples, postHistoryInstructions = postHistoryInstructions,
@@ -1683,11 +1694,13 @@ class StoryRoomOrchestrator(
                         state.value.completedAutoReplies >= scope.room.maxAutoReplies)) return@runInDatabaseTransaction null
                 require(scope.outputAudience == null || actor.reader().key in scope.outputAudience) { "发言席位须在私聊受众中" }
                 val config = scope.room.playerSnapshot().roomConfig
+                val scenes = db.storySceneAssetDao().listRoomScenes(sessionId)
+                val activeScene = db.resolveStoryScene(scope, scenes)
                 val tools = StoryToolContext(actor, scope.participants.values.toList(), scope.outputAudience,
                     scope.room.allowSelfStateWrite, quickChoicesEnabled = false, publicEffectGuard = publicGuard,
                     studioTriggerMode = config.studio.triggerMode,
-                    boundScenes = db.storySceneAssetDao().listRoomScenes(sessionId),
-                    activeSceneBindingId = scope.room.activeSceneBindingId,
+                    boundScenes = scenes,
+                    activeSceneBindingId = activeScene.sceneBindingId, activeSceneViewId = activeScene.viewId,
                     isDirectorParticipation = scope.room.isDirectorParticipation(), narrativeStyle = config.narrativeStyle,
                     sceneCastMap = config.sceneCastMap)
                 PreparedStep(scope, tools, StoryToolBuffer(privateBoard ?: store.boardFor(scope)), speakerModel(actor, config),
@@ -1752,14 +1765,16 @@ class StoryRoomOrchestrator(
                                     card.descriptionShort.ifBlank { card.description.lineSequence().firstOrNull().orEmpty() }.trim().take(80))
                             }
                     } else emptyList()
+                    val scenes = db.storySceneAssetDao().listRoomScenes(sessionId)
+                    val activeScene = db.resolveStoryScene(scope, scenes)
                     val tools = StoryToolContext(host, scope.participants.values.toList(), null,
                         allowBackstageActions = scope.room.allowBackstageActions && !publicOnlyPlanning, gmRelay = stage == StoryHostStage.PLANNING,
                         remainingReplies = remaining, quickChoicesEnabled = config.quickChoicesEnabled && !directorParticipation,
                         worldSettlement = world, hostStage = stage, backstagePlanning = backstage, publicEffectGuard = publicGuard,
                         relationEdges = if (stage == StoryHostStage.SETTLEMENT) StoryRelationService(db, clock).read(scope, forContext = true, hostPhase = true) else emptyList(),
                         studioTriggerMode = config.studio.triggerMode,
-                        boundScenes = db.storySceneAssetDao().listRoomScenes(sessionId),
-                        activeSceneBindingId = scope.room.activeSceneBindingId,
+                        boundScenes = scenes,
+                        activeSceneBindingId = activeScene.sceneBindingId, activeSceneViewId = activeScene.viewId,
                         isDirectorParticipation = directorParticipation, narrativeStyle = config.narrativeStyle,
                         sceneCastMap = config.sceneCastMap, hostCastProposalsEnabled = config.hostCastProposalsEnabled,
                         libraryCandidates = libraryCandidates)

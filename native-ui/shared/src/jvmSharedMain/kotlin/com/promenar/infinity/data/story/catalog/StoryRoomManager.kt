@@ -1,5 +1,6 @@
 package com.promenar.infinity.data.story.catalog
 
+import com.promenar.infinity.data.files.isSystemSession
 import com.promenar.infinity.data.local.db.isInPlatformDatabaseTransaction
 import com.promenar.infinity.data.local.db.runInDatabaseTransaction
 import com.promenar.infinity.data.local.db.InfinityDatabase
@@ -7,12 +8,19 @@ import com.promenar.infinity.data.local.db.THEATER_SENTINEL_AGENT_ID
 import com.promenar.infinity.data.local.db.THEATER_SESSION_MODE
 import com.promenar.infinity.data.local.db.entity.MessageEntity
 import com.promenar.infinity.data.local.db.entity.SessionEntity
+import com.promenar.infinity.data.session.RemoteSessionDeletionCleanup
+import com.promenar.infinity.data.session.RoomSessionDeletionTransaction
 import com.promenar.infinity.data.state.StateBoard
 import com.promenar.infinity.data.state.StateBoardEngine
 import com.promenar.infinity.data.state.StateField
+import com.promenar.infinity.data.story.access.StoryAccessPolicy
+import com.promenar.infinity.data.story.access.StoryReader
 import com.promenar.infinity.data.story.access.allowsDirector
 import com.promenar.infinity.data.story.external.StoryExternalKnowledgeService
 import com.promenar.infinity.data.story.orchestration.STORY_CAST_ARCHIVE_SCOPE
+import com.promenar.infinity.data.story.orchestration.StorySceneHistory
+import com.promenar.infinity.data.story.orchestration.recordStorySceneChange
+import com.promenar.infinity.data.story.orchestration.resolveStoryScene
 import com.promenar.infinity.data.story.orchestration.castArchiveItemKey
 import com.promenar.infinity.data.story.orchestration.initialRelationBaseline
 import com.promenar.infinity.data.story.orchestration.presenceSnapshot
@@ -38,6 +46,7 @@ class StoryRoomManager(
     private val onRoomDeletionFinished: (String) -> Unit = {},
     private val externalKnowledgeService: StoryExternalKnowledgeService = StoryExternalKnowledgeService(db),
     private val graph: StoryGraphService = StoryGraphService(db),
+    private val studioWorkspaceDeletion: StoryStudioWorkspaceDeletion? = null,
 ) {
     private val rooms = db.storyRoomDao()
     private val artifacts = db.storyArtifactDao()
@@ -170,10 +179,15 @@ class StoryRoomManager(
                 scene.copy(id = sceneBindingIdMap.getValue(scene.id), sessionId = id, createdAt = now, updatedAt = now),
             )
         }
-        val clonedActiveSceneId = source.activeSceneBindingId?.let(sceneBindingIdMap::get)
+        val sourceScope = StoryAccessPolicy(db).openScope(sourceSessionId, StoryReader.Player, StoryReader.Player)
+        val activeScene = db.resolveStoryScene(sourceScope, sourceScenes)
+        val clonedActiveSceneId = activeScene.sceneBindingId?.let(sceneBindingIdMap::get)
         val anchor = MessageEntity(anchorId, id, opening.role, opening.content, status = "completed",
             images = opening.images, userImages = opening.userImages, createdAt = now, storyAuthorKind = "NARRATOR")
         rooms.insertMessage(anchor)
+        if (clonedActiveSceneId != null && activeScene.viewId != null) {
+            db.recordStorySceneChange(draft, anchor, activeScene.copy(sceneBindingId = clonedActiveSceneId), now)
+        }
         if (opening.content.isNotBlank()) artifacts.insertTurnCommit(StoryTurnCommitEntity(anchorId, id, createdAt = now))
         val board = storySnapshotJson.decodeFromString<StoryStateBoardEnvelope>(initial.snapshotJson)
         val includedBoard = board.copy(cards = board.cards.filter { it.ownerId == STORY_PLAYER_OWNER_ID || it.ownerId in seatIds },
@@ -206,6 +220,7 @@ class StoryRoomManager(
             val opening = requireNotNull(rooms.getMessage(sessionId, initial.anchorMessageId))
             val cast = openingCast(sessionId, opening.id)
             val initialRelations = initialRelationBaseline(db, sessionId, opening.id)
+            val initialScene = openingScene(room, opening, db.storySceneAssetDao().listRoomScenes(sessionId))
             val now = clock()
             rooms.deleteMessagesExceptOpening(sessionId, opening.id)
             // 运行记录只依赖房间外键，不能依靠消息级联删除。
@@ -215,11 +230,12 @@ class StoryRoomManager(
             artifacts.deleteTrialStateVersions(sessionId, opening.id)
             cast.forEach { rooms.saveParticipant(it.copy(updatedAt = now)) }
             val snapshot = room.playerSnapshot().copy(stateFieldNarrowing = null)
-            val draft = room.copy(activeHeadMessageId = opening.id,
+            val draft = room.copy(activeHeadMessageId = opening.id, activeSceneBindingId = initialScene.sceneBindingId,
                 playerSnapshotJson = storySnapshotJson.encodeToString(snapshot), concludedAt = null,
                 spoilerLocked = room.spoilerLocked, unlockedAt = null,
                 headRevision = Math.addExact(room.headRevision, 1), policyRevision = Math.addExact(room.policyRevision, 1), updatedAt = now)
             check(rooms.updateRoom(draft) == 1)
+            if (initialScene.viewId != null) db.recordStorySceneChange(draft, opening, initialScene, now)
             check(rooms.updateSessionSummary(sessionId, opening.content.takeIf(String::isNotBlank), now) == 1)
             rooms.updateSessionDraft(sessionId, null)
             if (initialRelations != null) StoryRelationService(db, clock).saveInitialRelations(sessionId, initialRelations.edges)
@@ -228,6 +244,12 @@ class StoryRoomManager(
         graph.evictSession(sessionId)
         return restored
     }
+
+    private suspend fun openingScene(
+        room: StoryRoomEntity, opening: MessageEntity, scenes: List<SessionSceneAssetEntity>,
+    ): StorySceneChangeEvent = StorySceneHistory(listOf(opening.id),
+        artifacts.getWindowArtifacts(room.sessionId, StoryArtifactKind.SCENE_CHANGE_EVENT.name, listOf(opening.id)),
+    ).resolve(scenes, room.activeSceneBindingId)
 
     private suspend fun requireInitialState(sessionId: String): StoryStateBoardVersionEntity =
         requireNotNull(artifacts.getStateVersions(sessionId).firstOrNull { it.source == "INITIAL" &&
@@ -268,8 +290,24 @@ class StoryRoomManager(
             savePolicyChange(room.withConfig(snapshot, config.copy(sceneCastMap = castMap)), clock())
         }
 
-    suspend fun setActiveScene(sessionId: String, bindingId: String?, syncCast: Boolean = true): StoryRoomEntity =
-        catalog.setActiveRoomScene(sessionId, bindingId, syncCast)
+    suspend fun setActiveScene(
+        sessionId: String, bindingId: String?, syncCast: Boolean = true, viewId: String? = null,
+    ): StoryRoomEntity = catalog.setActiveRoomScene(sessionId, bindingId, viewId = viewId, updatedBy = "USER", syncCast = syncCast)
+
+    suspend fun updateScenePresentation(
+        sessionId: String,
+        sceneBackdropModeOverride: StorySceneBackdropMode?,
+        sceneScrimLevelOverride: StorySceneScrimLevel?,
+        opaquePortraitScenePolicyOverride: StoryOpaquePortraitScenePolicy?,
+    ): StoryRoomEntity = changeRoom(sessionId) { room ->
+        val snapshot = room.playerSnapshot()
+        val config = snapshot.roomConfig.copy(
+            sceneBackdropModeOverride = sceneBackdropModeOverride,
+            sceneScrimLevelOverride = sceneScrimLevelOverride,
+            opaquePortraitScenePolicyOverride = opaquePortraitScenePolicyOverride,
+        )
+        if (config == snapshot.roomConfig) room else room.withConfig(snapshot, config)
+    }
 
     suspend fun addParticipant(
         sessionId: String,
@@ -422,7 +460,8 @@ class StoryRoomManager(
                 modelId = seat.modelId, samplingJson = seat.samplingJson,
                 speechModelId = seat.speechModelId, voiceId = seat.voiceId,
                 createdAt = now, updatedAt = now,
-            ).withPortraitManifest(seat.effectivePortraitManifest()))
+            ).withPortraitManifest(seat.effectivePortraitManifest())
+                .withSoulProfile(StoryCharacterSoulProfile(profile.appearance, profile.speechStyle, profile.mannerisms, profile.boundaries)))
             rooms.saveParticipant(seat.copy(characterCardId = card.id, updatedAt = now))
             savePolicyChange(room, now)
             card
@@ -513,6 +552,10 @@ class StoryRoomManager(
             val old = previous.snapshot()
             require(patch.present != true || previous.isActiveOnBranch()) { "请先恢复归档或尚未加入分支的角色" }
             val editedProfile = old.copy(
+                appearance = patch.appearance?.trim() ?: old.appearance,
+                speechStyle = patch.speechStyle?.trim() ?: old.speechStyle,
+                mannerisms = patch.mannerisms?.trim() ?: old.mannerisms,
+                boundaries = patch.boundaries?.trim() ?: old.boundaries,
                 description = patch.description ?: old.description,
                 personality = patch.personality ?: old.personality,
                 scenario = patch.scenario ?: old.scenario,
@@ -600,13 +643,15 @@ class StoryRoomManager(
                     speechModelId = if (patch.updateSpeechModelId) updated.speechModelId else card.speechModelId,
                     voiceId = if (patch.updateVoiceId) updated.voiceId else card.voiceId,
                 )
+                val withProfile = if (listOf(patch.appearance, patch.speechStyle, patch.mannerisms, patch.boundaries).all { it == null }) next
+                    else next.withSoulProfile(patch.applySoulPatch(card.soulProfile()))
                 val portrait = writeBackPortrait
-                val nextCard = if (portrait == null) next else {
+                val nextCard = if (portrait == null) withProfile else {
                     val manifest = card.readPortraitManifest()
                     val replacement = manifest.copy(default = portrait)
                     catalog.validatePortraitPaths(replacement.allPaths() - manifest.allPaths())
                     removed += manifest.allPaths() - replacement.allPaths()
-                    next.withPortraitManifest(replacement)
+                    withProfile.withPortraitManifest(replacement)
                 }
                 if (nextCard != card) catalog.saveCharacterWithAvatar(nextCard, card.avatarPath, updated.id)
             }
@@ -1115,20 +1160,36 @@ class StoryRoomManager(
         if (next == room) room else savePolicyChange(next, clock())
     }
 
-    suspend fun deleteRoom(sessionId: String): Int = deletion.withLock {
-        if (rooms.getRoom(sessionId) == null) return@withLock 0
+    suspend fun canDeleteBoundStudioSession(roomSessionId: String): Boolean = db.runInDatabaseTransaction {
+        val studio = rooms.getRoom(roomSessionId)?.let { exclusiveStudio(it) } ?: return@runInDatabaseTransaction false
+        !hasPrivateStudioWorkspace(studio) || studioWorkspaceDeletion != null
+    }
+
+    suspend fun deleteRoom(sessionId: String, deleteStudioSession: Boolean = false): Int = deletion.withLock {
+        val original = rooms.getRoom(sessionId) ?: return@withLock 0
         try {
             catalog.loreIndex?.beginRoomDeletion(sessionId)
             onRoomDeleted(sessionId)
-            catalog.changePortraitReferences { removed ->
-                val room = rooms.getRoom(sessionId) ?: return@changePortraitReferences 0
-                catalog.releaseAvatar(room.playerAvatarPath)
-                rooms.getParticipants(sessionId).forEach {
-                    removed += it.portraitPaths()
-                    catalog.releaseAvatar(it.avatarPath)
+            val studio = if (deleteStudioSession && original.studioSessionId != null) db.runInDatabaseTransaction {
+                rooms.getRoom(sessionId)?.takeIf { it.studioSessionId == original.studioSessionId }?.let { exclusiveStudio(it) }
+            } else null
+            if (studio != null && hasPrivateStudioWorkspace(studio)) {
+                val workspaceDeletion = requireNotNull(studioWorkspaceDeletion) { "画室私有工作区删除服务尚未接入" }
+                workspaceDeletion.delete(studio.id) { target, operationId ->
+                    deleteRoomAndStudio(sessionId, studio.id) { current ->
+                        val files = db.fileEntryDao()
+                        check(hasPrivateStudioWorkspace(current) &&
+                            files.countOtherSessionsForRoot(target.workspaceRootUuid, current.id) == 0 &&
+                            files.countOtherSessionsForPhysicalRoot(target.physicalRoot.toString(), current.id) == 0) {
+                            "画室工作区绑定已变化，请重试删除"
+                        }
+                        RoomSessionDeletionTransaction(db).delete(target, operationId)
+                        RemoteSessionDeletionCleanup(db).record(current.id)
+                    }
                 }
-                rooms.updateRoom(room.copy(activeHeadMessageId = null, headRevision = room.headRevision + 1, updatedAt = clock()))
-                rooms.deleteRoom(sessionId)
+            } else deleteRoomAndStudio(sessionId, studio?.id) { current ->
+                check(!hasPrivateStudioWorkspace(current)) { "画室已创建私有工作区，请重试删除" }
+                RoomSessionDeletionTransaction(db).deleteRemoteInTransaction(current.id)
             }
         } finally {
             withContext(NonCancellable) {
@@ -1139,6 +1200,41 @@ class StoryRoomManager(
                 }
             }
         }
+    }
+
+    private suspend fun deleteRoomAndStudio(
+        sessionId: String, studioSessionId: String?, deleteStudio: suspend (SessionEntity) -> Unit,
+    ): Int = catalog.changePortraitReferences { removed ->
+        val room = rooms.getRoom(sessionId) ?: return@changePortraitReferences 0
+        // 用户确认后重新检查绑定、身份与共享关系，校验和数据库删除由同一写事务串行执行。
+        val studio = if (studioSessionId != null && room.studioSessionId == studioSessionId) exclusiveStudio(room) else null
+        if (studio != null) deleteStudio(studio)
+        catalog.releaseAvatar(room.playerAvatarPath)
+        rooms.getParticipants(sessionId).forEach {
+            removed += it.portraitPaths()
+            catalog.releaseAvatar(it.avatarPath)
+        }
+        val sceneDao = db.storySceneAssetDao()
+        sceneDao.listRoomScenes(sessionId).forEach { removed += it.manifest().allPaths() }
+        rooms.updateRoom(room.copy(activeHeadMessageId = null, headRevision = room.headRevision + 1, updatedAt = clock()))
+        rooms.deleteRoom(sessionId)
+    }
+
+    private suspend fun exclusiveStudio(room: StoryRoomEntity): SessionEntity? {
+        val studioId = room.studioSessionId?.takeIf { it.isNotBlank() && it != "theater_asset_workshop" } ?: return null
+        if (rooms.listRoomsByStudioSessionId(studioId).any { it.sessionId != room.sessionId }) return null
+        return db.sessionDao().getById(studioId)?.takeUnless {
+            isSystemSession(it) || it.sessionMode.equals(THEATER_SESSION_MODE, ignoreCase = true) ||
+                it.sessionMode.equals("system", ignoreCase = true) ||
+                it.title.trim().lowercase() in setOf("全局资产工坊", "公共资产工坊", "剧场资产工坊", "theater asset workshop")
+        }
+    }
+
+    private suspend fun hasPrivateStudioWorkspace(studio: SessionEntity): Boolean {
+        val root = studio.workspaceRootUuid?.takeIf(String::isNotBlank) ?: return false
+        if (studio.workspacePath.isNullOrBlank()) return false
+        val shared = db.workspaceDao().getByLocation("branch_shared", root)
+        return shared == null || db.workspaceDao().countSessionReferences(shared.id) == 0
     }
 
     private suspend fun requireRoom(id: String) = requireNotNull(rooms.getRoom(id)) { "剧场房间不存在" }

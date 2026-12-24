@@ -25,6 +25,9 @@ data class TheaterMediaDispatchRequest(
     val extraReferenceWorkspacePaths: List<String> = emptyList(),
     val turnExcerpt: String = "",
     val suggestionId: String? = null,
+    val purpose: StoryStageMediaPurpose = StoryStageMediaPurpose.ILLUSTRATION,
+    val replaceActiveScene: Boolean = false,
+    val targetSceneName: String? = null,
 )
 
 fun buildStudioMediaTaskPrompt(
@@ -33,7 +36,17 @@ fun buildStudioMediaTaskPrompt(
     references: List<TheaterPreparedReference>,
 ): String = buildString {
     val video = request.kind == StoryStageMediaKind.VIDEO
-    appendLine(if (video) "请制作一段剧场舞台视频。" else "请制作一张剧场舞台插画。")
+    val asSceneBackdrop = !video && (request.replaceActiveScene || request.purpose == StoryStageMediaPurpose.SCENE_BACKDROP)
+    appendLine(
+        when {
+            video -> "请制作一段剧场舞台视频。"
+            asSceneBackdrop -> "请制作一张剧场舞台场景背景立绘（空镜构图，用作全屏舞台氛围背景，请避免人物主体遮挡画面中心与阅读区，突出空间层次、光线与环境细节）。"
+            else -> "请制作一张剧场舞台插画。"
+        },
+    )
+    if (asSceneBackdrop && !request.targetSceneName.isNullOrBlank()) {
+        appendLine("目标场景名称：${request.targetSceneName.trim()}")
+    }
     appendLine("画幅比例：${request.aspectRatio}")
     if (video) appendLine("视频时长：${request.durationSeconds ?: StoryRoomStudioConfig().defaultVideoDurationSeconds} 秒")
     if (styleAnchor.isNotBlank()) appendLine("房间画风：$styleAnchor")

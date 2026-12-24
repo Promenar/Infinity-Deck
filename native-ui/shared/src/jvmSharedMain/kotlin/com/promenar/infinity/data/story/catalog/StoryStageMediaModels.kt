@@ -10,6 +10,12 @@ enum class StoryStageMediaKind {
 }
 
 @Serializable
+enum class StoryStageMediaPurpose {
+    @SerialName("illustration") ILLUSTRATION,
+    @SerialName("scene_backdrop") SCENE_BACKDROP,
+}
+
+@Serializable
 enum class StoryStageMediaStatus {
     @SerialName("queued") QUEUED,
     @SerialName("running") RUNNING,
@@ -44,6 +50,9 @@ data class StoryStageMediaPayload(
     val errorMessage: String? = null,
     val createdAt: Long = 0L,
     val updatedAt: Long = 0L,
+    val purpose: StoryStageMediaPurpose = StoryStageMediaPurpose.ILLUSTRATION,
+    val replaceActiveScene: Boolean = false,
+    val targetSceneName: String? = null,
 )
 
 @Serializable
@@ -56,7 +65,17 @@ data class StoryMediaSuggestionPayload(
     val participantIds: List<String> = emptyList(),
     val dismissed: Boolean = false,
     val createdAt: Long = 0L,
+    val purpose: StoryStageMediaPurpose = StoryStageMediaPurpose.ILLUSTRATION,
+    val sceneName: String? = null,
 )
+
+/** 用户确认建议后，由画室任务把换景意图带入已有产物生命周期。 */
+fun StoryStageMediaPayload.withSuggestionIntent(suggestion: StoryMediaSuggestionPayload): StoryStageMediaPayload =
+    copy(
+        purpose = suggestion.purpose,
+        replaceActiveScene = suggestion.purpose == StoryStageMediaPurpose.SCENE_BACKDROP,
+        targetSceneName = suggestion.sceneName,
+    )
 
 object StoryStageMediaCodec {
     fun encode(payload: StoryStageMediaPayload): String = storySnapshotJson.encodeToString(payload)

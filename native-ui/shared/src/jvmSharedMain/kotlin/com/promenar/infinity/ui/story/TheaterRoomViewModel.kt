@@ -21,6 +21,7 @@ import com.promenar.infinity.data.story.catalog.StoryNarrativeStyle
 import com.promenar.infinity.data.story.catalog.StoryParticipantDraft
 import com.promenar.infinity.data.story.catalog.StoryParticipantPatch
 import com.promenar.infinity.data.story.catalog.StoryCastProposalPayload
+import com.promenar.infinity.data.story.catalog.StoryOpaquePortraitScenePolicy
 import com.promenar.infinity.data.story.catalog.StoryPerspective
 import com.promenar.infinity.data.story.catalog.StoryPlayerInputMode
 import com.promenar.infinity.data.story.catalog.StoryPortraitAsset
@@ -28,6 +29,8 @@ import com.promenar.infinity.data.story.catalog.StoryPortraitDisplayMode
 import com.promenar.infinity.data.story.catalog.StoryRoomManager
 import com.promenar.infinity.data.story.catalog.StoryRoomScenario
 import com.promenar.infinity.data.story.catalog.StoryRoomStudioConfig
+import com.promenar.infinity.data.story.catalog.StorySceneBackdropMode
+import com.promenar.infinity.data.story.catalog.StorySceneScrimLevel
 import com.promenar.infinity.data.story.catalog.StoryScheduling
 import com.promenar.infinity.data.story.catalog.StoryStageMediaPayload
 import com.promenar.infinity.data.story.catalog.isActiveOnBranch
@@ -1776,6 +1779,29 @@ internal class TheaterRoomViewModel(
         }
     }
 
+    fun updateScenePresentation(
+        sceneBackdropModeOverride: StorySceneBackdropMode?,
+        sceneScrimLevelOverride: StorySceneScrimLevel?,
+        opaquePortraitScenePolicyOverride: StoryOpaquePortraitScenePolicy?,
+        onError: (String) -> Unit,
+    ) {
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    roomManager.updateScenePresentation(
+                        sessionId = sessionId,
+                        sceneBackdropModeOverride = sceneBackdropModeOverride,
+                        sceneScrimLevelOverride = sceneScrimLevelOverride,
+                        opaquePortraitScenePolicyOverride = opaquePortraitScenePolicyOverride,
+                    )
+                }
+            }.onFailure { err ->
+                if (err is CancellationException) throw err
+                onError(err.message ?: err.javaClass.simpleName)
+            }
+        }
+    }
+
     fun bindLibraryScene(sceneId: String, onSuccess: () -> Unit = {}, onError: (String) -> Unit) {
         viewModelScope.launch {
             runCatching {
@@ -1798,10 +1824,17 @@ internal class TheaterRoomViewModel(
         }
     }
 
-    fun setActiveRoomScene(bindingId: String?, syncCast: Boolean = true, onError: (String) -> Unit) {
+    fun setActiveRoomScene(
+        bindingId: String?,
+        syncCast: Boolean = true,
+        viewId: String? = null,
+        onError: (String) -> Unit,
+    ) {
         viewModelScope.launch {
             runCatching {
-                withContext(Dispatchers.IO) { roomManager.setActiveScene(sessionId, bindingId, syncCast = syncCast) }
+                withContext(Dispatchers.IO) {
+                    roomManager.setActiveScene(sessionId, bindingId, syncCast = syncCast, viewId = viewId)
+                }
             }.onFailure { err ->
                 if (err is CancellationException) throw err
                 onError(err.message ?: err.javaClass.simpleName)
@@ -1853,7 +1886,7 @@ internal class TheaterRoomViewModel(
         }
     }
 
-    fun createAndBindStudioSession(agentId: String, onSuccess: (String) -> Unit = {}, onError: (String) -> Unit) {
+    fun createAndBindStudioSession(agentId: String? = null, onSuccess: (String) -> Unit = {}, onError: (String) -> Unit) {
         viewModelScope.launch {
             runCatching {
                 withContext(Dispatchers.IO) { studioActions.createAndBindStudioSession(sessionId, agentId) }
@@ -2104,12 +2137,16 @@ internal class TheaterRoomViewModel(
         }
     }
 
-    fun deleteRoom(onDeleted: () -> Unit) {
+    suspend fun canDeleteBoundStudioSession(): Boolean = withContext(Dispatchers.IO) {
+        runCatching { roomManager.canDeleteBoundStudioSession(sessionId) }.getOrDefault(false)
+    }
+
+    fun deleteRoom(deleteStudioSession: Boolean = false, onDeleted: () -> Unit) {
         roomDeleted = true
         draftPersistJob?.cancel()
         draftStore.clear(sessionId)
         viewModelScope.launch {
-            withContext(Dispatchers.IO) { runCatching { roomManager.deleteRoom(sessionId) } }
+            withContext(Dispatchers.IO) { runCatching { roomManager.deleteRoom(sessionId, deleteStudioSession = deleteStudioSession) } }
             onDeleted()
         }
     }

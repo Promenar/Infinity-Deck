@@ -152,6 +152,7 @@ internal fun AgentNewSessionDefaultsSection(
     onMcpToggle: (String, Boolean) -> Unit,
     /** 可选技能入口槽位：由 Wave 4 `SkillCatalogViewModel` 接管时传入，未传入时显示标准技能摘要行。 */
     skillBindingsSlot: (@Composable () -> Unit)? = null,
+    toolsToggleLocked: Boolean = false,
 ) {
     var showMcp by remember { mutableStateOf(false) }
     val selectedMcp = mcpRows.count { it.checked && it.available }
@@ -170,8 +171,9 @@ internal fun AgentNewSessionDefaultsSection(
         SettingsToggle(
             title = stringResource(Res.string.ux2_agent_tools_default),
             icon = Icons.Rounded.Build,
-            checked = toolsEnabledByDefault,
+            checked = toolsEnabledByDefault || toolsToggleLocked,
             onCheckedChange = onToolsEnabledByDefaultChange,
+            enabled = !toolsToggleLocked,
             modifier = Modifier.testTag(UiTags.AGENT_EDIT_TOOLS_DEFAULT),
         )
         if (skillBindingsSlot != null) {

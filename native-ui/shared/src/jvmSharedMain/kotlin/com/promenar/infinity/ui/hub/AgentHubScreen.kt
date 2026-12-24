@@ -87,7 +87,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.promenar.infinity.data.agent.PresetAgents
 import com.promenar.infinity.data.agent.PresetAgentDisplay
+import com.promenar.infinity.resources.preset_agent_theater_badge
 import com.promenar.infinity.data.model.LoopStatus
 import com.promenar.infinity.data.model.ModelInfo
 import com.promenar.infinity.data.model.Session
@@ -1441,17 +1443,19 @@ private fun HubAgentRow(
         stringResource(Res.string.sessions_tag_pinned).takeIf { agent.isPinned },
         stringResource(if (expanded) Res.string.common_state_expanded else Res.string.common_state_collapsed),
     ).joinToString(", ")
+    val undeletable = PresetAgents.isUndeletable(agent.id)
+    val isBuiltInTheaterAssistant = PresetAgents.isTheaterAssistant(agent.id)
     Box {
         HubRowLayout(
             modifier = Modifier
                 .testTag(UiTags.hubAgentCard(agent.id))
                 .semantics {
                     stateDescription = rowState
-                    customActions = listOf(
-                        CustomAccessibilityAction(pinLabel) { onTogglePin(); true },
-                        CustomAccessibilityAction(editLabel) { onEdit(); true },
-                        CustomAccessibilityAction(deleteLabel) { onDelete(); true },
-                    )
+                    customActions = buildList {
+                        add(CustomAccessibilityAction(pinLabel) { onTogglePin(); true })
+                        add(CustomAccessibilityAction(editLabel) { onEdit(); true })
+                        if (!undeletable) add(CustomAccessibilityAction(deleteLabel) { onDelete(); true })
+                    }
                 }
                 .infinityMenuHost(menuExpanded)
                 .infinityMenuTouch(menuTouch)
@@ -1488,14 +1492,35 @@ private fun HubAgentRow(
             ).filter { it.isNotBlank() }.joinToString(" · "), // wrap-check: allow 含可能很长的智能体说明，单行渐隐横滑
             pinned = agent.isPinned,
             trailing = {
-                Icon(
-                    imageVector = Icons.Rounded.ExpandMore,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .size(20.dp)
-                        .rotate(if (expanded) 180f else 0f),
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (isBuiltInTheaterAssistant) {
+                        val badgeAccent = MaterialTheme.colorScheme.primary
+                        Surface(
+                            shape = InfinityShapeTokens.XSmall,
+                            color = badgeAccent.copy(alpha = 0.14f),
+                        ) {
+                            Text(
+                                text = stringResource(Res.string.preset_agent_theater_badge),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = badgeAccent,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
+                    Icon(
+                        imageVector = Icons.Rounded.ExpandMore,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .size(20.dp)
+                            .rotate(if (expanded) 180f else 0f),
+                    )
+                }
             },
         )
         InfinityDropdownMenu(
@@ -1524,10 +1549,12 @@ private fun HubAgentRow(
                 },
                 modifier = Modifier.testTag(UiTags.HUB_AGENT_MENU_EDIT),
             )
-            InfinityMenuDivider()
-            HubDeleteMenuItem(modifier = Modifier.testTag(UiTags.HUB_AGENT_MENU_DELETE)) {
-                menuExpanded = false
-                onDelete()
+            if (!undeletable) {
+                InfinityMenuDivider()
+                HubDeleteMenuItem(modifier = Modifier.testTag(UiTags.HUB_AGENT_MENU_DELETE)) {
+                    menuExpanded = false
+                    onDelete()
+                }
             }
         }
     }

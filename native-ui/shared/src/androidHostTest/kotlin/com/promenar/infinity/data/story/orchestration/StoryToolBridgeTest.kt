@@ -32,6 +32,23 @@ class StoryToolBridgeTest {
         gmPresent: Boolean = true, self: Boolean = false, audience: List<String>? = null) =
         StoryToolContext(actor, if (gmPresent) listOf(a, b, gm) else listOf(a, b), audience, self)
 
+    @Test fun `主持可提出绘制并换景建议并验证图像类型和场景名`() {
+        val ctx = context(gm).copy(hostStage = StoryHostStage.SETTLEMENT, studioTriggerMode = StoryStudioTriggerMode.HOST_SUGGEST)
+        val pending = StoryToolBuffer(initial)
+        val body = """{"title":"雨夜车站","prompt":"站台灯下积水","purpose":"scene_backdrop","scene_name":"夜间站台"}"""
+        fun suggest(args: String) = bridge.execute(ctx, pending, ProtocolToolCall("media", "propose_stage_media", args))
+        assertTrue(suggest(body).ok)
+        val suggestion = checkNotNull(pending.mediaSuggestion)
+        assertEquals(StoryStageMediaPurpose.SCENE_BACKDROP, suggestion.purpose)
+        assertEquals("夜间站台", suggestion.sceneName)
+        assertEquals(suggestion, StoryMediaSuggestionCodec.decode(StoryMediaSuggestionCodec.encode(suggestion)))
+        assertFalse(suggest(body.replace("夜间站台", "")).ok)
+        assertFalse(suggest(body.replace("{", "{\"kind\":\"video\",")).ok)
+        assertEquals(suggestion, pending.mediaSuggestion)
+        assertTrue(suggest("""{"title":"剧照","prompt":"两人等车"}""").ok)
+        assertEquals(StoryStageMediaPurpose.ILLUSTRATION, pending.mediaSuggestion?.purpose)
+    }
+
     @Test fun `规则解析执行三模板并拒绝侧信道与链式级联`() {
         val ctx = context(gm).copy(hostStage = StoryHostStage.SETTLEMENT)
         val pending = StoryToolBuffer(initial.copy(cards = initial.cards + storyPlayerStateCard()))

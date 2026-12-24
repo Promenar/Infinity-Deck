@@ -8,7 +8,7 @@
 | 旁白 | 内置固定「旁白」`NARRATOR`，负责公开环境、可观察动作与外在因果。建房时无需添加旁白席位。 |
 | 普通角色 | 使用 `kind="CHARACTER"`，扮演自身台词、神态与动作。剧情内的「系统」或「GM」也配置为普通角色。 |
 
-编写普通角色卡的示例台词时，台词外的动作采用第三人称，以符合舞台叙事体。
+编写普通角色卡的示例台词时，台词外的动作采用第三人称，以符合舞台叙事体。角色卡与房间席位除基础字段外，支持结构化「灵魂档案」四项字段：`appearance`（外貌形象）、`speech_style`（语言风格与口癖）、`mannerisms`（行为习惯与小动作）与 `boundaries`（行动原则与底线），经 `theater_character`、`theater_room`、`theater_admin`、`propose_cast_change` 与 SillyTavern V2/V3 卡片无损读写，并自动注入角色发言、旁白与主持上下文。
 
 ## 建房初始状态与开场白
 
@@ -137,11 +137,13 @@
 
 ## 场景资产与舞台视觉画室
 
-场景库（`list_scenes` / `get_scene`）维护可复用的全局环境资产，支持多视角参考图与可选关联世界书（场景库新建/删除与房间绑/解绑当前仅限界面操作）；房间通过快照绑定场景（`list_room_scenes`），并将当前活跃场景作为舞台背景与画室默认参考。`bind_scene_image` 更新全局场景库（不同步已有房间快照），`bind_room_scene_image` 更新指定房间场景图，`set_scene_cast` 为房间场景绑定常驻角色组；戏外 `theater_media(action="set_active_scene")` 必填 `room_id` 与 `binding_id`（可选 `sync_cast`，默认 `true`，仅当该场景已配置 `sceneCastMap` 且命中候选角色时同步全房在场，传 `false` 仅切背景）；`list_stage_media` 按类型查询房间已生成的舞台图片或视频。
+场景库（`list_scenes` / `get_scene`）维护可复用的全局环境资产，支持多视角参考图与可选关联世界书（场景库新建/删除与房间绑/解绑当前仅限界面操作）；房间通过快照绑定场景（`list_room_scenes`），并将当前活跃场景及视角作为舞台背景与画室默认参考。舞台场景呈现支持可配置显示模式（`全屏沉浸 / 顶部氛围 / 关闭`）、遮罩浓度（`沉浸 / 平衡 / 护眼`）与实底角色立绘同屏策略（`场景优先 / 角色优先`），并在分支历史中持久化 `SCENE_CHANGE_EVENT`，切换分支或恢复书签时自动还原当时场景与视角。`bind_scene_image` 更新全局场景库（不同步已有房间快照），`bind_room_scene_image` 更新指定房间场景图，`set_scene_cast` 为房间场景绑定常驻角色组；戏外 `theater_media(action="set_active_scene")` 必填 `room_id` 与 `binding_id`（可选 `view_id` 切指定视角，可选 `sync_cast`，默认 `true`，仅当该场景已配置 `sceneCastMap` 且命中候选角色时同步全房在场，传 `false` 仅切背景）；`list_stage_media` 按类型查询房间已生成的舞台图片或视频。
+
+内置按需激活的「剧场助手」（`theater_assistant`，固定工具模式且不可删除；首次创建剧场画室或由资产页委派绘景/绘立绘时自动激活，其下普通会话清空时仅从目录隐藏并保留配置）承担默认画室与公共「剧场助手 · 资产工坊」会话；删除房间时仅对房间独占画室提供可选开关决定是否同步删除（默认保留画室与资产）。
 
 `theater_query(action="export_transcript")` 按书签区间（`from_bookmark_id` / `to_bookmark_id`）或最近条数（`recent_limit` 1–200，仅同时省略起止书签时生效）导出当前活跃分支的干净实录（防剧透锁开启时拒绝；默认 `include_director_cues=false` 自动过滤戏外 `DIRECTOR` 导演指令，`include_director_cues=true` 仅未锁定上帝视角/导演模式生效；`include_state_delta` 默认 `true`），供绑定协作者智能体会话直接整编为小说章节正文。
 
-剧场画室默认仅由用户手动触发（`MANUAL_ONLY`），不自动生图或生视频。当房间开启主持人建议（`HOST_SUGGEST`）时，常规幕后结算按条件开放 `propose_stage_media`，仅提交供用户手动确认的画面建议，绝不自动消耗额度；房间存在已绑定场景时，常规幕后结算同步开放房内 `set_active_scene(scene_id)`（传绑定 ID 或唯一场景名，无 `sync_cast` 参数，已配置演员组时自动同步）。
+剧场画室默认仅由用户手动触发（`MANUAL_ONLY`），不自动生图或生视频。当房间开启主持人建议（`HOST_SUGGEST`）时，常规幕后结算按条件开放 `propose_stage_media`（支持 `purpose="illustration"` 普通插画或 `purpose="scene_backdrop"` + `scene_name` 新场景空镜建议，仅提交供用户手动确认的画面建议，绝不自动消耗额度）；房间存在已绑定场景时，常规幕后结算同步开放房内 `set_active_scene(scene_id, view_id?)`（传绑定 ID 或唯一场景名，可选 `view_id` 切时段/机位视角，无 `sync_cast` 参数，已配置演员组时自动同步）。
 
 当房间开启主持人角色变动提案（`host_cast_proposals_enabled`，所有房间默认开启，可在 `theater_room(create/update_draft)`、`theater_admin(update_started_room)` 或房间设置开关）时，常规幕后结算按条件开放 `propose_cast_change`：主持人仅提出供用户点击确认的提案，支持从角色库拉入（`add_from_library`）、仅本房新建席位（`create_room_actor`，默认不写入全局角色库）、分支级退场归档（`archive_actor`）与仅本房人设修订（`update_actor_profile`，不改写全局角色库），单回合最多 2 条且严禁为一次性路人龙套建角。
 

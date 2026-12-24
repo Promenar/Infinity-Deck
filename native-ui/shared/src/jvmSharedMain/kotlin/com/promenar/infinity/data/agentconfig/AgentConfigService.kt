@@ -1,6 +1,7 @@
 package com.promenar.infinity.data.agentconfig
 
 import androidx.room.RoomDatabase
+import com.promenar.infinity.data.agent.PresetAgents
 import com.promenar.infinity.data.local.db.runInDatabaseTransaction
 import com.promenar.infinity.data.model.Session
 import com.promenar.infinity.data.rag.RagConfiguration
@@ -76,7 +77,7 @@ class AgentConfigService(
                     put("executionMode", ExecutionModeCodec.serialize(agent.executionMode))
                     put("defaultWorkspaceName", AgentConfigValues.value(agent.defaultWorkspaceId?.let { workspaceName(it) }))
                     put("mcpServers", displayReferences(agent.mcpServerIds, names.mcpServers))
-                    put("userEditableOnly", userOnlyFields(agent.name))
+                    put("userEditableOnly", userOnlyFields(agent.name, canDelete = !PresetAgents.isUndeletable(agent.id)))
                 }
             }
             "sessions" -> {
@@ -165,6 +166,11 @@ class AgentConfigService(
         val source = source(sessionId, agentId, subagentId)
         require(args.keys.all { it in setOf("op", "id", "fields", "reason") }) { "存在未知参数" }
         val rawOp = requiredString(args, "op")
+        if (rawOp.equals("delete_agent", ignoreCase = true) &&
+            PresetAgents.isUndeletable(optionalString(args, "id") ?: source.agentId)
+        ) {
+            throw IllegalArgumentException("剧场助手不能删除")
+        }
         val op = AgentConfigOp.fromWire(rawOp)
             ?: throw IllegalArgumentException(if (rawOp.contains("delete", ignoreCase = true)) "删除只能由用户在界面修改；入口：智能体或会话菜单 → 删除" else "op 不受支持")
         optionalString(args, "id")
@@ -189,6 +195,10 @@ class AgentConfigService(
             throw IllegalArgumentException("$key 不是可写字段；${hint}可写字段：${allowed.joinToString("、")}")
         }
         fields.forEach { (key, value) -> AgentConfigValues.validate(key, value) }
+        if (op == AgentConfigOp.UPDATE_AGENT && PresetAgents.isTheaterAssistant(agent?.id)) {
+            require("name" !in fields) { "剧场助手的名称固定" }
+            require(fields["toolsEnabledByDefault"] != JsonPrimitive(false)) { "剧场助手的智能体模式保持开启" }
+        }
         if (op == AgentConfigOp.CREATE_AGENT) require(fields["name"] != null) { "创建智能体必须提供 name" }
         if (op == AgentConfigOp.UPDATE_AGENT || op == AgentConfigOp.CREATE_SESSION) require(agent != null) { "智能体不存在" }
         val session = if (op == AgentConfigOp.UPDATE_SESSION) targetSession(requestedId ?: source.id) else null
@@ -239,8 +249,9 @@ class AgentConfigService(
         put("id", id); put("name", AgentConfigValues.value(names[id]))
     } })
 
-    private fun userOnlyFields(name: String?) = buildJsonObject {
-        for (key in listOf("executionMode", "runMode", "workspaceId", "icon", "color", "avatarPath", "skills", "delete")) put(key, entryFor(key, name))
+    private fun userOnlyFields(name: String?, canDelete: Boolean = true) = buildJsonObject {
+        for (key in listOf("executionMode", "runMode", "workspaceId", "icon", "color", "avatarPath", "skills")) put(key, entryFor(key, name))
+        if (canDelete) put("delete", entryFor("delete", name))
     }
 
     private fun entryFor(key: String, name: String?) = when (key) {

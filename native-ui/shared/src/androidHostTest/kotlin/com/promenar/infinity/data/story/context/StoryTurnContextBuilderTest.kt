@@ -7,6 +7,7 @@ import com.promenar.infinity.data.story.access.StoryTestRoom
 import com.promenar.infinity.data.story.retrieval.StoryRetrievalService
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertFalse
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -15,6 +16,30 @@ import org.robolectric.annotation.Config
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [33])
 class StoryTurnContextBuilderTest : StoryTestRoom() {
+    @Test fun `角色自述按顺序注入灵魂字段且旁白和主持仅得到公开外在摘要`() = runBlocking<Unit> {
+        val room = room(cast = listOf(actor("青羽").copy(
+            appearance = "蓝斗篷", speechStyle = "轻声短句", mannerisms = "转笔", boundaries = "拒绝毁约",
+            secretNotes = "隐藏身份",
+        ), actor("主持", gm = true)))
+        val seat = db.storyRoomDao().getParticipants(room.sessionId).first { it.kind == "CHARACTER" }
+        val speaker = StoryReader.Character(seat.id)
+        val access = StoryAccessPolicy(db)
+        val builder = StoryTurnContextBuilder(db)
+        suspend fun prompt(reader: StoryReader): String =
+            builder.build(access.openScope(room.sessionId, StoryReader.Player, reader), StoryContextOptions(query = "开场"))
+                .messages.joinToString("\n") { it.content }
+        val own = prompt(speaker)
+        val labels = listOf("外貌形象", "语言风格与口癖", "行为习惯与小动作", "行动原则与底线")
+        assertTrue(labels.all { it in own })
+        val positions = labels.map { own.indexOf(it) }
+        assertEquals(positions.sorted(), positions)
+        for (reader in listOf(StoryReader.Player, StoryReader.Gm)) {
+            val public = prompt(reader)
+            assertTrue("蓝斗篷" in public && "转笔" in public)
+            assertFalse(listOf("隐藏身份", "轻声短句", "拒绝毁约").any { it in public })
+        }
+    }
+
     @Test fun `旧检索记忆按来源发言者清洗并计入正文用量`() = runBlocking<Unit> {
         val room = room(cast = listOf(actor("苏晚"), actor("陈默")))
         val id = room.sessionId

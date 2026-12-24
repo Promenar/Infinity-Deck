@@ -168,6 +168,13 @@ class StoryTurnContextBuilder(
                 if (actor != null && seat != null) {
                     add(expand(seat.promptOverride ?: actor.systemPrompt))
                     addAll(listOf(actor.description, actor.personality, actor.scenario, actor.messageExamples).map(::expand))
+                    val soul = listOf(
+                        "外貌形象" to actor.appearance, "语言风格与口癖" to actor.speechStyle,
+                        "行为习惯与小动作" to actor.mannerisms, "行动原则与底线" to actor.boundaries,
+                    ).filter { (_, value) -> value.isNotBlank() }
+                    if (soul.isNotEmpty()) add(soul.joinToString("\n", prefix = "## 角色灵魂档案\n") { (label, value) ->
+                        "$label：${expand(value)}"
+                    })
                     if (scope.outputAudience != null && scope.allows(scope.access.encode(listOf(scope.speaker.key)))) {
                         add(expand(seat.secretNotes))
                     }
@@ -292,6 +299,19 @@ class StoryTurnContextBuilder(
             append(present.joinToString("、") { (seat, _) ->
                 "${publicText(seat.storyDisplayName)}（${if (seat.kind == "GM") "主持人" else "角色"}）"
             }.ifEmpty { "无" })
+            if (scope.speaker == StoryReader.Gm || scope.speaker == StoryReader.Player) {
+                for ((seat, profile) in present) {
+                    if (seat.kind != "CHARACTER") continue
+                    val details = listOf("外貌形象" to profile.appearance, "行为习惯与小动作" to profile.mannerisms)
+                        .filter { (_, value) -> value.isNotBlank() }
+                    if (details.isNotEmpty()) {
+                        appendLine()
+                        append(publicText(seat.storyDisplayName))
+                        append("：")
+                        append(details.joinToString("；") { (label, value) -> "$label：${publicText(value)}" })
+                    }
+                }
+            }
             if (absent.isNotEmpty()) {
                 appendLine()
                 append("暂离：")

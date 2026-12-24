@@ -65,13 +65,14 @@ internal fun theaterTools(service: TheaterAgentService): List<SkillDefinition> =
             "keep_recent_messages 范围 6～30（默认 12）。character_word_target 与 narrator_word_target 分别为 0～2000、0～3000，0 时角色不设目标，旁白采用自然短段节奏。" +
             "host_model_id 覆盖主持规划、结算和戏外私聊，并与主持席位模型同步。intent_expander_model_id 指定扩写模型，缺省跟随房间模型。" +
             "模型覆盖字段传 null 或空白可清除。player_intent_word_target 范围 0～1000（默认 120），0 表示不设目标。" +
-            "player_intent_pov 可选 AUTO、FIRST_PERSON、SECOND_PERSON、THIRD_PERSON。default_input_mode 可选 INTENT、PROSE，默认 INTENT。",
+            "player_intent_pov 可选 AUTO、FIRST_PERSON、SECOND_PERSON、THIRD_PERSON。default_input_mode 可选 INTENT、PROSE，默认 INTENT。" +
+            "update_draft 可用 participants 按 participant_id 更新现有席位人设。",
         listOf("create", "update_draft", "add_participant", "bind_lorebook", "set_participant_presence", "inspect_state_board", "migrate_state_fields", "clone_as_draft", "create_bookmark"),
         roomFields + roomContextFields + fields("lorebook_id", "participant_id", "note", "message_id") + mapOf(
             "opening" to described(string, theaterOpeningGuide),
             "present" to boolean,
             "inline_player" to objectSchema(fields("name", "description", "secret_notes") + ("save_to_library" to boolean), "name"),
-            "participant" to participant, "participants" to array(participant), "lorebook_ids" to array(string),
+            "participant" to participant, "participants" to array(participantWithOptionalId), "lorebook_ids" to array(string),
             "initial_state" to initialStateSchema(),
             "include_portrait_overrides" to boolean,
             "initial_relations" to array(objectSchema(mapOf(
@@ -96,12 +97,12 @@ internal fun theaterTools(service: TheaterAgentService): List<SkillDefinition> =
             "bind_portrait 和 clear_portrait 修改角色库主立绘或七种情绪立绘之一，并同步至引用该卡且仍沿用对应库槽的房间席位。" +
             "省略 mood 时操作主立绘。房间直接使用同步后的库立绘和情绪差分。" +
             "bind_room_portrait_override 和 clear_room_portrait_override 只修改指定房间席位的多情绪临时换装包。省略 mood 绑定默认槽或清除整包；指定 mood 仅操作该情绪槽。解析仅限覆盖包内 mood -> neutral -> default -> first，set_expression 由 effectiveExpressionMoods 控制。" +
-            "bind_scene_image（传 scene_id、workspace_path、可选 view_label）与 bind_room_scene_image（传 room_id、binding_id、workspace_path、可选 view_label）为场景资产或房间场景绑定静态主图或视角图；set_active_scene（传 room_id、可选 binding_id）切换房间当前活跃场景。" +
+            "bind_scene_image（传 scene_id、workspace_path、可选 view_label）与 bind_room_scene_image（传 room_id、binding_id、workspace_path、可选 view_label）为场景资产或房间场景绑定静态主图或视角图；set_active_scene（传 room_id、可选 binding_id 和 view_id）切换房间当前活跃场景与视角。" +
             "crop 用于静态图裁切或动图封面。戏外主持人不可配置媒体。",
         listOf("bind_avatar", "clear_avatar", "bind_room_avatar", "clear_room_avatar", "bind_persona_avatar",
             "clear_persona_avatar", "bind_portrait", "clear_portrait", "bind_room_portrait_override", "clear_room_portrait_override",
             "bind_scene_image", "bind_room_scene_image", "set_active_scene", "set_scene_cast"),
-        fields("workspace_path", "character_id", "room_id", "participant_id", "persona_id", "scene_id", "binding_id", "view_label") + mapOf(
+        fields("workspace_path", "character_id", "room_id", "participant_id", "persona_id", "scene_id", "binding_id", "view_label", "view_id") + mapOf(
             "mood" to enumSchema(*StoryMood.entries.map { it.key }.toTypedArray()),
             "crop" to objectSchema(listOf("left", "top", "right", "bottom").associateWith { number },
                 "left", "top", "right", "bottom"),
@@ -109,10 +110,10 @@ internal fun theaterTools(service: TheaterAgentService): List<SkillDefinition> =
             "participant_ids" to array(string),
         )),
     TheaterSkill(service, "theater_admin", ToolRisk.AGENT_CONFIG,
-        "逐次一次性审批的剧场管理，不能限时免批。reset_to_draft 重置到开场草稿，清理试演历史，防剧透锁定时拒绝。支持删除房间及库条目、更新已开演房间或演员、设置在场状态与解绑世界书。先用 theater_query 核对目标。房间防剧透锁只能由用户在剧场内解除。更新主持人仅接受 model_id、sampling、speech_model_id 和 voice_id。房间标题须为 1～120 字。narrator_model_id、host_model_id、intent_expander_model_id 传 null 或空白可清除各阶段的模型覆盖。",
+        "逐次一次性审批的剧场管理，不能限时免批。reset_to_draft 重置到开场草稿，清理试演历史，防剧透锁定时拒绝。支持删除房间及库条目、更新已开演房间或演员、设置在场状态与解绑世界书。update_started_room 可用 participants 按 participant_id 更新现有席位人设。先用 theater_query 核对目标。房间防剧透锁只能由用户在剧场内解除。更新主持人仅接受 model_id、sampling、speech_model_id 和 voice_id。房间标题须为 1～120 字。narrator_model_id、host_model_id、intent_expander_model_id 传 null 或空白可清除各阶段的模型覆盖。",
         ToolExecutionTargets.theaterAdminActions.toList(),
         roomFields + roomContextFields + characterFields + fields("character_id", "lorebook_id", "participant_id", "binding_id", "note") +
-            ("present" to boolean)),
+            mapOf("present" to boolean, "participants" to array(participantEdit))),
 )
 
 private class TheaterSkill(
@@ -179,8 +180,11 @@ private fun objectSchema(properties: Map<String, JsonElement>, vararg required: 
 }
 
 private val characterFields = fields("name", "description", "personality", "scenario", "message_examples",
+    "appearance", "speech_style", "mannerisms", "boundaries",
     "system_prompt", "post_history_instructions", "secret_notes", "model_id", "speech_model_id", "voice_id") +
     ("sampling" to type("object"))
+
+private val participantEdit get() = objectSchema(characterFields + fields("participant_id"), "participant_id")
 
 private val nullableModelId = buildJsonObject {
     put("type", JsonArray(listOf(JsonPrimitive("string"), JsonPrimitive("null"))))
@@ -230,10 +234,12 @@ private val roomFields = fields("room_id", "title", "persona_id", "model_id") + 
     "max_auto_replies" to integer,
 )
 
-private val participant = objectSchema(characterFields + fields("character_id", "absence_note") + mapOf(
+private val participantFields = characterFields + fields("character_id", "absence_note") + mapOf(
     "present" to boolean,
     "kind" to enumSchema("CHARACTER", "GM"), "save_to_library" to boolean,
-))
+)
+private val participant = objectSchema(participantFields)
+private val participantWithOptionalId = objectSchema(participantFields + fields("participant_id"))
 
 private fun initialStateSchema(): JsonObject {
     val stateField = fields("label", "unit") + mapOf(

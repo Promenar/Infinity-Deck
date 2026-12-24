@@ -12,5 +12,6 @@ fun AgentHubViewModel.Companion.factory(application: Application): ViewModelProv
         createAgentUseCase = app.createAgentUseCase,
         defaultAgents = app.defaultAgents,
         deleteAgentUseCase = app.deleteAgentUseCase,
+        directorySessions = app.database.sessionDao().observeAll(),
     )
 }

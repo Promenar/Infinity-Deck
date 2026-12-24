@@ -1,6 +1,6 @@
 # Infinity Deck 视觉与交互宪法（Design System）
 
-> Version: v1.8 (2026-12-20)
+> Version: v1.9 (2026-12-24)
 > Status: Active — 全站 UI 设计、原型评审、组件开发与视觉验收唯一权威规范
 > Code Truth: `native-ui/shared/src/jvmSharedMain/kotlin/com/promenar/infinity/ui/theme/` · `native-ui/shared/src/jvmSharedMain/kotlin/com/promenar/infinity/ui/common/` · `website/src/styles/global.css`
 
@@ -200,7 +200,7 @@ Infinity Deck 的视觉定位是 **「黑曜石光学工作台（Obsidian Optica
 ### 6.2 按钮、芯片与列表行细节规范
 
 - **精密微边扁平（Flat Precision）**：全站按钮、圆形图标钮与筛选芯片均采用纯平 2D 表面与 `graphicsLayer` 按压缩放（`0.975×`，零重组），严禁叠加纵向明暗鼓包渐变或 `obsidianTopGlint`。主行动（`Primary`）与危险主操作（`Destructive`）纯色高对比实底无描边；次按钮与芯片采用低透微染底面 + `0.5–0.75dp` 极细发丝边。
-- **筛选芯片与互斥页签边界**：面板顶部等互斥单选页签（含剧场检视器顶部「状态 / 演员 / 图谱 / 设置」）统一采用 `InfinitySegmentedControl` 单轨扁平滑块，避免独立芯片堆叠。
+- **筛选芯片与互斥页签边界**：面板顶部与表单内的互斥单选页签（含剧场检视器顶部「状态 / 判定 / 存档」、画室「插画 / 视频」等）统一采用 `InfinitySegmentedControl` **全圆角微光胶囊**（`CircleShape` 纤薄 `36dp`/`32dp` 可见轨道，保留 `48dp`/`40dp` 无障碍热区，四周严格 `3dp` 等距同心，深色主色微光染底 + `0.75dp` 描边、浅色纯白软阴影 + 主色细描边，图文同色），避免独立芯片堆叠与不对称死灰线框。
 - **`InfinityButton` vs `InfinityPillButton`**：常规按钮用 `InfinityButton` / `InfinityIconButton` / `InfinityFloatingActionButton`；卡片/审批区多按钮自适应防折行行组用 `InfinityPillRow` + `InfinityPillButton`，带附加下拉菜单的主操作用 `InfinitySplitPillButton` / `InfinityPillMenuButton`。
 - **顶栏图标按钮、消息操作行与侧栏切换图标**：主工作区顶栏互动按钮统一使用无边框 `InfinityIconButtonVariant.Ghost`；对话与剧场消息底部操作行统一复用 `AssistantActionRow` 单行 `48dp` 无底纹 `Ghost` 图标栅格（剧场剧情正文将 `AutoAwesome` 主色图标作为内置首槽，戏外私聊仅留更多与右键菜单），严禁在 `AssistantActionRow` 外部前置胶囊按钮与负出血重叠；宽屏侧边栏收起/展开图标全站统一采用 `Icons.AutoMirrored.Rounded.MenuOpen` 与 `Icons.Rounded.Menu`。
 - **全站内联状态 / 失败 / 建议 / 警示雾带（Obsidian Optical Veil）**：全站所有非瞬时内联条带（`InfinityStatusStrip`、`InfinityInlineFailureStrip`、剧场画室建议/失败/待审批条、草稿预算条、启动/写入暂停/冲突警示横幅）统一采用 `InfinityOpticalVeilContainer`——零封闭圆角外框，左侧 `2dp` 纵向柔化语义光柱配向右渐隐微光雾带（深色 `11% → 3.5% → 0%`、浅色 `8% → 2.5% → 0%`），操作组统一收于正文左对齐下方，采用 `6dp` 柔角低存在感微动作按钮（`InfinityStripActionButton`：`Primary` / `Secondary` / `QuietDismiss`）；严禁在条带右端放置突兀孤立的 `×` 图标，可忽略条带一律提供低权重 `QuietDismiss` 收口词（`暂不` / `忽略` / `收起`）并配合左滑忽略手势。

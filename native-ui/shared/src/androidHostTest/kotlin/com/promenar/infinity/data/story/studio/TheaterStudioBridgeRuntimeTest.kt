@@ -2,6 +2,7 @@ package com.promenar.infinity.data.story.studio
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.common.truth.Truth.assertThat
+import com.promenar.infinity.data.agent.PresetAgents
 import com.promenar.infinity.data.branch.BranchMessageBridge
 import com.promenar.infinity.data.local.db.entity.AgentEntity
 import com.promenar.infinity.data.model.ConversationScope
@@ -12,9 +13,15 @@ import com.promenar.infinity.data.model.toDomain
 import com.promenar.infinity.data.model.toEntity
 import com.promenar.infinity.data.repository.ProductionRepository
 import com.promenar.infinity.data.story.access.StoryTestRoom
+import com.promenar.infinity.data.story.catalog.StorySceneAssetDraft
 import com.promenar.infinity.data.story.catalog.StoryStageMediaCodec
 import com.promenar.infinity.data.story.catalog.StoryStageMediaKind
+import com.promenar.infinity.data.story.catalog.StoryStageMediaPurpose
 import com.promenar.infinity.data.story.catalog.StoryStageMediaStatus
+import com.promenar.infinity.data.story.catalog.manifest
+import com.promenar.infinity.data.story.catalog.portraitManifest
+import com.promenar.infinity.data.story.catalog.storyId
+import com.promenar.infinity.data.story.storage.CharacterCardEntity
 import com.promenar.infinity.data.story.retrieval.StoryArtifactKind
 import com.promenar.infinity.domain.generation.CancellationReason
 import com.promenar.infinity.domain.generation.GenerationCoordinator
@@ -278,6 +285,151 @@ class TheaterStudioBridgeRuntimeTest : StoryTestRoom() {
         assertThat(userMsg.content).contains("from_bookmark_id=\"bm-01\"")
         assertThat(userMsg.content).contains("第一章 寒夜入港")
         assertThat(userMsg.content).contains("归档")
+    }
+
+    @Test
+    fun createStudioWithoutAgentLazilyActivatesBuiltInTheaterAssistantAndWorkshop() = runBlocking {
+        val storyRoom = room(cast = listOf(actor("沈清辞")))
+        assertThat(db.agentDao().getById(PresetAgents.THEATER_ASSISTANT_ID)).isNull()
+
+        val studioId = bridge.createAndBindStudioSession(storyRoom.sessionId, agentId = null)
+        val assistant = db.agentDao().getById(PresetAgents.THEATER_ASSISTANT_ID)
+        assertThat(assistant).isNotNull()
+        assertThat(assistant?.toolsEnabledByDefault).isTrue()
+        val studio = requireNotNull(db.sessionDao().getById(studioId))
+        assertThat(studio.agentId).isEqualTo(PresetAgents.THEATER_ASSISTANT_ID)
+
+        val workshopId = bridge.ensureAssetWorkshopSession()
+        val workshopIdAgain = bridge.ensureAssetWorkshopSession()
+        assertThat(workshopId).isEqualTo(PresetAgents.THEATER_ASSET_WORKSHOP_SESSION_ID)
+        assertThat(workshopIdAgain).isEqualTo(workshopId)
+        assertThat(db.sessionDao().getById(workshopId)?.agentId).isEqualTo(PresetAgents.THEATER_ASSISTANT_ID)
+    }
+
+    @Test
+    fun dispatchStageMediaWithReplaceActiveSceneAutoPromotesSceneAtAnchor() = runBlocking {
+        val storyRoom = room(cast = listOf(actor("沈清辞")))
+        val anchorId = requireNotNull(db.storyRoomDao().getRoom(storyRoom.sessionId)?.activeHeadMessageId)
+        val studioId = bridge.createAndBindStudioSession(storyRoom.sessionId, agentId = null)
+
+        val outputPath = "media/2026-12-24/rainy_pier.png"
+        workspace.seed(studioId, outputPath, TINY_PNG)
+        fakeCoordinator.onStart = { req, taskId ->
+            db.messageDao().insert(
+                Message(
+                    id = req.assistantMessageId,
+                    role = MessageRole.ASSISTANT,
+                    content = "场景绘制完成",
+                    parentMessageId = req.userMessageId,
+                    executionSteps = listOf(
+                        ExecutionStep(
+                            id = "step-scene",
+                            type = "tool",
+                            toolName = "generate_image",
+                            media = listOf(
+                                MediaRef(
+                                    path = "/$outputPath",
+                                    mimeType = "image/png",
+                                    kind = MediaKind.IMAGE,
+                                    sizeBytes = TINY_PNG.size.toLong(),
+                                    width = 1920,
+                                    height = 1080,
+                                ),
+                            ),
+                        ),
+                    ),
+                ).toEntity(req.sessionId),
+            )
+            fakeCoordinator.complete(taskId, req.sessionId, req.assistantMessageId, GenerationPhase.COMPLETED)
+        }
+
+        val initial = bridge.dispatchStageMedia(
+            TheaterMediaDispatchRequest(
+                roomSessionId = storyRoom.sessionId,
+                anchorMessageId = anchorId,
+                kind = StoryStageMediaKind.IMAGE,
+                purpose = StoryStageMediaPurpose.SCENE_BACKDROP,
+                replaceActiveScene = true,
+                targetSceneName = "雾港九号码头",
+                prompt = "冷蓝细雨中的老式铁桥与昏黄航标灯",
+            ),
+        )
+
+        val finished = awaitArtifactStatus(storyRoom.sessionId, initial.id, StoryStageMediaStatus.COMPLETED)
+        assertThat(finished.replaceActiveScene).isTrue()
+        assertThat(finished.purpose).isEqualTo(StoryStageMediaPurpose.SCENE_BACKDROP)
+        val updatedRoom = requireNotNull(db.storyRoomDao().getRoom(storyRoom.sessionId))
+        assertThat(updatedRoom.activeSceneBindingId).isNotNull()
+        val boundScene = db.storySceneAssetDao().listRoomScenes(storyRoom.sessionId)
+            .firstOrNull { it.id == updatedRoom.activeSceneBindingId }
+        assertThat(boundScene?.name).isEqualTo("雾港九号码头")
+        assertThat(boundScene?.manifest()?.default?.path).isNotNull()
+    }
+
+    @Test
+    fun dispatchAssetGenerationUpdatesCharacterPortraitAndScenePrimaryImage() = runBlocking {
+        val card = catalog.saveCharacter(
+            CharacterCardEntity(
+                id = storyId(),
+                name = "林墨",
+                personality = "冷静克制",
+                createdAt = clockMs,
+                updatedAt = clockMs,
+            ),
+        )
+        val scene = catalog.createSceneAsset(StorySceneAssetDraft(name = "雾港旧书店", atmosphere = "暖黄煤油灯"))
+        val workshopId = bridge.ensureAssetWorkshopSession()
+        val charOut = "media/2026-12-24/linmo_portrait.png"
+        val sceneOut = "media/2026-12-24/bookstore.png"
+        workspace.seed(workshopId, charOut, TINY_PNG)
+        workspace.seed(workshopId, sceneOut, TINY_PNG)
+
+        var currentOut = charOut
+        fakeCoordinator.onStart = { req, taskId ->
+            db.messageDao().insert(
+                Message(
+                    id = req.assistantMessageId,
+                    role = MessageRole.ASSISTANT,
+                    content = "已绘制",
+                    parentMessageId = req.userMessageId,
+                    executionSteps = listOf(
+                        ExecutionStep(
+                            id = "step-asset",
+                            type = "tool",
+                            toolName = "generate_image",
+                            media = listOf(
+                                MediaRef(
+                                    path = "/$currentOut",
+                                    mimeType = "image/png",
+                                    kind = MediaKind.IMAGE,
+                                    sizeBytes = TINY_PNG.size.toLong(),
+                                ),
+                            ),
+                        ),
+                    ),
+                ).toEntity(req.sessionId),
+            )
+            fakeCoordinator.complete(taskId, req.sessionId, req.assistantMessageId, GenerationPhase.COMPLETED)
+        }
+
+        val charRes = bridge.dispatchAssetGeneration(
+            TheaterAssetGenerationRequest(
+                target = TheaterAssetGenerationTarget.CharacterMainPortrait(card.id),
+                feedbackNote = "衣领加上暗银胸针",
+            ),
+        )
+        assertThat(charRes.appliedCount).isEqualTo(1)
+        assertThat(catalog.getCharacter(card.id)?.portraitManifest()?.default?.path).isNotNull()
+
+        currentOut = sceneOut
+        val sceneRes = bridge.dispatchAssetGeneration(
+            TheaterAssetGenerationRequest(
+                target = TheaterAssetGenerationTarget.ScenePrimaryImage(scene.id),
+                feedbackNote = "窗外增加细雨反光",
+            ),
+        )
+        assertThat(sceneRes.appliedCount).isEqualTo(1)
+        assertThat(catalog.getScene(scene.id)?.manifest()?.default?.path).isNotNull()
     }
 
     private suspend fun awaitArtifactStatus(

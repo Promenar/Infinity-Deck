@@ -17,6 +17,7 @@ import com.promenar.infinity.data.session.SessionDeletionResult
 import com.promenar.infinity.data.session.SessionExecutionGate
 import com.promenar.infinity.data.session.desktopSessionIdentityUsesXattr
 import com.promenar.infinity.data.session.verifyPlatformSessionWorkspaceIdentity
+import com.promenar.infinity.data.story.catalog.StoryStudioWorkspaceDeletion
 import com.promenar.infinity.data.workspace.DesktopWorkspaceAccess
 import com.promenar.infinity.data.workspace.PrivateWorkspaceFileRetention
 import com.promenar.infinity.data.workspace.SessionKnowledgeRetention
@@ -133,6 +134,35 @@ internal class DesktopSessionDeletion(
                 SessionDeletionResult.Failed(SessionDeletionError(SessionDeletionErrorCode.EXECUTION, failure))
             }
         }
+
+    /** 供剧场房间删除联动清理独立画室会话，复用会话删除身份校验、暂存日志与运行态停止链路。 */
+    internal fun studioWorkspaceDeletion(): StoryStudioWorkspaceDeletion = StoryStudioWorkspaceDeletion(
+        db = db,
+        resolver = resolver,
+        journal = journal,
+        withStudioDeletionAccess = { studioSessionId, block ->
+            projectRetention.recover(studioSessionId)
+            recovery.recoverSessionOrThrow(studioSessionId)
+            gate.withSessionDeletionSequence(studioSessionId) {
+                try {
+                    runtime.stopSessionForDeletion(studioSessionId)
+                    runtime.closePendingSessionExecution(studioSessionId)
+                    val deleted = block()
+                    withContext(NonCancellable + Dispatchers.IO) {
+                        if (!db.sessionDao().existsById(studioSessionId)) {
+                            runtime.refreshDeletedSession(studioSessionId)
+                            runtime.cleanupDeletedSession(studioSessionId)
+                        }
+                    }
+                    deleted
+                } finally {
+                    withContext(NonCancellable) {
+                        graph.scheduledTaskController.resumeSchedulingForSession(studioSessionId)
+                    }
+                }
+            }
+        },
+    )
 
     /** 远端墓碑已提交，只停止任务并清理本机运行态。 */
     suspend fun finishRemote(sessionId: String) = gate.withSessionDeletionSequence(sessionId) {

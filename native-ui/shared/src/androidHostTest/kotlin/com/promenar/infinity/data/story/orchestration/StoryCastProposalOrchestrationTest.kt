@@ -98,6 +98,57 @@ class StoryCastProposalOrchestrationTest : StoryTestRoom() {
         ))
     }
 
+    @Test fun `主持接受建角与人设提案时保留灵魂字段`() = runBlocking<Unit> {
+        val room = room(cast = listOf(StoryParticipantDraft.host(), actor("向导")))
+        val id = room.sessionId
+        val engine = engine()
+        val guide = manager.getCast(id).single { it.kind == "CHARACTER" }
+        settlement = batch(
+            proposal("create_room_actor", "actor_name" to "旅人", "description" to "入场", "appearance" to "斗篷",
+                "speech_style" to "短句", "mannerisms" to "转笔", "boundaries" to "守约"),
+            profile(guide.id, "不泄露同伴身份", field = "boundaries"),
+        )
+        assertEquals("COMPLETED", engine.triggerNarratorAdvance(id).status)
+        val proposals = snapshot(id).castProposalsByAnchor.values.flatten()
+        assertEquals(2, proposals.size)
+        val create = proposals.single { it.kind == StoryCastProposalKind.CREATE_ROOM_ACTOR }
+        val update = proposals.single { it.kind == StoryCastProposalKind.UPDATE_ACTOR_PROFILE }
+        engine.confirmCastProposal(id, create.id, overrideDraft = actor("旅人").copy(description = "手动确认的入场设定"))
+        engine.confirmCastProposal(id, update.id)
+        val cast = manager.getCast(id)
+        val traveler = cast.single { it.displayName == "旅人" }.snapshot()
+        assertEquals(listOf("斗篷", "短句", "转笔", "守约"),
+            listOf(traveler.appearance, traveler.speechStyle, traveler.mannerisms, traveler.boundaries))
+        assertEquals("不泄露同伴身份", cast.single { it.id == guide.id }.snapshot().boundaries)
+    }
+
+    @Test fun `主持同回合切景并持久化绘制换景建议`() = runBlocking<Unit> {
+        val room = room(cast = listOf(StoryParticipantDraft.host(), actor("向导")))
+        val id = room.sessionId
+        val station = catalog.bindSceneToRoom(id, catalog.createSceneAsset(StorySceneAssetDraft("车站")).id)
+        val square = catalog.bindSceneToRoom(id, catalog.createSceneAsset(StorySceneAssetDraft("广场")).id)
+        catalog.updateStudioConfig(id, StoryRoomStudioConfig(triggerMode = StoryStudioTriggerMode.HOST_SUGGEST))
+        settlement = batch(
+            ProtocolToolCall(storyId(), "set_active_scene", """{"scene_id":"${square.id}","view_id":"default"}"""),
+            ProtocolToolCall(storyId(), "propose_stage_media",
+                """{"title":"广场入夜","prompt":"夜色与灯笼","purpose":"scene_backdrop","scene_name":"夜间广场"}"""),
+        )
+        val engine = engine()
+        assertEquals("COMPLETED", engine.triggerNarratorAdvance(id).status)
+        val current = snapshot(id)
+        assertEquals(square.id, current.activeSceneBindingId)
+        assertEquals("default", current.activeSceneViewId)
+        val (displayId, suggestion) = current.mediaSuggestionsByAnchor.entries.single()
+        assertTrue(current.timeline.filterIsInstance<StoryTimelineItem.Visible>().any { it.messageId == displayId })
+        assertEquals(StoryStageMediaPurpose.SCENE_BACKDROP, suggestion.purpose)
+        assertEquals("夜间广场", suggestion.sceneName)
+        assertTrue(requests.any { request -> request.messages.any { "\"views\"" in it.content && station.id in it.content } })
+        assertTrue(store.dismissMediaSuggestionArtifact(id, suggestion.id).dismissed)
+        engine.switchBranchHead(id, room.activeHeadMessageId!!)
+        assertEquals(station.id, snapshot(id).activeSceneBindingId)
+        assertTrue(snapshot(id).mediaSuggestionsByAnchor.isEmpty())
+    }
+
     @Test fun `房间默认开启角色提案且宿主仅注入未活跃角色库候选`() = runBlocking<Unit> {
         val active = catalog.saveCharacter(CharacterCardEntity("active-card", "已入场卡", description = "已有简介",
             createdAt = 1, updatedAt = 1))

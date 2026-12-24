@@ -9,6 +9,7 @@ import com.promenar.infinity.data.local.db.entity.MessageEntity
 import com.promenar.infinity.data.story.interop.*
 import com.promenar.infinity.data.story.lore.*
 import com.promenar.infinity.data.story.orchestration.presenceSnapshot
+import com.promenar.infinity.data.story.orchestration.recordStorySceneChange
 import com.promenar.infinity.data.story.storage.*
 import com.promenar.infinity.utils.InfinityLogger
 import java.io.File
@@ -464,7 +465,10 @@ class StoryCatalogRepository(
         val original = if (raw?.containsKey("spec") == true && raw.containsKey("data")) {
             SillyTavernCardCodec.decode(row.rawSpecJson).card
         } else ExportableCharacterCard(row.name, rawSpecJson = raw ?: EmptyStoryObject)
+        val soul = row.soulProfile()
         return original.copy(
+            appearance = soul.appearance, speechStyle = soul.speechStyle,
+            mannerisms = soul.mannerisms, boundaries = soul.boundaries,
             name = row.name, description = row.description, personality = row.personality, scenario = row.scenario,
             firstMessage = row.firstMessage, alternateGreetings = StoryJson.decode(row.alternateGreetingsJson).storyStrings().orEmpty(),
             messageExample = row.messageExamples, systemPrompt = row.systemPrompt, postHistoryInstructions = row.postHistoryInstructions,
@@ -500,7 +504,10 @@ class StoryCatalogRepository(
     suspend fun buildCharacterParticipantSnapshot(id: String, kind: StoryActorKind = StoryActorKind.CHARACTER): StoryParticipantDraft {
         val card = requireNotNull(cards.getById(id))
         val raw = StoryJson.decode(card.rawSpecJson).storyObject()
+        val soul = card.soulProfile()
         return StoryParticipantDraft(
+            appearance = soul.appearance, speechStyle = soul.speechStyle,
+            mannerisms = soul.mannerisms, boundaries = soul.boundaries,
             name = card.name, kind = kind, characterCardId = card.id, avatarPath = card.avatarPath,
             description = card.description, personality = card.personality, scenario = card.scenario,
             messageExamples = card.messageExamples, postHistoryInstructions = card.postHistoryInstructions,
@@ -652,12 +659,26 @@ class StoryCatalogRepository(
             }
         }
 
+    suspend fun setActiveRoomScene(sessionId: String, bindingId: String?, syncCast: Boolean): StoryRoomEntity =
+        setActiveRoomScene(sessionId, bindingId, viewId = null, syncCast = syncCast)
+
     suspend fun setActiveRoomScene(
-        sessionId: String, bindingId: String?, syncCast: Boolean = true,
+        sessionId: String,
+        bindingId: String?,
+        viewId: String? = null,
+        anchorMessageId: String? = null,
+        updatedBy: String? = null,
+        syncCast: Boolean = true,
     ): StoryRoomEntity = db.runInDatabaseTransaction {
         val room = requireNotNull(rooms.getRoom(sessionId)) { "剧场房间不存在" }
-        if (bindingId != null) requireRoomScene(sessionId, bindingId)
+        val scene = bindingId?.let { requireRoomScene(sessionId, it) }
+        require(viewId == null || scene?.manifest()?.supportsView(viewId) == true) { "视角不属于当前场景" }
+        val anchor = (anchorMessageId ?: room.activeHeadMessageId)?.let {
+            requireNotNull(rooms.getMessage(sessionId, it)) { "切景锚点不属于当前房间" }
+        }
+        require(viewId == null || anchor != null) { "场景视角需要消息锚点" }
         val now = clock()
+        if (anchor != null) db.recordStorySceneChange(room, anchor, StorySceneChangeEvent(bindingId, viewId, updatedBy = updatedBy), now)
         val updatedRoom = room.copy(activeSceneBindingId = bindingId).withPolicyChange(now)
         val assigned = if (bindingId != null && syncCast)
             room.playerSnapshot().roomConfig.sceneCastMap[bindingId].orEmpty().toSet() else emptySet()
@@ -701,8 +722,9 @@ class StoryCatalogRepository(
 
     suspend fun promoteFileToRoomScene(
         sessionId: String, file: File, name: String, bindingId: String? = null, writeBackToLibrary: Boolean = false,
+        anchorMessageId: String? = null,
     ): SessionSceneAssetEntity = changePortraitReferences { removed ->
-        val room = requireNotNull(rooms.getRoom(sessionId)) { "剧场房间不存在" }
+        requireNotNull(rooms.getRoom(sessionId)) { "剧场房间不存在" }
         val asset = withContext(NonCancellable) { portraits.importAssetFromFile(file).also { removed += it.paths() } }
         val binding = if (bindingId != null) {
             val old = requireRoomScene(sessionId, bindingId)
@@ -720,7 +742,7 @@ class StoryCatalogRepository(
                 createdAt = now, updatedAt = now,
             ).also { scenes.insertRoomScene(it) }
         }
-        if (room.activeSceneBindingId != binding.id) setActiveRoomScene(sessionId, binding.id)
+        setActiveRoomScene(sessionId, binding.id, anchorMessageId = anchorMessageId, updatedBy = "USER")
         binding
     }
 

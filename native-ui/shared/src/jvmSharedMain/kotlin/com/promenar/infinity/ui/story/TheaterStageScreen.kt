@@ -20,15 +20,18 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.calculateEndPadding
@@ -57,7 +60,10 @@ import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -102,6 +108,7 @@ import com.promenar.infinity.data.story.catalog.StoryCastProposalKind
 import com.promenar.infinity.data.story.catalog.StoryCastProposalPayload
 import com.promenar.infinity.data.story.catalog.StoryExternalKnowledgeConfig
 import com.promenar.infinity.data.story.catalog.StoryMood
+import com.promenar.infinity.data.story.catalog.StoryOpaquePortraitScenePolicy
 import com.promenar.infinity.data.story.catalog.StoryParticipantDraft
 import com.promenar.infinity.data.story.catalog.StoryParticipantPatch
 import com.promenar.infinity.data.story.catalog.StoryPerspective
@@ -110,14 +117,18 @@ import com.promenar.infinity.data.story.catalog.StoryPortraitAsset
 import com.promenar.infinity.data.story.catalog.StoryPortraitDisplayMode
 import com.promenar.infinity.data.story.catalog.StoryRoomScenario
 import com.promenar.infinity.data.story.catalog.StoryRoomStudioConfig
+import com.promenar.infinity.data.story.catalog.StorySceneBackdropMode
+import com.promenar.infinity.data.story.catalog.StorySceneScrimLevel
 import com.promenar.infinity.data.story.catalog.StoryScheduling
 import com.promenar.infinity.data.story.catalog.StoryStageMediaKind
 import com.promenar.infinity.data.story.catalog.StoryStageMediaPayload
+import com.promenar.infinity.data.story.catalog.StoryStageMediaPurpose
 import com.promenar.infinity.data.story.catalog.StoryStageMediaStatus
 import com.promenar.infinity.data.story.catalog.StoryMediaSuggestionPayload
 import com.promenar.infinity.data.story.catalog.effectivePortraitManifest
 import com.promenar.infinity.data.story.catalog.effectivePortraitOverrideManifest
 import com.promenar.infinity.data.story.catalog.isActiveOnBranch
+import com.promenar.infinity.data.story.catalog.manifest
 import com.promenar.infinity.data.story.catalog.portraitDisplayModeOverride
 import com.promenar.infinity.data.story.catalog.profile
 import com.promenar.infinity.data.story.catalog.resolvePortrait
@@ -220,7 +231,10 @@ import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import com.promenar.infinity.ui.common.rememberBackdropSource
 import com.promenar.infinity.ui.common.rememberPanelTabPagerState
 import com.promenar.infinity.ui.theme.ComposerSurfaceStyle
+import com.promenar.infinity.ui.common.InfinitySwitch
 import com.promenar.infinity.ui.theme.InfinityMotion
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
+import com.promenar.infinity.ui.theme.InfinityTypography
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.LocalInfinityMotionStyles
 import com.promenar.infinity.ui.theme.TouchLockUnlock
@@ -255,6 +269,8 @@ import com.promenar.infinity.resources.theater_clone_open_action
 import com.promenar.infinity.resources.theater_clone_success_notice
 import com.promenar.infinity.resources.theater_scene_cast_saved_notice
 import com.promenar.infinity.resources.theater_delete_room_message
+import com.promenar.infinity.resources.theater_delete_room_studio_desc
+import com.promenar.infinity.resources.theater_delete_room_studio_toggle
 import com.promenar.infinity.resources.theater_delete_room_title
 import com.promenar.infinity.resources.theater_ext_saved_notice
 import com.promenar.infinity.resources.theater_host_display_name
@@ -711,6 +727,9 @@ internal fun TheaterRoomRoute(
                 )
             },
             onUpdateRoomPortraitMode = { mode -> vm.updateRoomPortraitMode(mode, showError) },
+            onUpdateScenePresentation = { backdropMode, scrimLevel, opaquePolicy ->
+                vm.updateScenePresentation(backdropMode, scrimLevel, opaquePolicy, showError)
+            },
             onSelectQuickChoice = { choice -> vm.sendQuickChoice(choice, showError) },
             onLongPressQuickChoice = { choice ->
                 vm.prefillQuickChoiceToDraft(choice)
@@ -872,7 +891,8 @@ internal fun TheaterRoomRoute(
                     onError = showError,
                 )
             },
-            onDeleteRoom = { vm.deleteRoom(onNavigateBack) },
+            onCanDeleteBoundStudioSession = vm::canDeleteBoundStudioSession,
+            onDeleteRoom = { deleteStudio -> vm.deleteRoom(deleteStudioSession = deleteStudio, onDeleted = onNavigateBack) },
             loadOrdinarySessions = host.studioActions.loadOrdinarySessions,
             resolveStudioMediaFile = host.studioActions.resolveWorkspaceMediaFile,
             onOpenStudioSession = { studioId, openProduction ->
@@ -911,8 +931,8 @@ internal fun TheaterRoomRoute(
             onUnbindRoomScene = { bindingId ->
                 vm.unbindRoomScene(bindingId, onError = showError)
             },
-            onSetActiveRoomScene = { bindingId, syncCast ->
-                vm.setActiveRoomScene(bindingId, syncCast, showError)
+            onSetActiveRoomScene = { bindingId, syncCast, viewId ->
+                vm.setActiveRoomScene(bindingId, syncCast, viewId, showError)
             },
             onUpdateSceneCast = { sceneBindingId, participantIds, sceneName ->
                 vm.updateSceneCast(
@@ -1134,6 +1154,11 @@ private fun TheaterStageScreen(
     onSwitchPlayerPersona: (String?) -> Unit,
     onUpdatePlayerPersona: (name: String, description: String, secretNotes: String?, writeBackToLibrary: Boolean) -> Unit,
     onUpdateRoomPortraitMode: (StoryPortraitDisplayMode?) -> Unit,
+    onUpdateScenePresentation: (
+        sceneBackdropModeOverride: StorySceneBackdropMode?,
+        sceneScrimLevelOverride: StorySceneScrimLevel?,
+        opaquePortraitScenePolicyOverride: StoryOpaquePortraitScenePolicy?,
+    ) -> Unit = { _, _, _ -> },
     onSelectQuickChoice: (StoryQuickChoice) -> Unit,
     onLongPressQuickChoice: (StoryQuickChoice) -> Unit,
     onUpdateRoomConfig: (TheaterRoomConfigPatch) -> Unit,
@@ -1156,18 +1181,19 @@ private fun TheaterStageScreen(
     onClearRoomPortraitOverride: (seatId: String, mood: StoryMood?) -> Unit = { _, _ -> },
     onCloneRoomAsDraft: (newTitle: String, includePortraitOverrides: Boolean) -> Unit = { _, _ -> },
     onResetRoomToDraft: () -> Unit = {},
-    onDeleteRoom: () -> Unit,
+    onCanDeleteBoundStudioSession: suspend () -> Boolean = { false },
+    onDeleteRoom: (deleteStudioSession: Boolean) -> Unit,
     loadOrdinarySessions: suspend () -> List<TheaterStudioSessionOption> = { emptyList() },
     resolveStudioMediaFile: suspend (String, String) -> File? = { _, _ -> null },
     onOpenStudioSession: (studioSessionId: String, openProductionPanel: Boolean) -> Unit = { _, _ -> },
     onOpenExternalVideo: (File) -> Boolean = { false },
-    onCreateAndBindStudio: (agentId: String, onDone: () -> Unit) -> Unit = { _, onDone -> onDone() },
+    onCreateAndBindStudio: (agentId: String?, onDone: () -> Unit) -> Unit = { _, onDone -> onDone() },
     onBindExistingStudio: (studioSessionId: String, onDone: () -> Unit) -> Unit = { _, onDone -> onDone() },
     onUnbindStudio: () -> Unit = {},
     onUpdateStudioConfig: (StoryRoomStudioConfig) -> Unit = {},
     onBindLibraryScene: (String) -> Unit = {},
     onUnbindRoomScene: (String) -> Unit = {},
-    onSetActiveRoomScene: (String?, Boolean) -> Unit = { _, _ -> },
+    onSetActiveRoomScene: (bindingId: String?, syncCast: Boolean, viewId: String?) -> Unit = { _, _, _ -> },
     onUpdateSceneCast: (sceneBindingId: String, participantIds: List<String>, sceneName: String) -> Unit = { _, _, _ -> },
     onDispatchChapterCompile: (request: TheaterChapterCompileRequest, onDone: () -> Unit) -> Unit = { _, it -> it() },
     onDispatchStageMedia: (TheaterStudioDispatchRequest) -> Unit = {},
@@ -1239,6 +1265,14 @@ private fun TheaterStageScreen(
     var renameDialogOpen by remember { mutableStateOf(false) }
     var renameDraft by remember(sessionId) { mutableStateOf("") }
     var deleteRoomConfirmOpen by remember { mutableStateOf(false) }
+    var canDeleteBoundStudio by remember { mutableStateOf(false) }
+    var deleteBoundStudioChecked by remember { mutableStateOf(false) }
+    LaunchedEffect(deleteRoomConfirmOpen, sessionId) {
+        if (deleteRoomConfirmOpen) {
+            deleteBoundStudioChecked = false
+            canDeleteBoundStudio = runCatching { onCanDeleteBoundStudioSession() }.getOrDefault(false)
+        }
+    }
     var deleteMessageTarget by remember { mutableStateOf<StoryTimelineItem.Visible?>(null) }
     var selectTextTarget by remember { mutableStateOf<StoryTimelineItem.Visible?>(null) }
     var syncQueueManageOpen by remember(sessionId) { mutableStateOf(false) }
@@ -1810,15 +1844,38 @@ private fun TheaterStageScreen(
             )
 
             val wideAmbientLayout = maxWidth >= 600.dp && !wideInspectorDockedOpen
+            val effectiveSceneBackdropMode = snapshot?.effectiveSceneBackdropMode
+                ?: state.theaterDefaultModels.sceneBackdropMode
+            val effectiveSceneScrimLevel = snapshot?.effectiveSceneScrimLevel
+                ?: state.theaterDefaultModels.sceneScrimLevel
+            val effectiveOpaquePortraitPolicy = snapshot?.effectiveOpaquePortraitScenePolicy
+                ?: state.theaterDefaultModels.opaquePortraitScenePolicy
+            val activeSceneImagePath = remember(activeScene?.manifestJson, snapshot?.activeSceneViewId) {
+                activeScene?.manifest()?.resolveImagePath(snapshot?.activeSceneViewId)?.takeIf(String::isNotBlank)
+            }
+            val sceneBackdropFileExists = remember(activeSceneImagePath) {
+                activeSceneImagePath != null && File(activeSceneImagePath).isFile
+            }
+            val sceneBackdropActive = activeScene != null &&
+                effectiveSceneBackdropMode != StorySceneBackdropMode.OFF &&
+                sceneBackdropFileExists
+            val fullSceneBackdropActive = sceneBackdropActive &&
+                effectiveSceneBackdropMode == StorySceneBackdropMode.FULLSCREEN
+            val suppressOpaqueAmbientForScene = fullSceneBackdropActive &&
+                ambientAsset != null &&
+                !ambientAsset.hasAlpha &&
+                effectiveOpaquePortraitPolicy == StoryOpaquePortraitScenePolicy.SCENE_FIRST
             val ambientActive = effectivePortraitMode == StoryPortraitDisplayMode.AMBIENT &&
-                ambientActor != null && ambientAsset != null && !wideInspectorDockedOpen
+                ambientActor != null && ambientAsset != null && !wideInspectorDockedOpen &&
+                !suppressOpaqueAmbientForScene
+            val canClearView = ambientActive || fullSceneBackdropActive
             val compactScreen = maxWidth < 520.dp
             val useCenteredInlineWidth = !ambientActive && !wideInspectorDockedOpen &&
                 (effectivePortraitMode == StoryPortraitDisplayMode.INLINE_CARD ||
                     effectivePortraitMode == StoryPortraitDisplayMode.CARD_BACKDROP) && maxWidth >= 640.dp
 
-            LaunchedEffect(ambientActive) {
-                if (!ambientActive && clearViewMode) clearViewMode = false
+            LaunchedEffect(canClearView) {
+                if (!canClearView && clearViewMode) clearViewMode = false
             }
 
             val handleTogglePerspective: () -> Unit = {
@@ -1906,6 +1963,7 @@ private fun TheaterStageScreen(
                             onNarrowNpcPublicFields = onNarrowNpcPublicFields,
                             onUpdateRoomModel = onUpdateRoomModel,
                             onUpdateRoomPortraitMode = onUpdateRoomPortraitMode,
+                            onUpdateScenePresentation = onUpdateScenePresentation,
                             onBindLorebook = onBindLorebook,
                             onUnbindLorebook = onUnbindLorebook,
                             onRefreshLorebook = onRefreshLorebook,
@@ -1949,7 +2007,9 @@ private fun TheaterStageScreen(
                                 bindStudioSheetOpen = true
                             },
                             onOpenStudioSession = { studioId -> onOpenStudioSession(studioId, false) },
-                            onSetActiveRoomScene = onSetActiveRoomScene,
+                            onSetActiveRoomScene = { bindingId, syncCast ->
+                                onSetActiveRoomScene(bindingId, syncCast, null)
+                            },
                             onRequestEditSceneCast = { scene ->
                                 if (!wideInspectorMode) updateInspectorState(false, null)
                                 editingSceneCastTarget = scene
@@ -1965,6 +2025,8 @@ private fun TheaterStageScreen(
                                         anchorMessageId = anchorId,
                                         initialKind = StoryStageMediaKind.IMAGE,
                                         initialParticipantIds = emptyList(),
+                                        initialPurpose = StoryStageMediaPurpose.SCENE_BACKDROP,
+                                        initialReplaceActiveScene = true,
                                     )
                                 } else {
                                     stageNotice?.show(
@@ -1997,14 +2059,14 @@ private fun TheaterStageScreen(
             Scaffold(
                 containerColor = scheme.background,
                 topBar = {
-                    if (!(ambientActive && clearViewMode)) {
+                    if (!(canClearView && clearViewMode)) {
                         TheaterStageTopBar(
                             backdrop = stageBackdrop,
                             title = snapshot?.session?.title ?: stringResource(Res.string.theater_title),
                             snapshot = snapshot,
                             isDirectorView = state.isDirectorView,
                             isSpoilerLocked = state.isSpoilerLocked,
-                            showDivider = showTopBarDivider && !ambientActive,
+                            showDivider = showTopBarDivider && !ambientActive && !fullSceneBackdropActive,
                             showBackButton = showBackButton,
                             listPaneExpanded = listPaneExpanded,
                             onToggleListPane = onToggleListPane,
@@ -2012,7 +2074,7 @@ private fun TheaterStageScreen(
                             wideInspectorMode = wideInspectorMode,
                             isGenerating = isActive,
                             backgroundSignal = backgroundSignal,
-                            showClearViewButton = wideAmbientLayout && ambientActive,
+                            showClearViewButton = canClearView && (wideAmbientLayout || fullSceneBackdropActive),
                             hasPresentHost = hasPresentHost,
                             onToggleClearView = { clearViewMode = !clearViewMode },
                             onRenameRoom = {
@@ -2025,6 +2087,9 @@ private fun TheaterStageScreen(
                             onOpenLorebooksSettings = { openSettingsSection(TheaterSettingsSectionTarget.LOREBOOKS) },
                             onOpenExternalKnowledgeSettings = { openSettingsSection(TheaterSettingsSectionTarget.EXTERNAL_KNOWLEDGE) },
                             onOpenStudioInspector = { openInspectorAt(TheaterInspectorTab.STUDIO) },
+                            onSelectActiveScene = { bindingId, viewId, syncCast ->
+                                onSetActiveRoomScene(bindingId, syncCast, viewId)
+                            },
                             onTogglePerspective = handleTogglePerspective,
                             onLockTouch = { touchLocked = true },
                             onOpenPortraitInspector = { openInspectorAt(effectiveInspectorTab) },
@@ -2050,10 +2115,10 @@ private fun TheaterStageScreen(
                     .imePadding()
                 val frostedReadable = ambientActive && wideAmbientLayout
                 val focusManager = LocalFocusManager.current
-                val showWallpaper = wallpaperConfig.isActive && !ambientActive
+                val showWallpaper = wallpaperConfig.isActive && !ambientActive && !fullSceneBackdropActive
 
                 Box(modifier = Modifier.fillMaxSize()) {
-                    // Layer 1（背景录制源）：聊天壁纸 / 融景立绘 + 全高消息列表整体录制，顶栏、浮岛与毛玻璃检视器实时折射
+                    // Layer 1（背景录制源）：聊天壁纸 / 全画幅场景立绘 / 融景立绘 + 全高消息列表整体录制，顶栏、浮岛与毛玻璃检视器实时折射
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -2066,10 +2131,15 @@ private fun TheaterStageScreen(
                                 modifier = Modifier.fillMaxSize(),
                             )
                         }
-                        if (activeScene != null) {
+                        if (sceneBackdropActive) {
                             TheaterStageSceneBackdrop(
                                 activeScene = activeScene,
-                                modifier = Modifier.align(Alignment.TopCenter),
+                                activeViewId = snapshot?.activeSceneViewId,
+                                backdropMode = effectiveSceneBackdropMode,
+                                scrimLevel = effectiveSceneScrimLevel,
+                                wideLayout = wideAmbientLayout,
+                                clearViewMode = clearViewMode,
+                                modifier = if (fullSceneBackdropActive) Modifier.fillMaxSize() else Modifier.align(Alignment.TopCenter),
                             )
                         }
                         if (ambientActive) {
@@ -2094,6 +2164,7 @@ private fun TheaterStageScreen(
                                 },
                                 onOpenLightbox = { lightboxTarget = ambientActor to ambientMood },
                                 onToggleClearView = { clearViewMode = !clearViewMode },
+                                hasFullSceneBackdrop = fullSceneBackdropActive,
                                 modifier = Modifier.align(Alignment.TopCenter),
                             )
                         }
@@ -2101,7 +2172,7 @@ private fun TheaterStageScreen(
                         // 关键体验升级：融景竖屏模式不再用 Modifier.padding(top = 426.dp) 裁切列表，
                         // 改为 contentPadding(top) 保持全高列表，使故事正文可平滑滑入毛玻璃顶栏后方！
                         androidx.compose.animation.AnimatedVisibility(
-                            visible = !(ambientActive && clearViewMode),
+                            visible = !(canClearView && clearViewMode),
                             enter = if (animationsEnabled) fadeIn() else EnterTransition.None,
                             exit = if (animationsEnabled) fadeOut() else ExitTransition.None,
                             modifier = stageContentModifier,
@@ -2258,7 +2329,11 @@ private fun TheaterStageScreen(
                                                     isDirectorView = state.isDirectorView,
                                                     readAloudPhase = readAloudState.phaseFor(item.messageId),
                                                     busy = isActive,
-                                                    portraitMode = effectivePortraitMode,
+                                                    portraitMode = if (suppressOpaqueAmbientForScene && effectivePortraitMode == StoryPortraitDisplayMode.AMBIENT) {
+                                                        StoryPortraitDisplayMode.CARD_BACKDROP
+                                                    } else {
+                                                        effectivePortraitMode
+                                                    },
                                                     portraitAsset = resolvedPortrait,
                                                     compactScreen = compactScreen,
                                                     allowInlineAnimatedGif = idx == lastVisibleIdx,
@@ -2349,6 +2424,7 @@ private fun TheaterStageScreen(
                                                     onOpenStageImageLightbox = { media -> stageImageLightboxMediaId = media.id },
                                                     onPlayStageVideo = { media, file -> stageVideoPlayerTarget = media to file },
                                                     onEditSuggestion = { suggestion ->
+                                                        val isSceneSuggest = suggestion.purpose == StoryStageMediaPurpose.SCENE_BACKDROP
                                                         generateMediaDraft = TheaterGenerateMediaSheetDraft(
                                                             anchorMessageId = item.messageId,
                                                             initialKind = suggestion.kind,
@@ -2356,9 +2432,13 @@ private fun TheaterStageScreen(
                                                             initialParticipantIds = suggestion.participantIds.takeIf { it.isNotEmpty() },
                                                             initialSceneBindingIds = listOfNotNull(suggestion.sceneBindingId).takeIf { it.isNotEmpty() },
                                                             suggestionId = suggestion.id,
+                                                            initialPurpose = suggestion.purpose,
+                                                            initialReplaceActiveScene = isSceneSuggest,
+                                                            initialTargetSceneName = suggestion.sceneName,
                                                         )
                                                     },
                                                     onConfirmSuggestion = { suggestion ->
+                                                        val isSceneSuggest = suggestion.purpose == StoryStageMediaPurpose.SCENE_BACKDROP
                                                         if (snapshot?.studioSessionId == null) {
                                                             generateMediaDraft = TheaterGenerateMediaSheetDraft(
                                                                 anchorMessageId = item.messageId,
@@ -2367,6 +2447,9 @@ private fun TheaterStageScreen(
                                                                 initialParticipantIds = suggestion.participantIds.takeIf { it.isNotEmpty() },
                                                                 initialSceneBindingIds = listOfNotNull(suggestion.sceneBindingId).takeIf { it.isNotEmpty() },
                                                                 suggestionId = suggestion.id,
+                                                                initialPurpose = suggestion.purpose,
+                                                                initialReplaceActiveScene = isSceneSuggest,
+                                                                initialTargetSceneName = suggestion.sceneName,
                                                             )
                                                         } else {
                                                             val studioCfg = snapshot.studioConfig
@@ -2384,6 +2467,9 @@ private fun TheaterStageScreen(
                                                                         suggestion.sceneBindingId ?: snapshot.activeSceneBindingId,
                                                                     ),
                                                                     suggestionId = suggestion.id,
+                                                                    purpose = suggestion.purpose,
+                                                                    replaceActiveScene = isSceneSuggest,
+                                                                    targetSceneName = suggestion.sceneName,
                                                                 ),
                                                             )
                                                         }
@@ -2505,7 +2591,7 @@ private fun TheaterStageScreen(
                     }
 
                     // Layer 2（背景录制源之外，杜绝自录制递归）：骨架屏 + 悬浮输入岛 + 桌宠 + 一键回底 FAB
-                    if (!(ambientActive && clearViewMode)) {
+                    if (!(canClearView && clearViewMode)) {
                         Box(modifier = stageContentModifier) {
                             androidx.compose.animation.AnimatedVisibility(
                                 visible = state.loading && itemsList.isEmpty(),
@@ -2661,7 +2747,7 @@ private fun TheaterStageScreen(
                     }
 
                     // Layer 3（宽屏三形态检视器）：1:1 复刻 ChatScreen 的悬浮分栏/覆盖卡 + 收起态可拖拽边缘条
-                    if (wideInspectorMode && inspectorHostReady && !(ambientActive && clearViewMode)) {
+                    if (wideInspectorMode && inspectorHostReady && !(canClearView && clearViewMode)) {
                         val composerReserve = with(density) { composerHeightPx.toDp() }
                         val animatedInspectorWidth by animateDpAsState(
                             targetValue = inspectorWidth,
@@ -2808,9 +2894,9 @@ private fun TheaterStageScreen(
                         }
                     }
 
-                    // 清屏赏绘覆盖层
+                    // 清屏赏绘覆盖层（支持融景人物立绘与全画幅场景立绘）
                     androidx.compose.animation.AnimatedVisibility(
-                        visible = ambientActive && clearViewMode,
+                        visible = canClearView && clearViewMode,
                         enter = if (animationsEnabled) fadeIn() else EnterTransition.None,
                         exit = if (animationsEnabled) fadeOut() else ExitTransition.None,
                         modifier = Modifier.fillMaxSize(),
@@ -3032,11 +3118,52 @@ private fun TheaterStageScreen(
             message = stringResource(Res.string.theater_delete_room_message),
             confirmText = stringResource(Res.string.theater_action_delete),
             onConfirm = {
+                val deleteStudio = canDeleteBoundStudio && deleteBoundStudioChecked
                 deleteRoomConfirmOpen = false
-                onDeleteRoom()
+                onDeleteRoom(deleteStudio)
             },
             onCancel = { deleteRoomConfirmOpen = false },
             isDestructive = true,
+            content = if (canDeleteBoundStudio) {
+                {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = InfinityShapeTokens.Medium,
+                        color = scheme.surfaceContainerLow,
+                        border = BorderStroke(0.6.dp, scheme.outlineVariant.copy(alpha = 0.35f)),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(role = Role.Switch) { deleteBoundStudioChecked = !deleteBoundStudioChecked }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(Res.string.theater_delete_room_studio_toggle),
+                                    style = InfinityTypography.labelLarge,
+                                    color = scheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = stringResource(Res.string.theater_delete_room_studio_desc),
+                                    style = InfinityTypography.labelSmall,
+                                    color = scheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            InfinitySwitch(
+                                checked = deleteBoundStudioChecked,
+                                onCheckedChange = { deleteBoundStudioChecked = it },
+                            )
+                        }
+                    }
+                }
+            } else null,
         )
     }
 

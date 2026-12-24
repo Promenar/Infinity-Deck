@@ -37,6 +37,15 @@ internal object AdbTraceRedactor {
 
     fun isSecretKey(key: String): Boolean = SensitiveDataRedactor.isSecretKey(headerWhitespace.replace(key, ""))
 
+    fun sceneViewReference(id: String): String =
+        if (id == "default") id else DiagnosticRedactor.correlationId(id)
+
+    fun soulFieldNames(payload: JsonObject): List<String> =
+        mapOf("appearance" to "appearance", "speechStyle" to "speech_style",
+            "mannerisms" to "mannerisms", "boundaries" to "boundaries").mapNotNull { (key, label) ->
+            label.takeIf { (payload[key] as? JsonPrimitive)?.takeIf { it.isString }?.content?.isNotBlank() == true }
+        }
+
     fun title(text: String): String = preview(text, 80)
     fun error(text: String): String = preview(text, 600)
     fun intentPreview(text: String): String = preview(text, 600)

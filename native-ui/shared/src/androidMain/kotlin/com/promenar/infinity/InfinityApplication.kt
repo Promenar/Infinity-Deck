@@ -1153,8 +1153,8 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
         )
     }
 
-    private val sessionDeletionCoordinator by lazy {
-        val journal = com.promenar.infinity.data.session.RoomSessionWorkspaceMutationJournal(
+    private val sessionWorkspaceMutationJournal by lazy {
+        com.promenar.infinity.data.session.RoomSessionWorkspaceMutationJournal(
             database,
             sessionWorkspaceParent,
             verifyIdentity = { path, identity ->
@@ -1164,6 +1164,42 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
             afterRootDeleted = privateWorkspaceFileOps::removePrivateData,
             identityIsExternal = true,
         )
+    }
+
+    private val storyStudioWorkspaceDeletion by lazy {
+        com.promenar.infinity.data.story.catalog.StoryStudioWorkspaceDeletion(
+            db = database,
+            resolver = sessionDeletionTargetResolver,
+            journal = sessionWorkspaceMutationJournal,
+            withStudioDeletionAccess = { studioSessionId, block ->
+                workspaceMutationRecoveryCoordinator.recoverSessionOrThrow(studioSessionId)
+                sessionExecutionGate.withSessionDeletionSequence(studioSessionId) {
+                    generationCoordinator.cancelAndJoinSession(studioSessionId)
+                    generationCoordinator.release(studioSessionId, discardTerminal = true)
+                    scheduledTaskController.cancelForSession(studioSessionId)
+                    sshRuntime.closeOwner("agent:$studioSessionId")
+                    backgroundJobs.stopSession(studioSessionId)
+                    askUserLedger.cancelForDeletion(studioSessionId)
+                    database.toolExecutionLedgerDao().cancelOpenForSession(
+                        studioSessionId,
+                        "关联剧场房间删除并同步清理画室会话",
+                        System.currentTimeMillis(),
+                    )
+                    val deleted = block()
+                    withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
+                        if (!database.sessionDao().existsById(studioSessionId)) {
+                            chatStore.removeSession(studioSessionId)
+                            cleanupDeletedSessionRuntime(studioSessionId)
+                        }
+                    }
+                    deleted
+                }
+            },
+        )
+    }
+
+    private val sessionDeletionCoordinator by lazy {
+        val journal = sessionWorkspaceMutationJournal
         val transaction = com.promenar.infinity.data.session.RoomSessionDeletionTransaction(database)
         com.promenar.infinity.data.session.SessionDeletionCoordinator(
             gate = sessionExecutionGate,
@@ -3038,6 +3074,7 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
                 theaterInspectorPreferenceStore.deleteRoom(id)
             },
             externalKnowledgeService = storyExternalKnowledgeService,
+            studioWorkspaceDeletion = storyStudioWorkspaceDeletion,
         )
     }
     val storyAccessPolicy: StoryAccessPolicy by lazy { StoryAccessPolicy(database) }

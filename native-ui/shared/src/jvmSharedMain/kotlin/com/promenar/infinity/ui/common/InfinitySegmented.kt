@@ -26,7 +26,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.Icon
@@ -41,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.layout.layout
@@ -50,11 +51,14 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import com.promenar.infinity.ui.theme.InfinityPureWhite
 import com.promenar.infinity.ui.theme.InfinityTypography
+import com.promenar.infinity.ui.theme.infinityDomainColors
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.coroutineScope
@@ -75,8 +79,9 @@ class InfinitySegment<T>(
 )
 
 /**
- * Infinity Deck 统一的单选分段滑块：浅色轨道里一块随选中项滑动的亮色滑块。
- * - 触控高度 48dp（[compact] 为 40dp），轨道与滑块在其中垂直内缩，视觉更轻；
+ * Infinity Deck 统一的单选分段胶囊滑块（全圆角微光胶囊）：
+ * - 触控高度 48dp（[compact] 为 40dp），可见全圆角胶囊轨道纤薄收束至 36dp（[compact] 32dp），保留完整无障碍热区；
+ * - 滑块四周与轨道严格保持 3dp 等距同心（[CircleShape]），深色采用柔和主色光学微光染底，浅色采用纯白轻浮雕阴影与主色细描边；
  * - 段数多时整条轨道横向滚动，[fillWidth] 时各段等分整行宽度；
  * - 每段是可选中的单选项（读屏读出选中状态），点按时按“是否已选中”给振动反馈；
  * - 配合 `HorizontalPager` 使用时传入 [pagerState]：滑块在布局阶段按拖动进度实时跟手插值，不引发重组。
@@ -96,10 +101,15 @@ fun <T> InfinitySegmentedControl(
 ) {
     val haptics = LocalInfinityHaptics.current
     val density = LocalDensity.current
+    val scheme = MaterialTheme.colorScheme
+    val dark = MaterialTheme.infinityDomainColors.isDark
     val height = if (compact) 40.dp else 48.dp
-    val trackInset = if (compact) 2.dp else InfinitySegmentTrackInset
-    val rowPadding = trackInset + SegmentThumbGap
-    val rowPaddingPx = with(density) { rowPadding.toPx() }
+    val trackInset = if (compact) 4.dp else InfinitySegmentTrackInset
+    // 轨道横向不内缩，滑块四边均严格距轨道边界 SegmentThumbGap（3dp），确保上下左右完全等距同心。
+    val horizontalGap = SegmentThumbGap
+    val horizontalGapPx = with(density) { horizontalGap.toPx() }
+    val trackBg = if (dark) InfinityPureWhite.copy(alpha = 0.055f) else scheme.onSurface.copy(alpha = 0.068f)
+    val trackBorder = if (dark) InfinityPureWhite.copy(alpha = 0.085f) else scheme.onSurface.copy(alpha = 0.075f)
     // 各段在行内的位置与宽度（像素），用来摆放滑块。
     val bounds = remember { mutableStateMapOf<Int, Pair<Float, Float>>() }
     val selectedIndex = segments.indexOfFirst { it.value == selected }
@@ -132,7 +142,8 @@ fun <T> InfinitySegmentedControl(
                 .matchParentSize()
                 .padding(vertical = trackInset)
                 .clip(SegmentTrackShape)
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                .background(trackBg)
+                .border(0.5.dp, trackBorder, SegmentTrackShape),
         )
         val thumbPlaced = if (pagerState != null) bounds[activeIndex] != null else thumbWidth.value > 0f
         if (pagerState != null && activeIndex >= 0 && thumbPlaced) {
@@ -140,13 +151,13 @@ fun <T> InfinitySegmentedControl(
                 pagerState = pagerState,
                 bounds = bounds,
                 segmentCount = segments.size,
-                rowPaddingPx = rowPaddingPx,
+                rowPaddingPx = horizontalGapPx,
                 verticalPadding = trackInset + SegmentThumbGap,
             )
         } else if (selectedIndex >= 0 && thumbPlaced) {
             SegmentThumb(
                 Modifier
-                    .offset { IntOffset((rowPadding.toPx() + thumbX.value).roundToInt(), 0) }
+                    .offset { IntOffset((horizontalGap.toPx() + thumbX.value).roundToInt(), 0) }
                     .width(with(density) { thumbWidth.value.toDp() })
                     .fillMaxHeight()
                     .padding(vertical = trackInset + SegmentThumbGap),
@@ -155,7 +166,7 @@ fun <T> InfinitySegmentedControl(
         Row(
             modifier = (if (fillWidth) Modifier.fillMaxWidth() else Modifier)
                 .fillMaxHeight()
-                .padding(horizontal = rowPadding)
+                .padding(horizontal = horizontalGap)
                 .selectableGroup(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -192,7 +203,7 @@ fun <T> InfinitySegmentedControl(
                         leading = segment.leading,
                         selected = isSelected,
                         compact = compact,
-                        modifier = Modifier.padding(horizontal = if (compact) 7.dp else 12.dp),
+                        modifier = Modifier.padding(horizontal = if (compact) 8.dp else 12.dp),
                     )
                 }
             }
@@ -202,11 +213,23 @@ fun <T> InfinitySegmentedControl(
 
 @Composable
 private fun SegmentThumb(modifier: Modifier) {
+    val scheme = MaterialTheme.colorScheme
+    val dark = MaterialTheme.infinityDomainColors.isDark
+    val thumbBg = if (dark) scheme.primary.copy(alpha = 0.20f) else InfinityPureWhite
+    val thumbBorder = if (dark) scheme.primary.copy(alpha = 0.42f) else scheme.primary.copy(alpha = 0.28f)
     Box(
         modifier
+            .then(
+                if (dark) Modifier else Modifier.shadow(
+                    elevation = 2.dp,
+                    shape = SegmentThumbShape,
+                    ambientColor = scheme.primary.copy(alpha = 0.14f),
+                    spotColor = scheme.primary.copy(alpha = 0.16f),
+                ),
+            )
             .clip(SegmentThumbShape)
-            .background(MaterialTheme.colorScheme.surfaceBright)
-            .border(BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant), SegmentThumbShape),
+            .background(thumbBg)
+            .border(BorderStroke(0.75.dp, thumbBorder), SegmentThumbShape),
     )
 }
 
@@ -218,6 +241,10 @@ private fun PagerTrackedSegmentThumb(
     rowPaddingPx: Float,
     verticalPadding: Dp,
 ) {
+    val scheme = MaterialTheme.colorScheme
+    val dark = MaterialTheme.infinityDomainColors.isDark
+    val thumbBg = if (dark) scheme.primary.copy(alpha = 0.20f) else InfinityPureWhite
+    val thumbBorder = if (dark) scheme.primary.copy(alpha = 0.42f) else scheme.primary.copy(alpha = 0.28f)
     Box(
         modifier = Modifier
             .fillMaxHeight()
@@ -245,9 +272,17 @@ private fun PagerTrackedSegmentThumb(
                     }
                 }
             }
+            .then(
+                if (dark) Modifier else Modifier.shadow(
+                    elevation = 2.dp,
+                    shape = SegmentThumbShape,
+                    ambientColor = scheme.primary.copy(alpha = 0.14f),
+                    spotColor = scheme.primary.copy(alpha = 0.16f),
+                ),
+            )
             .clip(SegmentThumbShape)
-            .background(MaterialTheme.colorScheme.surfaceBright)
-            .border(BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant), SegmentThumbShape),
+            .background(thumbBg)
+            .border(BorderStroke(0.75.dp, thumbBorder), SegmentThumbShape),
     )
 }
 
@@ -260,22 +295,44 @@ private fun SegmentLabel(
     compact: Boolean,
     modifier: Modifier,
 ) {
-    val labelStyle = if (compact) InfinityTypography.labelMedium else InfinityTypography.labelLarge
-    Row(
-        modifier = modifier,
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 6.dp),
-    ) {
-        leading?.invoke()
-        Text(
-            text = label,
-            style = labelStyle.copy(fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal),
-            color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        count?.let {
-            Text(text = it.toString(), style = InfinityTypography.labelMedium, color = MaterialTheme.colorScheme.outline, maxLines = 1, softWrap = false)
+    val scheme = MaterialTheme.colorScheme
+    val contentColor = if (selected) scheme.primary else scheme.onSurfaceVariant.copy(alpha = 0.88f)
+    val baseStyle = if (compact) InfinityTypography.labelMedium else InfinityTypography.labelLarge
+    val labelStyle = baseStyle.copy(
+        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+        lineHeightStyle = LineHeightStyle(
+            alignment = LineHeightStyle.Alignment.Center,
+            trim = LineHeightStyle.Trim.Both,
+        ),
+    )
+    CompositionLocalProvider(LocalContentColor provides contentColor) {
+        Row(
+            modifier = modifier,
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 5.dp),
+        ) {
+            leading?.invoke()
+            Text(
+                text = label,
+                style = labelStyle,
+                color = contentColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            count?.let {
+                Text(
+                    text = it.toString(),
+                    style = InfinityTypography.labelMedium.copy(
+                        lineHeightStyle = LineHeightStyle(
+                            alignment = LineHeightStyle.Alignment.Center,
+                            trim = LineHeightStyle.Trim.Both,
+                        ),
+                    ),
+                    color = if (selected) scheme.primary.copy(alpha = 0.78f) else scheme.outline,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
         }
     }
 }
@@ -350,10 +407,10 @@ fun InfinityChip(
     }
 }
 
-private val SegmentTrackShape = InfinityShapeTokens.Medium
+private val SegmentTrackShape = CircleShape
 
-/** 标准分段控件的轨道在控件高度内上下各内缩这么多，可见轨道比控件本身矮。 */
-val InfinitySegmentTrackInset = 4.dp
-private val SegmentThumbShape = RoundedCornerShape(9.dp)
+/** 标准分段控件的轨道在控件高度内上下各内缩这么多，可见轨道高度 36dp（紧凑 32dp），完整保留 48dp/40dp 触控区。 */
+val InfinitySegmentTrackInset = 6.dp
+private val SegmentThumbShape = CircleShape
 private val SegmentThumbGap = 3.dp
 private val ChipHeight: Dp = 36.dp

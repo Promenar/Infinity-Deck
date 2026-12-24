@@ -32,7 +32,8 @@ data class StoryCastProfileFieldChange(
     val content: String,
 )
 
-val STORY_CAST_PROFILE_PATCH_FIELDS = setOf("description", "personality", "scenario", "messageExamples")
+internal val storySoulProfileToolFields = setOf("appearance", "speech_style", "mannerisms", "boundaries")
+val STORY_CAST_PROFILE_PATCH_FIELDS = setOf("description", "personality", "scenario", "messageExamples") + storySoulProfileToolFields
 
 @Serializable
 data class StoryCastProposalPayload(
@@ -51,6 +52,10 @@ data class StoryCastProposalPayload(
     val appliedParticipantId: String? = null,
     val createdAt: Long = 0L,
     val updatedAt: Long = 0L,
+    val appearance: String = "",
+    val speechStyle: String = "",
+    val mannerisms: String = "",
+    val boundaries: String = "",
 )
 
 object StoryCastProposalCodec {
@@ -99,6 +104,10 @@ internal fun previewStoryCastProfileChanges(
         "personality" to current.personality,
         "scenario" to current.scenario,
         "messageExamples" to current.messageExamples,
+        "appearance" to current.appearance,
+        "speech_style" to current.speechStyle,
+        "mannerisms" to current.mannerisms,
+        "boundaries" to current.boundaries,
     )
     return changes.mapNotNull { change ->
         val trimmed = change.content.trim()
@@ -128,5 +137,9 @@ fun buildStoryCastProfilePatch(
         personality = updated["personality"],
         scenario = updated["scenario"],
         messageExamples = updated["messageExamples"],
+        appearance = updated["appearance"],
+        speechStyle = updated["speech_style"],
+        mannerisms = updated["mannerisms"],
+        boundaries = updated["boundaries"],
     )
 }

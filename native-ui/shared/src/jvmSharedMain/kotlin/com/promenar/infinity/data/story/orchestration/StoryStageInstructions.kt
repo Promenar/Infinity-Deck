@@ -1,13 +1,16 @@
 package com.promenar.infinity.data.story.orchestration
 
+import com.promenar.infinity.data.story.catalog.STORY_DEFAULT_SCENE_VIEW
 import com.promenar.infinity.data.story.catalog.StoryIntentPov
 import com.promenar.infinity.data.story.catalog.StoryNarrativeStyle
 import com.promenar.infinity.data.story.catalog.StoryRoomConfig
+import com.promenar.infinity.data.story.catalog.manifest
 import com.promenar.infinity.data.story.catalog.storyDisplayName
 import com.promenar.infinity.data.story.storage.SessionParticipantEntity
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 
 internal const val storyContinuationInstruction =
     "当前回合顺延剧情。按场景氛围自然安排角色互动，或用旁白推动事件、时间与环境变化，衔接当前剧情。"
@@ -112,13 +115,22 @@ internal fun hostInstruction(stage: StoryHostStage, tools: StoryToolContext): St
                             put("scene_id", it.id)
                             put("name", it.name)
                             put("active", it.id == tools.activeSceneBindingId)
+                            if (it.id == tools.activeSceneBindingId) put("active_view_id", tools.activeSceneViewId)
+                            val manifest = it.manifest()
+                            putJsonArray("views") {
+                                add(buildJsonObject { put("id", STORY_DEFAULT_SCENE_VIEW); put("label", "默认") })
+                                manifest.views.filter { view -> view.id != STORY_DEFAULT_SCENE_VIEW }.forEach { view ->
+                                    add(buildJsonObject { put("id", view.id); put("label", view.label) })
+                                }
+                            }
                         }
                     })
-                    append("已绑定场景：$scenes。剧情转场时用 set_active_scene 切换至相应场景。")
+                    append("已绑定场景：$scenes。剧情转场时用 set_active_scene 切换至相应场景，可传 view_id 选择视角。")
                     if (tools.sceneCastMap.isNotEmpty()) append("切换已配置演员组的场景时，同步相应角色的在场状态。")
                 }
                 if (tools.canSuggestStageMedia) {
                     append("仅在转场、核心角色登场或高潮时刻，通过 propose_stage_media 提出供用户手动确认的画面建议。画面只包含可公开的场景与在场角色。")
+                    append("剧情转入尚未绑定场景图的新地点或新时段时，可用 propose_stage_media(purpose=\"scene_backdrop\", scene_name=新场景名称) 提出绘制并换景建议，等待用户手动确认。")
                 }
                 if (tools.canProposeCastChange) {
                     append("仅当新出场角色正式成为需要独立记忆与多轮对话的核心人物（create_room_actor / add_from_library）、已有角色完成当前剧情弧线彻底退场（archive_actor，短期暂离仍用 set_actor_presence）、或角色经历重大身份揭露/性格转折需修订本房人设（update_actor_profile，仅作用于当前房间）时，才通过 propose_cast_change 提出供用户手动确认的建议。严禁为一次性路人、龙套、背景侍卫或短暂提及的配角提议建角；无明确变动需要时不要调用，单回合最多 2 条。")

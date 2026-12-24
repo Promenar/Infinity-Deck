@@ -22,7 +22,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
 
 private val theaterProfileArguments = setOf("name", "description", "personality", "scenario", "message_examples",
-    "system_prompt", "post_history_instructions", "secret_notes", "model_id", "speech_model_id", "voice_id", "sampling")
+    "system_prompt", "post_history_instructions", "secret_notes", "model_id", "speech_model_id", "voice_id", "sampling",
+    "appearance", "speech_style", "mannerisms", "boundaries")
 private val theaterRoomSettingsArguments = setOf("title", "persona_id", "model_id", "perspective", "scheduling", "spoiler_locked",
     "allow_backstage_actions", "allow_self_state_write", "max_auto_replies", "budget_preset", "rag_enabled", "rag_top_k",
     "auto_compaction_threshold", "keep_recent_messages", "character_word_target", "narrator_word_target", "narrator_model_id",
@@ -56,7 +57,7 @@ internal val theaterActionArguments: Map<String, Map<String, Set<String>>> = bui
         "upsert_entries" to keys("lorebook_id", "entries"), "remove_entries" to keys("lorebook_id", "entry_ids")))
     put("theater_room", actions(
         "create" to (theaterRoomSettingsArguments + keys("inline_player", "opening", "participants", "lorebook_ids", "initial_state", "initial_relations")),
-        "update_draft" to (theaterRoomSettingsArguments + keys("room_id", "opening", "initial_state", "initial_relations")),
+        "update_draft" to (theaterRoomSettingsArguments + keys("room_id", "opening", "initial_state", "initial_relations", "participants")),
         "add_participant" to keys("room_id", "participant"), "bind_lorebook" to keys("room_id", "lorebook_id"),
         "set_participant_presence" to keys("room_id", "participant_id", "present", "note"),
         "inspect_state_board" to keys("room_id"),
@@ -72,11 +73,11 @@ internal val theaterActionArguments: Map<String, Map<String, Set<String>>> = bui
         "clear_room_portrait_override" to keys("room_id", "participant_id", "mood"),
         "bind_scene_image" to keys("scene_id", "workspace_path", "view_label"),
         "bind_room_scene_image" to keys("room_id", "binding_id", "workspace_path", "view_label"),
-        "set_active_scene" to keys("room_id", "binding_id", "sync_cast"),
+        "set_active_scene" to keys("room_id", "binding_id", "sync_cast", "view_id"),
         "set_scene_cast" to keys("room_id", "binding_id", "participant_ids")))
     put("theater_admin", actions(
         "delete_room" to keys("room_id"), "delete_character" to keys("character_id"), "delete_persona" to keys("persona_id"),
-        "delete_lorebook" to keys("lorebook_id"), "update_started_room" to (theaterRoomSettingsArguments + "room_id"),
+        "delete_lorebook" to keys("lorebook_id"), "update_started_room" to (theaterRoomSettingsArguments + keys("room_id", "participants")),
         "update_room_participant" to (theaterProfileArguments + keys("room_id", "participant_id")),
         "set_participant_presence" to keys("room_id", "participant_id", "present", "note"),
         "unbind_lorebook" to keys("room_id", "binding_id"), "reset_to_draft" to keys("room_id")))
@@ -187,7 +188,10 @@ internal class TheaterAgentService(
             speechModelId = if (patch.updateSpeechModelId) patch.speechModelId else previous.speechModelId,
             voiceId = if (patch.updateVoiceId) patch.voiceId else previous.voiceId,
         )
-        receipt(action, catalog.saveCharacterRow(card).id)
+        val updated = if (args.has("appearance", "speech_style", "mannerisms", "boundaries")) {
+            card.withSoulProfile(patch.applySoulPatch(previous.soulProfile()))
+        } else card
+        receipt(action, catalog.saveCharacterRow(updated).id)
     }
 
     private suspend fun persona(action: String, args: TheaterArgs): JsonObject = catalog.changePortraitReferences {
@@ -410,6 +414,7 @@ internal class TheaterAgentService(
     }
 
     private suspend fun participant(args: TheaterArgs): StoryParticipantDraft {
+        if (args.has("participant_id")) args.invalid("participant_id", "创建席位时由房间生成席位标识")
         val kind = args.enum("kind", StoryActorKind.entries) ?: StoryActorKind.CHARACTER
         if (kind == StoryActorKind.GM) {
             args.validateHostArguments(creating = true)
@@ -420,11 +425,14 @@ internal class TheaterAgentService(
         }
         val present = args.flag("present") ?: true
         val note = args.text("absence_note").orEmpty()
+        val patch = args.participantPatch()
         args.nonBlank("character_id")?.let { id ->
             requireCharacter(id)
-            return catalog.buildCharacterParticipantSnapshot(id, kind).copy(present = present, absenceNote = note)
+            val base = catalog.buildCharacterParticipantSnapshot(id, kind)
+            return base.copy(present = present, absenceNote = note,
+                appearance = patch.appearance ?: base.appearance, speechStyle = patch.speechStyle ?: base.speechStyle,
+                mannerisms = patch.mannerisms ?: base.mannerisms, boundaries = patch.boundaries ?: base.boundaries)
         }
-        val patch = args.participantPatch()
         return StoryParticipantDraft(
             name = args.required("name"), kind = kind, description = patch.description.orEmpty(),
             personality = patch.personality.orEmpty(), scenario = patch.scenario.orEmpty(),
@@ -433,6 +441,8 @@ internal class TheaterAgentService(
             samplingJson = args.obj("sampling")?.json?.toString(), speechModelId = patch.speechModelId, voiceId = patch.voiceId,
             saveToLibrary = args.flag("save_to_library") ?: false,
             present = present, absenceNote = note,
+            appearance = patch.appearance.orEmpty(), speechStyle = patch.speechStyle.orEmpty(),
+            mannerisms = patch.mannerisms.orEmpty(), boundaries = patch.boundaries.orEmpty(),
         )
     }
 
@@ -492,6 +502,22 @@ internal class TheaterAgentService(
             narrativeStyle = args.narrativeStyle(),
             hostCastProposalsEnabled = args.flag("host_cast_proposals_enabled"),
         )
+        // 更新现有席位使用 participant_id，继承建房与单席位编辑的字段和权限。
+        val edited = hashSetOf<String>()
+        args.objects("participants", required = false).forEach { participant ->
+            val participantId = participant.required("participant_id")
+            if (!edited.add(participantId)) participant.invalid("participant_id", "同一席位只能更新一次")
+            participant.json.keys.firstOrNull { it != "participant_id" && it !in theaterProfileArguments }?.let {
+                participant.invalid(it, "房间演员更新包含未声明字段")
+            }
+            val seat = rooms.getParticipants(id).firstOrNull { it.id == participantId }
+                ?: participant.invalid("participant_id", "席位不存在")
+            if (seat.kind == "GM") participant.validateHostArguments(creating = false)
+            if (room.spoilerLocked && participant.has("secret_notes", "system_prompt", "post_history_instructions")) {
+                theaterFailure("防剧透锁定时不能修改演员保密字段", TheaterError.ACCESS_DENIED)
+            }
+            manager.updateParticipant(id, participantId, participant.participantPatch())
+        }
         if (args.flag("spoiler_locked") == true && !room.spoilerLocked) manager.setSpoilerLock(id, true)
         val previousScenario = room.playerSnapshot().scenario
         args.roomScenario(previousScenario)?.let {
@@ -576,7 +602,8 @@ internal class TheaterAgentService(
             val bindingId = args.required("binding_id")
             writableRoom(roomId)
             requireRoomScene(roomId, bindingId)
-            manager.setActiveScene(roomId, bindingId, args.flag("sync_cast") ?: true)
+            catalog.setActiveRoomScene(roomId, bindingId, viewId = args.nonBlank("view_id"), updatedBy = "AGENT",
+                syncCast = args.flag("sync_cast") ?: true)
             receipt(action, bindingId)
         }
         "set_scene_cast" -> db.runInDatabaseTransaction {

@@ -19,6 +19,8 @@ import com.promenar.infinity.data.story.catalog.StoryStageMediaPayload
 import com.promenar.infinity.data.story.catalog.StoryStageMediaCodec
 import com.promenar.infinity.data.story.catalog.StoryMediaSuggestionPayload
 import com.promenar.infinity.data.story.catalog.StoryMediaSuggestionCodec
+import com.promenar.infinity.data.story.catalog.StorySceneChangeEvent
+import com.promenar.infinity.data.story.catalog.manifest
 import com.promenar.infinity.data.story.catalog.StoryStudioTriggerMode
 import com.promenar.infinity.data.story.catalog.StoryPresenceBaseline
 import com.promenar.infinity.data.story.catalog.isManualStateAnchor
@@ -110,7 +112,14 @@ internal class StoryRunStore(
         db.runInDatabaseTransaction {
             val row = requireNotNull(artifacts.getArtifacts(sessionId, StoryArtifactKind.MEDIA_SUGGESTION.name)
                 .firstOrNull { it.itemKey == suggestionId }) { "主持人建议不存在" }
-            requireStudioArtifactVisible(sessionId, row)
+            val anchor = rooms.getMessage(sessionId, row.anchorMessageId)
+            if (anchor?.isPublicSilentHostAnchor() == true) {
+                val scope = access.openScope(sessionId, currentViewer(room(sessionId)), StoryReader.Player)
+                require(anchor.id in scope.activeAncestorIds && row.visibleToJson == null &&
+                    scope.knows(anchor, scope.viewer) && artifacts.getTurnCommit(sessionId, anchor.id) != null) {
+                    "主持人建议不在当前可见分支"
+                }
+            } else requireStudioArtifactVisible(sessionId, row)
             val payload = requireNotNull(StoryMediaSuggestionCodec.decode(row.payloadJson)) { "主持人建议数据无效" }
             payload.copy(dismissed = true).also { updateStudioArtifact(row, StoryMediaSuggestionCodec.encode(it)) }
         }
@@ -774,16 +783,19 @@ internal class StoryRunStore(
         if (buffer != null && (buffer.mediaSuggestion != null || buffer.activeSceneBindingId != null)) {
             check(actor?.kind == "GM" && scope?.speaker == StoryReader.Gm &&
                 scope.outputAudience == null && message.visibleToJson == null)
-            val sceneIds = db.storySceneAssetDao().listRoomScenes(lease.sessionId).mapTo(hashSetOf()) { it.id }
+            val scenes = db.storySceneAssetDao().listRoomScenes(lease.sessionId).associateBy { it.id }
             buffer.mediaSuggestion?.let { suggestion ->
                 check(room.playerSnapshot().roomConfig.studio.triggerMode == StoryStudioTriggerMode.HOST_SUGGEST)
-                check(suggestion.sceneBindingId == null || suggestion.sceneBindingId in sceneIds)
+                check(suggestion.sceneBindingId == null || suggestion.sceneBindingId in scenes)
                 val present = buffer.effectiveCast(cast).activeCharacterSeats().filter { it.isAvailable() }.mapTo(hashSetOf()) { it.id }
                 upsertMediaSuggestionArtifact(lease.sessionId, message.id,
                     suggestion.copy(participantIds = suggestion.participantIds.filter { it in present }))
             }
             buffer.activeSceneBindingId?.let { bindingId ->
-                check(bindingId in sceneIds)
+                val scene = checkNotNull(scenes[bindingId])
+                val view = buffer.activeSceneViewId
+                check(view == null || scene.manifest().supportsView(view))
+                db.recordStorySceneChange(room, message, StorySceneChangeEvent(bindingId, view, updatedBy = "GM"), message.createdAt)
                 check(rooms.updateActiveSceneBindingId(lease.sessionId, bindingId, message.createdAt) == 1)
                 next = room(lease.sessionId)
             }

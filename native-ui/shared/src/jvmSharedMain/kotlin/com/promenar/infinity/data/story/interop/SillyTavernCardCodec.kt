@@ -1,5 +1,7 @@
 package com.promenar.infinity.data.story.interop
 
+import com.promenar.infinity.data.story.catalog.StoryCharacterSoulCodec
+import com.promenar.infinity.data.story.catalog.StoryCharacterSoulProfile
 import com.promenar.infinity.data.story.lore.*
 import kotlinx.serialization.json.*
 
@@ -39,6 +41,10 @@ data class ExportableCharacterCard(
     val rawExtensionsJson: JsonObject = EmptyStoryObject,
     val rawSpecJson: JsonObject = EmptyStoryObject,
     val rawEnvelopeJson: JsonObject = EmptyStoryObject,
+    val appearance: String? = null,
+    val speechStyle: String? = null,
+    val mannerisms: String? = null,
+    val boundaries: String? = null,
 )
 
 object SillyTavernCardCodec {
@@ -53,6 +59,7 @@ object SillyTavernCardCodec {
         val data = root["data"].storyObject() ?: throw IllegalArgumentException("角色卡缺少 data 对象。")
         val extensions = data.optionalObject("extensions") ?: EmptyStoryObject
         val app = extensions.optionalObject(APP_NAMESPACE) ?: EmptyStoryObject
+        val soul = StoryCharacterSoulCodec.read(extensions)
         if (spec == CardSpecVersion.V3) data.optionalStrings("group_only_greetings")
 
         return ImportedCharacterCard(
@@ -78,6 +85,10 @@ object SillyTavernCardCodec {
                 modelOverride = app["model_override"]?.takeUnless { it == JsonNull },
                 ttsOverride = app["tts_override"]?.takeUnless { it == JsonNull },
                 rawExtensionsJson = sanitizeAppMirror(extensions),
+                appearance = soul.appearance.takeIf(String::isNotEmpty),
+                speechStyle = soul.speechStyle.takeIf(String::isNotEmpty),
+                mannerisms = soul.mannerisms.takeIf(String::isNotEmpty),
+                boundaries = soul.boundaries.takeIf(String::isNotEmpty),
                 rawSpecJson = JsonObject((data - DATA_KEYS).filterNot { (key, value) ->
                     key == "group_only_greetings" && value == JsonArray(emptyList())
                 }),
@@ -119,10 +130,17 @@ object SillyTavernCardCodec {
                 val exportBook = if (includeSecrets) book else book.copy(entries = book.entries.filter { it.visibleRoles == null })
                 put("character_book", LorebookCodec.encodeElement(exportBook, LorebookFormat.CHARACTER_BOOK, specVersion == CardSpecVersion.V3))
             }
+            val storedSoul = StoryCharacterSoulCodec.read(card.rawExtensionsJson)
+            val soul = StoryCharacterSoulProfile(
+                card.appearance ?: storedSoul.appearance, card.speechStyle ?: storedSoul.speechStyle,
+                card.mannerisms ?: storedSoul.mannerisms, card.boundaries ?: storedSoul.boundaries,
+            )
+            val extensions = if (soul == storedSoul) card.rawExtensionsJson
+                else StoryCharacterSoulCodec.write(card.rawExtensionsJson, soul)
             put("extensions", buildJsonObject {
-                (card.rawExtensionsJson - APP_NAMESPACE).forEach { (key, value) -> put(key, value) }
+                (extensions - APP_NAMESPACE).forEach { (key, value) -> put(key, value) }
                 val app = buildJsonObject {
-                    (card.rawExtensionsJson[APP_NAMESPACE].storyObject().orEmpty() - APP_KEYS)
+                    (extensions[APP_NAMESPACE].storyObject().orEmpty() - APP_KEYS)
                         .forEach { (key, value) -> put(key, value) }
                     card.introduction?.let { put("introduction", it) }
                     if (includeSecrets) card.secretNotes?.let { put("secret_notes", it) }

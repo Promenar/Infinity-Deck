@@ -47,7 +47,7 @@ internal class StoryRoomSnapshotFingerprint(private val db: InfinityDatabase) {
             rows(
                 """SELECT id, anchor_message_id, kind, scope_key, item_key, visible_to_json, payload_json, created_at
                     FROM story_artifacts WHERE session_id = ?
-                    AND kind IN ('SUMMARY', 'MEMORY', 'SUBJECTIVE_MEMORY', 'STATE', 'GRAPH', 'QUICK_CHOICES', 'PRESENCE_EVENT', 'PRESENCE_SNAPSHOT', 'EXPRESSION_EVENT', 'CHAPTER_BOOKMARK', 'RELATION_SNAPSHOT', 'STAGE_MEDIA', 'MEDIA_SUGGESTION', 'CAST_PROPOSAL', 'CAST_ARCHIVE_EVENT')
+                    AND kind IN ('SUMMARY', 'MEMORY', 'SUBJECTIVE_MEMORY', 'STATE', 'GRAPH', 'QUICK_CHOICES', 'PRESENCE_EVENT', 'PRESENCE_SNAPSHOT', 'EXPRESSION_EVENT', 'CHAPTER_BOOKMARK', 'RELATION_SNAPSHOT', 'STAGE_MEDIA', 'MEDIA_SUGGESTION', 'CAST_PROPOSAL', 'CAST_ARCHIVE_EVENT', 'SCENE_CHANGE_EVENT')
                     ORDER BY id""",
                 listOf(sessionId),
             )

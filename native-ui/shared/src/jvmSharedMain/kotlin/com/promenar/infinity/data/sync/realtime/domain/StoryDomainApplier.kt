@@ -8,6 +8,9 @@ import com.promenar.infinity.data.story.catalog.StoryCastArchiveEventCodec
 import com.promenar.infinity.data.story.catalog.StoryCastProposalCodec
 import com.promenar.infinity.data.story.catalog.StoryStageMediaCodec
 import com.promenar.infinity.data.story.catalog.StorySceneManifest
+import com.promenar.infinity.data.story.catalog.StorySceneChangeEventCodec
+import com.promenar.infinity.data.story.orchestration.STORY_SCENE_CHANGE_SCOPE
+import com.promenar.infinity.data.story.orchestration.STORY_SCENE_CHANGE_ITEM
 import com.promenar.infinity.data.story.catalog.storySnapshotJson
 import com.promenar.infinity.data.story.catalog.StoryMediaSuggestionCodec
 import com.promenar.infinity.data.story.orchestration.castArchiveItemKey
@@ -364,6 +367,13 @@ private fun Mutation.storyTurn(): StoryTurn {
                     val payload = requireNotNull(StoryCastProposalCodec.decode(row["payloadJson"].requiredText())) { "角色变动提案载荷无效" }
                     require(payload.id == row["itemKey"].textValue()) { "角色变动提案标识不一致" }
                 }
+                "SCENE_CHANGE_EVENT" -> {
+                    requireNotNull(StorySceneChangeEventCodec.decode(row["payloadJson"].requiredText())) { "换景事件载荷无效" }
+                    require(row["scopeKey"].textValue() == STORY_SCENE_CHANGE_SCOPE &&
+                        row["itemKey"].textValue() == STORY_SCENE_CHANGE_ITEM && row["visibleToJson"].textValue() == null) {
+                        "换景事件锚点类型或可见性不一致"
+                    }
+                }
                 "CAST_ARCHIVE_EVENT" -> {
                     val payload = requireNotNull(StoryCastArchiveEventCodec.decode(row["payloadJson"].requiredText())) { "角色退场归档载荷无效" }
                     require(castArchiveItemKey(payload.participantId) == row["itemKey"].textValue()) { "角色退场归档标识不一致" }
@@ -423,7 +433,7 @@ class StoryTurnDomainApplier : DomainApplier {
         value.turn?.let { turnTable.upsert(db, it, immutable = true) }
         value.board?.let { boardTable.upsert(db, it, immutable = true) }
         value.dice.forEach { diceTable.upsert(db, it, immutable = true) }
-        val mutableKinds = setOf("STAGE_MEDIA", "MEDIA_SUGGESTION", "CAST_PROPOSAL", "CAST_ARCHIVE_EVENT")
+        val mutableKinds = setOf("STAGE_MEDIA", "MEDIA_SUGGESTION", "CAST_PROPOSAL", "CAST_ARCHIVE_EVENT", "SCENE_CHANGE_EVENT")
         val receivedStudioIds = value.artifacts.filter { it["kind"].textValue() in mutableKinds }
             .mapTo(hashSetOf()) { it["id"].requiredText() }
         val localStudioRows = artifactTable.related(db, "anchor_message_id", value.id)
@@ -456,9 +466,11 @@ class StoryTurnDomainApplier : DomainApplier {
 }
 
 private suspend fun InfinityDatabase.restoreArtifactSources(artifact: JsonObject, room: String, anchor: String) {
-    val envelope = runCatching { syncJson.decodeFromString<ArtifactEnvelope<JsonElement>>(artifact["payloadJson"].requiredText()) }
-        .getOrNull() ?: return
-    val ids = envelope.sources.map { it.id }
+    val ids = if (artifact["kind"].textValue() == "SCENE_CHANGE_EVENT") listOf(anchor) else {
+        val envelope = runCatching { syncJson.decodeFromString<ArtifactEnvelope<JsonElement>>(artifact["payloadJson"].requiredText()) }
+            .getOrNull() ?: return
+        envelope.sources.map { it.id }
+    }
     if (ids.lastOrNull() != anchor || ids.distinct().size != ids.size) return
     val artifactId = artifact["id"].requiredText()
     if (!exists("SELECT 1 FROM story_artifacts WHERE id = ? AND session_id = ? AND anchor_message_id = ?", artifactId, room, anchor)) return

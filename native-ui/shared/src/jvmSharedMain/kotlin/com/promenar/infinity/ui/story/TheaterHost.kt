@@ -2,6 +2,7 @@ package com.promenar.infinity.ui.story
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
+import com.promenar.infinity.data.agent.PresetAgents
 import com.promenar.infinity.data.local.db.InfinityDatabase
 import com.promenar.infinity.data.local.db.entity.AgentEntity
 import com.promenar.infinity.data.manager.ProviderManager
@@ -13,6 +14,7 @@ import com.promenar.infinity.data.story.catalog.StoryRoomManager
 import com.promenar.infinity.data.story.catalog.StoryStageMediaCodec
 import com.promenar.infinity.data.story.catalog.StoryStageMediaKind
 import com.promenar.infinity.data.story.catalog.StoryStageMediaPayload
+import com.promenar.infinity.data.story.catalog.StoryStageMediaPurpose
 import com.promenar.infinity.data.story.external.StoryExternalKnowledgeService
 import com.promenar.infinity.data.story.orchestration.StoryRoomBackgroundStatus
 import com.promenar.infinity.data.story.orchestration.StoryRoomOrchestrator
@@ -21,6 +23,8 @@ import com.promenar.infinity.data.story.retrieval.StoryArtifactKind
 import com.promenar.infinity.data.story.storage.SessionSceneAssetEntity
 import com.promenar.infinity.data.story.storage.StoryArtifactDao
 import com.promenar.infinity.data.story.storage.StoryRoomDao
+import com.promenar.infinity.data.story.studio.TheaterAssetGenerationRequest
+import com.promenar.infinity.data.story.studio.TheaterAssetGenerationResult
 import com.promenar.infinity.data.story.studio.TheaterChapterCompileRequest
 import com.promenar.infinity.data.story.studio.TheaterChapterCompileResult
 import com.promenar.infinity.data.story.studio.TheaterMediaDispatchRequest
@@ -34,11 +38,15 @@ import java.io.InputStream
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.StateFlow
 
-/** 可绑定为剧场画室的普通智能体会话摘要。 */
+/** 可绑定为剧场画室的普通智能体会话摘要（携带所属智能体信息供手风琴分组）。 */
 internal data class TheaterStudioSessionOption(
     val sessionId: String,
     val title: String,
+    val agentId: String = "",
     val agentName: String?,
+    val agentIcon: String = "",
+    val agentColor: String = "",
+    val agentAvatarPath: String? = null,
     val updatedAt: Long,
 )
 
@@ -54,6 +62,9 @@ internal data class TheaterStudioDispatchRequest(
     val selectedReferenceMediaIds: List<String> = emptyList(),
     val firstFrameMediaId: String? = null,
     val suggestionId: String? = null,
+    val purpose: StoryStageMediaPurpose = StoryStageMediaPurpose.ILLUSTRATION,
+    val replaceActiveScene: Boolean = false,
+    val targetSceneName: String? = null,
 )
 
 /** 剧场资产一键导入影视制作面板后的结果摘要。 */
@@ -68,7 +79,13 @@ internal data class TheaterStudioProductionExportSummary(
 /** 剧场视觉画室运行时与跨页桥接契约（Android / Desktop 分别注入真实实现）。 */
 internal data class TheaterStudioActions(
     val loadOrdinarySessions: suspend () -> List<TheaterStudioSessionOption> = { emptyList() },
-    val createAndBindStudioSession: suspend (roomSessionId: String, agentId: String) -> String = { _, _ ->
+    val createAndBindStudioSession: suspend (roomSessionId: String, agentId: String?) -> String = { _, _ ->
+        error("画室服务尚未就绪")
+    },
+    val ensureAssetWorkshopSession: suspend () -> String = {
+        error("画室服务尚未就绪")
+    },
+    val dispatchAssetGeneration: suspend (TheaterAssetGenerationRequest) -> TheaterAssetGenerationResult = {
         error("画室服务尚未就绪")
     },
     val bindExistingStudioSession: suspend (roomSessionId: String, studioSessionId: String) -> Unit = { _, _ ->
@@ -148,19 +165,29 @@ internal fun buildTheaterStudioActions(
         withContext(Dispatchers.IO) {
             val agentsById = db.agentDao().getAll().associateBy { it.id }
             db.sessionDao().getAll()
-                .filter { it.sessionMode != "theater" && it.agentId != "__system__" && it.parentSessionId == null }
-                .sortedByDescending { it.updatedAt }
+                .filter { it.sessionMode != "theater" && it.agentId != "__system__" && it.parentSessionId == null && !it.id.startsWith("sa_") }
+                .sortedWith(
+                    compareByDescending<com.promenar.infinity.data.local.db.entity.SessionEntity> { PresetAgents.isTheaterAssistant(it.agentId) }
+                        .thenByDescending { it.updatedAt },
+                )
                 .map { row ->
+                    val agent = agentsById[row.agentId]
                     TheaterStudioSessionOption(
                         sessionId = row.id,
                         title = row.title,
-                        agentName = agentsById[row.agentId]?.name,
+                        agentId = row.agentId,
+                        agentName = agent?.name,
+                        agentIcon = agent?.icon.orEmpty(),
+                        agentColor = agent?.color.orEmpty(),
+                        agentAvatarPath = agent?.avatarPath,
                         updatedAt = row.updatedAt,
                     )
                 }
         }
     },
-    createAndBindStudioSession = bridge::createAndBindStudioSession,
+    createAndBindStudioSession = { roomId, agentId -> bridge.createAndBindStudioSession(roomId, agentId) },
+    ensureAssetWorkshopSession = { bridge.ensureAssetWorkshopSession() },
+    dispatchAssetGeneration = bridge::dispatchAssetGeneration,
     bindExistingStudioSession = bridge::bindExistingStudioSession,
     unbindStudioSession = bridge::unbindStudioSession,
     dispatchStageMedia = { roomSessionId, req ->
@@ -184,6 +211,9 @@ internal fun buildTheaterStudioActions(
                 sceneBindingIds = req.selectedSceneBindingIds,
                 extraReferenceWorkspacePaths = extraRefPaths,
                 suggestionId = req.suggestionId,
+                purpose = req.purpose,
+                replaceActiveScene = req.replaceActiveScene,
+                targetSceneName = req.targetSceneName,
             ),
         )
     },

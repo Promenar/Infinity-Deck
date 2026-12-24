@@ -49,10 +49,14 @@ import com.promenar.infinity.data.story.storage.SessionParticipantEntity
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.theater_cast_diff_apply
 import com.promenar.infinity.resources.theater_cast_diff_cancel
+import com.promenar.infinity.resources.theater_cast_diff_field_appearance
+import com.promenar.infinity.resources.theater_cast_diff_field_boundaries
 import com.promenar.infinity.resources.theater_cast_diff_field_description
 import com.promenar.infinity.resources.theater_cast_diff_field_examples
+import com.promenar.infinity.resources.theater_cast_diff_field_mannerisms
 import com.promenar.infinity.resources.theater_cast_diff_field_personality
 import com.promenar.infinity.resources.theater_cast_diff_field_scenario
+import com.promenar.infinity.resources.theater_cast_diff_field_speech_style
 import com.promenar.infinity.resources.theater_cast_diff_mode_append
 import com.promenar.infinity.resources.theater_cast_diff_mode_replace
 import com.promenar.infinity.resources.theater_cast_diff_reason_prefix
@@ -360,7 +364,11 @@ private fun CastProfileDiffFieldBlock(diff: StoryCastProfileDiffItem) {
     val dark = MaterialTheme.infinityDomainColors.isDark
     val fieldName = when (diff.field) {
         "description" -> stringResource(Res.string.theater_cast_diff_field_description)
+        "appearance" -> stringResource(Res.string.theater_cast_diff_field_appearance)
         "personality" -> stringResource(Res.string.theater_cast_diff_field_personality)
+        "speechStyle" -> stringResource(Res.string.theater_cast_diff_field_speech_style)
+        "mannerisms" -> stringResource(Res.string.theater_cast_diff_field_mannerisms)
+        "boundaries" -> stringResource(Res.string.theater_cast_diff_field_boundaries)
         "scenario" -> stringResource(Res.string.theater_cast_diff_field_scenario)
         "messageExamples" -> stringResource(Res.string.theater_cast_diff_field_examples)
         else -> diff.field
@@ -503,7 +511,11 @@ internal fun TheaterCastProposalTweakSheet(
                             name = name.trim(),
                             kind = StoryActorKind.CHARACTER,
                             description = description.trim(),
+                            appearance = current.appearance,
                             personality = personality.trim(),
+                            speechStyle = current.speechStyle,
+                            mannerisms = current.mannerisms,
+                            boundaries = current.boundaries,
                             scenario = scenario.trim(),
                             messageExamples = current.messageExamples,
                             saveToLibrary = false,

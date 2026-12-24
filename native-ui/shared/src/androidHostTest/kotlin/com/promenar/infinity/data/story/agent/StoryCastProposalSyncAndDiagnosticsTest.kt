@@ -7,6 +7,8 @@ import com.promenar.infinity.data.story.access.StoryAccessPolicy
 import com.promenar.infinity.data.story.access.StoryTestRoom
 import com.promenar.infinity.data.story.catalog.*
 import com.promenar.infinity.data.story.orchestration.STORY_CAST_ARCHIVE_SCOPE
+import com.promenar.infinity.data.story.orchestration.STORY_SCENE_CHANGE_SCOPE
+import com.promenar.infinity.data.story.orchestration.STORY_SCENE_CHANGE_ITEM
 import com.promenar.infinity.data.story.orchestration.StoryRunStore
 import com.promenar.infinity.data.story.orchestration.castArchiveItemKey
 import com.promenar.infinity.data.story.retrieval.StoryArtifactKind
@@ -216,9 +218,9 @@ class StoryCastProposalSyncAndDiagnosticsTest : StoryTestRoom() {
         assertEnabled(id, false)
     }
 
-    @Test fun `跨设备同步校验合法与非法的角色提案和归档产物载荷`() {
+    @Test fun `跨设备同步校验角色提案归档与切景产物载荷`() {
         val applier = StoryTurnDomainApplier()
-        fun turnMutation(artifactKind: String, itemKey: String, payloadJson: String): Mutation {
+        fun turnMutation(artifactKind: String, itemKey: String, payloadJson: String, visibility: String? = null): Mutation {
             val payload = buildJsonObject {
                 put("commitId", "msg-1")
                 put("roomId", "room-1")
@@ -242,7 +244,12 @@ class StoryCastProposalSyncAndDiagnosticsTest : StoryTestRoom() {
                     put("sessionId", "room-1")
                     put("anchorMessageId", "msg-1")
                     put("kind", artifactKind)
-                    put("scopeKey", if (artifactKind == "CAST_ARCHIVE_EVENT") STORY_CAST_ARCHIVE_SCOPE else "CAST_PROPOSAL")
+                    put("scopeKey", when (artifactKind) {
+                        "CAST_ARCHIVE_EVENT" -> STORY_CAST_ARCHIVE_SCOPE
+                        "SCENE_CHANGE_EVENT" -> STORY_SCENE_CHANGE_SCOPE
+                        else -> "CAST_PROPOSAL"
+                    })
+                    visibility?.let { put("visibleToJson", it) }
                     put("itemKey", itemKey)
                     put("payloadJson", payloadJson)
                     put("createdAt", 100L)
@@ -272,6 +279,16 @@ class StoryCastProposalSyncAndDiagnosticsTest : StoryTestRoom() {
         applier.validate(turnMutation("CAST_ARCHIVE_EVENT", castArchiveItemKey("p-1"), validArchive))
         assertThat(runCatching {
             applier.validate(turnMutation("CAST_ARCHIVE_EVENT", "archive:other", validArchive))
+        }.exceptionOrNull()).isInstanceOf(IllegalArgumentException::class.java)
+
+        val validScene = """{"sceneBindingId":"station","viewId":"entrance","updatedBy":"GM"}"""
+        applier.validate(turnMutation("SCENE_CHANGE_EVENT", STORY_SCENE_CHANGE_ITEM, validScene))
+        assertThat(runCatching {
+            applier.validate(turnMutation("SCENE_CHANGE_EVENT", STORY_SCENE_CHANGE_ITEM, validScene, """["GM"]"""))
+        }.exceptionOrNull()).isInstanceOf(IllegalArgumentException::class.java)
+        assertThat(runCatching {
+            applier.validate(turnMutation("SCENE_CHANGE_EVENT", STORY_SCENE_CHANGE_ITEM,
+                """{"sceneBindingId":null,"viewId":"entrance"}"""))
         }.exceptionOrNull()).isInstanceOf(IllegalArgumentException::class.java)
     }
 }

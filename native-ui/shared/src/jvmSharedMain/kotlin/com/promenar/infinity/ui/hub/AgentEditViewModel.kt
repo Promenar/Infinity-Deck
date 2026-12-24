@@ -257,7 +257,7 @@ class AgentEditViewModel(
                     _subagentModels.value = agent.subagentModelPolicy
                     _retrievalConfig.value = agent.retrievalConfig ?: AgentRetrievalConfig()
                     _executionMode.value = agent.executionMode
-                    _toolsEnabledByDefault.value = agent.toolsEnabledByDefault
+                    _toolsEnabledByDefault.value = PresetAgents.isAgentModeLocked(agent.id) || agent.toolsEnabledByDefault
                     _mcpServerIds.value = agent.mcpServerIds
                     _agentId.value = agent.id
                     refreshSessionCount()
@@ -278,6 +278,7 @@ class AgentEditViewModel(
     }
 
     fun setName(value: String) {
+        if (PresetAgents.isTheaterAssistant(_initialAgent.value?.id)) return
         _name.value = value
         scheduleSave()
     }
@@ -430,6 +431,7 @@ class AgentEditViewModel(
 
     /** 新会话默认是否开启工具：明确提交，立即持久化，只影响之后新建的会话。 */
     fun setToolsEnabledByDefault(enabled: Boolean) {
+        if (PresetAgents.isAgentModeLocked(_initialAgent.value?.id)) return
         _toolsEnabledByDefault.value = enabled
         commitNow()
     }
@@ -475,6 +477,7 @@ class AgentEditViewModel(
     }
 
     fun deleteAgent(agentId: String, onDeleted: () -> Unit) {
+        if (PresetAgents.isUndeletable(agentId)) return
         viewModelScope.launch {
             try {
                 if (deleteAgentUseCase != null) deleteAgentUseCase.invoke(agentId) else agentRepository.delete(agentId)
@@ -684,8 +687,11 @@ class AgentEditViewModel(
     private suspend fun persistCurrentAgent(agentId: String): Result<Unit> =
         persistCandidate(buildAgent(agentId))
 
-    private fun displayName(agent: Agent): String =
-        if (PresetAgents.isPreset(agent.id) && !agent.nameCustomized) localizedPresetName ?: agent.name else agent.name
+    private fun displayName(agent: Agent): String = when {
+        PresetAgents.isTheaterAssistant(agent.id) -> localizedPresetName ?: PresetAgents.fallbackName(agent.id)
+        PresetAgents.isPreset(agent.id) && !agent.nameCustomized -> localizedPresetName ?: agent.name
+        else -> agent.name
+    }
 
     private fun displayDescription(agent: Agent): String =
         if (PresetAgents.isPreset(agent.id) && !agent.descriptionCustomized) localizedPresetDescription ?: agent.description
@@ -749,7 +755,8 @@ class AgentEditViewModel(
                 AgentField.REASONING_EFFORT -> _reasoningEffort.value = remote.reasoningEffort
                 AgentField.MCP_SERVER_IDS -> _mcpServerIds.value = remote.mcpServerIds
                 AgentField.DEFAULT_WORKSPACE_ID -> _defaultWorkspaceId.value = remote.defaultWorkspaceId
-                AgentField.TOOLS_ENABLED_BY_DEFAULT -> _toolsEnabledByDefault.value = remote.toolsEnabledByDefault
+                AgentField.TOOLS_ENABLED_BY_DEFAULT ->
+                    _toolsEnabledByDefault.value = PresetAgents.isAgentModeLocked(remote.id) || remote.toolsEnabledByDefault
                 AgentField.ICON -> _selectedIcon.value = remote.icon
                 AgentField.COLOR -> _selectedColor.value = remote.color
                 AgentField.AVATAR_PATH -> _avatarPath.value = remote.avatarPath
@@ -766,7 +773,7 @@ class AgentEditViewModel(
 
     private fun buildAgent(agentId: String): Agent {
         val initial = _initialAgent.value
-        val nameChanged = _name.value != _initialDisplayName.value
+        val nameChanged = !PresetAgents.isTheaterAssistant(agentId) && _name.value != _initialDisplayName.value
         val descriptionChanged = _description.value != _initialDisplayDescription.value
         return Agent(
             id = agentId,
@@ -794,7 +801,7 @@ class AgentEditViewModel(
                 .takeUnless { initial?.retrievalConfig == null && it == AgentRetrievalConfig() },
             useInheritedConfig = initial?.useInheritedConfig ?: true,
             executionMode = _executionMode.value,
-            toolsEnabledByDefault = _toolsEnabledByDefault.value,
+            toolsEnabledByDefault = PresetAgents.isAgentModeLocked(agentId) || _toolsEnabledByDefault.value,
             // 技能名单运行时不读取（用户技能按全局启用名单生效），不在编辑页写入。
             skills = initial?.skills ?: emptyList(),
             mcpServerIds = _mcpServerIds.value,

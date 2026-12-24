@@ -297,6 +297,10 @@ internal class TheaterArgs(val json: JsonObject, private val path: String = "") 
     }
 
     fun participantPatch() = StoryParticipantPatch(
+        appearance = multiline("appearance"),
+        speechStyle = multiline("speech_style"),
+        mannerisms = multiline("mannerisms"),
+        boundaries = multiline("boundaries"),
         displayName = nonBlank("name"),
         description = multiline("description"),
         personality = multiline("personality"),

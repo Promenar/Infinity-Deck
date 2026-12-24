@@ -1,5 +1,7 @@
 package com.promenar.infinity.desktop.service
 
+import com.promenar.infinity.data.agent.PresetAgents
+import com.promenar.infinity.data.agent.filterVisibleAgentsForDirectory
 import com.promenar.infinity.data.session.SessionDeletionResult
 import com.promenar.infinity.data.session.SessionExecutionGate
 import com.promenar.infinity.domain.session.SessionFileRetentionMode
@@ -105,8 +107,13 @@ class DesktopChatService internal constructor(
             messageDao.countBySession(row.id), isGenerating,
         )
 
-    val agents: StateFlow<List<DesktopChatAgent>> = database.agentDao().observeAll().map { rows ->
-        rows.filterNot { it.id == "__theater__" }.map { DesktopChatAgent(it.id, it.name, it.systemPrompt, it.model) }
+    val agents: StateFlow<List<DesktopChatAgent>> = combine(
+        database.agentDao().observeAll(),
+        sessionDao.observeAll(),
+    ) { rows, allSessions ->
+        filterVisibleAgentsForDirectory(rows, allSessions)
+            .filterNot { it.id == "__theater__" }
+            .map { DesktopChatAgent(it.id, it.name, it.systemPrompt, it.model) }
     }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     fun selectSession(sessionId: String?) { selected.value = sessionId }
@@ -118,11 +125,17 @@ class DesktopChatService internal constructor(
         require(agent.name.isNotBlank()) { "智能体名称不能为空" }
         val id = agent.id.ifBlank { UUID.randomUUID().toString() }
         val previous = database.agentDao().getById(id)
-        if (previous == null) database.agentDao().insert(AgentEntity(id, agent.name, systemPrompt = agent.systemPrompt, model = agent.modelId, createdAt = System.currentTimeMillis()))
-        else database.agentDao().update(previous.copy(name = agent.name, systemPrompt = agent.systemPrompt, model = agent.modelId))
+        if (previous == null) {
+            database.agentDao().insert(AgentEntity(id, agent.name, systemPrompt = agent.systemPrompt, model = agent.modelId, createdAt = System.currentTimeMillis()))
+        } else {
+            val lockedName = if (PresetAgents.isTheaterAssistant(id)) previous.name else agent.name
+            val lockedTools = PresetAgents.isAgentModeLocked(id) || previous.toolsEnabledByDefault
+            database.agentDao().update(previous.copy(name = lockedName, systemPrompt = agent.systemPrompt, model = agent.modelId, toolsEnabledByDefault = lockedTools))
+        }
         id
     }
     suspend fun deleteAgent(id: String) = withContext(Dispatchers.IO) {
+        require(!PresetAgents.isUndeletable(id)) { "内置智能体不可删除" }
         require(sessionDao.getByAgentId(id).isEmpty()) { "请先删除该智能体的会话" }
         database.agentDao().deleteWithRuleRevisions(id)
     }

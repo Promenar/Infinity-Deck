@@ -555,6 +555,7 @@ fun AgentEditScreen(
                                     onValueChange = viewModel::setName,
                                     placeholder = stringResource(Res.string.agent_edit_placeholder_name),
                                     singleLine = true,
+                                    readOnly = PresetAgents.isTheaterAssistant(agentId),
                                 )
                                 HorizontalDivider(
                                     modifier = Modifier.padding(vertical = 10.dp),
@@ -661,6 +662,7 @@ fun AgentEditScreen(
                             onOpenSkills = onNavigateToSkills,
                             onMcpToggle = viewModel::setMcpServerEnabled,
                             skillBindingsSlot = skillBindingsSlot,
+                            toolsToggleLocked = PresetAgents.isAgentModeLocked(agentId),
                         )
                     }
 
@@ -688,18 +690,20 @@ fun AgentEditScreen(
                         AgentScopeSection(memoryPolicy, viewModel::updateMemoryPolicy, onNavigateToKnowledgeSettings, libraryCollections)
                     }
 
-                    item {
-                        InfinitySettingsSection(title = stringResource(Res.string.settings_retrieval_agent_actions_section)) {
-                            InfinitySettingsItem(
-                                icon = Icons.Rounded.DeleteOutline,
-                                title = stringResource(Res.string.agent_edit_delete_btn),
-                                titleColor = MaterialTheme.colorScheme.error,
-                                onClick = {
-                                    viewModel.refreshSessionCount()
-                                    showDeleteConfirm = true
-                                },
-                                modifier = Modifier.testTag("agent_edit_delete"),
-                            )
+                    if (!PresetAgents.isUndeletable(agentId)) {
+                        item {
+                            InfinitySettingsSection(title = stringResource(Res.string.settings_retrieval_agent_actions_section)) {
+                                InfinitySettingsItem(
+                                    icon = Icons.Rounded.DeleteOutline,
+                                    title = stringResource(Res.string.agent_edit_delete_btn),
+                                    titleColor = MaterialTheme.colorScheme.error,
+                                    onClick = {
+                                        viewModel.refreshSessionCount()
+                                        showDeleteConfirm = true
+                                    },
+                                    modifier = Modifier.testTag("agent_edit_delete"),
+                                )
+                            }
                         }
                     }
                 }
@@ -738,6 +742,7 @@ private fun InCardInputField(
     placeholder: String = "",
     singleLine: Boolean = true,
     maxLines: Int = if (singleLine) 1 else 3,
+    readOnly: Boolean = false,
 ) {
     Column(
         modifier = Modifier
@@ -753,10 +758,11 @@ private fun InCardInputField(
         BasicTextField(
             value = value,
             onValueChange = onValueChange,
+            readOnly = readOnly,
             singleLine = singleLine,
             maxLines = maxLines,
             textStyle = MaterialTheme.typography.bodyMedium.copy(
-                color = MaterialTheme.colorScheme.onSurface,
+                color = if (readOnly) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
             ).forInput(),
             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
             decorationBox = { innerTextField ->

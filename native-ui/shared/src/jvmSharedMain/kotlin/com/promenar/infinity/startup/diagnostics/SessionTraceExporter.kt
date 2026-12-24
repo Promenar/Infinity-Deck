@@ -268,7 +268,7 @@ internal class SessionTraceExporter(
             }
             TraceTurn(message, entries, privacy)
         }
-        val storySnapshots = if (adb && session.isTheaterTrace() && page?.beforeMessageId == null && adbDeadline != null)
+        val storySnapshots = if (adb && adbPolicy.allowText && session.isTheaterTrace() && page?.beforeMessageId == null && adbDeadline != null)
             rich?.activeTheaterSnapshots(session.id, adbDeadline).orEmpty() else emptyList()
         return TraceSnapshot(session, turns, nextBeforeMessageId = next, spoilerLocked = locked, storySnapshots = storySnapshots)
     }

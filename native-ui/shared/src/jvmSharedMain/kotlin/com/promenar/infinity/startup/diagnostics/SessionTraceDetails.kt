@@ -53,7 +53,7 @@ internal interface SessionTraceDetails {
 
     fun activeTheaterRows(sessionId: String, page: TracePage?, deadline: AdbTraceDeadline): List<MessageEntity>?
 
-    fun activeTheaterSnapshots(sessionId: String, deadline: AdbTraceDeadline): List<JsonObject>
+    suspend fun activeTheaterSnapshots(sessionId: String, deadline: AdbTraceDeadline): List<JsonObject>
 
     suspend fun export(
         requestedSession: String, target: RichTraceTarget, format: RichTraceFormat, deadline: AdbTraceDeadline,

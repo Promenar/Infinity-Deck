@@ -1,5 +1,7 @@
 package com.promenar.infinity.data.story.studio
 
+import com.promenar.infinity.data.agent.PresetAgents
+import com.promenar.infinity.data.agent.ensureTheaterAssistantAgent
 import com.promenar.infinity.data.branch.BranchMessageBridge
 import com.promenar.infinity.data.local.db.InfinityDatabase
 import com.promenar.infinity.data.model.ConversationScope
@@ -14,10 +16,16 @@ import com.promenar.infinity.data.rag.RagConfiguration
 import com.promenar.infinity.data.repository.ProductionRepository
 import com.promenar.infinity.data.story.access.StoryAccessPolicy
 import com.promenar.infinity.data.story.catalog.StoryCatalogRepository
+import com.promenar.infinity.data.story.catalog.StoryMood
 import com.promenar.infinity.data.story.catalog.StoryStageMediaKind
 import com.promenar.infinity.data.story.catalog.StoryStageMediaPayload
+import com.promenar.infinity.data.story.catalog.StoryStageMediaPurpose
 import com.promenar.infinity.data.story.catalog.StoryStageMediaStatus
+import com.promenar.infinity.data.story.catalog.manifest
 import com.promenar.infinity.data.story.catalog.playerSnapshot
+import com.promenar.infinity.data.story.catalog.portraitManifest
+import com.promenar.infinity.data.story.catalog.soulProfile
+import com.promenar.infinity.data.story.catalog.storyId
 import com.promenar.infinity.data.story.orchestration.EXPRESSION_EVENT_KIND
 import com.promenar.infinity.data.story.orchestration.StoryExpressionHistory
 import com.promenar.infinity.data.story.orchestration.StoryRunStore
@@ -49,6 +57,30 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+
+/** 资产编辑页一键委派画室智能体绘制或微调的目标类型。 */
+sealed class TheaterAssetGenerationTarget {
+    data class CharacterMainPortrait(val cardId: String) : TheaterAssetGenerationTarget()
+    data class CharacterExpression(val cardId: String, val mood: StoryMood) : TheaterAssetGenerationTarget()
+    data class CharacterBatchExpressions(val cardId: String, val moods: List<StoryMood>) : TheaterAssetGenerationTarget()
+    data class ScenePrimaryImage(val sceneId: String) : TheaterAssetGenerationTarget()
+    data class SceneViewVariant(val sceneId: String, val viewLabel: String) : TheaterAssetGenerationTarget()
+}
+
+/** 资产编辑页向画室会话派发绘制或单行微调意见的请求。 */
+data class TheaterAssetGenerationRequest(
+    val target: TheaterAssetGenerationTarget,
+    val feedbackNote: String = "",
+    val studioSessionId: String? = null,
+)
+
+/** 资产编辑页单轮绘制或微调的回执。 */
+data class TheaterAssetGenerationResult(
+    val studioSessionId: String,
+    val appliedCount: Int,
+    val waitingApproval: Boolean = false,
+    val message: String,
+)
 
 /** 委派房间绑定协作者智能体会话整编小说章节的请求。 */
 data class TheaterChapterCompileRequest(
@@ -107,15 +139,23 @@ class TheaterStudioBridge(
     )
     private val activeJobs = ConcurrentHashMap<String, Job>()
 
-    /** 创建记忆严格隔离（SESSION 范围）的普通智能体会话，并立即绑定为当前房间画室。 */
-    suspend fun createAndBindStudioSession(roomSessionId: String, agentId: String): String = withContext(Dispatchers.IO) {
+    /**
+     * 创建记忆严格隔离（SESSION 范围）的普通智能体会话，并立即绑定为当前房间画室。
+     * 未指定 [agentId] 或指向内置「剧场助手」时，先按需幂等激活内置「剧场助手」并继承其模型与提示词配置。
+     */
+    suspend fun createAndBindStudioSession(roomSessionId: String, agentId: String? = null): String = withContext(Dispatchers.IO) {
         val roomSession = requireNotNull(db.storyRoomDao().getSession(roomSessionId)) { "剧场房间不存在" }
-        val agent = loadAgent(agentId)
         val now = clock()
+        val effectiveAgentId = if (agentId.isNullOrBlank() || PresetAgents.isTheaterAssistant(agentId)) {
+            ensureTheaterAssistantAgent(db, now).id
+        } else {
+            agentId
+        }
+        val agent = loadAgent(effectiveAgentId)
         val studioId = IdGenerator.session()
         val base = newSessionDefaults(
             sessionId = studioId,
-            agentId = agentId,
+            agentId = effectiveAgentId,
             agent = agent,
             fallbackModelId = resolveDefaultModelId(),
             globalRagConfig = RagConfiguration(),
@@ -143,6 +183,62 @@ class TheaterStudioBridge(
         chatStore.upsertSession(hydrated)
         catalog.bindStudioSession(roomSessionId, studioId)
         studioId
+    }
+
+    /**
+     * 获取或按需创建「剧场助手」名下的固定公共资产工坊会话（供脱离具体房间的角色库/场景库绘制统一复用画风）。
+     */
+    suspend fun ensureAssetWorkshopSession(preferredSessionId: String? = null): String = withContext(Dispatchers.IO) {
+        val preferred = preferredSessionId?.takeIf(String::isNotBlank)
+        if (preferred != null) {
+            val row = db.sessionDao().getById(preferred)
+            if (row != null && row.sessionMode != "theater" && row.agentId != "__system__") {
+                return@withContext row.id
+            }
+        }
+        val now = clock()
+        val assistant = ensureTheaterAssistantAgent(db, now)
+        val workshopId = PresetAgents.THEATER_ASSET_WORKSHOP_SESSION_ID
+        val existing = db.sessionDao().getById(workshopId)
+        if (existing != null) {
+            if (existing.workspaceRootUuid.isNullOrBlank()) {
+                runCatching { ensureSessionWorkspace(workshopId) }.getOrNull()?.let { (rootUuid, path) ->
+                    val updated = existing.copy(workspaceRootUuid = rootUuid, workspacePath = path, updatedAt = clock())
+                    db.sessionDao().update(updated)
+                    chatStore.upsertSession(updated.toDomain())
+                }
+            }
+            return@withContext existing.id
+        }
+        val agent = loadAgent(assistant.id)
+        val base = newSessionDefaults(
+            sessionId = workshopId,
+            agentId = assistant.id,
+            agent = agent,
+            fallbackModelId = resolveDefaultModelId(),
+            globalRagConfig = RagConfiguration(),
+            now = now,
+        )
+        val isolatedRag = (base.ragOptions ?: RagOptions()).copy(
+            memoryScope = ConversationScope.SESSION,
+            graphScope = ConversationScope.SESSION,
+            isGlobal = false,
+        )
+        val session = base.copy(
+            title = "剧场助手 · 资产工坊",
+            ragOptions = isolatedRag,
+        )
+        db.sessionDao().insert(session.toEntity())
+        val ws = runCatching { ensureSessionWorkspace(workshopId) }.getOrNull()
+        val hydrated = if (ws != null) {
+            session.copy(workspaceRootUuid = ws.first, workspacePath = ws.second, updatedAt = clock()).also {
+                db.sessionDao().update(it.toEntity())
+            }
+        } else {
+            session
+        }
+        chatStore.upsertSession(hydrated)
+        workshopId
     }
 
     suspend fun bindExistingStudioSession(roomSessionId: String, studioSessionId: String) {
@@ -214,6 +310,11 @@ class TheaterStudioBridge(
 
         val now = clock()
         val mediaId = "stage_${UUID.randomUUID()}"
+        val effectivePurpose = if (normalizedRequest.kind == StoryStageMediaKind.IMAGE && normalizedRequest.replaceActiveScene) {
+            StoryStageMediaPurpose.SCENE_BACKDROP
+        } else {
+            normalizedRequest.purpose
+        }
         val initialPayload = StoryStageMediaPayload(
             id = mediaId,
             kind = normalizedRequest.kind,
@@ -226,6 +327,10 @@ class TheaterStudioBridge(
             sceneBindingId = normalizedRequest.sceneBindingIds.firstOrNull(),
             participantIds = normalizedRequest.participantIds,
             selected = true,
+            purpose = effectivePurpose,
+            replaceActiveScene = normalizedRequest.kind == StoryStageMediaKind.IMAGE &&
+                (normalizedRequest.replaceActiveScene || effectivePurpose == StoryStageMediaPurpose.SCENE_BACKDROP),
+            targetSceneName = normalizedRequest.targetSceneName?.trim()?.takeIf(String::isNotBlank),
             createdAt = now,
             updatedAt = now,
         )
@@ -462,7 +567,7 @@ class TheaterStudioBridge(
                     val turnMessages = readStudioTurnMessages(studioSessionId, userMsgId)
                     val produced = extractProducedStageMedia(turnMessages, payload.kind)
                     if (produced != null) {
-                        runs.upsertStageMediaArtifact(
+                        val completed = runs.upsertStageMediaArtifact(
                             roomSessionId,
                             anchorMessageId,
                             payload.copy(
@@ -476,6 +581,7 @@ class TheaterStudioBridge(
                             ),
                         )
                         runCatching { runs.selectStageMediaCandidate(roomSessionId, mediaId) }
+                        maybeAutoApplySceneBackdrop(roomSessionId, anchorMessageId, completed)
                     } else {
                         val studioRow = db.sessionDao().getById(studioSessionId)
                         if (studioRow?.approvalRequest != null || studioRow?.loopStatus == "waiting_approval") {
@@ -564,8 +670,306 @@ class TheaterStudioBridge(
                 ),
             )
             runCatching { runs.selectStageMediaCandidate(roomSessionId, mediaId) }
+            maybeAutoApplySceneBackdrop(roomSessionId, row.anchorMessageId, updated)
             updated
         }
+
+    /**
+     * 资产管理页（角色库 / 场景库）一键委派画室智能体绘制或原地微调，并在完成后自动回填资产槽位。
+     * 严格遵守单轮受控执行：遇到 WAITING_APPROVAL / WAITING_INPUT 立即停止并返回等待状态，绝不绕过审批。
+     */
+    suspend fun dispatchAssetGeneration(
+        request: TheaterAssetGenerationRequest,
+    ): TheaterAssetGenerationResult = withContext(Dispatchers.IO) {
+        val studioSessionId = ensureAssetWorkshopSession(request.studioSessionId)
+        val note = request.feedbackNote.trim()
+        when (val target = request.target) {
+            is TheaterAssetGenerationTarget.CharacterMainPortrait -> {
+                val card = requireNotNull(catalog.getCharacter(target.cardId)) { "角色卡不存在" }
+                val refPath = stageAssetReferenceFile(studioSessionId, card.portraitManifest().default?.path, "char_${card.id}_main")
+                val prompt = buildCharacterAssetPrompt(card, mood = null, refPath = refPath, feedbackNote = note)
+                val outcome = runControlledImageAssetTurn(studioSessionId, prompt)
+                if (outcome.waitingApproval) {
+                    return@withContext TheaterAssetGenerationResult(studioSessionId, 0, true, "画室待审批，请前往画室确认")
+                }
+                val file = outcome.file ?: error(outcome.error ?: "画室未产出立绘图片")
+                val imported = catalog.importPortraitAssetFromFile(file, outcome.mimeType)
+                catalog.setCharacterDefaultPortrait(card.id, imported)
+                TheaterAssetGenerationResult(studioSessionId, 1, false, "已更新角色主立绘")
+            }
+
+            is TheaterAssetGenerationTarget.CharacterExpression -> {
+                val card = requireNotNull(catalog.getCharacter(target.cardId)) { "角色卡不存在" }
+                val refPath = stageAssetReferenceFile(studioSessionId, card.portraitManifest().default?.path, "char_${card.id}_main")
+                val prompt = buildCharacterAssetPrompt(card, mood = target.mood, refPath = refPath, feedbackNote = note)
+                val outcome = runControlledImageAssetTurn(studioSessionId, prompt)
+                if (outcome.waitingApproval) {
+                    return@withContext TheaterAssetGenerationResult(studioSessionId, 0, true, "画室待审批，请前往画室确认")
+                }
+                val file = outcome.file ?: error(outcome.error ?: "画室未产出表情立绘")
+                val imported = catalog.importPortraitAssetFromFile(file, outcome.mimeType)
+                catalog.setCharacterExpressionPortrait(card.id, target.mood, imported)
+                TheaterAssetGenerationResult(studioSessionId, 1, false, "已更新「${target.mood.zhLabel()}」表情立绘")
+            }
+
+            is TheaterAssetGenerationTarget.CharacterBatchExpressions -> {
+                val card = requireNotNull(catalog.getCharacter(target.cardId)) { "角色卡不存在" }
+                val moods = target.moods.distinct().ifEmpty { error("没有待补全的表情槽位") }
+                val refPath = stageAssetReferenceFile(studioSessionId, card.portraitManifest().default?.path, "char_${card.id}_main")
+                var applied = 0
+                for (mood in moods) {
+                    val prompt = buildCharacterAssetPrompt(card, mood = mood, refPath = refPath, feedbackNote = note)
+                    val outcome = runControlledImageAssetTurn(studioSessionId, prompt)
+                    if (outcome.waitingApproval) {
+                        return@withContext TheaterAssetGenerationResult(
+                            studioSessionId = studioSessionId,
+                            appliedCount = applied,
+                            waitingApproval = true,
+                            message = if (applied > 0) "已补全 $applied 项，后续表情待画室审批" else "画室待审批，请前往画室确认",
+                        )
+                    }
+                    val file = outcome.file ?: error(outcome.error ?: "补全「${mood.zhLabel()}」失败")
+                    val imported = catalog.importPortraitAssetFromFile(file, outcome.mimeType)
+                    catalog.setCharacterExpressionPortrait(card.id, mood, imported)
+                    applied++
+                }
+                TheaterAssetGenerationResult(studioSessionId, applied, false, "已自动补全 $applied 项表情立绘")
+            }
+
+            is TheaterAssetGenerationTarget.ScenePrimaryImage -> {
+                val scene = requireNotNull(catalog.getScene(target.sceneId)) { "场景资产不存在" }
+                val refPath = stageAssetReferenceFile(studioSessionId, scene.manifest().primaryImagePath(), "scene_${scene.id}_main")
+                val prompt = buildSceneAssetPrompt(scene, viewLabel = null, refPath = refPath, feedbackNote = note)
+                val outcome = runControlledImageAssetTurn(studioSessionId, prompt)
+                if (outcome.waitingApproval) {
+                    return@withContext TheaterAssetGenerationResult(studioSessionId, 0, true, "画室待审批，请前往画室确认")
+                }
+                val file = outcome.file ?: error(outcome.error ?: "画室未产出场景图")
+                catalog.importSceneImage(scene.id, file.readBytes())
+                TheaterAssetGenerationResult(studioSessionId, 1, false, "已更新场景主图")
+            }
+
+            is TheaterAssetGenerationTarget.SceneViewVariant -> {
+                val scene = requireNotNull(catalog.getScene(target.sceneId)) { "场景资产不存在" }
+                val label = target.viewLabel.trim().ifBlank { "视角 ${scene.manifest().views.size + 1}" }
+                val refPath = stageAssetReferenceFile(studioSessionId, scene.manifest().primaryImagePath(), "scene_${scene.id}_main")
+                val prompt = buildSceneAssetPrompt(scene, viewLabel = label, refPath = refPath, feedbackNote = note)
+                val outcome = runControlledImageAssetTurn(studioSessionId, prompt)
+                if (outcome.waitingApproval) {
+                    return@withContext TheaterAssetGenerationResult(studioSessionId, 0, true, "画室待审批，请前往画室确认")
+                }
+                val file = outcome.file ?: error(outcome.error ?: "画室未产出视角图")
+                val viewId = "view_${storyId().take(8)}"
+                catalog.importSceneImage(scene.id, file.readBytes(), viewId = viewId, label = label)
+                TheaterAssetGenerationResult(studioSessionId, 1, false, "已新增视角「$label」")
+            }
+        }
+    }
+
+    private suspend fun maybeAutoApplySceneBackdrop(
+        roomSessionId: String,
+        anchorMessageId: String,
+        payload: StoryStageMediaPayload,
+    ) {
+        if (payload.kind != StoryStageMediaKind.IMAGE || payload.status != StoryStageMediaStatus.COMPLETED) return
+        if (!payload.replaceActiveScene && payload.purpose != StoryStageMediaPurpose.SCENE_BACKDROP) return
+        val mediaPath = payload.mediaPath?.takeIf(String::isNotBlank) ?: return
+        val file = resolveWorkspaceMediaFile(payload.studioSessionId, mediaPath) ?: return
+        val targetName = payload.targetSceneName?.takeIf(String::isNotBlank)
+            ?: payload.prompt.trim().take(24).ifBlank { "舞台场景" }
+        val existingBinding = payload.sceneBindingId?.takeIf(String::isNotBlank)
+        runCatching {
+            catalog.promoteFileToRoomScene(
+                sessionId = roomSessionId,
+                file = file,
+                name = targetName,
+                bindingId = if (payload.targetSceneName.isNullOrBlank()) existingBinding else null,
+                writeBackToLibrary = false,
+                anchorMessageId = anchorMessageId,
+            )
+        }
+    }
+
+    private data class AssetImageOutcome(
+        val file: File? = null,
+        val mimeType: String? = null,
+        val waitingApproval: Boolean = false,
+        val error: String? = null,
+    )
+
+    private suspend fun runControlledImageAssetTurn(
+        studioSessionId: String,
+        taskPrompt: String,
+    ): AssetImageOutcome {
+        val opId = "asset_${UUID.randomUUID()}"
+        val userMsgId = "studio_u_$opId"
+        val assistantMsgId = "studio_a_$opId"
+        val started = chatStore.turnAdmission.withLock(studioSessionId) {
+            val loaded = chatStore.getOrLoadSession(studioSessionId) { loadSession(studioSessionId) }
+                ?: error("画室会话不存在或已删除")
+            if (coordinator.isSessionBusy(studioSessionId)) {
+                error("画室正在执行其他任务，请稍候再试")
+            }
+            val now = clock()
+            messageBridge.addMessage(
+                studioSessionId,
+                Message(id = userMsgId, role = MessageRole.USER, content = taskPrompt, createdAt = now),
+            )
+            messageBridge.addMessage(
+                studioSessionId,
+                Message(
+                    id = assistantMsgId,
+                    role = MessageRole.ASSISTANT,
+                    content = "",
+                    parentMessageId = userMsgId,
+                    modelId = loaded.modelId,
+                    createdAt = now + 1L,
+                ),
+            )
+            coordinator.start(
+                GenerationRequest(
+                    sessionId = studioSessionId,
+                    assistantMessageId = assistantMsgId,
+                    userMessageId = userMsgId,
+                    userContent = taskPrompt,
+                    imageDataUrls = emptyList(),
+                    runtimePolicy = GenerationRuntimePolicy.BACKGROUND_ALLOWED,
+                    requestId = opId,
+                    interactionMode = GenerationInteractionMode.INTERACTIVE,
+                ),
+            )
+        }
+        val taskId = when (started) {
+            is StartGenerationResult.Started -> started.taskId
+            is StartGenerationResult.Queued -> started.taskId
+            is StartGenerationResult.Existing -> started.snapshot.taskId
+            is StartGenerationResult.Busy -> error("画室正在执行其他任务，请稍候再试")
+            is StartGenerationResult.Rejected -> error("画室未接受任务：${started.error.code}")
+        }
+        val terminal = coordinator.awaitTaskCompletion(studioSessionId, taskId)
+        if (terminal?.phase != GenerationPhase.PERSISTENCE_FAILED) {
+            coordinator.acknowledgeTerminal(taskId)
+        }
+        coordinator.release(studioSessionId, taskId)
+        return when (terminal?.phase) {
+            GenerationPhase.WAITING_APPROVAL,
+            GenerationPhase.WAITING_INPUT -> AssetImageOutcome(waitingApproval = true)
+            GenerationPhase.CANCELLED -> AssetImageOutcome(error = "绘制已取消")
+            GenerationPhase.FAILED,
+            GenerationPhase.PERSISTENCE_FAILED -> AssetImageOutcome(
+                error = terminal.error?.failure?.technical?.takeIf(String::isNotBlank)
+                    ?: terminal.error?.code?.name
+                    ?: "画室绘制失败",
+            )
+            else -> {
+                val turnMessages = readStudioTurnMessages(studioSessionId, userMsgId)
+                val produced = extractProducedStageMedia(turnMessages, StoryStageMediaKind.IMAGE)
+                if (produced != null) {
+                    val file = resolveWorkspaceMediaFile(studioSessionId, produced.path.trimStart('/'))
+                    if (file != null) AssetImageOutcome(file = file, mimeType = produced.mimeType)
+                    else AssetImageOutcome(error = "产出的图片文件不可读")
+                } else {
+                    val studioRow = db.sessionDao().getById(studioSessionId)
+                    if (studioRow?.approvalRequest != null || studioRow?.loopStatus == "waiting_approval") {
+                        AssetImageOutcome(waitingApproval = true)
+                    } else {
+                        AssetImageOutcome(error = "画室本次未产出图片，可前往画室查看详情")
+                    }
+                }
+            }
+        }
+    }
+
+    private suspend fun stageAssetReferenceFile(
+        studioSessionId: String,
+        localPath: String?,
+        nameHint: String,
+    ): String? {
+        val file = localPath?.takeIf(String::isNotBlank)?.let(::File)?.takeIf(File::exists) ?: return null
+        val bytes = runCatching { file.readBytes() }.getOrNull()?.takeIf { it.isNotEmpty() } ?: return null
+        val ext = file.extension.lowercase().takeIf { it in setOf("png", "jpg", "jpeg", "webp") } ?: "png"
+        val mime = when (ext) {
+            "jpg", "jpeg" -> "image/jpeg"
+            "webp" -> "image/webp"
+            else -> "image/png"
+        }
+        val hash = theaterSha256(bytes).take(12)
+        val relPath = "theater_refs/${nameHint.take(28)}_$hash.$ext"
+        return runCatching {
+            val saved = mediaStore.save(
+                sessionId = studioSessionId,
+                payload = com.promenar.infinity.domain.media.MediaPayload.Bytes(bytes),
+                origin = com.promenar.infinity.domain.media.MediaOrigin.DOWNLOAD,
+                mimeTypeHint = mime,
+                targetPath = relPath,
+            )
+            theaterVirtualPath(saved.path) ?: relPath
+        }.getOrNull()
+    }
+
+    private fun buildCharacterAssetPrompt(
+        card: com.promenar.infinity.data.story.storage.CharacterCardEntity,
+        mood: StoryMood?,
+        refPath: String?,
+        feedbackNote: String,
+    ): String = buildString {
+        val soul = card.soulProfile()
+        if (mood == null) {
+            appendLine("请为剧场角色「${card.name}」绘制一张高质量竖构图角色主立绘（优先透明底或干净柔和纯色背景，便于舞台融景展示）。")
+            appendLine("画幅比例：3:4")
+        } else {
+            appendLine("请基于角色主立绘参考图，为剧场角色「${card.name}」绘制「${mood.zhLabel()}」表情差分立绘，严格保持发色、脸型、服饰与画风一致，仅突出当前神态与情绪细节。")
+            appendLine("画幅比例：3:4")
+        }
+        if (card.descriptionShort.isNotBlank()) appendLine("角色定位：${card.descriptionShort.trim()}")
+        if (soul.appearance.isNotBlank()) appendLine("外貌形象：${soul.appearance}")
+        if (card.personality.isNotBlank()) appendLine("性格气质：${card.personality.trim().take(260)}")
+        if (soul.mannerisms.isNotBlank()) appendLine("标志性神态/动作：${soul.mannerisms}")
+        if (card.description.isNotBlank()) appendLine("背景补充：${card.description.trim().take(280)}")
+        if (!refPath.isNullOrBlank()) {
+            theaterVirtualPath(refPath)?.let { appendLine("参考主立绘（工作区路径）：$it") }
+        }
+        if (feedbackNote.isNotBlank()) appendLine("本轮微调意见：$feedbackNote")
+        append("请优先调用 generate_image 或 comfy_run_workflow，将 yield_after_seconds 设为 0，等待生成完成并返回工作区图片路径。")
+    }
+
+    private suspend fun buildSceneAssetPrompt(
+        scene: com.promenar.infinity.data.story.storage.StorySceneAssetEntity,
+        viewLabel: String?,
+        refPath: String?,
+        feedbackNote: String,
+    ): String = buildString {
+        if (viewLabel == null) {
+            appendLine("请为剧场场景「${scene.name}」绘制一张 16:9 宽银幕空镜场景主立绘（用作舞台全屏背景，请勿加入无关人物前景，突出空间结构、光线与氛围）。")
+        } else {
+            appendLine("请基于场景主图参考，为剧场场景「${scene.name}」延展绘制同机位/同空间风格的「$viewLabel」变体视角图（16:9 空镜场景）。")
+        }
+        appendLine("画幅比例：16:9")
+        if (scene.atmosphere.isNotBlank()) appendLine("氛围标签：${scene.atmosphere.trim()}")
+        if (scene.description.isNotBlank()) appendLine("环境描写：${scene.description.trim().take(400)}")
+        scene.linkedLorebookId?.let { loreId ->
+            catalog.getLorebook(loreId)?.book?.let { book ->
+                val bookName = book.name?.takeIf(String::isNotBlank) ?: return@let
+                val bookDesc = book.description?.trim()?.take(180)?.takeIf(String::isNotBlank)
+                appendLine("关联世界书：$bookName${bookDesc?.let { " — $it" }.orEmpty()}")
+            }
+        }
+        if (!refPath.isNullOrBlank()) {
+            theaterVirtualPath(refPath)?.let { appendLine("参考场景主图（工作区路径）：$it") }
+        }
+        if (feedbackNote.isNotBlank()) appendLine("本轮微调意见：$feedbackNote")
+        append("请优先调用 generate_image 或 comfy_run_workflow，将 yield_after_seconds 设为 0，等待生成完成并返回工作区图片路径。")
+    }
+
+    private fun StoryMood.zhLabel(): String = when (this) {
+        StoryMood.NEUTRAL -> "平静"
+        StoryMood.HAPPY -> "开心"
+        StoryMood.SAD -> "失落"
+        StoryMood.ANGRY -> "愤怒"
+        StoryMood.SURPRISED -> "惊讶"
+        StoryMood.NERVOUS -> "紧张"
+        StoryMood.SERIOUS -> "严肃"
+    }
 
     suspend fun selectStageMediaCandidate(roomSessionId: String, mediaId: String) {
         withContext(Dispatchers.IO) {

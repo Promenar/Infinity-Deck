@@ -13,6 +13,7 @@ import com.promenar.infinity.data.story.catalog.*
 import com.promenar.infinity.data.story.external.StoryExternalFileCandidate
 import com.promenar.infinity.data.story.external.StoryExternalKnowledgeService
 import com.promenar.infinity.data.story.orchestration.StoryRunStore
+import com.promenar.infinity.data.story.orchestration.resolveStoryScene
 import com.promenar.infinity.data.story.orchestration.projectStoryStateBoard
 import com.promenar.infinity.data.story.orchestration.stateBoardEditRevision
 import com.promenar.infinity.data.story.state.*
@@ -194,9 +195,12 @@ internal class TheaterAgentQueries(
         val room = rooms.getRoom(id) ?: theaterFailure("剧场房间不存在", TheaterError.NOT_FOUND)
         val scenes = catalog.listRoomScenes(id)
         val castMap = room.playerSnapshot().roomConfig.sceneCastMap
+        val scope = access.openScope(id, viewer(room), StoryReader.Player)
+        val active = db.resolveStoryScene(scope, scenes)
         return buildJsonObject {
             put("room_id", id)
-            put("active_scene_binding_id", room.activeSceneBindingId)
+            put("active_scene_binding_id", active.sceneBindingId)
+            put("active_scene_view_id", active.viewId)
             put("items", JsonArray(scenes.map { binding ->
                 buildJsonObject {
                     put("id", binding.id)
@@ -204,7 +208,7 @@ internal class TheaterAgentQueries(
                     put("name", binding.name)
                     put("description", binding.description)
                     put("atmosphere", binding.atmosphere)
-                    put("active", binding.id == room.activeSceneBindingId)
+                    put("active", binding.id == active.sceneBindingId)
                     put("linked_participant_ids", JsonArray(castMap[binding.id].orEmpty().map(::JsonPrimitive)))
                     binding.manifest().imageFields().forEach { (key, value) -> put(key, value) }
                 }
@@ -231,6 +235,9 @@ internal class TheaterAgentQueries(
                 put("id", payload.id)
                 put("anchor_message_id", anchorId)
                 put("kind", payload.kind.name.lowercase())
+                put("purpose", payload.purpose.name.lowercase())
+                put("replace_active_scene", payload.replaceActiveScene)
+                put("target_scene_name", payload.targetSceneName)
                 put("status", payload.status.name.lowercase())
                 put("prompt", payload.prompt)
                 put("aspect_ratio", payload.aspectRatio)
@@ -367,6 +374,9 @@ internal class TheaterAgentQueries(
                 }
                 put("present", seat.presence == "PRESENT")
                 put("description", profile.description)
+                if (seat.kind != "GM") putSoulProfile(
+                    StoryCharacterSoulProfile(profile.appearance, profile.speechStyle, profile.mannerisms, profile.boundaries),
+                )
                 if (director) {
                     put("secret_notes", seat.secretNotes)
                     put("system_prompt", profile.systemPrompt)
@@ -481,7 +491,7 @@ internal class TheaterAgentQueries(
         val filtered = if (includeCues) visible else visible.filterNot { it.authorKind == "DIRECTOR" }
         val entries = if (from == null && to == null && recentLimit != null) filtered.takeLast(recentLimit) else filtered
         val config = room.playerSnapshot().roomConfig
-        val activeSceneName = room.activeSceneBindingId?.let { bindingId ->
+        val activeSceneName = db.resolveStoryScene(scope).sceneBindingId?.let { bindingId ->
             db.storySceneAssetDao().getRoomScene(bindingId)?.takeIf { it.sessionId == id }?.name
         }
         val cast = manager.getCast(id).filter { it.kind != "GM" }
@@ -577,6 +587,7 @@ internal class TheaterAgentQueries(
         put("id", id)
         put("name", name)
         put("short_description", descriptionShort)
+        putSoulProfile(soulProfile())
         if (detail) {
             put("description", description)
             put("personality", personality)
@@ -588,6 +599,13 @@ internal class TheaterAgentQueries(
             val moods = (manifest.configuredExpressionMoods() + listOfNotNull(neutral)).sorted()
             put("moods", JsonArray(moods.map(::JsonPrimitive)))
         }
+    }
+
+    private fun JsonObjectBuilder.putSoulProfile(profile: StoryCharacterSoulProfile) {
+        put("appearance", profile.appearance)
+        put("speech_style", profile.speechStyle)
+        put("mannerisms", profile.mannerisms)
+        put("boundaries", profile.boundaries)
     }
 
     private fun results(items: List<JsonObject>) = buildJsonObject { put("items", JsonArray(items)) }

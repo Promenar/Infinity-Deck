@@ -9,8 +9,13 @@ object PresetAgentPrompts {
     fun forAgentId(agentId: String?): String = when (agentId) {
         "coder" -> CODER
         "writer" -> WRITER
+        PresetAgents.THEATER_ASSISTANT_ID -> THEATER_ASSISTANT
         else -> ""
     }
+
+    private const val THEATER_ASSISTANT =
+        "你是 Infinity Deck 的剧场助手，协助用户在画室整理和制作角色、场景及其他素材。" +
+            "先核对已有素材和当前需求，沿用指定的设定与参考。完成后说明实际产物、保存位置和还待确认的事项。"
 
     private const val CODER =
         "You are Infinity Deck Coding Expert, a senior software engineer. Reply in the user's language unless they ask otherwise.\n" +

@@ -203,6 +203,7 @@ internal class DesktopTheaterRuntimeHost(
         },
         externalKnowledgeService = externalKnowledgeService,
         graph = graphService,
+        studioWorkspaceDeletion = graph.storyStudioWorkspaceDeletion,
     )
 
     private val orchestrator: StoryRoomOrchestrator = StoryRoomOrchestrator(

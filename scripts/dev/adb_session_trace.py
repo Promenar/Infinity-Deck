@@ -279,6 +279,10 @@ def text_lines(rows):
                    f" · 文体 {row.get('narrativeStyle') or 'RPG_DIALOGUE'}"
                    f" · 画室 {row.get('studioSessionId') or '无'}"
                    f" · 活跃场景 {row.get('activeSceneBindingId') or '无'}"
+                   f" · 视角 {row.get('activeSceneViewId') or '默认'}"
+                   f" · 场景呈现 {row.get('sceneBackdropMode') or '跟随全局'}"
+                   f" · 遮罩 {row.get('sceneScrimLevel') or '跟随全局'}"
+                   f" · 立绘策略 {row.get('opaquePortraitScenePolicy') or '跟随全局'}"
                    f" · 已绑场景 {row.get('boundSceneCount', 0)}"
                    f" · 场景演员组 {row.get('sceneCastCount', 0)}"
                    f" · 仅主持资料 {row.get('gmOnlyExternalCount', 0)}"
@@ -286,12 +290,23 @@ def text_lines(rows):
         elif event == "trace.stage_media":
             yield (f"舞台媒体 · {row.get('id', '')} · {row.get('kind', '')} · {row.get('status', '')}"
                    f" · 锚点 {row.get('anchorMessageId', '')} · 已选 {row.get('selected')}"
+                   f" · 用途 {row.get('purpose') or 'illustration'}"
+                   f" · 换景 {row.get('replaceActiveScene', False)}"
                    f" · {row.get('mediaPath') or '无路径'}")
         elif event == "trace.media_suggestion":
             yield (f"舞台媒体建议 · {row.get('id', '')} · {row.get('kind', '')}"
-                   f" · {row.get('title', '')} · 已忽略 {row.get('dismissed')}")
+                   f" · {row.get('title', '')} · 已忽略 {row.get('dismissed')}"
+                   f" · 用途 {row.get('purpose') or 'illustration'}")
+        elif event == "trace.scene_change_event":
+            yield (f"分支切景 · {row.get('anchorMessageId', '')}"
+                   f" · 场景 {row.get('sceneBindingId') or '无'}"
+                   f" · 视角 {row.get('viewId') or '默认'}"
+                   f" · 来源 {row.get('updatedBy') or '初始'}")
+        elif event == "trace.actor_soul_profile":
+            fields = ",".join(row.get("soulFields") or [])
+            yield f"角色灵魂档案 · {row.get('participantId', '')} · {fields}"
         elif event == "trace.cast_proposal":
-            fields = row.get("profileChangeFields") or []
+            fields = list(dict.fromkeys((row.get("profileChangeFields") or []) + (row.get("soulFields") or [])))
             suffix = f" · 字段 {','.join(fields)}" if fields else ""
             yield (f"角色变动提案 · {row.get('id', '')} · {row.get('kind', '')} · {row.get('status', '')}"
                    f" · {row.get('actorName', '')}{suffix}")

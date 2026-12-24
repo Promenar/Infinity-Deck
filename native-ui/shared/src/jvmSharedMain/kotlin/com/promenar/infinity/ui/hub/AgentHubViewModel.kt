@@ -5,16 +5,24 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.promenar.infinity.data.agent.PresetAgents
+import com.promenar.infinity.data.agent.shouldShowAgentInDirectory
+import com.promenar.infinity.data.agent.theaterAssistantDirectorySessionCount
+import com.promenar.infinity.data.local.db.entity.SessionEntity
 import com.promenar.infinity.data.repository.AgentRepository
 import com.promenar.infinity.domain.model.Agent
 import com.promenar.infinity.domain.model.AgentField
 import com.promenar.infinity.domain.usecase.AgentCreationType
 import com.promenar.infinity.domain.usecase.CreateAgentUseCase
 import com.promenar.infinity.domain.usecase.DeleteAgentUseCase
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -24,6 +32,8 @@ class AgentHubViewModel(
     private val createAgentUseCase: CreateAgentUseCase,
     private val defaultAgents: List<Agent>,
     private val deleteAgentUseCase: DeleteAgentUseCase? = null,
+    /** 订阅主目录的会话变化，供按需激活的内置智能体显隐。 */
+    directorySessions: Flow<List<SessionEntity>> = flowOf(emptyList()),
 ) : ViewModel() {
 
     private val _searchQuery = MutableStateFlow("")
@@ -31,8 +41,12 @@ class AgentHubViewModel(
 
     private val _dbAgents = MutableStateFlow<List<Agent>>(emptyList())
 
-    val agents: StateFlow<List<Agent>> = combine(_dbAgents, _searchQuery) { list, _ ->
-        list.sortedWith(compareByDescending<Agent> { it.isPinned }.thenByDescending { it.createdAt })
+    val agents: StateFlow<List<Agent>> = combine(
+        _dbAgents,
+        directorySessions.map { it.theaterAssistantDirectorySessionCount() }.distinctUntilChanged(),
+    ) { list, sessionCount ->
+        list.filter { shouldShowAgentInDirectory(it.id, sessionCount) }
+            .sortedWith(compareByDescending<Agent> { it.isPinned }.thenByDescending { it.createdAt })
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     fun updateSearchQuery(query: String) {
@@ -43,10 +57,10 @@ class AgentHubViewModel(
         viewModelScope.launch {
             var seeded = false
             agentRepository.observeAll().collect { saved ->
-                if (saved.isEmpty() && !seeded && defaultAgents.isNotEmpty()) {
+                if (!seeded && defaultAgents.isNotEmpty() && saved.all { PresetAgents.isHiddenUntilActive(it.id) }) {
                     seeded = true
                     defaultAgents.forEach { agentRepository.create(it) }
-                    _dbAgents.value = defaultAgents
+                    _dbAgents.value = saved + defaultAgents
                 } else {
                     _dbAgents.value = saved
                 }
@@ -76,6 +90,7 @@ class AgentHubViewModel(
     }
 
     fun deleteAgent(agentId: String) {
+        if (PresetAgents.isUndeletable(agentId)) return
         viewModelScope.launch {
             if (deleteAgentUseCase != null) deleteAgentUseCase.invoke(agentId) else agentRepository.delete(agentId)
             _dbAgents.update { it.filter { a -> a.id != agentId } }
@@ -100,6 +115,7 @@ class AgentHubViewModel(
             createAgentUseCase: CreateAgentUseCase,
             defaultAgents: List<Agent>,
             deleteAgentUseCase: DeleteAgentUseCase? = null,
+            directorySessions: Flow<List<SessionEntity>> = flowOf(emptyList()),
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 AgentHubViewModel(
@@ -107,6 +123,7 @@ class AgentHubViewModel(
                     createAgentUseCase = createAgentUseCase,
                     defaultAgents = defaultAgents,
                     deleteAgentUseCase = deleteAgentUseCase,
+                    directorySessions = directorySessions,
                 )
             }
         }

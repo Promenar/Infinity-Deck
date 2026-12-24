@@ -35,8 +35,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Contrast
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.HideImage
+import androidx.compose.material.icons.rounded.Landscape
+import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.MotionPhotosOn
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PhotoLibrary
@@ -77,18 +82,25 @@ import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import com.promenar.infinity.data.story.catalog.StoryMood
+import com.promenar.infinity.data.story.catalog.StoryOpaquePortraitScenePolicy
 import com.promenar.infinity.data.story.catalog.StoryPortraitAsset
 import com.promenar.infinity.data.story.catalog.StoryPortraitDisplayMode
 import com.promenar.infinity.data.story.catalog.StoryPortraitManifest
 import com.promenar.infinity.data.story.catalog.StoryPortraitMediaKind
+import com.promenar.infinity.data.story.catalog.StorySceneBackdropMode
+import com.promenar.infinity.data.story.catalog.StorySceneScrimLevel
 import com.promenar.infinity.ui.common.BettboxListGroup
+import com.promenar.infinity.ui.common.InfinityDropdownMenu
 import com.promenar.infinity.ui.common.InfinityFilterChip
 import com.promenar.infinity.ui.common.InfinityGroupDivider
 import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityIconButtonSize
 import com.promenar.infinity.ui.common.InfinityIconButtonVariant
+import com.promenar.infinity.ui.common.InfinityMenuItem
 import com.promenar.infinity.ui.common.InfinityMetaLine
+import com.promenar.infinity.ui.common.InfinitySettingsItem
 import com.promenar.infinity.ui.common.horizontalFadingEdges
+import com.promenar.infinity.ui.common.infinityMenuHost
 import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import com.promenar.infinity.ui.theme.InfinityDarkDomainColors
 import com.promenar.infinity.ui.theme.InfinityObsidianDialogContainer
@@ -108,6 +120,8 @@ import com.promenar.infinity.resources.theater_mood_neutral
 import com.promenar.infinity.resources.theater_mood_sad
 import com.promenar.infinity.resources.theater_mood_serious
 import com.promenar.infinity.resources.theater_mood_surprised
+import com.promenar.infinity.resources.theater_opaque_policy_portrait_first
+import com.promenar.infinity.resources.theater_opaque_policy_scene_first
 import com.promenar.infinity.resources.theater_portrait_badge_dynamic
 import com.promenar.infinity.resources.theater_portrait_clear_view_cd
 import com.promenar.infinity.resources.theater_portrait_current_mood
@@ -136,6 +150,17 @@ import com.promenar.infinity.resources.theater_portrait_present_short
 import com.promenar.infinity.resources.theater_portrait_primary_tag
 import com.promenar.infinity.resources.theater_portrait_room_override_tag
 import com.promenar.infinity.resources.theater_portrait_tap_switch
+import com.promenar.infinity.resources.theater_scene_backdrop_fullscreen
+import com.promenar.infinity.resources.theater_scene_backdrop_off
+import com.promenar.infinity.resources.theater_scene_backdrop_top_ambient
+import com.promenar.infinity.resources.theater_scene_scrim_balanced
+import com.promenar.infinity.resources.theater_scene_scrim_immersive
+import com.promenar.infinity.resources.theater_scene_scrim_readable
+import com.promenar.infinity.resources.theater_stage_character_portrait_title
+import com.promenar.infinity.resources.theater_stage_opaque_policy_title
+import com.promenar.infinity.resources.theater_stage_presentation_section
+import com.promenar.infinity.resources.theater_stage_scene_backdrop_title
+import com.promenar.infinity.resources.theater_stage_scene_scrim_title
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -177,6 +202,295 @@ internal fun storyPortraitModeIcon(mode: StoryPortraitDisplayMode): ImageVector 
     StoryPortraitDisplayMode.CARD_BACKDROP -> Icons.Rounded.PhotoLibrary
     StoryPortraitDisplayMode.INLINE_CARD -> Icons.Rounded.Portrait
     StoryPortraitDisplayMode.OFF -> Icons.Rounded.HideImage
+}
+
+internal fun storySceneBackdropModeLabelRes(mode: StorySceneBackdropMode): StringResource = when (mode) {
+    StorySceneBackdropMode.FULLSCREEN -> Res.string.theater_scene_backdrop_fullscreen
+    StorySceneBackdropMode.TOP_AMBIENT -> Res.string.theater_scene_backdrop_top_ambient
+    StorySceneBackdropMode.OFF -> Res.string.theater_scene_backdrop_off
+}
+
+internal fun storySceneBackdropModeIcon(mode: StorySceneBackdropMode): ImageVector = when (mode) {
+    StorySceneBackdropMode.FULLSCREEN -> Icons.Rounded.Wallpaper
+    StorySceneBackdropMode.TOP_AMBIENT -> Icons.Rounded.Landscape
+    StorySceneBackdropMode.OFF -> Icons.Rounded.HideImage
+}
+
+internal fun storySceneScrimLevelLabelRes(level: StorySceneScrimLevel): StringResource = when (level) {
+    StorySceneScrimLevel.IMMERSIVE -> Res.string.theater_scene_scrim_immersive
+    StorySceneScrimLevel.BALANCED -> Res.string.theater_scene_scrim_balanced
+    StorySceneScrimLevel.READABLE -> Res.string.theater_scene_scrim_readable
+}
+
+internal fun storyOpaquePortraitPolicyLabelRes(policy: StoryOpaquePortraitScenePolicy): StringResource = when (policy) {
+    StoryOpaquePortraitScenePolicy.SCENE_FIRST -> Res.string.theater_opaque_policy_scene_first
+    StoryOpaquePortraitScenePolicy.PORTRAIT_FIRST -> Res.string.theater_opaque_policy_portrait_first
+}
+
+/**
+ * 舞台呈现四项等高下拉设置组（严格对齐已确认原型 P6 与视觉宪法选择器克制阶梯）：
+ * 全部为 2–4 项闭合枚举，统一使用紧贴行尾展开的 InfinityDropdownMenu，零底弹层、零冗余脚注。
+ */
+@Composable
+internal fun TheaterStagePresentationSection(
+    portraitModeOverride: StoryPortraitDisplayMode?,
+    defaultPortraitMode: StoryPortraitDisplayMode,
+    sceneBackdropModeOverride: StorySceneBackdropMode?,
+    defaultSceneBackdropMode: StorySceneBackdropMode,
+    sceneScrimLevelOverride: StorySceneScrimLevel?,
+    defaultSceneScrimLevel: StorySceneScrimLevel,
+    opaquePolicyOverride: StoryOpaquePortraitScenePolicy?,
+    defaultOpaquePolicy: StoryOpaquePortraitScenePolicy,
+    allowFollowDefault: Boolean,
+    onSelectPortraitMode: (StoryPortraitDisplayMode?) -> Unit,
+    onSelectSceneBackdropMode: (StorySceneBackdropMode?) -> Unit,
+    onSelectSceneScrimLevel: (StorySceneScrimLevel?) -> Unit,
+    onSelectOpaquePolicy: (StoryOpaquePortraitScenePolicy?) -> Unit,
+    showHeader: Boolean = true,
+) {
+    val scheme = MaterialTheme.colorScheme
+    var portraitMenuOpen by remember { mutableStateOf(false) }
+    var sceneModeMenuOpen by remember { mutableStateOf(false) }
+    var scrimMenuOpen by remember { mutableStateOf(false) }
+    var opaqueMenuOpen by remember { mutableStateOf(false) }
+
+    val portraitLabel = if (allowFollowDefault && portraitModeOverride == null) {
+        stringResource(Res.string.theater_portrait_mode_follow_default, stringResource(storyPortraitModeLabelRes(defaultPortraitMode)))
+    } else {
+        stringResource(storyPortraitModeLabelRes(portraitModeOverride ?: defaultPortraitMode))
+    }
+    val sceneModeLabel = if (allowFollowDefault && sceneBackdropModeOverride == null) {
+        stringResource(Res.string.theater_portrait_mode_follow_default, stringResource(storySceneBackdropModeLabelRes(defaultSceneBackdropMode)))
+    } else {
+        stringResource(storySceneBackdropModeLabelRes(sceneBackdropModeOverride ?: defaultSceneBackdropMode))
+    }
+    val scrimLabel = if (allowFollowDefault && sceneScrimLevelOverride == null) {
+        stringResource(Res.string.theater_portrait_mode_follow_default, stringResource(storySceneScrimLevelLabelRes(defaultSceneScrimLevel)))
+    } else {
+        stringResource(storySceneScrimLevelLabelRes(sceneScrimLevelOverride ?: defaultSceneScrimLevel))
+    }
+    val opaqueLabel = if (allowFollowDefault && opaquePolicyOverride == null) {
+        stringResource(Res.string.theater_portrait_mode_follow_default, stringResource(storyOpaquePortraitPolicyLabelRes(defaultOpaquePolicy)))
+    } else {
+        stringResource(storyOpaquePortraitPolicyLabelRes(opaquePolicyOverride ?: defaultOpaquePolicy))
+    }
+
+    @Composable
+    fun ValueSlot(text: String, expanded: Boolean) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = text,
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (expanded) scheme.primary else scheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Icon(
+                imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                contentDescription = null,
+                tint = if (expanded) scheme.primary else scheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+    }
+
+    if (showHeader) {
+        Text(
+            text = stringResource(Res.string.theater_stage_presentation_section),
+            style = MaterialTheme.typography.labelMedium,
+            color = scheme.primary,
+            fontWeight = FontWeight.SemiBold,
+        )
+    }
+    BettboxListGroup(modifier = Modifier.fillMaxWidth()) {
+        // 1. 角色立绘
+        Box(modifier = Modifier.infinityMenuHost(active = portraitMenuOpen)) {
+            InfinitySettingsItem(
+                title = stringResource(Res.string.theater_stage_character_portrait_title),
+                subtitle = null,
+                icon = Icons.Rounded.Portrait,
+                trailingContent = { ValueSlot(portraitLabel, portraitMenuOpen) },
+                onClick = { portraitMenuOpen = true },
+            )
+            InfinityDropdownMenu(
+                expanded = portraitMenuOpen,
+                onDismissRequest = { portraitMenuOpen = false },
+                alignToAnchorEnd = true,
+                minWidth = 196.dp,
+            ) {
+                if (allowFollowDefault) {
+                    InfinityMenuItem(
+                        leadingIcon = { Icon(storyPortraitModeIcon(defaultPortraitMode), contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        text = {
+                            Text(
+                                stringResource(Res.string.theater_portrait_mode_follow_default, stringResource(storyPortraitModeLabelRes(defaultPortraitMode))),
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        },
+                        selected = portraitModeOverride == null,
+                        onClick = {
+                            portraitMenuOpen = false
+                            onSelectPortraitMode(null)
+                        },
+                    )
+                }
+                StoryPortraitDisplayMode.entries.forEach { mode ->
+                    InfinityMenuItem(
+                        leadingIcon = { Icon(storyPortraitModeIcon(mode), contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        text = { Text(stringResource(storyPortraitModeLabelRes(mode)), maxLines = 1, softWrap = false) },
+                        selected = if (allowFollowDefault) portraitModeOverride == mode else defaultPortraitMode == mode,
+                        onClick = {
+                            portraitMenuOpen = false
+                            onSelectPortraitMode(mode)
+                        },
+                    )
+                }
+            }
+        }
+        InfinityGroupDivider()
+        // 2. 场景立绘
+        Box(modifier = Modifier.infinityMenuHost(active = sceneModeMenuOpen)) {
+            InfinitySettingsItem(
+                title = stringResource(Res.string.theater_stage_scene_backdrop_title),
+                subtitle = null,
+                icon = Icons.Rounded.Landscape,
+                trailingContent = { ValueSlot(sceneModeLabel, sceneModeMenuOpen) },
+                onClick = { sceneModeMenuOpen = true },
+            )
+            InfinityDropdownMenu(
+                expanded = sceneModeMenuOpen,
+                onDismissRequest = { sceneModeMenuOpen = false },
+                alignToAnchorEnd = true,
+                minWidth = 188.dp,
+            ) {
+                if (allowFollowDefault) {
+                    InfinityMenuItem(
+                        leadingIcon = { Icon(storySceneBackdropModeIcon(defaultSceneBackdropMode), contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        text = {
+                            Text(
+                                stringResource(Res.string.theater_portrait_mode_follow_default, stringResource(storySceneBackdropModeLabelRes(defaultSceneBackdropMode))),
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        },
+                        selected = sceneBackdropModeOverride == null,
+                        onClick = {
+                            sceneModeMenuOpen = false
+                            onSelectSceneBackdropMode(null)
+                        },
+                    )
+                }
+                StorySceneBackdropMode.entries.forEach { mode ->
+                    InfinityMenuItem(
+                        leadingIcon = { Icon(storySceneBackdropModeIcon(mode), contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        text = { Text(stringResource(storySceneBackdropModeLabelRes(mode)), maxLines = 1, softWrap = false) },
+                        selected = if (allowFollowDefault) sceneBackdropModeOverride == mode else defaultSceneBackdropMode == mode,
+                        onClick = {
+                            sceneModeMenuOpen = false
+                            onSelectSceneBackdropMode(mode)
+                        },
+                    )
+                }
+            }
+        }
+        InfinityGroupDivider()
+        // 3. 场景遮罩浓度
+        Box(modifier = Modifier.infinityMenuHost(active = scrimMenuOpen)) {
+            InfinitySettingsItem(
+                title = stringResource(Res.string.theater_stage_scene_scrim_title),
+                subtitle = null,
+                icon = Icons.Rounded.Contrast,
+                trailingContent = { ValueSlot(scrimLabel, scrimMenuOpen) },
+                onClick = { scrimMenuOpen = true },
+            )
+            InfinityDropdownMenu(
+                expanded = scrimMenuOpen,
+                onDismissRequest = { scrimMenuOpen = false },
+                alignToAnchorEnd = true,
+                minWidth = 176.dp,
+            ) {
+                if (allowFollowDefault) {
+                    InfinityMenuItem(
+                        leadingIcon = { Icon(Icons.Rounded.Contrast, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        text = {
+                            Text(
+                                stringResource(Res.string.theater_portrait_mode_follow_default, stringResource(storySceneScrimLevelLabelRes(defaultSceneScrimLevel))),
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        },
+                        selected = sceneScrimLevelOverride == null,
+                        onClick = {
+                            scrimMenuOpen = false
+                            onSelectSceneScrimLevel(null)
+                        },
+                    )
+                }
+                StorySceneScrimLevel.entries.forEach { level ->
+                    InfinityMenuItem(
+                        leadingIcon = { Icon(Icons.Rounded.Contrast, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        text = { Text(stringResource(storySceneScrimLevelLabelRes(level)), maxLines = 1, softWrap = false) },
+                        selected = if (allowFollowDefault) sceneScrimLevelOverride == level else defaultSceneScrimLevel == level,
+                        onClick = {
+                            scrimMenuOpen = false
+                            onSelectSceneScrimLevel(level)
+                        },
+                    )
+                }
+            }
+        }
+        InfinityGroupDivider()
+        // 4. 实底立绘同屏
+        Box(modifier = Modifier.infinityMenuHost(active = opaqueMenuOpen)) {
+            InfinitySettingsItem(
+                title = stringResource(Res.string.theater_stage_opaque_policy_title),
+                subtitle = null,
+                icon = Icons.Rounded.Layers,
+                trailingContent = { ValueSlot(opaqueLabel, opaqueMenuOpen) },
+                onClick = { opaqueMenuOpen = true },
+            )
+            InfinityDropdownMenu(
+                expanded = opaqueMenuOpen,
+                onDismissRequest = { opaqueMenuOpen = false },
+                alignToAnchorEnd = true,
+                minWidth = 184.dp,
+            ) {
+                if (allowFollowDefault) {
+                    InfinityMenuItem(
+                        leadingIcon = { Icon(Icons.Rounded.Layers, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        text = {
+                            Text(
+                                stringResource(Res.string.theater_portrait_mode_follow_default, stringResource(storyOpaquePortraitPolicyLabelRes(defaultOpaquePolicy))),
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        },
+                        selected = opaquePolicyOverride == null,
+                        onClick = {
+                            opaqueMenuOpen = false
+                            onSelectOpaquePolicy(null)
+                        },
+                    )
+                }
+                StoryOpaquePortraitScenePolicy.entries.forEach { policy ->
+                    InfinityMenuItem(
+                        leadingIcon = { Icon(Icons.Rounded.Layers, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        text = { Text(stringResource(storyOpaquePortraitPolicyLabelRes(policy)), maxLines = 1, softWrap = false) },
+                        selected = if (allowFollowDefault) opaquePolicyOverride == policy else defaultOpaquePolicy == policy,
+                        onClick = {
+                            opaqueMenuOpen = false
+                            onSelectOpaquePolicy(policy)
+                        },
+                    )
+                }
+            }
+        }
+    }
 }
 
 internal fun storyPortraitMediaKindLabelRes(kind: StoryPortraitMediaKind): StringResource = when (kind) {
@@ -343,6 +657,7 @@ internal fun TheaterAmbientPortraitBackdrop(
     onCycleActor: () -> Unit,
     onOpenLightbox: () -> Unit,
     onToggleClearView: () -> Unit,
+    hasFullSceneBackdrop: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -394,7 +709,7 @@ internal fun TheaterAmbientPortraitBackdrop(
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
-                if (!clearViewMode) {
+                if (!clearViewMode && !(hasFullSceneBackdrop && asset.hasAlpha)) {
                     // Wide silky horizontal feathering dissolve into canvas (ZERO vertical border!)
                     Box(
                         modifier = Modifier
@@ -410,29 +725,31 @@ internal fun TheaterAmbientPortraitBackdrop(
                             ),
                     )
                 }
-                // Gentle top & bottom vignettes
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(108.dp)
-                        .align(Alignment.TopCenter)
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(palette.canvas.copy(alpha = 0.62f), Color.Transparent),
+                // Gentle top & bottom vignettes (skip opaque top/bottom mask when compositing alpha portrait over full scene)
+                if (!(hasFullSceneBackdrop && asset.hasAlpha)) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(108.dp)
+                            .align(Alignment.TopCenter)
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(palette.canvas.copy(alpha = 0.62f), Color.Transparent),
+                                ),
                             ),
-                        ),
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(132.dp)
-                        .align(Alignment.BottomCenter)
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(Color.Transparent, palette.canvas.copy(alpha = 0.78f)),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(132.dp)
+                            .align(Alignment.BottomCenter)
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(Color.Transparent, palette.canvas.copy(alpha = 0.78f)),
+                                ),
                             ),
-                        ),
-                )
+                    )
+                }
             }
 
             // Whisper-quiet Floating Glass Nameplate tucked softly at bottom-right
@@ -574,7 +891,7 @@ internal fun TheaterAmbientPortraitBackdrop(
                         ),
                     ),
             )
-            if (!clearViewMode) {
+            if (!clearViewMode && !(hasFullSceneBackdrop && asset.hasAlpha)) {
                 // Zero-seam bottom dissolve into canvas (NO hard divider!)
                 Box(
                     modifier = Modifier
@@ -591,6 +908,8 @@ internal fun TheaterAmbientPortraitBackdrop(
                             ),
                         ),
                 )
+            }
+            if (!clearViewMode) {
                 // Whisper-quiet floating actor badge + clear-view button cleanly positioned above chat
                 Row(
                     modifier = Modifier

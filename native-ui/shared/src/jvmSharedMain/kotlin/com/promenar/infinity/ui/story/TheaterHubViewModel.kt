@@ -10,8 +10,11 @@ import com.promenar.infinity.data.local.db.entity.AgentEntity
 import com.promenar.infinity.data.story.catalog.StoryCatalogRepository
 import com.promenar.infinity.data.story.catalog.StoryDefaultModelStore
 import com.promenar.infinity.data.story.catalog.StoryDefaultModels
+import com.promenar.infinity.data.story.catalog.StoryOpaquePortraitScenePolicy
 import com.promenar.infinity.data.story.catalog.StoryPortraitDisplayMode
 import com.promenar.infinity.data.story.catalog.StoryRoomManager
+import com.promenar.infinity.data.story.catalog.StorySceneBackdropMode
+import com.promenar.infinity.data.story.catalog.StorySceneScrimLevel
 import com.promenar.infinity.data.story.interop.CardSpecVersion
 import com.promenar.infinity.data.story.interop.ImportedCharacterCard
 import com.promenar.infinity.data.story.interop.SillyTavernCardCodec
@@ -263,6 +266,18 @@ internal class TheaterHubViewModel(
         defaultModelStore.setPortraitDisplayMode(mode)
     }
 
+    fun setDefaultSceneBackdropMode(mode: StorySceneBackdropMode) {
+        defaultModelStore.setSceneBackdropMode(mode)
+    }
+
+    fun setDefaultSceneScrimLevel(level: StorySceneScrimLevel) {
+        defaultModelStore.setSceneScrimLevel(level)
+    }
+
+    fun setDefaultOpaquePortraitScenePolicy(policy: StoryOpaquePortraitScenePolicy) {
+        defaultModelStore.setOpaquePortraitScenePolicy(policy)
+    }
+
     fun refreshDailyAgents() {
         viewModelScope.launch {
             dailyAgents.value = withContext(Dispatchers.IO) { runCatching { loadAgents() }.getOrDefault(emptyList()) }
@@ -400,9 +415,13 @@ internal class TheaterHubViewModel(
         viewModelScope.launch(Dispatchers.IO) { runCatching { catalog.deleteLorebook(id) } }
     }
 
-    fun deleteRoom(sessionId: String, onDeleted: () -> Unit = {}) {
+    suspend fun canDeleteBoundStudioSession(sessionId: String): Boolean = withContext(Dispatchers.IO) {
+        runCatching { roomManager.canDeleteBoundStudioSession(sessionId) }.getOrDefault(false)
+    }
+
+    fun deleteRoom(sessionId: String, deleteStudioSession: Boolean = false, onDeleted: () -> Unit = {}) {
         viewModelScope.launch {
-            withContext(Dispatchers.IO) { runCatching { roomManager.deleteRoom(sessionId) } }
+            withContext(Dispatchers.IO) { runCatching { roomManager.deleteRoom(sessionId, deleteStudioSession = deleteStudioSession) } }
             onDeleted()
         }
     }

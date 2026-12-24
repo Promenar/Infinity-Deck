@@ -195,11 +195,14 @@ class DesktopAppGraph private constructor(
     internal val theaterInspectorPreferenceStore = com.promenar.infinity.ui.story.TheaterInspectorPreferenceStore(
         preferences.open(com.promenar.infinity.ui.story.TheaterInspectorPreferenceStore.PREFS_NAME),
     )
-    internal val storyRoomManager = StoryRoomManager(
-        database,
-        storyCatalogRepository,
-        onRoomDeletionFinished = { id -> theaterInspectorPreferenceStore.deleteRoom(id) },
-    )
+    internal val storyRoomManager: StoryRoomManager by lazy {
+        StoryRoomManager(
+            database,
+            storyCatalogRepository,
+            onRoomDeletionFinished = { id -> theaterInspectorPreferenceStore.deleteRoom(id) },
+            studioWorkspaceDeletion = storyStudioWorkspaceDeletion,
+        )
+    }
     internal val storyAccessPolicy = StoryAccessPolicy(database)
     internal val storyRunStore = StoryRunStore(database, storyAccessPolicy, System::currentTimeMillis)
     internal val storySnapshotService = StoryRoomSnapshotService(database, access = storyAccessPolicy)
@@ -337,6 +340,7 @@ class DesktopAppGraph private constructor(
         database.invalidationTracker.createFlow("sessions", "workspaces", "session_local_workspace_bindings")
 
     private val sessionDeletion by lazy { DesktopSessionDeletion(this, sessionExecutionGate) }
+    internal val storyStudioWorkspaceDeletion by lazy { sessionDeletion.studioWorkspaceDeletion() }
 
     suspend fun deleteSessionRecoverably(
         sessionId: String,

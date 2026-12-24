@@ -49,6 +49,41 @@ class TheaterAgentServiceTest : StoryTestRoom() {
         TheaterWorkspaceMedia(ApplicationProvider.getApplicationContext<Context>(), resolver, assets.root, inspectVideo),
     )
 
+    @Test fun `剧场工具创建更新查询灵魂字段并透传房间成员补丁`() = runBlocking<Unit> {
+        val agent = service()
+        suspend fun call(tool: String, body: String) = agent.execute("theater_$tool", json(body), "会话")
+        val cardId = call("character", """{"action":"create","name":"向导","description":"带路人","appearance":"旧斗篷",
+            "speech_style":"慢声","mannerisms":"转笔","boundaries":"守约"}""").getValue("id").jsonPrimitive.content
+        call("character", """{"action":"update","character_id":"$cardId","appearance":"灰斗篷","mannerisms":""}""")
+        val detail = call("query", """{"action":"get_character","character_id":"$cardId"}""")
+        val summary = call("query", """{"action":"list_characters"}""").getValue("items").jsonArray.single().jsonObject
+        for (row in listOf(detail, summary)) {
+            assertThat(row["appearance"]).isEqualTo(JsonPrimitive("灰斗篷"))
+            assertThat(row["speech_style"]).isEqualTo(JsonPrimitive("慢声"))
+            assertThat(row["mannerisms"]).isEqualTo(JsonPrimitive(""))
+            assertThat(row["boundaries"]).isEqualTo(JsonPrimitive("守约"))
+        }
+        val id = call("room", """{"action":"create","title":"首场","participants":[
+            {"character_id":"$cardId","speech_style":"短句"},{"name":"同伴","mannerisms":"敲桌"}]}""")
+            .getValue("id").jsonPrimitive.content
+        val (guide, companion) = manager.getCast(id)
+        assertThat(guide.snapshot().speechStyle).isEqualTo("短句")
+        assertThat(guide.snapshot().appearance).isEqualTo("灰斗篷")
+        assertThat(companion.snapshot().mannerisms).isEqualTo("敲桌")
+        call("room", """{"action":"update_draft","room_id":"$id","participants":[{"participant_id":"${guide.id}","appearance":"蓝斗篷"}]}""")
+        val root = db.storyRoomDao().getRoom(id)!!.activeHeadMessageId
+        message(id, "开演", root)
+        call("admin", """{"action":"update_started_room","room_id":"$id","participants":[{"participant_id":"${guide.id}","boundaries":"保守约定"}]}""")
+        val updated = manager.getCast(id).first().snapshot()
+        assertThat(updated.appearance).isEqualTo("蓝斗篷")
+        assertThat(updated.boundaries).isEqualTo("保守约定")
+        assertThat(catalog.getCharacter(cardId)?.soulProfile()?.appearance).isEqualTo("灰斗篷")
+        manager.updateParticipantInRoom(id, guide.id, StoryParticipantPatch(appearance = "墨色斗篷"), writeBackToLibrary = true)
+        assertThat(catalog.getCharacter(cardId)?.soulProfile()).isEqualTo(
+            StoryCharacterSoulProfile("墨色斗篷", "慢声", "", "守约"),
+        )
+    }
+
     @Test fun `初始六类型规则关系书签及试演查询遵守防剧透边界`() = runBlocking<Unit> {
         val agent = service()
         suspend fun call(tool: String, body: String) = agent.execute("theater_$tool", json(body), "会话")

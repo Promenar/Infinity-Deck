@@ -7,6 +7,21 @@ import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 
 class SillyTavernCardCodecTest {
+    @Test fun `角色灵魂档案在 CCv3 保留简介与第三方扩展并可覆盖字段`() {
+        val input = """{"spec":"chara_card_v3","spec_version":"3.0","data":{"name":"旅人","description":"简介",
+            "extensions":{"other":{"flag":true},"infinity_deck":{"future":17,"soul":{
+                "appearance":"斗篷","speechStyle":"短句","mannerisms":"转笔","boundaries":"守约","vendorHint":42}}}}}"""
+        val decoded = SillyTavernCardCodec.decode(input).card
+        assertEquals(listOf("斗篷", "短句", "转笔", "守约"),
+            listOf(decoded.appearance, decoded.speechStyle, decoded.mannerisms, decoded.boundaries))
+        val result = SillyTavernCardCodec.decode(SillyTavernCardCodec.encode(decoded.copy(appearance = "长风衣"))).card
+        assertEquals("简介", result.description)
+        assertEquals("长风衣", result.appearance)
+        assertEquals(JsonPrimitive(42), result.rawExtensionsJson["infinity_deck"]?.jsonObject
+            ?.get("soul")?.jsonObject?.get("vendorHint"))
+        assertEquals(decoded.rawExtensionsJson["other"], result.rawExtensionsJson["other"])
+    }
+
     @Test fun `V2 V3 金样完整映射并保留未知数据`() {
         for ((version, semver) in listOf(CardSpecVersion.V2 to "2.0", CardSpecVersion.V3 to "3.0")) {
             val fixture = """{

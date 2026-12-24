@@ -78,6 +78,7 @@ import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EditNote
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Hub
@@ -145,6 +146,8 @@ import androidx.compose.ui.unit.sp
 import com.promenar.infinity.data.story.catalog.StoryPlayerInputMode
 import com.promenar.infinity.data.story.catalog.StoryPortraitDisplayMode
 import com.promenar.infinity.data.story.catalog.StoryScheduling
+import com.promenar.infinity.data.story.catalog.STORY_DEFAULT_SCENE_VIEW
+import com.promenar.infinity.data.story.catalog.manifest
 import com.promenar.infinity.data.story.catalog.profile
 import com.promenar.infinity.data.story.context.StoryContextUsageSummary
 import com.promenar.infinity.data.story.orchestration.StoryBackgroundStageState
@@ -184,6 +187,7 @@ import com.promenar.infinity.ui.common.InfinityStripActionTone
 import com.promenar.infinity.ui.common.InfinityMenuDivider
 import com.promenar.infinity.ui.common.InfinityMenuHeader
 import com.promenar.infinity.ui.common.InfinityMenuItem
+import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityMetaSeparator
 import com.promenar.infinity.ui.common.InfinityPanePresentation
 import com.promenar.infinity.ui.common.InfinityPaneTags
@@ -288,6 +292,9 @@ import com.promenar.infinity.resources.theater_rehearsal_section_title
 import com.promenar.infinity.resources.theater_room_actions_header
 import com.promenar.infinity.resources.theater_room_inspector_cd
 import com.promenar.infinity.resources.theater_room_more_cd
+import com.promenar.infinity.resources.theater_scene_clear_active
+import com.promenar.infinity.resources.theater_scene_default_view
+import com.promenar.infinity.resources.theater_scene_manage_in_studio
 import com.promenar.infinity.resources.theater_stage_present_short
 import com.promenar.infinity.resources.theater_sync_queue_add_cd
 import com.promenar.infinity.resources.theater_sync_queue_send_cd
@@ -367,6 +374,7 @@ internal fun TheaterStageTopBar(
     onOpenLorebooksSettings: () -> Unit,
     onOpenExternalKnowledgeSettings: () -> Unit,
     onOpenStudioInspector: () -> Unit = {},
+    onSelectActiveScene: (bindingId: String?, viewId: String?, syncCast: Boolean) -> Unit = { _, _, _ -> },
     onTogglePerspective: () -> Unit,
     onLockTouch: () -> Unit,
     onOpenPortraitInspector: () -> Unit,
@@ -381,6 +389,7 @@ internal fun TheaterStageTopBar(
     val haptics = LocalInfinityHaptics.current
     var optionsMenuOpen by remember { mutableStateOf(false) }
     var schedulingMenuOpen by remember { mutableStateOf(false) }
+    var sceneMenuOpen by remember { mutableStateOf(false) }
 
     val dividerAlpha by animateFloatAsState(
         targetValue = if (showDivider) 1f else 0f,
@@ -593,31 +602,129 @@ internal fun TheaterStageTopBar(
                                         }
 
                                         val activeScene = snapshot.scenes.firstOrNull { it.id == snapshot.activeSceneBindingId }
-                                        if (activeScene != null) {
+                                        if (activeScene != null || snapshot.scenes.isNotEmpty()) {
                                             metaSep()
-                                            Box(
-                                                modifier = Modifier
-                                                    .heightIn(min = 24.dp)
-                                                    .clickable(role = Role.Button, onClick = onOpenStudioInspector)
-                                                    .padding(top = 2.dp),
-                                                contentAlignment = Alignment.TopStart,
-                                            ) {
-                                                Row(
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                            val activeManifest = remember(activeScene?.manifestJson) { activeScene?.manifest() }
+                                            val activeViewLabel = remember(activeManifest, snapshot.activeSceneViewId) {
+                                                snapshot.activeSceneViewId
+                                                    ?.takeUnless { it == STORY_DEFAULT_SCENE_VIEW }
+                                                    ?.let { vid -> activeManifest?.views?.firstOrNull { it.id == vid }?.label }
+                                            }
+                                            val sceneChipSegments = when {
+                                                activeScene == null -> listOf(stringResource(Res.string.theater_scene_manage_in_studio))
+                                                !activeViewLabel.isNullOrBlank() -> listOf(activeScene.name, activeViewLabel)
+                                                else -> listOf(activeScene.name)
+                                            }
+                                            Box {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .heightIn(min = 24.dp)
+                                                        .clickable(role = Role.Button) { sceneMenuOpen = true }
+                                                        .padding(top = 2.dp),
+                                                    contentAlignment = Alignment.TopStart,
                                                 ) {
-                                                    Icon(
-                                                        imageVector = Icons.Rounded.Landscape,
-                                                        contentDescription = null,
-                                                        tint = scheme.primary,
-                                                        modifier = Modifier.size(13.dp),
-                                                    )
-                                                    Text(
-                                                        text = activeScene.name,
-                                                        style = metaStyle,
-                                                        color = scheme.primary,
-                                                        maxLines = 1,
-                                                        softWrap = false,
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.Landscape,
+                                                            contentDescription = null,
+                                                            tint = if (activeScene != null) scheme.primary else scheme.onSurfaceVariant,
+                                                            modifier = Modifier.size(13.dp),
+                                                        )
+                                                        InfinityMetaLine(
+                                                            segments = sceneChipSegments,
+                                                            style = metaStyle,
+                                                            color = if (activeScene != null) scheme.primary else scheme.onSurfaceVariant,
+                                                            maxLines = 1,
+                                                        )
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.ExpandMore,
+                                                            contentDescription = null,
+                                                            tint = if (activeScene != null) scheme.primary.copy(alpha = 0.8f) else scheme.onSurfaceVariant,
+                                                            modifier = Modifier.size(13.dp),
+                                                        )
+                                                    }
+                                                }
+                                                InfinityDropdownMenu(
+                                                    expanded = sceneMenuOpen,
+                                                    onDismissRequest = { sceneMenuOpen = false },
+                                                    minWidth = 216.dp,
+                                                ) {
+                                                    snapshot.scenes.forEach { scene ->
+                                                        val sceneManifest = scene.manifest()
+                                                        val isCurrentScene = scene.id == snapshot.activeSceneBindingId
+                                                        val isDefaultViewSelected = isCurrentScene &&
+                                                            (snapshot.activeSceneViewId.isNullOrBlank() || snapshot.activeSceneViewId == STORY_DEFAULT_SCENE_VIEW)
+                                                        InfinityMenuItem(
+                                                            leadingIcon = {
+                                                                Icon(Icons.Rounded.Landscape, contentDescription = null, modifier = Modifier.size(17.dp))
+                                                            },
+                                                            text = {
+                                                                if (sceneManifest.views.isNotEmpty()) {
+                                                                    InfinityMetaLine(
+                                                                        segments = listOf(scene.name, stringResource(Res.string.theater_scene_default_view)),
+                                                                        style = MaterialTheme.typography.bodyMedium,
+                                                                        color = MaterialTheme.colorScheme.onSurface,
+                                                                        maxLines = 1,
+                                                                    )
+                                                                } else {
+                                                                    Text(
+                                                                        text = scene.name,
+                                                                        maxLines = 1,
+                                                                        overflow = TextOverflow.Ellipsis,
+                                                                    )
+                                                                }
+                                                            },
+                                                            selected = isDefaultViewSelected,
+                                                            onClick = {
+                                                                sceneMenuOpen = false
+                                                                onSelectActiveScene(scene.id, STORY_DEFAULT_SCENE_VIEW, true)
+                                                            },
+                                                        )
+                                                        sceneManifest.views.forEach { viewSlot ->
+                                                            val isViewSelected = isCurrentScene && snapshot.activeSceneViewId == viewSlot.id
+                                                            InfinityMenuItem(
+                                                                text = {
+                                                                    InfinityMetaLine(
+                                                                        segments = listOf(scene.name, viewSlot.label),
+                                                                        style = MaterialTheme.typography.bodyMedium,
+                                                                        color = MaterialTheme.colorScheme.onSurface,
+                                                                        maxLines = 1,
+                                                                    )
+                                                                },
+                                                                selected = isViewSelected,
+                                                                onClick = {
+                                                                    sceneMenuOpen = false
+                                                                    onSelectActiveScene(scene.id, viewSlot.id, true)
+                                                                },
+                                                            )
+                                                        }
+                                                    }
+                                                    if (activeScene != null) {
+                                                        InfinityMenuDivider()
+                                                        InfinityMenuItem(
+                                                            leadingIcon = {
+                                                                Icon(Icons.Rounded.VisibilityOff, contentDescription = null, modifier = Modifier.size(17.dp))
+                                                            },
+                                                            text = { Text(stringResource(Res.string.theater_scene_clear_active)) },
+                                                            onClick = {
+                                                                sceneMenuOpen = false
+                                                                onSelectActiveScene(null, null, false)
+                                                            },
+                                                        )
+                                                    }
+                                                    InfinityMenuDivider()
+                                                    InfinityMenuItem(
+                                                        leadingIcon = {
+                                                            Icon(Icons.Rounded.Palette, contentDescription = null, modifier = Modifier.size(17.dp))
+                                                        },
+                                                        text = { Text(stringResource(Res.string.theater_scene_manage_in_studio)) },
+                                                        onClick = {
+                                                            sceneMenuOpen = false
+                                                            onOpenStudioInspector()
+                                                        },
                                                     )
                                                 }
                                             }

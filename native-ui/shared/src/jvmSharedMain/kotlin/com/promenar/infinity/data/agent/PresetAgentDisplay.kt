@@ -7,6 +7,7 @@ import org.jetbrains.compose.resources.StringResource
  * 预置 Agent 显示叠加层（纯函数，无 Android 依赖，可纯 JVM 单测）。
  *
  * 判别规则：
+ * - 剧场助手的名称固定使用当前语言资源；
  * - 预置 id 且字段未定制 → [TextSource.Resource]（UI 按当前 Locale 实时资源化）；
  * - 字段已定制或非预置 → [TextSource.Literal]（显示 DB 原文，用户内容不被覆盖）。
  *
@@ -23,7 +24,9 @@ object PresetAgentDisplay {
     data class Fields(val name: TextSource, val description: TextSource)
 
     fun nameResource(agent: Agent): StringResource? =
-        PresetAgents.nameResource(agent.id).takeUnless { agent.nameCustomized }
+        PresetAgents.nameResource(agent.id).takeUnless {
+            agent.nameCustomized && !PresetAgents.isTheaterAssistant(agent.id)
+        }
 
     fun descriptionResource(agent: Agent): StringResource? =
         PresetAgents.descriptionResource(agent.id).takeUnless { agent.descriptionCustomized }

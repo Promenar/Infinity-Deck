@@ -123,6 +123,10 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.promenar.infinity.data.model.ModelInfo
 import com.promenar.infinity.data.story.catalog.StoryDefaultModels
+import com.promenar.infinity.data.story.catalog.StoryOpaquePortraitScenePolicy
+import com.promenar.infinity.data.story.catalog.StoryPortraitDisplayMode
+import com.promenar.infinity.data.story.catalog.StorySceneBackdropMode
+import com.promenar.infinity.data.story.catalog.StorySceneScrimLevel
 import com.promenar.infinity.data.story.catalog.portraitManifest
 import com.promenar.infinity.data.story.orchestration.StoryLiveStage
 import com.promenar.infinity.data.story.catalog.StoryParticipationMode
@@ -293,7 +297,6 @@ internal fun TheaterHubScreen(
     var showGlobalChatModelPicker by remember { mutableStateOf(false) }
     var showGlobalHostModelPicker by remember { mutableStateOf(false) }
     var showGlobalSpeechModelPicker by remember { mutableStateOf(false) }
-    var showGlobalPortraitModePicker by remember { mutableStateOf(false) }
     var showPersonaEditorSheet by rememberSaveable { mutableStateOf(false) }
     var editingPersonaId by rememberSaveable { mutableStateOf<String?>(null) }
     var cloningRoomTarget by remember { mutableStateOf<StoryRoomOverviewItem?>(null) }
@@ -548,6 +551,15 @@ internal fun TheaterHubScreen(
                         onSelectLorebookId = vm::selectSceneLorebookFilter,
                         selectedSceneId = if (widePaneMode) selectedSceneId else null,
                         onEditScene = { onEditScene(it) },
+                        onOpenAssetWorkshop = {
+                            pagerScope.launch {
+                                runCatching { host.studioActions.ensureAssetWorkshopSession() }
+                                    .onSuccess { sid -> host.studioActions.openStudioSession(sid, false) }
+                                    .onFailure { err ->
+                                        notice?.show(InfinityNoticeSeverity.ERROR, err.message ?: "无法打开资产工坊")
+                                    }
+                            }
+                        },
                         modifier = Modifier.fillMaxSize(),
                     )
 
@@ -557,7 +569,10 @@ internal fun TheaterHubScreen(
                         onPickDefaultChatModel = { showGlobalChatModelPicker = true },
                         onPickDefaultHostModel = { showGlobalHostModelPicker = true },
                         onPickDefaultSpeechModel = { showGlobalSpeechModelPicker = true },
-                        onPickDefaultPortraitMode = { showGlobalPortraitModePicker = true },
+                        onSelectDefaultPortraitMode = vm::setDefaultPortraitDisplayMode,
+                        onSelectDefaultSceneBackdropMode = vm::setDefaultSceneBackdropMode,
+                        onSelectDefaultSceneScrimLevel = vm::setDefaultSceneScrimLevel,
+                        onSelectDefaultOpaquePortraitPolicy = vm::setDefaultOpaquePortraitScenePolicy,
                         personas = state.personas,
                         lorebooks = state.lorebooks,
                         selectedLorebookId = if (widePaneMode) selectedLorebookId else null,
@@ -989,15 +1004,6 @@ internal fun TheaterHubScreen(
         models = speechModels,
         onSelect = vm::setDefaultSpeechModel,
         onDismiss = { showGlobalSpeechModelPicker = false },
-    )
-
-    TheaterPortraitModePickerSheet(
-        show = showGlobalPortraitModePicker,
-        title = stringResource(Res.string.theater_global_portrait_mode),
-        selectedMode = state.defaultModels.portraitDisplayMode,
-        followDefaultMode = null,
-        onSelect = { mode -> mode?.let(vm::setDefaultPortraitDisplayMode) },
-        onDismiss = { showGlobalPortraitModePicker = false },
     )
 
     val activeCloneTarget = cloningRoomTarget
@@ -1896,7 +1902,10 @@ private fun TheaterSetupListPane(
     onPickDefaultChatModel: () -> Unit,
     onPickDefaultHostModel: () -> Unit,
     onPickDefaultSpeechModel: () -> Unit,
-    onPickDefaultPortraitMode: () -> Unit,
+    onSelectDefaultPortraitMode: (StoryPortraitDisplayMode) -> Unit,
+    onSelectDefaultSceneBackdropMode: (StorySceneBackdropMode) -> Unit,
+    onSelectDefaultSceneScrimLevel: (StorySceneScrimLevel) -> Unit,
+    onSelectDefaultOpaquePortraitPolicy: (StoryOpaquePortraitScenePolicy) -> Unit,
     personas: List<PlayerPersonaEntity>,
     lorebooks: List<LorebookEntity>,
     selectedLorebookId: String?,
@@ -1923,6 +1932,25 @@ private fun TheaterSetupListPane(
             .padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        item(key = "theater-global-stage-presentation") {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                TheaterStagePresentationSection(
+                    portraitModeOverride = null,
+                    defaultPortraitMode = defaultModels.portraitDisplayMode,
+                    sceneBackdropModeOverride = null,
+                    defaultSceneBackdropMode = defaultModels.sceneBackdropMode,
+                    sceneScrimLevelOverride = null,
+                    defaultSceneScrimLevel = defaultModels.sceneScrimLevel,
+                    opaquePolicyOverride = null,
+                    defaultOpaquePolicy = defaultModels.opaquePortraitScenePolicy,
+                    allowFollowDefault = false,
+                    onSelectPortraitMode = { it?.let(onSelectDefaultPortraitMode) },
+                    onSelectSceneBackdropMode = { it?.let(onSelectDefaultSceneBackdropMode) },
+                    onSelectSceneScrimLevel = { it?.let(onSelectDefaultSceneScrimLevel) },
+                    onSelectOpaquePolicy = { it?.let(onSelectDefaultOpaquePortraitPolicy) },
+                )
+            }
+        }
         item(key = "theater-global-models") {
             InfinitySettingsSection(
                 title = stringResource(Res.string.theater_global_models_section),
@@ -1947,13 +1975,6 @@ private fun TheaterSetupListPane(
                     title = stringResource(Res.string.theater_global_speech_model),
                     value = speechModelLabel,
                     onClick = onPickDefaultSpeechModel,
-                )
-                InfinityGroupDivider()
-                TheaterSelectRow(
-                    icon = storyPortraitModeIcon(defaultModels.portraitDisplayMode),
-                    title = stringResource(Res.string.theater_global_portrait_mode),
-                    value = stringResource(storyPortraitModeLabelRes(defaultModels.portraitDisplayMode)),
-                    onClick = onPickDefaultPortraitMode,
                 )
             }
         }

@@ -5,4 +5,7 @@ data class StoryDefaultModels(
     val speechModelId: String? = null,
     val portraitDisplayMode: StoryPortraitDisplayMode = StoryPortraitDisplayMode.AMBIENT,
     val hostModelId: String? = null,
+    val sceneBackdropMode: StorySceneBackdropMode = StorySceneBackdropMode.FULLSCREEN,
+    val sceneScrimLevel: StorySceneScrimLevel = StorySceneScrimLevel.BALANCED,
+    val opaquePortraitScenePolicy: StoryOpaquePortraitScenePolicy = StoryOpaquePortraitScenePolicy.SCENE_FIRST,
 )
