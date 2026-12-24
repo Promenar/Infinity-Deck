@@ -575,6 +575,8 @@ internal fun RecordingDesktopEntry(
         onQuickModels = { currentOnQuickModels() },
         onLocalModels = { currentOnLocalModels() },
         showModelSettingsRow = true,
+        desktopMasterDetail = true,
+        onRevealSessionInFinder = ::revealExistingOrExport,
         extraActionRows = { session, dismiss ->
             val availability = remember(
                 session.id,

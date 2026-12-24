@@ -214,7 +214,11 @@ internal fun buildDesktopDragRegionsSpec(
             }
         }
         DesktopWorkspace.RECORDING -> {
-            addDrag(railEnd + 220f, 0f, (windowWidthDp - 96f) - (railEnd + 220f), 44f)
+            if (twoPaneWidth) {
+                val listRight = railEnd + SHARED_HUB_LIST_WIDTH_DP
+                val detailLeft = listRight + DESKTOP_DIVIDER_WIDTH_DP
+                addDrag(detailLeft + 260f, 0f, (windowWidthDp - 220f) - (detailLeft + 260f), 44f)
+            }
         }
     }
 

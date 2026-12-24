@@ -1,0 +1,1653 @@
+@file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+
+package com.promenar.infinity.recording
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ViewSidebar
+import androidx.compose.material.icons.rounded.CheckBox
+import androidx.compose.material.icons.rounded.CheckBoxOutlineBlank
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.IosShare
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.recording_actions
+import com.promenar.infinity.resources.recording_audio_syncing
+import com.promenar.infinity.resources.recording_audio_text_only
+import com.promenar.infinity.resources.recording_cancel
+import com.promenar.infinity.resources.recording_desktop_batch_select
+import com.promenar.infinity.resources.recording_desktop_collapse_sidebar
+import com.promenar.infinity.resources.recording_desktop_expand_sidebar
+import com.promenar.infinity.resources.recording_desktop_options
+import com.promenar.infinity.resources.recording_desktop_reveal_in_finder
+import com.promenar.infinity.resources.recording_desktop_sidebar_title
+import com.promenar.infinity.resources.recording_discard
+import com.promenar.infinity.resources.recording_export_action
+import com.promenar.infinity.resources.recording_has_summary
+import com.promenar.infinity.resources.recording_organize_history_failed
+import com.promenar.infinity.resources.recording_organize_history_running
+import com.promenar.infinity.resources.recording_organized
+import com.promenar.infinity.resources.recording_original_audio
+import com.promenar.infinity.resources.recording_paused
+import com.promenar.infinity.resources.recording_raw
+import com.promenar.infinity.resources.recording_rename_title
+import com.promenar.infinity.resources.recording_resume
+import com.promenar.infinity.resources.recording_running
+import com.promenar.infinity.resources.recording_search
+import com.promenar.infinity.resources.recording_search_empty
+import com.promenar.infinity.resources.recording_selection_all
+import com.promenar.infinity.resources.recording_selection_clear
+import com.promenar.infinity.resources.recording_selection_count
+import com.promenar.infinity.resources.recording_selection_exit
+import com.promenar.infinity.resources.recording_selection_results
+import com.promenar.infinity.resources.recording_start
+import com.promenar.infinity.resources.recording_today
+import com.promenar.infinity.resources.recording_ui_delete
+import com.promenar.infinity.resources.recording_ui_delete_confirm
+import com.promenar.infinity.resources.recording_ui_interrupted
+import com.promenar.infinity.resources.recording_ui_no_history
+import com.promenar.infinity.resources.recording_yesterday
+import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonSize
+import com.promenar.infinity.ui.common.InfinityButtonVariant
+import com.promenar.infinity.ui.common.InfinityDropdownMenu
+import com.promenar.infinity.ui.common.InfinityHapticEvent
+import com.promenar.infinity.ui.common.InfinityIconButton
+import com.promenar.infinity.ui.common.InfinityIconButtonSize
+import com.promenar.infinity.ui.common.InfinityMenuItem
+import com.promenar.infinity.ui.common.InfinityMenuTouch
+import com.promenar.infinity.ui.common.InfinityMetaLine
+import com.promenar.infinity.ui.common.InfinityPanelTab
+import com.promenar.infinity.ui.common.InfinityPanelTabs
+import com.promenar.infinity.ui.common.InfinityPillButton
+import com.promenar.infinity.ui.common.InfinityPillTone
+import com.promenar.infinity.ui.common.InfinitySearchBar
+import com.promenar.infinity.ui.common.LocalInfinityHaptics
+import com.promenar.infinity.ui.common.infinityPointerHand
+import com.promenar.infinity.ui.common.infinitySecondaryClick
+import com.promenar.infinity.ui.common.rememberPanelTabPagerState
+import com.promenar.infinity.ui.theme.InfinityMonospace
+import com.promenar.infinity.ui.theme.InfinityMotion
+import com.promenar.infinity.ui.theme.InfinityPureWhite
+import com.promenar.infinity.ui.theme.InfinityTypography
+import com.promenar.infinity.ui.theme.LocalDesktopReduceMotion
+import com.promenar.infinity.ui.theme.infinityDomainColors
+import com.promenar.infinity.ui.theme.rememberLastNonNull
+import java.text.DateFormat
+import java.util.Calendar
+import java.util.Date
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.pluralStringResource
+import org.jetbrains.compose.resources.stringResource
+
+internal val RecordingDesktopMasterDetailMinWidth: Dp = 820.dp
+internal val RecordingDesktopMasterDetailMinHeight: Dp = 480.dp
+internal val RecordingDesktopWideSidebarBreakpoint: Dp = 1120.dp
+internal val RecordingDesktopSidebarWideWidth: Dp = 296.dp
+internal val RecordingDesktopSidebarCompactWidth: Dp = 276.dp
+internal val RecordingDesktopStudioDualPaneMinWidth: Dp = 720.dp
+internal val RecordingDesktopHeaderHeight: Dp = 64.dp
+
+/** 桌面端录音工作台响应式布局契约，用于双栏主从切分与单测断言。 */
+internal data class RecordingDesktopLayoutMetrics(
+    val useMasterDetail: Boolean,
+    val sidebarVisible: Boolean,
+    val sidebarWidthDp: Float,
+    val rightPaneWidthDp: Float,
+    val useDualPaneStudio: Boolean,
+)
+
+/**
+ * 计算桌面端录音工作台布局：
+ * - 内容区达到 820×480dp 时启用「左侧常驻录音目录 + 右侧全宽录音工作台」主从双栏；
+ * - 常规桌面宽窗侧栏宽 296dp，紧凑桌面窗（820..1120dp）侧栏收紧为 276dp 保持常驻；
+ * - 右侧工作台宽度 ≥ 720dp 时启用 45% 逐字稿 | 55% 整理稿并排双栏，否则平滑收敛为合并单行页签栏。
+ */
+internal fun resolveDesktopRecordingLayout(
+    availableWidthDp: Float,
+    availableHeightDp: Float,
+    sidebarCollapsed: Boolean,
+): RecordingDesktopLayoutMetrics {
+    val useMasterDetail = availableWidthDp >= RecordingDesktopMasterDetailMinWidth.value &&
+        availableHeightDp >= RecordingDesktopMasterDetailMinHeight.value
+    if (!useMasterDetail) {
+        return RecordingDesktopLayoutMetrics(
+            useMasterDetail = false,
+            sidebarVisible = false,
+            sidebarWidthDp = 0f,
+            rightPaneWidthDp = availableWidthDp.coerceAtLeast(0f),
+            useDualPaneStudio = availableWidthDp >= 600f && availableHeightDp >= 480f,
+        )
+    }
+    val sidebarWidthDp = if (availableWidthDp >= RecordingDesktopWideSidebarBreakpoint.value) {
+        RecordingDesktopSidebarWideWidth.value
+    } else {
+        RecordingDesktopSidebarCompactWidth.value
+    }
+    val sidebarVisible = !sidebarCollapsed
+    val rightPaneWidthDp = if (sidebarVisible) {
+        (availableWidthDp - sidebarWidthDp - 1f).coerceAtLeast(0f)
+    } else {
+        availableWidthDp.coerceAtLeast(0f)
+    }
+    return RecordingDesktopLayoutMetrics(
+        useMasterDetail = true,
+        sidebarVisible = sidebarVisible,
+        sidebarWidthDp = sidebarWidthDp,
+        rightPaneWidthDp = rightPaneWidthDp,
+        useDualPaneStudio = rightPaneWidthDp >= RecordingDesktopStudioDualPaneMinWidth.value,
+    )
+}
+
+/** 桌面端主从双栏默认选中策略：优先保持既有合法选择，其次选中活跃录音，否则选中最新一条录音。 */
+internal fun resolveDesktopRecordingSelectionId(
+    stateReady: Boolean,
+    currentSelectedId: String?,
+    activeId: String?,
+    sessions: List<RecordingSession>,
+): String? {
+    if (!stateReady) return currentSelectedId
+    if (currentSelectedId != null && sessions.any { it.id == currentSelectedId }) {
+        return currentSelectedId
+    }
+    if (activeId != null && sessions.any { it.id == activeId }) {
+        return activeId
+    }
+    return sessions.firstOrNull()?.id
+}
+
+/** 桌面端主从双栏删除当前选中录音后的无缝补位策略：优先选相邻下一条，再退回上一条。 */
+internal fun resolveDesktopRecordingAfterDelete(
+    deletedId: String,
+    sessions: List<RecordingSession>,
+    activeId: String?,
+): String? {
+    val remaining = sessions.filter { it.id != deletedId }
+    if (remaining.isEmpty()) return null
+    if (activeId != null && activeId != deletedId && remaining.any { it.id == activeId }) {
+        return activeId
+    }
+    val oldIndex = sessions.indexOfFirst { it.id == deletedId }.coerceAtLeast(0)
+    return remaining.getOrNull(oldIndex)?.id ?: remaining.last().id
+}
+
+/**
+ * macOS 桌面端原生主从双栏「录音工作台」：
+ * - 左侧常驻 296/276dp 录音目录（64dp 顶栏、原地单行展开搜索、紧凑开始录音 CTA / 活跃计时卡、右键菜单与批量管理）；
+ * - 右侧全宽录音工作台（64dp 对齐顶栏含侧栏折叠开关、全宽波形条、宽窗 45%/55% 并排双栏或紧凑窗合并 48dp 页签栏）。
+ */
+@Composable
+internal fun DesktopRecordingMasterDetailLayout(
+    metrics: RecordingDesktopLayoutMetrics,
+    sidebarCollapsed: Boolean,
+    onToggleSidebar: () -> Unit,
+    state: RecordingScreenState,
+    view: RecordingView,
+    organized: Boolean,
+    historyList: LazyListState,
+    historyQuery: String,
+    onHistoryQueryChange: (String) -> Unit,
+    selecting: Boolean,
+    selectedIds: Set<String>,
+    onSelectionChange: (Set<String>) -> Unit,
+    onExitSelection: () -> Unit,
+    onDeleteSelection: () -> Unit,
+    deleteResult: RecordingBatchDeletion?,
+    deleting: Boolean,
+    animationsEnabled: Boolean,
+    onMode: () -> Unit,
+    onSelect: (RecordingSession) -> Unit,
+    onStart: () -> Unit,
+    onReturnActive: () -> Unit,
+    onOrganizedChange: (Boolean) -> Unit,
+    onEdit: () -> Unit,
+    onConsent: () -> Unit,
+    onRecordMenu: () -> Unit,
+    onRename: () -> Unit,
+    onRenameSession: (RecordingSession) -> Unit,
+    onDeleteSession: (RecordingSession) -> Unit,
+    onExportSession: ((RecordingSession) -> Unit)?,
+    onRevealSessionInFinder: ((RecordingSession) -> Unit)?,
+    onLanguage: () -> Unit,
+    onSelectLanguage: ((RecordingLanguage) -> Unit)?,
+    onExport: (() -> Unit)?,
+    transcriptDropdown: @Composable () -> Unit,
+    transcriptBanners: @Composable () -> Unit,
+    speakerTools: @Composable () -> Unit,
+    onPlay: (Long) -> Unit,
+    onTogglePlayback: () -> Unit,
+    onPlaybackSpeedChange: (Float) -> Unit,
+    onResumeCapture: () -> Unit,
+    onSwitchInputDevice: () -> Unit,
+    onSeek: (Float) -> Unit,
+    onSeekFinished: () -> Unit,
+    onPauseResume: () -> Unit,
+    onFinish: () -> Unit,
+    onContinue: () -> Unit,
+    onDiscard: () -> Unit,
+    onOrganize: () -> Unit,
+    onRetryOrganize: () -> Unit,
+    onCancelOrganize: () -> Unit,
+    onSwitchToLocal: () -> Unit,
+    onDismissFailure: (Int) -> Unit,
+    onSpeakerSelect: (RecordingSpeakerSelection) -> Unit,
+    editor: RecordingInlineEditor?,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val motionEnabled = animationsEnabled && !LocalDesktopReduceMotion.current
+
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = scheme.background,
+        contentColor = scheme.onBackground,
+    ) {
+    Row(modifier = Modifier.fillMaxSize()) {
+        AnimatedVisibility(
+            visible = metrics.sidebarVisible,
+            enter = if (motionEnabled) {
+                expandHorizontally(tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate)) +
+                    fadeIn(tween(InfinityMotion.DurationShort))
+            } else {
+                EnterTransition.None
+            },
+            exit = if (motionEnabled) {
+                shrinkHorizontally(tween(InfinityMotion.DurationShort, easing = InfinityMotion.EmphasizedAccelerate)) +
+                    fadeOut(tween(InfinityMotion.DurationShort))
+            } else {
+                ExitTransition.None
+            },
+        ) {
+            Row(modifier = Modifier.fillMaxHeight()) {
+                DesktopRecordingSidebar(
+                    widthDp = metrics.sidebarWidthDp.dp,
+                    state = state,
+                    selectedSessionId = view.current?.id,
+                    listState = historyList,
+                    query = historyQuery,
+                    onQueryChange = onHistoryQueryChange,
+                    selecting = selecting,
+                    selectedIds = selectedIds,
+                    onSelectionChange = onSelectionChange,
+                    onExitSelection = onExitSelection,
+                    onDeleteSelection = onDeleteSelection,
+                    enabled = !deleting,
+                    motionEnabled = motionEnabled,
+                    onOpenSettings = {
+                        onExitSelection()
+                        onMode()
+                    },
+                    onStart = {
+                        onExitSelection()
+                        onStart()
+                    },
+                    onReturnActive = {
+                        onExitSelection()
+                        onReturnActive()
+                    },
+                    onSelect = onSelect,
+                    onRenameSession = onRenameSession,
+                    onDeleteSession = onDeleteSession,
+                    onExportSession = onExportSession,
+                    onRevealSessionInFinder = onRevealSessionInFinder,
+                )
+                VerticalDivider(color = scheme.outlineVariant.copy(alpha = 0.65f))
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .testTag("recording_desktop_studio"),
+        ) {
+            DesktopRecordingStudioPane(
+                view = view,
+                organized = organized,
+                dualPane = metrics.useDualPaneStudio,
+                sidebarCollapsed = sidebarCollapsed,
+                onToggleSidebar = onToggleSidebar,
+                onMode = onMode,
+                onStart = onStart,
+                onOrganizedChange = onOrganizedChange,
+                onEdit = onEdit,
+                onConsent = onConsent,
+                onRecordMenu = onRecordMenu,
+                onRename = onRename,
+                onLanguage = onLanguage,
+                onSelectLanguage = onSelectLanguage,
+                onExport = onExport,
+                transcriptDropdown = transcriptDropdown,
+                transcriptBanners = transcriptBanners,
+                speakerTools = speakerTools,
+                onPlay = onPlay,
+                onTogglePlayback = onTogglePlayback,
+                onPlaybackSpeedChange = onPlaybackSpeedChange,
+                onResumeCapture = onResumeCapture,
+                onSwitchInputDevice = onSwitchInputDevice,
+                onSeek = onSeek,
+                onSeekFinished = onSeekFinished,
+                onPauseResume = onPauseResume,
+                onFinish = onFinish,
+                onContinue = onContinue,
+                onDiscard = onDiscard,
+                onReturnActive = onReturnActive,
+                onOrganize = onOrganize,
+                onRetryOrganize = onRetryOrganize,
+                onCancelOrganize = onCancelOrganize,
+                onSwitchToLocal = onSwitchToLocal,
+                onSpeakerSelect = onSpeakerSelect,
+                editor = editor,
+                deleting = deleting,
+            )
+
+            RecordingDeleteNotice(
+                result = deleteResult,
+                animationsEnabled = motionEnabled,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .widthIn(max = 472.dp),
+            )
+            RecordingFailureNotice(
+                failure = state.failure?.takeUnless { it == RecordingMessage.ORGANIZE_FAILED.code },
+                onDismiss = onDismissFailure,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .widthIn(max = 472.dp),
+            )
+        }
+    }
+    }
+}
+
+@Composable
+private fun DesktopRecordingSidebar(
+    widthDp: Dp,
+    state: RecordingScreenState,
+    selectedSessionId: String?,
+    listState: LazyListState,
+    query: String,
+    onQueryChange: (String) -> Unit,
+    selecting: Boolean,
+    selectedIds: Set<String>,
+    onSelectionChange: (Set<String>) -> Unit,
+    onExitSelection: () -> Unit,
+    onDeleteSelection: () -> Unit,
+    enabled: Boolean,
+    motionEnabled: Boolean,
+    onOpenSettings: () -> Unit,
+    onStart: () -> Unit,
+    onReturnActive: () -> Unit,
+    onSelect: (RecordingSession) -> Unit,
+    onRenameSession: (RecordingSession) -> Unit,
+    onDeleteSession: (RecordingSession) -> Unit,
+    onExportSession: ((RecordingSession) -> Unit)?,
+    onRevealSessionInFinder: ((RecordingSession) -> Unit)?,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val dark = MaterialTheme.infinityDomainColors.isDark
+    val haptics = LocalInfinityHaptics.current
+    val focus = LocalFocusManager.current
+    val searchRequester = remember { FocusRequester() }
+    var searchActive by rememberSaveable { mutableStateOf(query.isNotBlank()) }
+    LaunchedEffect(query) {
+        if (query.isNotBlank()) searchActive = true
+    }
+    LaunchedEffect(selecting) {
+        if (selecting) searchActive = false
+    }
+
+    val closeSearch = {
+        focus.clearFocus()
+        onQueryChange("")
+        searchActive = false
+    }
+
+    val active = state.sessions.firstOrNull { it.id == state.activeId }
+    val today = stringResource(Res.string.recording_today)
+    val yesterday = stringResource(Res.string.recording_yesterday)
+    val locale = rememberRecordingLocale()
+    val dayFormat = remember(locale) { DateFormat.getDateInstance(DateFormat.MEDIUM, locale) }
+    val timeFormat = remember(locale) { DateFormat.getTimeInstance(DateFormat.SHORT, locale) }
+    val groups = remember(state.sessions, state.activeId, query, today, yesterday, dayFormat) {
+        fun day(date: Long) = Calendar.getInstance().apply { timeInMillis = date }
+            .let { it.get(Calendar.YEAR) to it.get(Calendar.DAY_OF_YEAR) }
+        val now = System.currentTimeMillis()
+        val yesterdayDate = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -1) }.timeInMillis
+        state.sessions
+            .filter { it.id != state.activeId && it.title.contains(query.trim(), ignoreCase = true) }
+            .groupBy { item ->
+                when (day(item.createdAt)) {
+                    day(now) -> today
+                    day(yesterdayDate) -> yesterday
+                    else -> dayFormat.format(Date(item.createdAt))
+                }
+            }
+    }
+    val matching = remember(groups, state.activeId) {
+        groups.values.flatten().filter { recordingDeletable(it, state.activeId) }.mapTo(mutableSetOf()) { it.id }
+    }
+    val headerMode = when {
+        selecting -> DesktopSidebarHeaderMode.SELECTING
+        searchActive -> DesktopSidebarHeaderMode.SEARCH
+        else -> DesktopSidebarHeaderMode.DEFAULT
+    }
+
+    val sidebarBase = if (dark) scheme.surfaceContainerLowest.copy(alpha = 0.55f) else scheme.background
+
+    Column(
+        modifier = Modifier
+            .width(widthDp)
+            .fillMaxHeight()
+            .background(scheme.background)
+            .background(sidebarBase)
+            .testTag("recording_desktop_sidebar"),
+    ) {
+        // 64dp 目录顶栏：常态大标题 + 搜索/选项；搜索态 +0px 原地展开；批量态紧凑操作条
+        AnimatedContent(
+            targetState = headerMode,
+            transitionSpec = {
+                if (!motionEnabled) {
+                    EnterTransition.None togetherWith ExitTransition.None
+                } else {
+                    (fadeIn(tween(170)) + slideInHorizontally(tween(190, easing = InfinityMotion.EmphasizedDecelerate)) { it / 12 })
+                        .togetherWith(fadeOut(tween(110)) + slideOutHorizontally(tween(130)) { -it / 14 })
+                }
+            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(RecordingDesktopHeaderHeight),
+            label = "recording_desktop_sidebar_header",
+        ) { mode ->
+            when (mode) {
+                DesktopSidebarHeaderMode.SEARCH -> {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(start = 12.dp, end = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        LaunchedEffect(Unit) { searchRequester.requestFocus() }
+                        InfinitySearchBar(
+                            value = query,
+                            onValueChange = onQueryChange,
+                            placeholder = stringResource(Res.string.recording_search),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("recording_desktop_search_input"),
+                            fieldModifier = Modifier.focusRequester(searchRequester),
+                            borderless = true,
+                            onEscape = closeSearch,
+                            onSearch = { focus.clearFocus() },
+                        )
+                        InfinityButton(
+                            text = stringResource(Res.string.recording_cancel),
+                            onClick = closeSearch,
+                            variant = InfinityButtonVariant.Subtle,
+                            size = InfinityButtonSize.Compact,
+                        )
+                    }
+                }
+
+                DesktopSidebarHeaderMode.SELECTING -> {
+                    val allSelected = matching.isNotEmpty() && selectedIds.containsAll(matching)
+                    val selectLabel = when {
+                        allSelected -> Res.string.recording_selection_clear
+                        query.isNotBlank() -> Res.string.recording_selection_results
+                        else -> Res.string.recording_selection_all
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(start = 8.dp, end = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        InfinityIconButton(
+                            icon = Icons.Rounded.Close,
+                            contentDescription = stringResource(Res.string.recording_selection_exit),
+                            onClick = onExitSelection,
+                            enabled = enabled,
+                            size = InfinityIconButtonSize.Compact,
+                        )
+                        Text(
+                            text = pluralStringResource(Res.plurals.recording_selection_count, selectedIds.size, selectedIds.size),
+                            style = InfinityTypography.labelLarge,
+                            color = scheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .weight(1f)
+                                .semantics { liveRegion = LiveRegionMode.Polite },
+                        )
+                        InfinityPillButton(
+                            text = stringResource(selectLabel),
+                            onClick = { onSelectionChange(toggleRecordingSearchSelection(selectedIds, matching)) },
+                            compact = true,
+                            enabled = enabled && matching.isNotEmpty(),
+                        )
+                        InfinityPillButton(
+                            text = stringResource(Res.string.recording_ui_delete_confirm),
+                            onClick = onDeleteSelection,
+                            compact = true,
+                            enabled = enabled && selectedIds.isNotEmpty(),
+                            tone = InfinityPillTone.DANGER,
+                        )
+                    }
+                }
+
+                DesktopSidebarHeaderMode.DEFAULT -> {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(start = 18.dp, end = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            text = stringResource(Res.string.recording_desktop_sidebar_title),
+                            style = InfinityTypography.headlineSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = scheme.onSurface,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.weight(1f),
+                        )
+                        DesktopRecordingHeaderIcon(
+                            icon = Icons.Rounded.Search,
+                            contentDescription = stringResource(Res.string.recording_search),
+                            enabled = enabled,
+                            modifier = Modifier.testTag("recording_desktop_search_btn"),
+                            onClick = { searchActive = true },
+                        )
+                        DesktopRecordingHeaderIcon(
+                            icon = Icons.Rounded.Tune,
+                            contentDescription = stringResource(Res.string.recording_desktop_options),
+                            enabled = enabled,
+                            modifier = Modifier.testTag("recording_desktop_options_btn"),
+                            onClick = onOpenSettings,
+                        )
+                    }
+                }
+            }
+        }
+        HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.55f))
+
+        // 紧致新建录音主入口 / 活跃录音实时计时卡
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 12.dp),
+        ) {
+            if (active != null) {
+                val activeSelected = selectedSessionId == active.id
+                val paused = active.phase == RecordingPhase.Paused
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = scheme.error.copy(alpha = if (dark) 0.14f else 0.09f),
+                    border = BorderStroke(
+                        width = if (activeSelected) 1.dp else 0.75.dp,
+                        color = scheme.error.copy(alpha = if (activeSelected) 0.58f else 0.36f),
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .infinityPointerHand(enabled)
+                        .clickable(enabled = enabled, role = Role.Button, onClick = onReturnActive)
+                        .testTag("recording_desktop_active_card"),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        if (paused) {
+                            Box(
+                                Modifier
+                                    .size(8.dp)
+                                    .background(scheme.onSurfaceVariant.copy(alpha = 0.65f), CircleShape),
+                            )
+                        } else {
+                            Box(
+                                Modifier
+                                    .size(8.dp)
+                                    .background(scheme.error, CircleShape),
+                            )
+                        }
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = stringResource(if (paused) Res.string.recording_paused else Res.string.recording_running),
+                                style = InfinityTypography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = scheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = active.title,
+                                style = InfinityTypography.labelSmall,
+                                color = scheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Text(
+                            text = recordingTimestamp(state.durationMs),
+                            style = InfinityTypography.labelMedium.copy(
+                                fontFamily = InfinityMonospace,
+                                fontFeatureSettings = "tnum",
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                            color = if (paused) scheme.onSurfaceVariant else scheme.error,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                }
+            } else {
+                Surface(
+                    shape = RoundedCornerShape(11.dp),
+                    color = if (state.ready && enabled) scheme.primary else scheme.primary.copy(alpha = 0.45f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(38.dp)
+                        .clip(RoundedCornerShape(11.dp))
+                        .infinityPointerHand(state.ready && enabled)
+                        .clickable(
+                            enabled = state.ready && enabled,
+                            role = Role.Button,
+                            onClick = {
+                                haptics.perform(InfinityHapticEvent.PRIMARY_ACTION)
+                                onStart()
+                            },
+                        )
+                        .testTag("recording_desktop_start_btn"),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterHorizontally),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Mic,
+                            contentDescription = null,
+                            tint = scheme.onPrimary,
+                            modifier = Modifier.size(17.dp),
+                        )
+                        Text(
+                            text = stringResource(Res.string.recording_start),
+                            style = InfinityTypography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = scheme.onPrimary,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                }
+            }
+        }
+
+        // 日期分组录音单选目录列表
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            contentPadding = PaddingValues(start = 10.dp, end = 10.dp, bottom = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            if (groups.isEmpty() && active == null) {
+                item(key = "desktop-recording-empty") {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 40.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Mic,
+                            contentDescription = null,
+                            tint = scheme.onSurfaceVariant.copy(alpha = 0.55f),
+                            modifier = Modifier.size(24.dp),
+                        )
+                        Text(
+                            text = stringResource(
+                                if (query.isBlank()) Res.string.recording_ui_no_history else Res.string.recording_search_empty,
+                            ),
+                            style = InfinityTypography.bodySmall,
+                            color = scheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+            var firstGroup = true
+            groups.forEach { (day, sessions) ->
+                val needsTopGap = !firstGroup
+                firstGroup = false
+                item(key = "desktop-date-$day") {
+                    Text(
+                        text = day,
+                        style = InfinityTypography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                        color = scheme.onSurfaceVariant.copy(alpha = 0.80f),
+                        modifier = Modifier.padding(
+                            start = 8.dp,
+                            end = 8.dp,
+                            top = if (needsTopGap) 10.dp else 2.dp,
+                            bottom = 4.dp,
+                        ),
+                    )
+                }
+                items(sessions, key = { it.id }) { item ->
+                    val condition: StringResource = when {
+                        item.phase == RecordingPhase.Interrupted -> Res.string.recording_ui_interrupted
+                        item.organized.isNotBlank() -> Res.string.recording_has_summary
+                        item.segments.isNotEmpty() -> Res.string.recording_raw
+                        else -> Res.string.recording_original_audio
+                    }
+                    val organizeBadge = recordingOrganizeHistoryStatus(item, state)
+                    val organizeBadgeLabel = when (organizeBadge) {
+                        RecordingOrganizeHistoryBadge.Organizing -> stringResource(Res.string.recording_organize_history_running)
+                        RecordingOrganizeHistoryBadge.Failed -> stringResource(Res.string.recording_organize_history_failed)
+                        null -> null
+                    }
+                    val audioSyncLabel = when (state.audioSyncStates[item.id]) {
+                        RecordingAudioSyncState.SYNCING -> stringResource(Res.string.recording_audio_syncing)
+                        RecordingAudioSyncState.TEXT_ONLY -> stringResource(Res.string.recording_audio_text_only)
+                        else -> null
+                    }
+                    val subtitleSegments = buildList {
+                        add(timeFormat.format(Date(item.createdAt)))
+                        add(stringResource(condition))
+                        if (organizeBadgeLabel != null) add(organizeBadgeLabel)
+                        if (audioSyncLabel != null) add(audioSyncLabel)
+                    }
+                    val canDelete = item.id in matching
+                    val checked = item.id in selectedIds
+                    val toggleCheck = {
+                        onSelectionChange(if (checked) selectedIds - item.id else selectedIds + item.id)
+                    }
+                    DesktopRecordingDirectoryRow(
+                        item = item,
+                        subtitleSegments = subtitleSegments,
+                        organizeBadge = organizeBadge,
+                        selected = !selecting && selectedSessionId == item.id,
+                        selecting = selecting,
+                        checked = checked,
+                        enabled = enabled && (!selecting || canDelete),
+                        canDelete = canDelete,
+                        dark = dark,
+                        onClick = {
+                            if (selecting) toggleCheck() else onSelect(item)
+                        },
+                        onRename = { onRenameSession(item) },
+                        onExport = onExportSession?.let { cb ->
+                            if (item.organized.isNotBlank() || item.segments.isNotEmpty() || item.audioBytes > 0L) {
+                                { cb(item) }
+                            } else {
+                                null
+                            }
+                        },
+                        onRevealInFinder = onRevealSessionInFinder?.let { cb ->
+                            { cb(item) }
+                        },
+                        onEnterBatchSelect = if (canDelete) toggleCheck else null,
+                        onDelete = if (canDelete) ({ onDeleteSession(item) }) else null,
+                    )
+                }
+            }
+        }
+    }
+}
+
+private enum class DesktopSidebarHeaderMode {
+    DEFAULT,
+    SEARCH,
+    SELECTING,
+}
+
+@Composable
+private fun DesktopRecordingDirectoryRow(
+    item: RecordingSession,
+    subtitleSegments: List<String>,
+    organizeBadge: RecordingOrganizeHistoryBadge?,
+    selected: Boolean,
+    selecting: Boolean,
+    checked: Boolean,
+    enabled: Boolean,
+    canDelete: Boolean,
+    dark: Boolean,
+    onClick: () -> Unit,
+    onRename: () -> Unit,
+    onExport: (() -> Unit)?,
+    onRevealInFinder: (() -> Unit)?,
+    onEnterBatchSelect: (() -> Unit)?,
+    onDelete: (() -> Unit)?,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val hoverSource = remember { MutableInteractionSource() }
+    val hovered by hoverSource.collectIsHoveredAsState()
+    val menuTouch = remember { InfinityMenuTouch() }
+    var menuOpen by remember(item.id) { mutableStateOf(false) }
+
+    val isContextTarget = menuOpen && !selected
+    val rowBg by animateColorAsState(
+        targetValue = when {
+            checked -> scheme.primary.copy(alpha = if (dark) 0.18f else 0.12f)
+            selected -> scheme.primary.copy(alpha = if (dark) 0.16f else 0.11f)
+            isContextTarget -> Color.Transparent
+            hovered -> if (dark) InfinityPureWhite.copy(alpha = 0.055f) else scheme.onSurface.copy(alpha = 0.04f)
+            else -> Color.Transparent
+        },
+        animationSpec = tween(InfinityMotion.DurationShort),
+        label = "desktop_recording_row_bg",
+    )
+    val rowBorder = when {
+        isContextTarget -> BorderStroke(1.5.dp, scheme.primary.copy(alpha = 0.78f))
+        selected || checked -> BorderStroke(0.75.dp, scheme.primary.copy(alpha = if (dark) 0.40f else 0.30f))
+        else -> null
+    }
+
+    Box(modifier = Modifier.fillMaxWidth()) {
+        Surface(
+            shape = RoundedCornerShape(11.dp),
+            color = rowBg,
+            border = rowBorder,
+            modifier = Modifier
+                .fillMaxWidth()
+                .hoverable(hoverSource)
+                .clip(RoundedCornerShape(11.dp))
+                .infinityPointerHand(enabled)
+                .clickable(
+                    enabled = enabled,
+                    role = if (selecting) Role.Checkbox else Role.Button,
+                    onClick = onClick,
+                )
+                .infinitySecondaryClick(
+                    enabled = enabled && !selecting,
+                    touch = menuTouch,
+                    onSecondaryClick = { menuOpen = true },
+                )
+                .semantics {
+                    if (selecting) {
+                        toggleableState = if (checked) ToggleableState.On else ToggleableState.Off
+                    }
+                }
+                .testTag("recording_desktop_row_${item.id}"),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(9.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(
+                            if (selected || checked) {
+                                scheme.primary.copy(alpha = if (dark) 0.22f else 0.16f)
+                            } else {
+                                scheme.surfaceContainerHigh
+                            },
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = when {
+                            selecting && checked -> Icons.Rounded.CheckBox
+                            selecting -> Icons.Rounded.CheckBoxOutlineBlank
+                            else -> Icons.Rounded.GraphicEq
+                        },
+                        contentDescription = null,
+                        tint = if (selected || checked) scheme.primary else scheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = item.title,
+                            style = InfinityTypography.bodyMedium.copy(
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                            ),
+                            color = scheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (organizeBadge != null) {
+                            val dotColor = if (organizeBadge == RecordingOrganizeHistoryBadge.Organizing) {
+                                scheme.primary
+                            } else {
+                                scheme.error
+                            }
+                            Box(
+                                Modifier
+                                    .size(6.dp)
+                                    .background(dotColor, CircleShape)
+                                    .clearAndSetSemantics {},
+                            )
+                        }
+                        Text(
+                            text = recordingTimestamp(item.durationMs),
+                            style = InfinityTypography.labelSmall.copy(
+                                fontFamily = InfinityMonospace,
+                                fontFeatureSettings = "tnum",
+                            ),
+                            color = if (selected) scheme.primary else scheme.onSurfaceVariant,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                    InfinityMetaLine(
+                        segments = subtitleSegments,
+                        style = InfinityTypography.labelSmall,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+
+        InfinityDropdownMenu(
+            expanded = menuOpen,
+            onDismissRequest = {
+                menuTouch.clear()
+                menuOpen = false
+            },
+            touch = menuTouch,
+            alignToAnchorEnd = true,
+            minWidth = 176.dp,
+        ) {
+            InfinityMenuItem(
+                leadingIcon = { Icon(Icons.Rounded.Edit, null, Modifier.size(17.dp)) },
+                text = { Text(stringResource(Res.string.recording_rename_title), maxLines = 1, softWrap = false) },
+                onClick = {
+                    menuTouch.clear()
+                    menuOpen = false
+                    onRename()
+                },
+            )
+            if (onExport != null) {
+                InfinityMenuItem(
+                    leadingIcon = { Icon(Icons.Rounded.IosShare, null, Modifier.size(17.dp)) },
+                    text = { Text(stringResource(Res.string.recording_export_action), maxLines = 1, softWrap = false) },
+                    onClick = {
+                        menuTouch.clear()
+                        menuOpen = false
+                        onExport()
+                    },
+                )
+            }
+            if (onRevealInFinder != null) {
+                InfinityMenuItem(
+                    leadingIcon = { Icon(Icons.Rounded.FolderOpen, null, Modifier.size(17.dp)) },
+                    text = { Text(stringResource(Res.string.recording_desktop_reveal_in_finder), maxLines = 1, softWrap = false) },
+                    onClick = {
+                        menuTouch.clear()
+                        menuOpen = false
+                        onRevealInFinder()
+                    },
+                )
+            }
+            if (onEnterBatchSelect != null) {
+                InfinityMenuItem(
+                    leadingIcon = { Icon(Icons.Rounded.CheckBoxOutlineBlank, null, Modifier.size(17.dp)) },
+                    text = { Text(stringResource(Res.string.recording_desktop_batch_select), maxLines = 1, softWrap = false) },
+                    onClick = {
+                        menuTouch.clear()
+                        menuOpen = false
+                        onEnterBatchSelect()
+                    },
+                )
+            }
+            if (canDelete && onDelete != null) {
+                HorizontalDivider(
+                    modifier = Modifier.padding(vertical = 4.dp, horizontal = 8.dp),
+                    color = scheme.outlineVariant.copy(alpha = 0.55f),
+                )
+                InfinityMenuItem(
+                    leadingIcon = { Icon(Icons.Rounded.DeleteOutline, null, Modifier.size(17.dp)) },
+                    text = { Text(stringResource(Res.string.recording_ui_delete), maxLines = 1, softWrap = false) },
+                    destructive = true,
+                    onClick = {
+                        menuTouch.clear()
+                        menuOpen = false
+                        onDelete()
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DesktopRecordingStudioPane(
+    view: RecordingView,
+    organized: Boolean,
+    dualPane: Boolean,
+    sidebarCollapsed: Boolean,
+    onToggleSidebar: () -> Unit,
+    onMode: () -> Unit,
+    onStart: () -> Unit,
+    onOrganizedChange: (Boolean) -> Unit,
+    onEdit: () -> Unit,
+    onConsent: () -> Unit,
+    onRecordMenu: () -> Unit,
+    onRename: () -> Unit,
+    onLanguage: () -> Unit,
+    onSelectLanguage: ((RecordingLanguage) -> Unit)?,
+    onExport: (() -> Unit)?,
+    transcriptDropdown: @Composable () -> Unit,
+    transcriptBanners: @Composable () -> Unit,
+    speakerTools: @Composable () -> Unit,
+    onPlay: (Long) -> Unit,
+    onTogglePlayback: () -> Unit,
+    onPlaybackSpeedChange: (Float) -> Unit,
+    onResumeCapture: () -> Unit,
+    onSwitchInputDevice: () -> Unit,
+    onSeek: (Float) -> Unit,
+    onSeekFinished: () -> Unit,
+    onPauseResume: () -> Unit,
+    onFinish: () -> Unit,
+    onContinue: () -> Unit,
+    onDiscard: () -> Unit,
+    onReturnActive: () -> Unit,
+    onOrganize: () -> Unit,
+    onRetryOrganize: () -> Unit,
+    onCancelOrganize: () -> Unit,
+    onSwitchToLocal: () -> Unit,
+    onSpeakerSelect: (RecordingSpeakerSelection) -> Unit,
+    editor: RecordingInlineEditor?,
+    deleting: Boolean,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val haptics = LocalInfinityHaptics.current
+    val current = view.current
+    val showHeaderContinue = current != null &&
+        view.state.activeId == null && current.canContinue && editor == null
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        // 64dp 右侧工作台顶栏（与左侧 64dp 目录顶栏严格齐平）
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(RecordingDesktopHeaderHeight)
+                .padding(horizontal = 20.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            DesktopRecordingHeaderIcon(
+                icon = Icons.Outlined.ViewSidebar,
+                contentDescription = stringResource(
+                    if (sidebarCollapsed) Res.string.recording_desktop_expand_sidebar
+                    else Res.string.recording_desktop_collapse_sidebar,
+                ),
+                active = sidebarCollapsed,
+                iconModifier = Modifier.graphicsLayer { scaleX = -1f },
+                modifier = Modifier.testTag("recording_desktop_sidebar_toggle"),
+                onClick = onToggleSidebar,
+            )
+
+            if (current != null) {
+                val createdLabel = rememberDesktopRecordingCreatedLabel(current.createdAt)
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .clip(RoundedCornerShape(8.dp))
+                            .infinityPointerHand(true)
+                            .clickable(role = Role.Button, onClick = onRename)
+                            .padding(horizontal = 4.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Text(
+                            text = current.title,
+                            style = InfinityTypography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = scheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        Icon(
+                            imageVector = Icons.Rounded.Edit,
+                            contentDescription = stringResource(Res.string.recording_rename_title),
+                            tint = scheme.onSurfaceVariant.copy(alpha = 0.72f),
+                            modifier = Modifier.size(15.dp),
+                        )
+                    }
+                    Text(
+                        text = createdLabel,
+                        style = InfinityTypography.labelMedium,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+                if (showHeaderContinue) {
+                    InfinityPillButton(
+                        text = stringResource(Res.string.recording_resume),
+                        onClick = {
+                            haptics.perform(InfinityHapticEvent.PRIMARY_ACTION)
+                            onContinue()
+                        },
+                        tone = InfinityPillTone.NEUTRAL,
+                        icon = Icons.Rounded.Mic,
+                        compact = true,
+                        enabled = !view.recognizing,
+                    )
+                }
+                DesktopRecordingHeaderIcon(
+                    icon = Icons.Rounded.MoreHoriz,
+                    contentDescription = stringResource(Res.string.recording_actions),
+                    enabled = !deleting,
+                    onClick = onRecordMenu,
+                )
+            } else {
+                Spacer(Modifier.weight(1f))
+                DesktopRecordingHeaderIcon(
+                    icon = Icons.Rounded.Tune,
+                    contentDescription = stringResource(Res.string.recording_desktop_options),
+                    enabled = !deleting,
+                    onClick = onMode,
+                )
+            }
+        }
+        HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.55f))
+
+        if (current == null) {
+            // 空态工作台（无录音时直接在此发起首条录音）
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(32.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(56.dp)
+                        .clip(CircleShape)
+                        .background(scheme.surfaceContainerHigh),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Mic,
+                        contentDescription = null,
+                        tint = scheme.onSurfaceVariant,
+                        modifier = Modifier.size(26.dp),
+                    )
+                }
+                Text(
+                    text = stringResource(Res.string.recording_ui_no_history),
+                    style = InfinityTypography.titleMedium,
+                    color = scheme.onSurface,
+                )
+                InfinityPillButton(
+                    text = stringResource(Res.string.recording_start),
+                    onClick = {
+                        haptics.perform(InfinityHapticEvent.PRIMARY_ACTION)
+                        onStart()
+                    },
+                    tone = InfinityPillTone.PRIMARY,
+                    icon = Icons.Rounded.Mic,
+                    enabled = view.state.ready && !deleting,
+                )
+            }
+            return
+        }
+
+        val paragraphs = remember(current.segments, current.distinguishSpeakers) {
+            groupRecordingTranscriptParagraphs(current.segments, current.distinguishSpeakers)
+        }
+        var seekJumpSeq by remember(current.id) { mutableIntStateOf(0) }
+        var seekJumpMs by remember(current.id) { mutableLongStateOf(0L) }
+        val handleSeekCommit: (Long) -> Unit = { targetMs ->
+            onSeek(targetMs.toFloat())
+            onSeekFinished()
+            seekJumpMs = targetMs
+            seekJumpSeq++
+        }
+        val stripSession = rememberLastNonNull(
+            current.takeIf { it.distinguishSpeakers && !view.active && view.state.speakerAnalysisId != it.id },
+            current.id,
+        )
+
+        // 全宽波形播放条 / 实时录制波形条（无 960dp 居中挤压）
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 24.dp, end = 24.dp, top = 14.dp, bottom = 10.dp),
+        ) {
+            WorkspaceRecorder(
+                view = view,
+                wide = true,
+                paragraphs = paragraphs,
+                onPlay = onTogglePlayback,
+                onPlaybackSpeedChange = onPlaybackSpeedChange,
+                onResumeCapture = onResumeCapture,
+                onSwitchInputDevice = onSwitchInputDevice,
+                onSeek = onSeek,
+                onSeekCommit = handleSeekCommit,
+            )
+        }
+
+        if (dualPane) {
+            // 宽窗右侧 45% 逐字稿 | 55% 整理稿并排双栏
+            val panePadding = PaddingValues(top = 12.dp, bottom = 18.dp)
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .weight(0.45f)
+                        .fillMaxHeight()
+                        .padding(end = 18.dp),
+                ) {
+                    RecordingPaneHeader(stringResource(Res.string.recording_raw)) {
+                        transcriptDropdown()
+                    }
+                    HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.65f))
+                    transcriptBanners()
+                    speakerTools()
+                    AnimatedVisibility(
+                        visible = current.distinguishSpeakers && !view.active && view.state.speakerAnalysisId != current.id,
+                        enter = InfinityMotion.expandIn,
+                        exit = InfinityMotion.shrinkOut,
+                    ) {
+                        if (stripSession != null) {
+                            Box(Modifier.padding(top = 10.dp)) {
+                                RecordingSpeakerStrip(stripSession, onSpeakerSelect)
+                            }
+                        }
+                    }
+                    RecordingTranscriptList(
+                        view = view,
+                        paragraphs = paragraphs,
+                        leading = null,
+                        fill = true,
+                        contentPadding = panePadding,
+                        onPlay = onPlay,
+                        seekJumpSeq = seekJumpSeq,
+                        seekJumpMs = seekJumpMs,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        onSpeakerSelect = onSpeakerSelect,
+                        desktopStyle = true,
+                    )
+                }
+                VerticalDivider(color = scheme.outlineVariant.copy(alpha = 0.50f))
+                Column(
+                    modifier = Modifier
+                        .weight(0.55f)
+                        .fillMaxHeight()
+                        .padding(start = 18.dp),
+                ) {
+                    RecordingPaneHeader(stringResource(Res.string.recording_organized)) {
+                        OrganizedPaneTrailingActions(
+                            view = view,
+                            compactLanguage = false,
+                            editing = editor != null,
+                            onLanguage = onLanguage,
+                            onSelectLanguage = onSelectLanguage,
+                            onEdit = onEdit,
+                            onExport = onExport,
+                        )
+                    }
+                    HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.65f))
+                    RecordingOrganizedList(
+                        view = view,
+                        leading = null,
+                        fill = true,
+                        contentPadding = panePadding,
+                        onMode = onMode,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        onOrganize = onOrganize,
+                        onRetryOrganize = onRetryOrganize,
+                        onCancelOrganize = onCancelOrganize,
+                        onConsent = onConsent,
+                        onSwitchToLocal = onSwitchToLocal,
+                        onPlay = onPlay,
+                        editor = editor,
+                    )
+                }
+            }
+        } else {
+            // 紧凑桌面窗（如 1024×720）：左侧目录常驻，右侧收敛为合并 48dp 单行页签栏
+            val edge = 24.dp
+            val tabs = listOf(false, true)
+            val pagerState = rememberPanelTabPagerState(
+                tabs = tabs,
+                selected = organized,
+                onSelect = onOrganizedChange,
+                key = current.id,
+            )
+            val organizeDot = when {
+                view.organizing -> scheme.primary
+                current.lastOrganizeFailure != null && view.route != RecordingRoute.Raw -> scheme.error
+                else -> null
+            }
+            val panePadding = PaddingValues(start = edge, end = edge, top = 12.dp, bottom = 18.dp)
+
+            Column(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                Box(modifier = Modifier.padding(horizontal = edge)) {
+                    InfinityPanelTabs(
+                        tabs = listOf(
+                            InfinityPanelTab(false, stringResource(Res.string.recording_raw)),
+                            InfinityPanelTab(true, stringResource(Res.string.recording_organized), dot = organizeDot),
+                        ),
+                        selected = organized,
+                        onSelect = onOrganizedChange,
+                        bleed = edge,
+                        pagerState = pagerState,
+                        trailing = {
+                            if (organized) {
+                                OrganizedPaneTrailingActions(
+                                    view = view,
+                                    compactLanguage = false,
+                                    editing = editor != null,
+                                    onLanguage = onLanguage,
+                                    onSelectLanguage = onSelectLanguage,
+                                    onEdit = onEdit,
+                                    onExport = onExport,
+                                )
+                            } else {
+                                transcriptDropdown()
+                            }
+                        },
+                    )
+                }
+                HorizontalPager(
+                    state = pagerState,
+                    key = { tabs[it] },
+                    userScrollEnabled = editor == null,
+                    verticalAlignment = Alignment.Top,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                ) { pageIndex ->
+                    val pageOrganized = tabs[pageIndex]
+                    Column(Modifier.fillMaxSize()) {
+                        if (!pageOrganized) {
+                            Column(Modifier.padding(horizontal = edge)) {
+                                transcriptBanners()
+                                speakerTools()
+                                AnimatedVisibility(
+                                    visible = current.distinguishSpeakers && !view.active && view.state.speakerAnalysisId != current.id,
+                                    enter = InfinityMotion.expandIn,
+                                    exit = InfinityMotion.shrinkOut,
+                                ) {
+                                    if (stripSession != null) {
+                                        Box(Modifier.padding(top = 10.dp)) {
+                                            RecordingSpeakerStrip(stripSession, onSpeakerSelect)
+                                        }
+                                    }
+                                }
+                            }
+                            RecordingTranscriptList(
+                                view = view,
+                                paragraphs = paragraphs,
+                                leading = null,
+                                fill = true,
+                                contentPadding = panePadding,
+                                onPlay = onPlay,
+                                seekJumpSeq = seekJumpSeq,
+                                seekJumpMs = seekJumpMs,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth(),
+                                onSpeakerSelect = onSpeakerSelect,
+                                desktopStyle = true,
+                            )
+                        } else {
+                            RecordingOrganizedList(
+                                view = view,
+                                leading = null,
+                                fill = true,
+                                contentPadding = panePadding,
+                                onMode = onMode,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth(),
+                                onOrganize = onOrganize,
+                                onRetryOrganize = onRetryOrganize,
+                                onCancelOrganize = onCancelOrganize,
+                                onConsent = onConsent,
+                                onSwitchToLocal = onSwitchToLocal,
+                                onPlay = onPlay,
+                                editor = editor,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 仅在活跃录音期间展示底部录制控制条（浏览历史态零底部空栏）
+        val hasFooterActions = view.active || view.state.activeId != null
+        AnimatedVisibility(
+            visible = hasFooterActions,
+            enter = InfinityMotion.expandIn,
+            exit = InfinityMotion.shrinkOut,
+        ) {
+            Column(Modifier.fillMaxWidth()) {
+                HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.65f))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    AnimatedVisibility(
+                        visible = view.active,
+                        enter = expandHorizontally(tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate)) +
+                            fadeIn(tween(InfinityMotion.DurationMedium)),
+                        exit = shrinkHorizontally(tween(InfinityMotion.DurationShort + InfinityMotion.DurationFadeOut, easing = InfinityMotion.EmphasizedAccelerate)) +
+                            fadeOut(tween(InfinityMotion.DurationShort)),
+                    ) {
+                        InfinityPillButton(
+                            text = stringResource(Res.string.recording_discard),
+                            onClick = {
+                                haptics.perform(InfinityHapticEvent.DESTRUCTIVE)
+                                onDiscard()
+                            },
+                            tone = InfinityPillTone.DANGER,
+                            compact = true,
+                        )
+                    }
+                    Spacer(Modifier.weight(1f))
+                    RecordingActionButtons(
+                        view = view,
+                        compact = true,
+                        onPauseResume = onPauseResume,
+                        onFinish = onFinish,
+                        onContinue = onContinue,
+                        onReturnActive = onReturnActive,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DesktopRecordingHeaderIcon(
+    icon: ImageVector,
+    contentDescription: String,
+    active: Boolean = false,
+    enabled: Boolean = true,
+    iconModifier: Modifier = Modifier,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val dark = MaterialTheme.infinityDomainColors.isDark
+    val hoverSource = remember { MutableInteractionSource() }
+    val hovered by hoverSource.collectIsHoveredAsState()
+    val bg by animateColorAsState(
+        targetValue = when {
+            active -> scheme.primary.copy(alpha = if (dark) 0.16f else 0.12f)
+            hovered && enabled -> if (dark) InfinityPureWhite.copy(alpha = 0.08f) else scheme.onSurface.copy(alpha = 0.06f)
+            else -> Color.Transparent
+        },
+        animationSpec = snap(),
+        label = "recording_desktop_header_icon_bg",
+    )
+    val tint = when {
+        !enabled -> scheme.onSurfaceVariant.copy(alpha = 0.38f)
+        active -> scheme.primary
+        hovered -> scheme.onSurface
+        else -> scheme.onSurfaceVariant
+    }
+    Box(
+        modifier = modifier
+            .size(32.dp)
+            .clip(RoundedCornerShape(9.dp))
+            .background(bg)
+            .hoverable(hoverSource)
+            .infinityPointerHand(enabled)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .semantics { this.contentDescription = contentDescription },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier
+                .size(18.dp)
+                .then(iconModifier),
+        )
+    }
+}
+
+@Composable
+private fun rememberDesktopRecordingCreatedLabel(createdAt: Long): String {
+    val today = stringResource(Res.string.recording_today)
+    val yesterday = stringResource(Res.string.recording_yesterday)
+    val locale = rememberRecordingLocale()
+    val dayFormat = remember(locale) { DateFormat.getDateInstance(DateFormat.MEDIUM, locale) }
+    val timeFormat = remember(locale) { DateFormat.getTimeInstance(DateFormat.SHORT, locale) }
+    return remember(createdAt, today, yesterday, dayFormat, timeFormat) {
+        fun dayKey(millis: Long) = Calendar.getInstance().apply { timeInMillis = millis }
+            .let { it.get(Calendar.YEAR) to it.get(Calendar.DAY_OF_YEAR) }
+        val now = System.currentTimeMillis()
+        val yesterdayDate = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -1) }.timeInMillis
+        val datePrefix = when (dayKey(createdAt)) {
+            dayKey(now) -> today
+            dayKey(yesterdayDate) -> yesterday
+            else -> dayFormat.format(Date(createdAt))
+        }
+        "$datePrefix ${timeFormat.format(Date(createdAt))}"
+    }
+}

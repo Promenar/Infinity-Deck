@@ -376,6 +376,8 @@ internal class RecordingUiHost(
     val showModelSettingsRow: Boolean = false,
     val extraActionRows: (@Composable (RecordingSession, () -> Unit) -> Unit)? = null,
     val onSwitchAudioInput: (() -> Unit)? = null,
+    val desktopMasterDetail: Boolean = false,
+    val onRevealSessionInFinder: ((RecordingSession) -> Unit)? = null,
 )
 
 /**
@@ -407,6 +409,9 @@ internal fun RecordingContent(
     var speakerSegment by rememberSaveable { mutableStateOf<Long?>(null) }
     var speakerSegments by rememberSaveable { mutableStateOf(arrayListOf<Long>()) }
     var selected by rememberSaveable(incomingDocument, incomingRevision) { mutableStateOf(incomingDocument) }
+    var userClearedSelection by rememberSaveable(incomingDocument, incomingRevision) { mutableStateOf(false) }
+    var pendingSelectId by rememberSaveable(incomingDocument, incomingRevision) { mutableStateOf<String?>(null) }
+    var contextTargetId by rememberSaveable(incomingDocument, incomingRevision) { mutableStateOf<String?>(null) }
     var historyParent by rememberSaveable(incomingDocument, incomingRevision) { mutableStateOf(incomingDocument == null) }
     var organized by rememberSaveable(incomingRevision) { mutableStateOf(false) }
     var dialog by rememberSaveable(incomingDocument, incomingRevision) { mutableStateOf<String?>(null) }
@@ -416,17 +421,34 @@ internal fun RecordingContent(
     var editorBaseline by rememberSaveable { mutableStateOf("") }
     var pendingLanguage by rememberSaveable(selected, incomingRevision) { mutableStateOf<RecordingLanguage?>(null) }
     var leaveToHistory by rememberSaveable { mutableStateOf(false) }
-    val current = state.sessions.firstOrNull { it.id == selected }
+    val resolvedSelectedId = if (host.desktopMasterDetail && !userClearedSelection) {
+        resolveDesktopRecordingSelectionId(state.ready, selected, state.activeId, state.sessions)
+    } else {
+        selected
+    }
+    LaunchedEffect(host.desktopMasterDetail, resolvedSelectedId, selected, userClearedSelection) {
+        if (host.desktopMasterDetail && !userClearedSelection && resolvedSelectedId != selected) {
+            selected = resolvedSelectedId
+        }
+    }
+    val current = state.sessions.firstOrNull { it.id == resolvedSelectedId }
     val active = current != null && state.activeId == current.id
     val paused = current?.phase == RecordingPhase.Paused
     val playback = host.playback
 
     LaunchedEffect(state.lastDiscardedId) {
-        if (state.lastDiscardedId == selected && state.sessions.none { it.id == selected }) selected = null
+        if (state.lastDiscardedId == selected && state.sessions.none { it.id == selected }) {
+            selected = if (host.desktopMasterDetail) {
+                resolveDesktopRecordingSelectionId(state.ready, null, state.activeId, state.sessions)
+            } else {
+                null
+            }
+        }
     }
     LaunchedEffect(state.activeId) {
         if (state.activeId != null) {
             selected = state.activeId
+            userClearedSelection = false
             organized = false
             editing = false
             if (dialog == "delete" || dialog == "recognize") dialog = null
@@ -487,8 +509,29 @@ internal fun RecordingContent(
     }
     val showHistory = {
         selected = null
+        userClearedSelection = true
         historyParent = true
         organized = false
+    }
+    val selectSession: (RecordingSession) -> Unit = { target ->
+        if (editing && current != null && target.id != current.id) {
+            if (editorText != editorBaseline) {
+                pendingSelectId = target.id
+                leaveToHistory = false
+                dialog = "unsaved"
+            } else {
+                editing = false
+                selected = target.id
+                userClearedSelection = false
+                historyParent = true
+                organized = false
+            }
+        } else {
+            selected = target.id
+            userClearedSelection = false
+            historyParent = true
+            organized = false
+        }
     }
     val backToHistory = current != null && (active || historyParent)
     val backAction: () -> Unit = {
@@ -576,11 +619,22 @@ internal fun RecordingContent(
                 onBack = backAction,
                 onHistory = showHistory,
                 onMode = { dialog = "mode" },
-                onSelect = {
-                    selected = it.id
-                    historyParent = true
-                    organized = false
+                onSelect = selectSession,
+                desktopMasterDetail = host.desktopMasterDetail,
+                onAutoSelectDesktop = { targetId ->
+                    selected = targetId
+                    userClearedSelection = false
                 },
+                onRenameSession = { target ->
+                    contextTargetId = target.id
+                    dialog = "rename"
+                },
+                onDeleteSession = { target ->
+                    contextTargetId = target.id
+                    dialog = "delete"
+                },
+                onExportSession = host.onOpenExport,
+                onRevealSessionInFinder = host.onRevealSessionInFinder,
                 onOrganizedChange = { if (!editing) organized = it },
                 onEdit = {
                     current?.let {
@@ -591,8 +645,8 @@ internal fun RecordingContent(
                         organized = true
                     }
                 },
-                onRecordMenu = { dialog = "actions" },
-                onRename = { dialog = "rename" },
+                onRecordMenu = { contextTargetId = null; dialog = "actions" },
+                onRename = { contextTargetId = null; dialog = "rename" },
                 onLanguage = { pendingLanguage = null; dialog = "language" },
                 onSelectLanguage = { language ->
                     if (current != null && language != current.outputLanguage) {
@@ -606,7 +660,7 @@ internal fun RecordingContent(
                 canRecognizeTranscript = canRecognize,
                 onOpenHotwords = { dialog = "hotwords" },
                 onDiscard = { dialog = "discard" },
-                onReturnActive = { selected = state.activeId; organized = false },
+                onReturnActive = { selected = state.activeId; userClearedSelection = false; organized = false },
                 editor = if (!editing || current == null) null else RecordingInlineEditor(
                     editorText,
                     { editorText = it },
@@ -784,10 +838,17 @@ internal fun RecordingContent(
             )
         }
 
-        "rename" -> if (current != null) {
-            RecordingSharedRenameDialog(current, { dialog = null }) { title ->
-                controller.updateDraft(current.id, title, current.hotwords, current.useHotwordLibrary, null)
-                dialog = null
+        "rename" -> {
+            val renameTarget = state.sessions.firstOrNull { it.id == (contextTargetId ?: current?.id) }
+            if (renameTarget != null) {
+                RecordingSharedRenameDialog(
+                    renameTarget,
+                    { contextTargetId = null; dialog = null },
+                ) { title ->
+                    controller.updateDraft(renameTarget.id, title, renameTarget.hotwords, renameTarget.useHotwordLibrary, null)
+                    contextTargetId = null
+                    dialog = null
+                }
             }
         }
 
@@ -795,11 +856,17 @@ internal fun RecordingContent(
             title = stringResource(Res.string.recording_discard_edit_question),
             message = stringResource(Res.string.recording_discard_edit_detail),
             confirm = stringResource(Res.string.recording_discard),
-            dismiss = { dialog = null },
+            dismiss = { pendingSelectId = null; dialog = null },
             action = {
                 dialog = null
                 editing = false
-                if (leaveToHistory) {
+                val nextId = pendingSelectId
+                pendingSelectId = null
+                if (nextId != null) {
+                    selected = nextId
+                    userClearedSelection = false
+                    organized = false
+                } else if (leaveToHistory) {
                     if (backToHistory) showHistory() else onBack()
                 }
             },
@@ -918,18 +985,33 @@ internal fun RecordingContent(
             )
         }
 
-        "delete" -> if (current != null && !active) {
-            RecordingConfirm(
-                title = stringResource(Res.string.recording_ui_delete),
-                message = stringResource(
-                    if (current.documentId == null) Res.string.recording_ui_delete_detail
-                    else Res.string.recording_ui_delete_detail_document,
-                ),
-                confirm = stringResource(Res.string.recording_ui_delete_confirm),
-                destructive = true,
-                action = { dialog = null; showHistory(); controller.delete(current.id) },
-                dismiss = { dialog = null },
-            )
+        "delete" -> {
+            val deleteTarget = state.sessions.firstOrNull { it.id == (contextTargetId ?: current?.id) }
+            if (deleteTarget != null && deleteTarget.id != state.activeId) {
+                RecordingConfirm(
+                    title = stringResource(Res.string.recording_ui_delete),
+                    message = stringResource(
+                        if (deleteTarget.documentId == null) Res.string.recording_ui_delete_detail
+                        else Res.string.recording_ui_delete_detail_document,
+                    ),
+                    confirm = stringResource(Res.string.recording_ui_delete_confirm),
+                    destructive = true,
+                    action = {
+                        dialog = null
+                        contextTargetId = null
+                        if (deleteTarget.id == resolvedSelectedId) {
+                            if (host.desktopMasterDetail) {
+                                selected = resolveDesktopRecordingAfterDelete(deleteTarget.id, state.sessions, state.activeId)
+                                userClearedSelection = false
+                            } else {
+                                showHistory()
+                            }
+                        }
+                        controller.delete(deleteTarget.id)
+                    },
+                    dismiss = { contextTargetId = null; dialog = null },
+                )
+            }
         }
 
         "transcript-actions" -> if (current != null) RecordingDialog(
@@ -1182,7 +1264,7 @@ private val RecordingWideHeight = 480.dp
 private val RecordingPinnedHeight = 560.dp
 
 /** 录音页一次渲染用到的状态，以及由它推出的几个判断。 */
-private class RecordingView(
+internal class RecordingView(
     val state: RecordingScreenState,
     val current: RecordingSession?,
     val route: RecordingRoute,
@@ -1267,10 +1349,17 @@ internal fun RecordingPageContent(
     batchOperation: RecordingBatchOperation = remember { RecordingBatchOperation() },
     onDeleteRecordings: suspend (Collection<String>) -> RecordingBatchDeletion = { RecordingBatchDeletion() },
     onAddTile: (() -> Unit)? = null,
+    desktopMasterDetail: Boolean = false,
+    onAutoSelectDesktop: ((String) -> Unit)? = null,
+    onRenameSession: ((RecordingSession) -> Unit)? = null,
+    onDeleteSession: ((RecordingSession) -> Unit)? = null,
+    onExportSession: ((RecordingSession) -> Unit)? = null,
+    onRevealSessionInFinder: ((RecordingSession) -> Unit)? = null,
 ) {
     var historyQuery by rememberSaveable { mutableStateOf("") }
     var selectedRecordings by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
     var selectingRecordings by rememberSaveable { mutableStateOf(false) }
+    var desktopSidebarCollapsed by rememberSaveable { mutableStateOf(false) }
     var batchConfirmation by remember { mutableStateOf<List<RecordingSession>?>(null) }
     var confirmationVisible by remember { mutableStateOf(false) }
     val deleting = batchOperation.deleting
@@ -1292,13 +1381,13 @@ internal fun RecordingPageContent(
         deleteResult = result
         batchOperation.consumeResult()
     }
-    LaunchedEffect(current?.id) {
-        if (current != null && !deleting) {
+    LaunchedEffect(current?.id, desktopMasterDetail) {
+        if (!desktopMasterDetail && current != null && !deleting) {
             confirmationVisible = false
             clearSelection()
         }
     }
-    val historySelecting = current == null && selectingRecordings
+    val historySelecting = (current == null || desktopMasterDetail) && selectingRecordings
     val pageBack = {
         if (historySelecting) {
             if (!deleting) clearSelection()
@@ -1309,12 +1398,145 @@ internal fun RecordingPageContent(
     val animationsEnabled = rememberAnimationsEnabled()
     val haptics = LocalInfinityHaptics.current
     BoxWithConstraints(Modifier.fillMaxSize()) {
+        val desktopMetrics = if (desktopMasterDetail) {
+            resolveDesktopRecordingLayout(maxWidth.value, maxHeight.value, desktopSidebarCollapsed)
+        } else {
+            null
+        }
+        val useDesktopSplit = desktopMetrics?.useMasterDetail == true
+        LaunchedEffect(useDesktopSplit, state.ready, state.activeId, state.sessions, current?.id) {
+            if (useDesktopSplit && current == null) {
+                val autoId = resolveDesktopRecordingSelectionId(state.ready, null, state.activeId, state.sessions)
+                if (autoId != null) {
+                    onAutoSelectDesktop?.invoke(autoId)
+                }
+            }
+        }
+        if (useDesktopSplit && desktopMetrics != null) {
+            val view = RecordingView(
+                state = state,
+                current = current,
+                route = route,
+                playing = playing,
+                positionMs = positionMs,
+                playbackEnvelope = playbackEnvelope,
+                playbackSpeed = playbackSpeed,
+                captureState = captureState,
+                canSwitchInputDevice = canSwitchInputDevice,
+                asrModel = asrModel,
+                speakerModel = speakerModel,
+                effectiveHotwords = effectiveHotwords,
+                waveform = waveform,
+            )
+            val transcriptBanners: @Composable () -> Unit = {
+                TranscriptPaneStatusBanners(view, onDownloadAsr, onCancelDownload, onCancelRecognize)
+            }
+            val transcriptDropdown: @Composable () -> Unit = {
+                RecordingTranscriptDropdownControl(
+                    view = view,
+                    canRecognize = canRecognizeTranscript,
+                    onRecognize = onRecognize,
+                    onOpenHotwords = onOpenHotwords,
+                    onExportRaw = onExportRaw,
+                    onLegacyMenu = onTranscriptMenu,
+                )
+            }
+            val speakerTools: @Composable () -> Unit = {
+                val visibleSpeakerSession = rememberLastNonNull(
+                    current?.takeIf { it.distinguishSpeakers && !view.active },
+                )
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = current?.distinguishSpeakers == true && !view.active,
+                    enter = InfinityMotion.expandIn,
+                    exit = InfinityMotion.shrinkOut,
+                ) {
+                    if (visibleSpeakerSession != null) {
+                        RecordingSpeakerStatus(visibleSpeakerSession, state, speakerModel, onAnalyzeSpeakers, onSpeakerSettings)
+                    }
+                }
+            }
+            DesktopRecordingMasterDetailLayout(
+                metrics = desktopMetrics,
+                sidebarCollapsed = desktopSidebarCollapsed,
+                onToggleSidebar = { desktopSidebarCollapsed = !desktopSidebarCollapsed },
+                state = state,
+                view = view,
+                organized = organized,
+                historyList = historyList,
+                historyQuery = historyQuery,
+                onHistoryQueryChange = { historyQuery = it },
+                selecting = selectingRecordings,
+                selectedIds = eligibleSelection.mapTo(mutableSetOf()) { it.id },
+                onSelectionChange = {
+                    selectingRecordings = true
+                    selectedRecordings = ArrayList(it)
+                },
+                onExitSelection = clearSelection,
+                onDeleteSelection = {
+                    if (!batchOperation.deleting && batchConfirmation == null && eligibleSelection.isNotEmpty()) {
+                        focus.clearFocus()
+                        batchConfirmation = eligibleSelection
+                        confirmationVisible = true
+                    }
+                },
+                deleteResult = deleteResult,
+                deleting = deleting,
+                animationsEnabled = animationsEnabled,
+                onMode = onMode,
+                onSelect = onSelect,
+                onStart = onBegin,
+                onReturnActive = onReturnActive,
+                onOrganizedChange = onOrganizedChange,
+                onEdit = onEdit,
+                onConsent = onConsent,
+                onRecordMenu = onRecordMenu,
+                onRename = onRename,
+                onRenameSession = { target ->
+                    onRenameSession?.invoke(target) ?: run {
+                        onSelect(target)
+                        onRename()
+                    }
+                },
+                onDeleteSession = { target ->
+                    onDeleteSession?.invoke(target) ?: run {
+                        onSelect(target)
+                        onRecordMenu()
+                    }
+                },
+                onExportSession = onExportSession,
+                onRevealSessionInFinder = onRevealSessionInFinder,
+                onLanguage = onLanguage,
+                onSelectLanguage = onSelectLanguage,
+                onExport = onExport,
+                transcriptDropdown = transcriptDropdown,
+                transcriptBanners = transcriptBanners,
+                speakerTools = speakerTools,
+                onPlay = onPlay,
+                onTogglePlayback = onTogglePlayback,
+                onPlaybackSpeedChange = onPlaybackSpeedChange,
+                onResumeCapture = onResumeCapture,
+                onSwitchInputDevice = onSwitchInputDevice,
+                onSeek = onSeek,
+                onSeekFinished = onSeekFinished,
+                onPauseResume = onPauseResume,
+                onFinish = onFinish,
+                onContinue = onContinue,
+                onDiscard = onDiscard,
+                onOrganize = onOrganize,
+                onRetryOrganize = onRetryOrganize,
+                onCancelOrganize = onCancelOrganize,
+                onSwitchToLocal = onSwitchToLocal,
+                onDismissFailure = onDismissFailure,
+                onSpeakerSelect = onSpeakerSelect,
+                editor = editor,
+            )
+        } else {
         val outerWide = maxWidth >= RecordingWideWidth && maxHeight >= RecordingWideHeight + 64.dp
         val showTopBarContinue = outerWide && current != null &&
             state.activeId == null && current.canContinue && editor == null
         InfinityPageLayout(
             title = stringResource(Res.string.recording_title),
-            onBack = pageBack,
+            onBack = if (desktopMasterDetail && current == null && !historySelecting) null else pageBack,
             scrollable = false,
             bodyPadding = PaddingValues(),
             titleContent = if (current == null) null else {
@@ -1527,17 +1749,19 @@ internal fun RecordingPageContent(
                 }
             }
         }
+        }
     }
     val confirmedBatch = batchConfirmation
+    val batchConfirmOpen = confirmationVisible && (current == null || desktopMasterDetail)
     if (confirmedBatch != null) {
         RecordingBatchDeleteDialog(
             confirmedBatch,
-            confirmationVisible && current == null,
+            batchConfirmOpen,
             animationsEnabled,
             dismiss = { confirmationVisible = false },
             onExit = { batchConfirmation = null },
             onConfirm = {
-                if (confirmationVisible && current == null && !batchOperation.deleting) {
+                if (batchConfirmOpen && !batchOperation.deleting) {
                     confirmationVisible = false
                     deleteResult = null
                     batchOperation.submit(confirmedBatch.map { it.id }, onDeleteRecordings)
@@ -1872,7 +2096,7 @@ private fun RecordingWideBody(
 }
 
 @Composable
-private fun WorkspaceRecorder(
+internal fun WorkspaceRecorder(
     view: RecordingView,
     wide: Boolean,
     paragraphs: List<RecordingTranscriptParagraph>,
@@ -2887,7 +3111,7 @@ private fun RecordingModeRow(route: RecordingRoute, onMode: () -> Unit) {
 
 /** 宽屏双栏的单栏页头（46dp 对称高度，左栏标题 + 右侧紧贴下拉/紧凑图标）。 */
 @Composable
-private fun RecordingPaneHeader(title: String?, content: @Composable RowScope.() -> Unit) {
+internal fun RecordingPaneHeader(title: String?, content: @Composable RowScope.() -> Unit) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = PaneHeaderHeight),
         verticalAlignment = Alignment.CenterVertically,
@@ -2897,6 +3121,7 @@ private fun RecordingPaneHeader(title: String?, content: @Composable RowScope.()
             Text(
                 title,
                 style = InfinityTypography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
@@ -2963,7 +3188,7 @@ private fun RecordingDropdownPill(
 
 /** 逐字稿右侧「转写 ⌄」轻胶囊与紧贴 3 项下拉选单（重新识别 / 本次热词 / 导出逐字稿）。 */
 @Composable
-private fun RecordingTranscriptDropdownControl(
+internal fun RecordingTranscriptDropdownControl(
     view: RecordingView,
     canRecognize: Boolean,
     onRecognize: () -> Unit,
@@ -3030,7 +3255,7 @@ private fun RecordingTranscriptDropdownControl(
 
 /** 逐字稿动态状态横幅（仅在重新识别或缺少离线听写模型时展开，空闲态零空行）。 */
 @Composable
-private fun TranscriptPaneStatusBanners(
+internal fun TranscriptPaneStatusBanners(
     view: RecordingView,
     onDownload: () -> Unit,
     onCancelDownload: () -> Unit,
@@ -3066,7 +3291,7 @@ private fun TranscriptPaneStatusBanners(
 
 /** 整理稿页签/栏头右侧紧凑动作组：语言紧贴下拉胶囊 + 编辑文稿（EditNote）+ 导出。 */
 @Composable
-private fun OrganizedPaneTrailingActions(
+internal fun OrganizedPaneTrailingActions(
     view: RecordingView,
     compactLanguage: Boolean,
     editing: Boolean,
@@ -3162,7 +3387,7 @@ private fun LazyListState.followsEnd(): Boolean {
 
 /** 逐字稿：合并同说话人相邻短句为自然段落；录音中末尾是正在录入的片段，结束后时间戳可点按播放，播放到的一段高亮。 */
 @Composable
-private fun RecordingTranscriptList(
+internal fun RecordingTranscriptList(
     view: RecordingView,
     paragraphs: List<RecordingTranscriptParagraph>,
     leading: (@Composable () -> Unit)?,
@@ -3173,6 +3398,7 @@ private fun RecordingTranscriptList(
     seekJumpMs: Long = 0L,
     modifier: Modifier = Modifier,
     onSpeakerSelect: (RecordingSpeakerSelection) -> Unit = {},
+    desktopStyle: Boolean = false,
 ) {
     val current = view.current ?: return
     val list = key(current.id) { rememberLazyListState() }
@@ -3196,11 +3422,33 @@ private fun RecordingTranscriptList(
     val reading = InfinityTypography.bodyLarge.forReading()
     val hotwordPattern = remember(view.effectiveHotwords) { recordingHotwordPattern(view.effectiveHotwords) }
     val speakers = remember(current.speakers) { current.speakers.associateBy { it.id } }
+    val scheme = MaterialTheme.colorScheme
+    val dark = MaterialTheme.infinityDomainColors.isDark
     LazyColumn(state = list, modifier = modifier, contentPadding = contentPadding) {
         if (leading != null) item(key = "recording_header") { RecordingLeading(leading) }
         itemsIndexed(paragraphs, key = { _, paragraph -> paragraph.startMs }) { index, paragraph ->
+            val isActiveParagraph = index == playingIndex
+            val paragraphModifier = if (desktopStyle) {
+                val activeShape = RoundedCornerShape(10.dp)
+                Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp)
+                    .clip(activeShape)
+                    .then(
+                        if (isActiveParagraph) {
+                            Modifier
+                                .background(scheme.primary.copy(alpha = if (dark) 0.10f else 0.06f))
+                                .border(0.75.dp, scheme.primary.copy(alpha = if (dark) 0.28f else 0.22f), activeShape)
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .padding(horizontal = 10.dp, vertical = 9.dp)
+            } else {
+                Modifier.fillMaxWidth().padding(bottom = InfinitySpacing.Large)
+            }
             Column(
-                Modifier.fillMaxWidth().padding(bottom = InfinitySpacing.Large),
+                paragraphModifier,
                 verticalArrangement = Arrangement.spacedBy(InfinitySpacing.XSmall),
             ) {
                 Row(
@@ -3252,7 +3500,7 @@ private fun RecordingTranscriptList(
                         }
                     }
                 }
-                Text(text, style = reading)
+                Text(text, style = reading, color = scheme.onSurface)
             }
         }
         if (live) item(key = "partial") {
@@ -3320,7 +3568,7 @@ private const val LiveIndicatorId = "recording-live-indicator"
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun RecordingOrganizedList(
+internal fun RecordingOrganizedList(
     view: RecordingView,
     leading: (@Composable () -> Unit)?,
     fill: Boolean,
@@ -3889,7 +4137,7 @@ private fun RecordingBatchDeleteDialog(
 }
 
 @Composable
-private fun RecordingDeleteNotice(result: RecordingBatchDeletion?, animationsEnabled: Boolean, modifier: Modifier) {
+internal fun RecordingDeleteNotice(result: RecordingBatchDeletion?, animationsEnabled: Boolean, modifier: Modifier) {
     var last by remember { mutableStateOf<RecordingBatchDeletion?>(null) }
     SideEffect { if (result != null) last = result }
     AnimatedVisibility(
@@ -3949,7 +4197,7 @@ private enum class RecordingFooterActionMode {
 }
 
 @Composable
-private fun RecordingActionButtons(
+internal fun RecordingActionButtons(
     view: RecordingView,
     compact: Boolean,
     onPauseResume: () -> Unit,
@@ -4024,7 +4272,7 @@ private const val FailureNoticeMillis = 5_000L
  * 收起时回调 [onDismiss]；宿主可能保留这条失败用于状态显示，所以收起与否由本地记录决定。
  */
 @Composable
-private fun RecordingFailureNotice(failure: Int?, onDismiss: (Int) -> Unit, modifier: Modifier = Modifier) {
+internal fun RecordingFailureNotice(failure: Int?, onDismiss: (Int) -> Unit, modifier: Modifier = Modifier) {
     var dismissed by rememberSaveable { mutableStateOf<Int?>(null) }
     // 退场动画期间仍显示刚才那条文字。
     var shown by remember { mutableStateOf(failure) }

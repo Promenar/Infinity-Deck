@@ -267,4 +267,10 @@
     <string name="recording_export_audio_avail_none">音频暂不可用</string>
     <string name="recording_export_audio_restore_note">WAV 将从 M4A 归档自动还原</string>
     <string name="recording_export_audio_unavailable_note">当前会话尚无完整音频文件可导出</string>
+    <string name="recording_desktop_sidebar_title">录音</string>
+    <string name="recording_desktop_collapse_sidebar">收起录音列表</string>
+    <string name="recording_desktop_expand_sidebar">展开录音列表</string>
+    <string name="recording_desktop_options">录音选项</string>
+    <string name="recording_desktop_reveal_in_finder">在访达中显示</string>
+    <string name="recording_desktop_batch_select">批量选择</string>
 </resources>

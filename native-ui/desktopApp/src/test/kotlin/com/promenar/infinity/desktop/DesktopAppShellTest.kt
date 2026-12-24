@@ -86,10 +86,15 @@ class DesktopAppShellTest {
         assertThat(pointBlocked(syncSpec, 110f, 26f)).isFalse()
         assertThat(pointBlocked(syncSpec, 1340f, 26f)).isFalse()
 
-        // 录音页左侧返回键（x≈110, y=26）与右侧设置图标（x≈1410, y=26）不得被拖动热区覆盖。
+        // 录音工作台主从双栏：左侧目录顶栏（搜索/选项 x≈310..350）、右栏折叠按钮（x≈404）、标题区（x≈520）及右侧动作区（x≈1340..1410）不被拖动热区覆盖；中间留白区可拖动。
         val recSpec = buildDesktopDragRegionsSpec(1440f, DesktopWorkspace.RECORDING, commandPaletteOpen = false)
         assertThat(pointBlocked(recSpec, 110f, 26f)).isFalse()
+        assertThat(pointBlocked(recSpec, 330f, 26f)).isFalse()
+        assertThat(pointBlocked(recSpec, 404f, 26f)).isFalse()
+        assertThat(pointBlocked(recSpec, 520f, 26f)).isFalse()
+        assertThat(pointBlocked(recSpec, 1340f, 26f)).isFalse()
         assertThat(pointBlocked(recSpec, 1410f, 26f)).isFalse()
+        assertThat(pointBlocked(recSpec, 900f, 26f)).isTrue()
 
         val onboardingSpec = buildDesktopDragRegionsSpec(
             windowWidthDp = 1440f,

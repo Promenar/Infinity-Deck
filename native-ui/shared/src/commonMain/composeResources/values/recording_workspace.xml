@@ -273,4 +273,10 @@
     <string name="recording_export_audio_avail_none">Audio unavailable</string>
     <string name="recording_export_audio_restore_note">WAV export restores from M4A archive</string>
     <string name="recording_export_audio_unavailable_note">No complete audio file available to export</string>
+    <string name="recording_desktop_sidebar_title">Recordings</string>
+    <string name="recording_desktop_collapse_sidebar">Hide recordings list</string>
+    <string name="recording_desktop_expand_sidebar">Show recordings list</string>
+    <string name="recording_desktop_options">Recording options</string>
+    <string name="recording_desktop_reveal_in_finder">Show in Finder</string>
+    <string name="recording_desktop_batch_select">Select multiple</string>
 </resources>
