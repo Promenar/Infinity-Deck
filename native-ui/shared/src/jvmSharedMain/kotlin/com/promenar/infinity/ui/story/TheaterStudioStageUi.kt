@@ -60,6 +60,7 @@ import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Portrait
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SaveAlt
 import androidx.compose.material.icons.rounded.SmartToy
@@ -88,11 +89,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -168,6 +173,7 @@ import com.promenar.infinity.resources.theater_studio_aspect_3_2
 import com.promenar.infinity.resources.theater_studio_aspect_3_4
 import com.promenar.infinity.resources.theater_studio_aspect_4_3
 import com.promenar.infinity.resources.theater_studio_aspect_9_16
+import com.promenar.infinity.resources.theater_studio_aspect_once_title
 import com.promenar.infinity.resources.theater_studio_aspect_subtitle
 import com.promenar.infinity.resources.theater_studio_aspect_title
 import com.promenar.infinity.resources.theater_studio_badge
@@ -276,6 +282,10 @@ import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.InfinityTypography
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import java.io.File
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -1455,8 +1465,22 @@ internal fun TheaterGenerateMediaSheet(
                     }
                     Row(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
+                            .layout { measurable, constraints ->
+                                val bleedPx = 24.dp.roundToPx()
+                                val expandedWidth = if (constraints.hasBoundedWidth) {
+                                    constraints.maxWidth + bleedPx * 2
+                                } else {
+                                    constraints.maxWidth
+                                }
+                                val placeable = measurable.measure(
+                                    constraints.copy(minWidth = expandedWidth, maxWidth = expandedWidth),
+                                )
+                                layout(constraints.maxWidth, placeable.height) {
+                                    placeable.placeRelative(-bleedPx, 0)
+                                }
+                            }
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 24.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         if (kind == StoryStageMediaKind.VIDEO) {
@@ -1488,7 +1512,7 @@ internal fun TheaterGenerateMediaSheet(
                                     else Res.string.theater_studio_ref_role_character,
                                 ),
                                 imageFile = imgFile,
-                                fallbackIcon = Icons.Rounded.SmartToy,
+                                fallbackIcon = Icons.Rounded.Portrait,
                                 selected = isSelected,
                                 onClick = {
                                     if (isSelected) selectedParticipantIds.remove(seat.id)
@@ -1558,7 +1582,7 @@ internal fun TheaterGenerateMediaSheet(
                     }
                     Box(modifier = Modifier.infinityMenuHost(active = aspectMenuOpen)) {
                         InfinitySettingsItem(
-                            title = stringResource(Res.string.theater_studio_aspect_title),
+                            title = stringResource(Res.string.theater_studio_aspect_once_title),
                             icon = Icons.Rounded.Image,
                             trailingContent = { StudioDropdownValueSlot(aspectRatio) },
                             onClick = { aspectMenuOpen = true },
@@ -2575,12 +2599,38 @@ internal fun TheaterStudioAccordionPicker(
         color = scheme.surfaceContainerLowest,
         border = BorderStroke(0.6.dp, scheme.outlineVariant.copy(alpha = 0.55f)),
     ) {
+        val pickerScroll = rememberScrollState()
+        val thumbColor = scheme.onSurfaceVariant.copy(alpha = 0.30f)
+        val fadeColor = scheme.surfaceContainerLowest
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 212.dp)
+                .drawWithContent {
+                    drawContent()
+                    val maxScroll = pickerScroll.maxValue
+                    if (maxScroll > 0) {
+                        val trackInset = 8.dp.toPx()
+                        val trackHeight = (size.height - trackInset * 2f).coerceAtLeast(1f)
+                        val contentHeight = size.height + maxScroll.toFloat()
+                        val thumbHeight = (trackHeight * (size.height / contentHeight)).coerceIn(22.dp.toPx(), trackHeight)
+                        val fraction = (pickerScroll.value.toFloat() / maxScroll.toFloat()).coerceIn(0f, 1f)
+                        val thumbTop = trackInset + (trackHeight - thumbHeight) * fraction
+                        val thumbWidth = 3.dp.toPx()
+                        drawRoundRect(
+                            color = thumbColor,
+                            topLeft = Offset(size.width - thumbWidth - 3.dp.toPx(), thumbTop),
+                            size = Size(thumbWidth, thumbHeight),
+                            cornerRadius = CornerRadius(thumbWidth / 2f, thumbWidth / 2f),
+                        )
+                    }
+                },
+        ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 280.dp)
-                .verticalScroll(rememberScrollState())
-                .padding(6.dp),
+                .verticalScroll(pickerScroll)
+                .padding(start = 6.dp, end = 10.dp, top = 6.dp, bottom = 14.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             groups.forEachIndexed { idx, group ->
@@ -2683,6 +2733,16 @@ internal fun TheaterStudioAccordionPicker(
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f),
                                 )
+                                val compactTime = remember(opt.updatedAt) { formatCompactStudioSessionTime(opt.updatedAt) }
+                                if (compactTime.isNotEmpty() && !selected) {
+                                    Text(
+                                        text = compactTime,
+                                        style = InfinityTypography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                        color = scheme.onSurfaceVariant.copy(alpha = 0.72f),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                }
                                 if (selected) {
                                     Icon(
                                         imageVector = Icons.Rounded.Check,
@@ -2782,7 +2842,42 @@ internal fun TheaterStudioAccordionPicker(
                 }
             }
         }
+        if (pickerScroll.canScrollBackward) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .height(14.dp)
+                    .background(Brush.verticalGradient(listOf(fadeColor, Color.Transparent))),
+            )
+        }
+        if (pickerScroll.canScrollForward) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(26.dp)
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, fadeColor))),
+            )
+        }
+        }
     }
+}
+
+private val StudioTimeFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+private val StudioDateFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("M/d")
+
+private fun formatCompactStudioSessionTime(epochMillis: Long): String {
+    if (epochMillis <= 0L) return ""
+    return runCatching {
+        val zone = ZoneId.systemDefault()
+        val zdt = Instant.ofEpochMilli(epochMillis).atZone(zone)
+        if (zdt.toLocalDate() == LocalDate.now(zone)) {
+            zdt.format(StudioTimeFormatter)
+        } else {
+            zdt.format(StudioDateFormatter)
+        }
+    }.getOrDefault("")
 }
 
 /** 绑定 / 切换 / 新建房间画室会话的单层弹层（默认一键新建「剧场助手」画室 + 平滑手风琴按智能体选会话）。 */

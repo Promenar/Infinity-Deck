@@ -38,6 +38,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -162,7 +163,10 @@ import com.promenar.infinity.ui.common.InfinityNoticeAction
 import com.promenar.infinity.ui.common.InfinityNoticeSeverity
 import com.promenar.infinity.ui.common.InfinitySegment
 import com.promenar.infinity.ui.common.InfinitySegmentedControl
+import com.promenar.infinity.ui.common.InfinitySettingsItem
 import com.promenar.infinity.ui.common.InfinitySettingsSection
+import com.promenar.infinity.ui.common.SettingsSectionHeader
+import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.common.InfinitySheetHeight
 import com.promenar.infinity.ui.common.InfinityTabHeader
 import com.promenar.infinity.ui.common.InfinityTabHeaderCircleAction
@@ -1930,74 +1934,77 @@ private fun TheaterSetupListPane(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp),
+        contentPadding = PaddingValues(top = 6.dp, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item(key = "theater-global-stage-presentation") {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                TheaterStagePresentationSection(
-                    portraitModeOverride = null,
-                    defaultPortraitMode = defaultModels.portraitDisplayMode,
-                    sceneBackdropModeOverride = null,
-                    defaultSceneBackdropMode = defaultModels.sceneBackdropMode,
-                    sceneScrimLevelOverride = null,
-                    defaultSceneScrimLevel = defaultModels.sceneScrimLevel,
-                    opaquePolicyOverride = null,
-                    defaultOpaquePolicy = defaultModels.opaquePortraitScenePolicy,
-                    allowFollowDefault = false,
-                    onSelectPortraitMode = { it?.let(onSelectDefaultPortraitMode) },
-                    onSelectSceneBackdropMode = { it?.let(onSelectDefaultSceneBackdropMode) },
-                    onSelectSceneScrimLevel = { it?.let(onSelectDefaultSceneScrimLevel) },
-                    onSelectOpaquePolicy = { it?.let(onSelectDefaultOpaquePortraitPolicy) },
-                )
-            }
+            TheaterStagePresentationSection(
+                portraitModeOverride = null,
+                defaultPortraitMode = defaultModels.portraitDisplayMode,
+                sceneBackdropModeOverride = null,
+                defaultSceneBackdropMode = defaultModels.sceneBackdropMode,
+                sceneScrimLevelOverride = null,
+                defaultSceneScrimLevel = defaultModels.sceneScrimLevel,
+                opaquePolicyOverride = null,
+                defaultOpaquePolicy = defaultModels.opaquePortraitScenePolicy,
+                allowFollowDefault = false,
+                useSettingsSection = true,
+                onSelectPortraitMode = { it?.let(onSelectDefaultPortraitMode) },
+                onSelectSceneBackdropMode = { it?.let(onSelectDefaultSceneBackdropMode) },
+                onSelectSceneScrimLevel = { it?.let(onSelectDefaultSceneScrimLevel) },
+                onSelectOpaquePolicy = { it?.let(onSelectDefaultOpaquePortraitPolicy) },
+            )
         }
         item(key = "theater-global-models") {
             InfinitySettingsSection(
                 title = stringResource(Res.string.theater_global_models_section),
                 bottomSpacing = 0.dp,
             ) {
-                TheaterSelectRow(
+                InfinitySettingsItem(
                     icon = Icons.Rounded.SmartToy,
                     title = stringResource(Res.string.theater_global_chat_model),
-                    value = chatModelLabel,
+                    subtitle = chatModelLabel,
+                    showChevron = true,
                     onClick = onPickDefaultChatModel,
                 )
                 InfinityGroupDivider()
-                TheaterSelectRow(
+                InfinitySettingsItem(
                     icon = Icons.Rounded.Psychology,
                     title = stringResource(Res.string.theater_global_host_model),
-                    value = hostModelLabel,
+                    subtitle = hostModelLabel,
+                    showChevron = true,
                     onClick = onPickDefaultHostModel,
                 )
                 InfinityGroupDivider()
-                TheaterSelectRow(
+                InfinitySettingsItem(
                     icon = Icons.Rounded.RecordVoiceOver,
                     title = stringResource(Res.string.theater_global_speech_model),
-                    value = speechModelLabel,
+                    subtitle = speechModelLabel,
+                    showChevron = true,
                     onClick = onPickDefaultSpeechModel,
                 )
             }
         }
-        item(key = "personas-header") {
-            Text(
-                text = stringResource(Res.string.theater_section_personas),
-                style = MaterialTheme.typography.labelLarge,
-                color = scheme.primary,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(horizontal = 2.dp),
-            )
-        }
-
         item(key = "personas-list") {
             val animationsEnabled = rememberAnimationsEnabled()
             if (personas.isEmpty()) {
-                Text(
-                    text = stringResource(Res.string.theater_empty_personas_desc),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = scheme.onSurfaceVariant,
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(InfinitySpacing.SectionHeaderBottom)) {
+                    SettingsSectionHeader(
+                        title = stringResource(Res.string.theater_section_personas),
+                        titleStyle = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier.padding(horizontal = InfinitySpacing.RowHorizontal),
+                    )
+                    Text(
+                        text = stringResource(Res.string.theater_empty_personas_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = InfinitySpacing.RowHorizontal),
+                    )
+                }
             } else {
-                BettboxListGroup(
+                InfinitySettingsSection(
+                    title = stringResource(Res.string.theater_section_personas),
+                    bottomSpacing = 0.dp,
                     modifier = if (animationsEnabled) {
                         Modifier.animateContentSize(tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate))
                     } else {
@@ -2053,26 +2060,26 @@ private fun TheaterSetupListPane(
             }
         }
 
-        item(key = "lorebooks-header") {
-            Text(
-                text = stringResource(Res.string.theater_section_lorebooks),
-                style = MaterialTheme.typography.labelLarge,
-                color = scheme.primary,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(start = 2.dp, top = 6.dp),
-            )
-        }
-
         item(key = "lorebooks-list") {
             val animationsEnabled = rememberAnimationsEnabled()
             if (lorebooks.isEmpty()) {
-                Text(
-                    text = stringResource(Res.string.theater_empty_lorebooks_desc),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = scheme.onSurfaceVariant,
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(InfinitySpacing.SectionHeaderBottom)) {
+                    SettingsSectionHeader(
+                        title = stringResource(Res.string.theater_section_lorebooks),
+                        titleStyle = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier.padding(horizontal = InfinitySpacing.RowHorizontal),
+                    )
+                    Text(
+                        text = stringResource(Res.string.theater_empty_lorebooks_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = InfinitySpacing.RowHorizontal),
+                    )
+                }
             } else {
-                BettboxListGroup(
+                InfinitySettingsSection(
+                    title = stringResource(Res.string.theater_section_lorebooks),
+                    bottomSpacing = 0.dp,
                     modifier = if (animationsEnabled) {
                         Modifier.animateContentSize(tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate))
                     } else {

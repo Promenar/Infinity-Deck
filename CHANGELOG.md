@@ -21,8 +21,9 @@ All notable changes to this project will be documented in this file.
   - **分支级场景历史与自动替换场景立绘**：新增 `StoryArtifactKind.SCENE_CHANGE_EVENT` 与 `StorySceneHistory` 重放引擎，切场景与切视角按分支时间线持久化，切换分支或恢复章节存档时自动还原对应活跃场景与视角；`set_active_scene`（工具与主持人结算）新增可选 `view_id` 视角参数，`propose_stage_media` 扩展支持 `purpose="scene_backdrop"` 与 `scene_name` 新场景空镜建议（舞台以紧凑光带提示「绘制并换景」）；`TheaterGenerateMediaSheet` 新增「生成后替换场景立绘」开关，`TheaterStudioBridge` 在成片产出后自动提升为活跃场景并锚定当前消息写入分支历史。
   - **内置按需激活「剧场助手」与平滑手风琴画室选择器**：新增不可删除、锁定工具模式的内置智能体「剧场助手」（`PresetAgents.THEATER_ASSISTANT_ID = "theater_assistant"`，`TheaterAssistantAgentSupport`），在无普通画室会话时自动于目录隐藏且保留数据库配置，首次创建房间画室或从资产页发起绘制微调时按需激活并驱动默认画室与公共「剧场助手 · 资产工坊」会话（`PresetAgents.THEATER_ASSET_WORKSHOP_SESSION_ID`）；画室绑定升级为卡片内平滑手风琴分组选择器 `TheaterStudioAccordionPicker`（`剧场助手` 置顶、解除 12 条上限、支持「用其他智能体新建」且遵守减少动态效果）；删除房间弹窗仅对房间独占画室提供默认关闭的「同时删除绑定的画室会话」开关，由 `StoryStudioWorkspaceDeletion` 在 Android 与 macOS 统一安全清理。
   - **角色结构化「灵魂档案」与资产页分裂药丸一键绘制/微调**：新增 `StoryCharacterSoulProfile`（`appearance` 外貌形象、`speechStyle` 语言风格与口癖、`mannerisms` 行为习惯与小动作、`boundaries` 行动原则与底线），零迁移持久化至角色 `rawExtensionsJson["infinity_deck"]["soul"]`，打通 SillyTavern V2/V3 卡片无损编解码、发言/旁白/主持上下文注入、角色/房间工具与角色提案 Diff 及 ADB 脱敏诊断桥（`StorySceneTrace` / `RichSessionTrace` / `adb_session_trace.py`）；角色与场景编辑页接入 `InfinitySplitPillButton`、内联单行微调意见条（支持一键转送画室或跳转画室细调）、缺失表情一键「智能体补全」、场景一键「智能体延展」与「剧场助手 · 资产工坊」快捷入口，同步更新内置说明书 `references/theater.md`。
-- **全站分段切换控件（`InfinitySegmentedControl`）视觉重制（Android + macOS 共享；对照已确认原型 `segmented-control-redesign-v1` 方案 B）**：
+- **全站分段切换控件（`InfinitySegmentedControl`）视觉重制与模型选择器长名自动横向滚动（Android + macOS 共享；对照已确认原型 `segmented-control-redesign-v1` 方案 B）**：
   - 将 `InfinitySegmented.kt` 全站升级为全圆角 `CircleShape` 同心胶囊结构（标准 `36dp` / 紧凑 `32dp` 视觉轨嵌于 `48dp` / `40dp` 触控热区，四边等距 `3dp` 内缩），深色模式采用主色微光浮片，浅色模式采用微主色描边纯白浮片，统一图标与文本 `LocalContentColor` 并保持 CJK 垂直居中；同步升级 `docs/design-system/DESIGN_SYSTEM.md` 至 `v1.9`，并通过 91 类 999 项全量截图基线更新与 19 条 Linux 覆盖清单同步。
+  - 在全站统一模型选择行 `ModelSelectionListItem` 接入 `InfinityMarqueeText`：当模型名称超出当前可视宽度时自动平滑横向滚动并支持手指拖动接管（遵循系统减少动态效果设置，未溢出零动画；输入框浮岛保持常态静态显示）。
 
 ## [0.143.2-beta] - 2026-12-24
 

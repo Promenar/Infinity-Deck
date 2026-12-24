@@ -37,7 +37,7 @@
     <string name="theater_portrait_avatar_choose_new">选择头像</string>
     <string name="theater_portrait_avatar_change">更换头像</string>
     <string name="theater_portrait_avatar_clear">清除头像</string>
-    <string name="theater_portrait_avatar_sync_hint">1:1 裁切并同步未自定义房间</string>
+    <string name="theater_portrait_avatar_sync_hint">1:1 裁切，同步至未设头像房间</string>
     <string name="theater_seat_avatar_section">角色头像</string>
     <string name="theater_seat_avatar_set_badge">已设自定义头像</string>
     <string name="theater_seat_avatar_override_badge">房内自定义头像</string>

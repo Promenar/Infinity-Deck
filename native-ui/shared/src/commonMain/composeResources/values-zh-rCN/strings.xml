@@ -3269,4 +3269,9 @@
     <string name="theater_cast_diff_field_speech_style">语言风格</string>
     <string name="theater_cast_diff_field_mannerisms">习惯动作</string>
     <string name="theater_cast_diff_field_boundaries">底线原则</string>
+    <string name="theater_field_character_background">背景档案</string>
+    <string name="theater_field_examples_hint">典型对白与神态示例</string>
+    <string name="theater_field_tags_hint">例如：冷静、观察员</string>
+    <string name="theater_field_secret_notes_hint">仅主持与该角色知晓的秘密</string>
+    <string name="theater_studio_aspect_once_title">画幅比例</string>
 </resources>

@@ -244,15 +244,15 @@ fun ModelSelectionListItem(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
-                Text(
+                InfinityMarqueeText(
                     text = model.displayName,
+                    modifier = Modifier.fillMaxWidth(),
                     style = MaterialTheme.typography.titleSmall.copy(
                         fontSize = 15.sp,
                         fontWeight = FontWeight.SemiBold,
                     ),
                     color = if (selected) scheme.primary else scheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    fadeWidth = 20.dp,
                 )
                 Text(
                     text = subtitleText,

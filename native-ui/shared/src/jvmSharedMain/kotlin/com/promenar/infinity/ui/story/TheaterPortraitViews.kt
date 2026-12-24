@@ -99,6 +99,7 @@ import com.promenar.infinity.ui.common.InfinityIconButtonVariant
 import com.promenar.infinity.ui.common.InfinityMenuItem
 import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinitySettingsItem
+import com.promenar.infinity.ui.common.InfinitySettingsSection
 import com.promenar.infinity.ui.common.horizontalFadingEdges
 import com.promenar.infinity.ui.common.infinityMenuHost
 import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
@@ -247,6 +248,7 @@ internal fun TheaterStagePresentationSection(
     onSelectSceneScrimLevel: (StorySceneScrimLevel?) -> Unit,
     onSelectOpaquePolicy: (StoryOpaquePortraitScenePolicy?) -> Unit,
     showHeader: Boolean = true,
+    useSettingsSection: Boolean = false,
 ) {
     val scheme = MaterialTheme.colorScheme
     var portraitMenuOpen by remember { mutableStateOf(false) }
@@ -298,15 +300,7 @@ internal fun TheaterStagePresentationSection(
         }
     }
 
-    if (showHeader) {
-        Text(
-            text = stringResource(Res.string.theater_stage_presentation_section),
-            style = MaterialTheme.typography.labelMedium,
-            color = scheme.primary,
-            fontWeight = FontWeight.SemiBold,
-        )
-    }
-    BettboxListGroup(modifier = Modifier.fillMaxWidth()) {
+    val presentationItems: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
         // 1. 角色立绘
         Box(modifier = Modifier.infinityMenuHost(active = portraitMenuOpen)) {
             InfinitySettingsItem(
@@ -490,6 +484,24 @@ internal fun TheaterStagePresentationSection(
                 }
             }
         }
+    }
+
+    if (useSettingsSection) {
+        InfinitySettingsSection(
+            title = stringResource(Res.string.theater_stage_presentation_section),
+            bottomSpacing = 0.dp,
+            content = presentationItems,
+        )
+    } else {
+        if (showHeader) {
+            Text(
+                text = stringResource(Res.string.theater_stage_presentation_section),
+                style = MaterialTheme.typography.labelMedium,
+                color = scheme.primary,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+        BettboxListGroup(modifier = Modifier.fillMaxWidth(), content = presentationItems)
     }
 }
 

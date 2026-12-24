@@ -3277,4 +3277,9 @@
     <string name="theater_cast_diff_field_speech_style">Speech Style</string>
     <string name="theater_cast_diff_field_mannerisms">Mannerisms</string>
     <string name="theater_cast_diff_field_boundaries">Boundaries</string>
+    <string name="theater_field_character_background">Background &amp; Profile</string>
+    <string name="theater_field_examples_hint">Sample dialogue &amp; delivery</string>
+    <string name="theater_field_tags_hint">e.g., Calm, Observer</string>
+    <string name="theater_field_secret_notes_hint">Secrets visible only to Host &amp; this character</string>
+    <string name="theater_studio_aspect_once_title">Aspect Ratio</string>
 </resources>

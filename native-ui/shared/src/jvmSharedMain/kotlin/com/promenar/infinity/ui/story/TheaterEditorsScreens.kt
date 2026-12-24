@@ -57,6 +57,7 @@ import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MotionPhotosOn
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Portrait
 import androidx.compose.material.icons.rounded.RecordVoiceOver
@@ -203,9 +204,11 @@ import com.promenar.infinity.resources.theater_export_success
 import com.promenar.infinity.resources.theater_field_appearance
 import com.promenar.infinity.resources.theater_field_appearance_hint
 import com.promenar.infinity.resources.theater_field_boundaries
+import com.promenar.infinity.resources.theater_field_character_background
 import com.promenar.infinity.resources.theater_field_default_persona
 import com.promenar.infinity.resources.theater_field_description
 import com.promenar.infinity.resources.theater_field_examples
+import com.promenar.infinity.resources.theater_field_examples_hint
 import com.promenar.infinity.resources.theater_field_first_message
 import com.promenar.infinity.resources.theater_field_mannerisms
 import com.promenar.infinity.resources.theater_field_model_default
@@ -216,6 +219,7 @@ import com.promenar.infinity.resources.theater_field_post_history
 import com.promenar.infinity.resources.theater_field_scan_depth
 import com.promenar.infinity.resources.theater_field_scenario
 import com.promenar.infinity.resources.theater_field_secret_notes
+import com.promenar.infinity.resources.theater_field_secret_notes_hint
 import com.promenar.infinity.resources.theater_field_short_desc
 import com.promenar.infinity.resources.theater_field_speech_default
 import com.promenar.infinity.resources.theater_field_speech_model
@@ -223,6 +227,7 @@ import com.promenar.infinity.resources.theater_field_speech_style
 import com.promenar.infinity.resources.theater_field_speech_style_hint
 import com.promenar.infinity.resources.theater_field_system_prompt
 import com.promenar.infinity.resources.theater_field_tags
+import com.promenar.infinity.resources.theater_field_tags_hint
 import com.promenar.infinity.resources.theater_field_voice_id
 import com.promenar.infinity.resources.theater_lore_add_entry
 import com.promenar.infinity.resources.theater_lore_constant_desc
@@ -620,6 +625,7 @@ internal fun TheaterCharacterEditorScreen(
         },
     )
 
+    val formScrollState = rememberScrollState()
     Box(modifier = Modifier.fillMaxSize()) {
     Column(
         modifier = Modifier
@@ -681,7 +687,7 @@ internal fun TheaterCharacterEditorScreen(
                 }
             }
         }
-        if (embeddedInWidePane) {
+        if (embeddedInWidePane || formScrollState.value > 0) {
             HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.45f))
         }
 
@@ -694,8 +700,8 @@ internal fun TheaterCharacterEditorScreen(
             Column(
                 modifier = Modifier
                     .then(if (embeddedInWidePane) Modifier.fillMaxWidth() else Modifier.widthIn(max = 640.dp).fillMaxWidth())
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = if (embeddedInWidePane) 12.dp else 4.dp),
+                    .verticalScroll(formScrollState)
+                    .padding(horizontal = 16.dp, vertical = if (embeddedInWidePane) 12.dp else 8.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
             // Main Portrait + Decoupled Avatar Card (PortraitV2-05)
@@ -708,7 +714,7 @@ internal fun TheaterCharacterEditorScreen(
                 border = BorderStroke(0.75.dp, scheme.outlineVariant.copy(alpha = 0.50f)),
             ) {
                 Column(
-                    modifier = Modifier.padding(14.dp),
+                    modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Row(
@@ -809,13 +815,24 @@ internal fun TheaterCharacterEditorScreen(
                                     )
                                 }
                             }
-                            Text(
-                                text = stringResource(Res.string.theater_asset_workshop_title),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = scheme.primary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Palette,
+                                    contentDescription = null,
+                                    tint = scheme.onSurfaceVariant,
+                                    modifier = Modifier.size(13.dp),
+                                )
+                                Text(
+                                    text = stringResource(Res.string.theater_asset_workshop_title),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = scheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                             InfinitySplitPillButton(
                                 text = stringResource(
                                     when {
@@ -1129,8 +1146,8 @@ internal fun TheaterCharacterEditorScreen(
                 value = shortDesc,
                 onValueChange = { shortDesc = it },
                 label = { Text(stringResource(Res.string.theater_field_short_desc)) },
-                singleLine = true,
-                compact = true,
+                minLines = 1,
+                maxLines = 3,
                 modifier = Modifier.fillMaxWidth(),
             )
             InfinityTextField(
@@ -1163,6 +1180,7 @@ internal fun TheaterCharacterEditorScreen(
                 value = examples,
                 onValueChange = { examples = it },
                 label = { Text(stringResource(Res.string.theater_field_examples)) },
+                placeholder = { Text(stringResource(Res.string.theater_field_examples_hint)) },
                 minLines = 2,
                 maxLines = 5,
                 modifier = Modifier.fillMaxWidth(),
@@ -1170,7 +1188,7 @@ internal fun TheaterCharacterEditorScreen(
             InfinityTextField(
                 value = description,
                 onValueChange = { description = it },
-                label = { Text(stringResource(Res.string.theater_field_description)) },
+                label = { Text(stringResource(Res.string.theater_field_character_background)) },
                 minLines = 3,
                 maxLines = 6,
                 modifier = Modifier.fillMaxWidth(),
@@ -1179,6 +1197,7 @@ internal fun TheaterCharacterEditorScreen(
                 value = tagsText,
                 onValueChange = { tagsText = it },
                 label = { Text(stringResource(Res.string.theater_field_tags)) },
+                placeholder = { Text(stringResource(Res.string.theater_field_tags_hint)) },
                 singleLine = true,
                 compact = true,
                 modifier = Modifier.fillMaxWidth(),
@@ -1203,6 +1222,7 @@ internal fun TheaterCharacterEditorScreen(
                     InfinityTextField(
                         value = secretNotes,
                         onValueChange = { secretNotes = it },
+                        placeholder = { Text(stringResource(Res.string.theater_field_secret_notes_hint)) },
                         minLines = 2,
                         maxLines = 5,
                         modifier = Modifier.fillMaxWidth(),
@@ -1379,14 +1399,16 @@ internal fun TheaterCharacterEditorScreen(
             }
         }
 
-        if (embeddedInWidePane) {
-            HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.45f))
-        }
+        HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.45f))
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            color = scheme.background,
+        ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(16.dp),
+                .padding(horizontal = 16.dp, vertical = 12.dp),
             contentAlignment = Alignment.Center,
         ) {
             InfinityButton(
@@ -1454,6 +1476,7 @@ internal fun TheaterCharacterEditorScreen(
                 icon = Icons.Rounded.Check,
                 modifier = if (embeddedInWidePane) Modifier.fillMaxWidth() else Modifier.widthIn(max = 640.dp).fillMaxWidth(),
             )
+        }
         }
     }
 
@@ -2438,14 +2461,16 @@ internal fun TheaterLorebookEditorScreen(
             }
         }
 
-        if (embeddedInWidePane) {
-            HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.45f))
-        }
+        HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.45f))
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            color = scheme.background,
+        ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(16.dp),
+                .padding(horizontal = 16.dp, vertical = 12.dp),
             contentAlignment = Alignment.Center,
         ) {
             InfinityButton(
@@ -2477,6 +2502,7 @@ internal fun TheaterLorebookEditorScreen(
                 icon = Icons.Rounded.Check,
                 modifier = if (embeddedInWidePane) Modifier.fillMaxWidth() else Modifier.widthIn(max = 640.dp).fillMaxWidth(),
             )
+        }
         }
     }
 

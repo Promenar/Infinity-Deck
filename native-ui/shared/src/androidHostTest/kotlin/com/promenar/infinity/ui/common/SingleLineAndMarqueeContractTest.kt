@@ -88,4 +88,12 @@ class SingleLineAndMarqueeContractTest {
         assertThat(placeholderBlock).contains("maxLines = 1")
         assertThat(placeholderBlock).contains("overflow = TextOverflow.Ellipsis")
     }
+
+    @Test
+    fun `模型选择器长模型名溢出自动横向跑马灯，且遵循统一 T1 跑马灯原语`() {
+        val pickerRowSrc = source("ui/common/ModelSelectionListItem.kt")
+        assertThat(pickerRowSrc).contains("InfinityMarqueeText(")
+        assertThat(pickerRowSrc).contains("text = model.displayName")
+        assertThat(pickerRowSrc).doesNotContain("basicMarquee(")
+    }
 }
