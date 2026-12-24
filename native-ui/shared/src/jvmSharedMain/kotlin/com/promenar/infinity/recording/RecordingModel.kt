@@ -12,6 +12,7 @@ import com.promenar.infinity.recording.contracts.RecordingTextReasoningEffort
 import com.promenar.infinity.recording.contracts.RecordingTextRequest
 import com.promenar.infinity.recording.contracts.RecordingTextTask
 import com.promenar.infinity.recording.contracts.StaleRecordingTextResultException
+import com.promenar.infinity.ui.renderer.repairMermaidSyntax
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -146,8 +147,8 @@ internal class RecordingModel(
         }
         val generated = if (cloud == null && progress.points.size == 1) progress.points.single().text else {
             generate(RecordingTextTask.CONTENT_ORGANIZATION, session, cloud, localName, if (cloud == null) session.outputLanguage.localOverviewInstruction() else
-                "用 $language 撰写结构化综述，保留结论、分歧、数字和未决事项，积极利用可视化与富格式表达信息。" +
-                    "流程、架构、因果、分工或时间顺序使用 ```mermaid 围栏，选择 flowchart TD/LR、sequenceDiagram 或 stateDiagram-v2，节点文字含括号或特殊字符时用双引号包住。" +
+                "用 $language 撰写结构化综述，保留结论、分歧、数字和未决事项，按内容需要选用合适的富格式表达。" +
+                    "仅在存在明确流程、架构、因果、分工或时序关系时使用 ```mermaid 围栏，选择 flowchart TD/LR、sequenceDiagram 或 stateDiagram-v2；每个节点必须使用字母数字 ID 加方括号并双引号包裹文字（如 B -->|\"说明\"| B1[\"文字\"]），禁止直接把裸双引号文字当作节点。" +
                     "多组定量数据、占比、趋势或进度对比使用 ```echarts 围栏或 GFM 表格。ECharts Option 必须是包括 tooltip、series（折线/柱状图需含 xAxis 与 yAxis）的完整合法 JSON，不含注释或尾逗号。" +
                     "数学推导、定理、算法和计算公式使用 \$...\$ 或 \$\$...\$\$ LaTeX 语法。仅使用录音提及的数值。",
                 "已有要点：${progress.overview}\n新增要点：\n$input", localBudgets?.maxOutputTokens)
@@ -208,6 +209,7 @@ internal fun cleanRecordingModelOutput(raw: String): String {
 
 internal fun sanitizeRecordingRichMarkdown(text: String): String {
     val lines = text.lines().toMutableList()
+    var modified = false
     for (fence in recordingMarkdownFences(lines)) {
         if (fence.info.equals("echarts", ignoreCase = true)) {
             val content = lines.subList(fence.start + 1, fence.end ?: lines.size).joinToString("\n")
@@ -215,11 +217,29 @@ internal fun sanitizeRecordingRichMarkdown(text: String): String {
                 val option = Json.parseToJsonElement(content)
                 option is JsonObject && option.hasValidRecordingJsonValues()
             }.getOrDefault(false)
-            if (!valid) lines[fence.start] = lines[fence.start].replace(Regex("echarts", RegexOption.IGNORE_CASE), "text")
+            if (!valid) {
+                lines[fence.start] = lines[fence.start].replace(Regex("echarts", RegexOption.IGNORE_CASE), "text")
+                modified = true
+            }
+        } else if (fence.info.equals("mermaid", ignoreCase = true)) {
+            val endIndex = fence.end ?: lines.size
+            if (endIndex > fence.start + 1) {
+                val rawMermaid = lines.subList(fence.start + 1, endIndex).joinToString("\n")
+                val repairedMermaid = repairMermaidSyntax(rawMermaid)
+                if (repairedMermaid != rawMermaid) {
+                    val repairedLines = repairedMermaid.lines()
+                    if (repairedLines.size == endIndex - (fence.start + 1)) {
+                        for (offset in repairedLines.indices) {
+                            lines[fence.start + 1 + offset] = repairedLines[offset]
+                        }
+                        modified = true
+                    }
+                }
+            }
         }
         if (fence.end == null) return lines.joinToString("\n").trimEnd() + "\n" + fence.marker
     }
-    return if (lines == text.lines()) text else lines.joinToString("\n")
+    return if (modified) lines.joinToString("\n") else text
 }
 
 private val jsonBareValue = Regex("""null|true|false|-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?""")

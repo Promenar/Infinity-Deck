@@ -54,6 +54,7 @@ import com.promenar.infinity.resources.recording_speaker_update_sample
 import com.promenar.infinity.resources.recording_voice_sample_count
 import com.promenar.infinity.resources.recording_voice_sample_failed
 import com.promenar.infinity.ui.common.*
+import com.promenar.infinity.ui.theme.InfinityMonospace
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.InfinityTypography
@@ -221,11 +222,40 @@ internal fun RecordingSpeakerStrip(
     }
     val total = durations.values.sum().coerceAtLeast(1)
     if (session.speakers.none { it.id in durations }) return
-    InfinityTagScrollRow(spacing = InfinitySpacing.Small) {
+    val scheme = MaterialTheme.colorScheme
+    InfinityTagScrollRow(spacing = 6.dp) {
         session.speakers.filter { it.id in durations }.forEach { speaker ->
             val percent = (durations.getValue(speaker.id) * 100 / total).toInt()
             val name = speaker.name.ifBlank { stringResource(Res.string.recording_speaker_default, speaker.id + 1) }
-            RecordingSpeakerChip(speaker.copy(name = "$name  $percent%")) { onClick(RecordingSpeakerSelection(speaker.id)) }
+            val tint = recordingSpeakerTint(speaker.id)
+            Surface(shape = CircleShape, color = tint.copy(alpha = .15f)) {
+                Row(
+                    Modifier
+                        .widthIn(max = 192.dp)
+                        .heightIn(min = 28.dp)
+                        .clickable { onClick(RecordingSpeakerSelection(speaker.id)) }
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Box(Modifier.size(6.dp).background(tint, CircleShape))
+                    Text(
+                        text = name,
+                        style = InfinityTypography.labelMedium,
+                        color = scheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    Text(
+                        text = "$percent%",
+                        style = InfinityTypography.labelSmall.copy(fontFamily = InfinityMonospace),
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+            }
         }
     }
 }

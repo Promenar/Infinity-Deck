@@ -135,6 +135,11 @@
     <string name="code_block_save">保存代码</string>
     <string name="code_block_copy">复制代码</string>
     <string name="code_block_copied">代码已复制</string>
+    <string name="mermaid_render_syntax_error">图表语法有误，暂无法渲染</string>
+    <string name="mermaid_render_toggle_source">源码</string>
+    <string name="mermaid_render_hide_source">收起</string>
+    <string name="mermaid_render_copy_source">复制</string>
+    <string name="mermaid_render_copied">已复制</string>
     <string name="secret_field_placeholder">输入新密钥</string>
     <string name="secret_field_show">临时显示完整密钥</string>
     <string name="secret_field_hide">隐藏密钥</string>

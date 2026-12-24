@@ -62,6 +62,8 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.EditNote
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.HeadsetMic
@@ -313,6 +315,7 @@ import com.promenar.infinity.resources.recording_start
 import com.promenar.infinity.resources.recording_title
 import com.promenar.infinity.resources.recording_today
 import com.promenar.infinity.resources.recording_transcript_actions
+import com.promenar.infinity.resources.recording_transcript_menu_short
 import com.promenar.infinity.resources.recording_ui_delete
 import com.promenar.infinity.resources.recording_ui_delete_confirm
 import com.promenar.infinity.resources.recording_ui_delete_detail
@@ -591,7 +594,17 @@ internal fun RecordingContent(
                 onRecordMenu = { dialog = "actions" },
                 onRename = { dialog = "rename" },
                 onLanguage = { pendingLanguage = null; dialog = "language" },
+                onSelectLanguage = { language ->
+                    if (current != null && language != current.outputLanguage) {
+                        controller.selectLanguage(current.id, language)
+                        pendingLanguage = language
+                        dialog = if (!active && current.organized.isNotBlank()) "organize" else null
+                    }
+                },
                 onExport = openExport,
+                onExportRaw = current?.let { target -> { host.onExportRaw(target) } },
+                canRecognizeTranscript = canRecognize,
+                onOpenHotwords = { dialog = "hotwords" },
                 onDiscard = { dialog = "discard" },
                 onReturnActive = { selected = state.activeId; organized = false },
                 editor = if (!editing || current == null) null else RecordingInlineEditor(
@@ -1242,8 +1255,12 @@ internal fun RecordingPageContent(
     onRecordMenu: () -> Unit = onMode,
     onRename: () -> Unit = onEdit,
     onLanguage: () -> Unit = {},
+    onSelectLanguage: ((RecordingLanguage) -> Unit)? = null,
     onExport: (() -> Unit)? = null,
+    onExportRaw: (() -> Unit)? = null,
+    canRecognizeTranscript: Boolean = false,
     onTranscriptMenu: () -> Unit = onRecognize,
+    onOpenHotwords: () -> Unit = onTranscriptMenu,
     onDiscard: () -> Unit = {},
     onReturnActive: () -> Unit = onHistory,
     editor: RecordingInlineEditor? = null,
@@ -1291,195 +1308,222 @@ internal fun RecordingPageContent(
     val historyList = rememberLazyListState()
     val animationsEnabled = rememberAnimationsEnabled()
     val haptics = LocalInfinityHaptics.current
-    InfinityPageLayout(
-        title = stringResource(Res.string.recording_title),
-        onBack = pageBack,
-        scrollable = false,
-        bodyPadding = PaddingValues(),
-        titleContent = if (current == null) null else {
-            {
-                Row(
-                    Modifier.clickable(onClick = onRename).heightIn(min = 44.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        current.title,
-                        style = InfinityTypography.titleLarge,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                    Icon(
-                        Icons.Rounded.Edit,
-                        stringResource(Res.string.recording_rename_title),
-                        Modifier.size(16.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        },
-        actions = {
-            InfinityIconButton(
-                icon = if (current == null) Icons.Rounded.Settings else Icons.Rounded.MoreHoriz,
-                contentDescription = stringResource(if (current == null) Res.string.recording_settings else Res.string.recording_actions),
-                onClick = if (current == null) ({ clearSelection(); onMode() }) else onRecordMenu,
-                enabled = !deleting,
-            )
-        },
-    ) {
-        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-            val wide = maxWidth >= RecordingWideWidth && maxHeight >= RecordingWideHeight
-            val pinned = maxHeight >= RecordingPinnedHeight
-            // 同一录音的实时听写持续更新，只在列表与详情之间播放转场。
-            AnimatedContent(
-                targetState = current,
-                modifier = Modifier.fillMaxSize().clipToBounds(),
-                contentKey = { it != null },
-                transitionSpec = {
-                    if (animationsEnabled) InfinityMotion.sharedAxisX(forward = targetState != null)
-                    else EnterTransition.None togetherWith ExitTransition.None
-                },
-                label = "recording_navigation",
-            ) { shown ->
-                val foreground = (shown == null) == (current == null)
-                val view = RecordingView(
-                    state = state,
-                    current = shown,
-                    route = route,
-                    playing = playing,
-                    positionMs = positionMs,
-                    playbackEnvelope = playbackEnvelope,
-                    playbackSpeed = playbackSpeed,
-                    captureState = captureState,
-                    canSwitchInputDevice = canSwitchInputDevice,
-                    asrModel = asrModel,
-                    speakerModel = speakerModel,
-                    effectiveHotwords = effectiveHotwords,
-                    waveform = waveform,
-                )
-                val transcriptTools: @Composable (Boolean) -> Unit = { titled ->
-                    TranscriptPaneHeader(view, titled, onDownloadAsr, onCancelDownload, onTranscriptMenu, onCancelRecognize)
-                }
-                val speakerTools: @Composable () -> Unit = {
-                    val visibleSpeakerSession = rememberLastNonNull(
-                        shown?.takeIf { it.distinguishSpeakers && !view.active },
-                    )
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = shown?.distinguishSpeakers == true && !view.active,
-                        enter = InfinityMotion.expandIn,
-                        exit = InfinityMotion.shrinkOut,
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val outerWide = maxWidth >= RecordingWideWidth && maxHeight >= RecordingWideHeight + 64.dp
+        val showTopBarContinue = outerWide && current != null &&
+            state.activeId == null && current.canContinue && editor == null
+        InfinityPageLayout(
+            title = stringResource(Res.string.recording_title),
+            onBack = pageBack,
+            scrollable = false,
+            bodyPadding = PaddingValues(),
+            titleContent = if (current == null) null else {
+                {
+                    Row(
+                        Modifier.clickable(onClick = onRename).heightIn(min = 44.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        if (visibleSpeakerSession != null) {
-                            RecordingSpeakerStatus(visibleSpeakerSession, state, speakerModel, onAnalyzeSpeakers, onSpeakerSettings)
-                        }
+                        Text(
+                            current.title,
+                            style = InfinityTypography.titleLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        Icon(
+                            Icons.Rounded.Edit,
+                            stringResource(Res.string.recording_rename_title),
+                            Modifier.size(16.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
-                val buttons: @Composable (Boolean) -> Unit = { compact ->
-                    RecordingActionButtons(view, compact, onPauseResume, onFinish, onContinue, onReturnActive)
+            },
+            actions = {
+                if (showTopBarContinue) {
+                    InfinityPillButton(
+                        text = stringResource(Res.string.recording_resume),
+                        onClick = onContinue,
+                        tone = InfinityPillTone.NEUTRAL,
+                        icon = Icons.Rounded.Mic,
+                        compact = true,
+                        modifier = Modifier.padding(end = 4.dp),
+                    )
                 }
-                Box(if (foreground) Modifier.fillMaxSize() else Modifier.fillMaxSize().clearAndSetSemantics {}) {
-                    Column(Modifier.fillMaxSize()) {
-                        Box(Modifier.weight(1f).fillMaxWidth()) {
-                            if (shown == null) {
-                                RecordingWorkspaceHistory(
-                                    state, historyList, historyQuery, { historyQuery = it },
-                                    onStart = {
-                                        clearSelection()
-                                        haptics.perform(InfinityHapticEvent.PRIMARY_ACTION)
-                                        onBegin()
-                                    },
-                                    onReturn = { clearSelection(); onReturnActive() },
-                                    onSelect = onSelect,
-                                    selecting = historySelecting,
-                                    selected = eligibleSelection.mapTo(mutableSetOf()) { it.id },
-                                    onSelectionChange = {
-                                        selectingRecordings = true
-                                        selectedRecordings = ArrayList(it)
-                                    },
-                                    onExitSelection = clearSelection,
-                                    onDeleteSelection = {
-                                        if (!batchOperation.deleting && batchConfirmation == null && eligibleSelection.isNotEmpty()) {
-                                            focus.clearFocus()
-                                            batchConfirmation = eligibleSelection
-                                            confirmationVisible = true
-                                        }
-                                    },
-                                    enabled = !deleting,
-                                    animationsEnabled = animationsEnabled,
-                                    onAddTile = onAddTile,
-                                )
-                                RecordingDeleteNotice(
-                                    deleteResult,
-                                    animationsEnabled,
-                                    Modifier.align(Alignment.BottomCenter).widthIn(max = FailureNoticeMaxWidth),
-                                )
-                            } else if (wide) {
-                                RecordingWideBody(
-                                    view, onMode, onEdit, onConsent, transcriptTools, onPlay,
-                                    onTogglePlayback, onPlaybackSpeedChange, onResumeCapture, onSwitchInputDevice,
-                                    onSeek, onSeekFinished, onOrganize, onRetryOrganize, onCancelOrganize, onSwitchToLocal,
-                                    onLanguage, onExport, editor, speakerTools, onSpeakerSelect,
-                                )
-                            } else {
-                                RecordingNarrowBody(
-                                    view, organized, pinned, onMode, onOrganizedChange, onEdit, onConsent,
-                                    transcriptTools, onPlay, onTogglePlayback, onPlaybackSpeedChange, onResumeCapture, onSwitchInputDevice,
-                                    onSeek, onSeekFinished, onOrganize, onRetryOrganize, onCancelOrganize, onSwitchToLocal,
-                                    onLanguage, onExport, editor, speakerTools, onSpeakerSelect,
-                                )
-                            }
-                            if (foreground) {
-                                // 失败提示只在当前页组合，且浮在操作区上方；整理失败改为页面内状态卡常驻展示。
-                                RecordingFailureNotice(
-                                    failure = state.failure?.takeUnless { it == RecordingMessage.ORGANIZE_FAILED.code },
-                                    onDismiss = onDismissFailure,
-                                    modifier = Modifier.align(Alignment.BottomCenter).widthIn(max = FailureNoticeMaxWidth),
-                                )
-                            }
-                        }
-                        val hasFooterActions = shown != null && (
-                            view.active || view.state.activeId != null || shown.canContinue
+                InfinityIconButton(
+                    icon = if (current == null) Icons.Rounded.Settings else Icons.Rounded.MoreHoriz,
+                    contentDescription = stringResource(if (current == null) Res.string.recording_settings else Res.string.recording_actions),
+                    onClick = if (current == null) ({ clearSelection(); onMode() }) else onRecordMenu,
+                    enabled = !deleting,
+                )
+            },
+        ) {
+            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                val wide = maxWidth >= RecordingWideWidth && maxHeight >= RecordingWideHeight
+                val pinned = maxHeight >= RecordingPinnedHeight
+                val compactNarrowChrome = !wide && (maxWidth < 395.dp || LocalDensity.current.fontScale >= 1.15f)
+                // 同一录音的实时听写持续更新，只在列表与详情之间播放转场。
+                AnimatedContent(
+                    targetState = current,
+                    modifier = Modifier.fillMaxSize().clipToBounds(),
+                    contentKey = { it != null },
+                    transitionSpec = {
+                        if (animationsEnabled) InfinityMotion.sharedAxisX(forward = targetState != null)
+                        else EnterTransition.None togetherWith ExitTransition.None
+                    },
+                    label = "recording_navigation",
+                ) { shown ->
+                    val foreground = (shown == null) == (current == null)
+                    val view = RecordingView(
+                        state = state,
+                        current = shown,
+                        route = route,
+                        playing = playing,
+                        positionMs = positionMs,
+                        playbackEnvelope = playbackEnvelope,
+                        playbackSpeed = playbackSpeed,
+                        captureState = captureState,
+                        canSwitchInputDevice = canSwitchInputDevice,
+                        asrModel = asrModel,
+                        speakerModel = speakerModel,
+                        effectiveHotwords = effectiveHotwords,
+                        waveform = waveform,
+                    )
+                    val transcriptBanners: @Composable () -> Unit = {
+                        TranscriptPaneStatusBanners(view, onDownloadAsr, onCancelDownload, onCancelRecognize)
+                    }
+                    val transcriptDropdown: @Composable () -> Unit = {
+                        RecordingTranscriptDropdownControl(
+                            view = view,
+                            canRecognize = canRecognizeTranscript,
+                            onRecognize = onRecognize,
+                            onOpenHotwords = onOpenHotwords,
+                            onExportRaw = onExportRaw,
+                            onLegacyMenu = onTranscriptMenu,
                         )
-                        AnimatedVisibility(
-                            visible = hasFooterActions,
+                    }
+                    val speakerTools: @Composable () -> Unit = {
+                        val visibleSpeakerSession = rememberLastNonNull(
+                            shown?.takeIf { it.distinguishSpeakers && !view.active },
+                        )
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = shown?.distinguishSpeakers == true && !view.active,
                             enter = InfinityMotion.expandIn,
                             exit = InfinityMotion.shrinkOut,
                         ) {
-                            Column(Modifier.fillMaxWidth()) {
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                                Row(
-                                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 9.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    AnimatedVisibility(
-                                        visible = view.active,
-                                        enter = expandHorizontally(tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate)) + fadeIn(tween(InfinityMotion.DurationMedium)),
-                                        exit = shrinkHorizontally(tween(InfinityMotion.DurationShort + InfinityMotion.DurationFadeOut, easing = InfinityMotion.EmphasizedAccelerate)) + fadeOut(tween(InfinityMotion.DurationShort)),
-                                    ) {
-                                        InfinityPillButton(
-                                            text = stringResource(Res.string.recording_discard),
-                                            onClick = {
-                                                haptics.perform(InfinityHapticEvent.DESTRUCTIVE)
-                                                onDiscard()
-                                            },
-                                            tone = InfinityPillTone.DANGER,
-                                            compact = true,
-                                        )
-                                    }
-                                    Spacer(Modifier.weight(1f))
-                                    buttons(false)
-                                }
+                            if (visibleSpeakerSession != null) {
+                                RecordingSpeakerStatus(visibleSpeakerSession, state, speakerModel, onAnalyzeSpeakers, onSpeakerSettings)
                             }
                         }
                     }
-                    // 退场内容在过渡期间保持绘制，但不接收点击。
-                    if (!foreground) Box(Modifier.matchParentSize().pointerInput(Unit) {
-                        awaitPointerEventScope {
-                            while (true) awaitPointerEvent().changes.forEach { it.consume() }
+                    val buttons: @Composable (Boolean) -> Unit = { compact ->
+                        RecordingActionButtons(view, compact, onPauseResume, onFinish, onContinue, onReturnActive)
+                    }
+                    Box(if (foreground) Modifier.fillMaxSize() else Modifier.fillMaxSize().clearAndSetSemantics {}) {
+                        Column(Modifier.fillMaxSize()) {
+                            Box(Modifier.weight(1f).fillMaxWidth()) {
+                                if (shown == null) {
+                                    RecordingWorkspaceHistory(
+                                        state, historyList, historyQuery, { historyQuery = it },
+                                        onStart = {
+                                            clearSelection()
+                                            haptics.perform(InfinityHapticEvent.PRIMARY_ACTION)
+                                            onBegin()
+                                        },
+                                        onReturn = { clearSelection(); onReturnActive() },
+                                        onSelect = onSelect,
+                                        selecting = historySelecting,
+                                        selected = eligibleSelection.mapTo(mutableSetOf()) { it.id },
+                                        onSelectionChange = {
+                                            selectingRecordings = true
+                                            selectedRecordings = ArrayList(it)
+                                        },
+                                        onExitSelection = clearSelection,
+                                        onDeleteSelection = {
+                                            if (!batchOperation.deleting && batchConfirmation == null && eligibleSelection.isNotEmpty()) {
+                                                focus.clearFocus()
+                                                batchConfirmation = eligibleSelection
+                                                confirmationVisible = true
+                                            }
+                                        },
+                                        enabled = !deleting,
+                                        animationsEnabled = animationsEnabled,
+                                        onAddTile = onAddTile,
+                                    )
+                                    RecordingDeleteNotice(
+                                        deleteResult,
+                                        animationsEnabled,
+                                        Modifier.align(Alignment.BottomCenter).widthIn(max = FailureNoticeMaxWidth),
+                                    )
+                                } else if (wide) {
+                                    RecordingWideBody(
+                                        view, onMode, onEdit, onConsent, transcriptDropdown, transcriptBanners, onPlay,
+                                        onTogglePlayback, onPlaybackSpeedChange, onResumeCapture, onSwitchInputDevice,
+                                        onSeek, onSeekFinished, onOrganize, onRetryOrganize, onCancelOrganize, onSwitchToLocal,
+                                        onLanguage, onSelectLanguage, onExport, editor, speakerTools, onSpeakerSelect,
+                                    )
+                                } else {
+                                    RecordingNarrowBody(
+                                        view, organized, pinned, compactNarrowChrome, onMode, onOrganizedChange, onEdit, onConsent,
+                                        transcriptDropdown, transcriptBanners, onPlay, onTogglePlayback, onPlaybackSpeedChange,
+                                        onResumeCapture, onSwitchInputDevice, onSeek, onSeekFinished, onOrganize, onRetryOrganize,
+                                        onCancelOrganize, onSwitchToLocal, onLanguage, onSelectLanguage, onExport, editor,
+                                        speakerTools, onSpeakerSelect,
+                                    )
+                                }
+                                if (foreground) {
+                                    // 失败提示只在当前页组合，且浮在操作区上方；整理失败改为页面内状态卡常驻展示。
+                                    RecordingFailureNotice(
+                                        failure = state.failure?.takeUnless { it == RecordingMessage.ORGANIZE_FAILED.code },
+                                        onDismiss = onDismissFailure,
+                                        modifier = Modifier.align(Alignment.BottomCenter).widthIn(max = FailureNoticeMaxWidth),
+                                    )
+                                }
+                            }
+                            val hasFooterActions = shown != null && (
+                                view.active || view.state.activeId != null || (!outerWide && shown.canContinue)
+                            )
+                            AnimatedVisibility(
+                                visible = hasFooterActions,
+                                enter = InfinityMotion.expandIn,
+                                exit = InfinityMotion.shrinkOut,
+                            ) {
+                                Column(Modifier.fillMaxWidth()) {
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                    Row(
+                                        Modifier.fillMaxWidth().padding(horizontal = if (outerWide) 20.dp else 16.dp, vertical = 9.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        AnimatedVisibility(
+                                            visible = view.active,
+                                            enter = expandHorizontally(tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate)) + fadeIn(tween(InfinityMotion.DurationMedium)),
+                                            exit = shrinkHorizontally(tween(InfinityMotion.DurationShort + InfinityMotion.DurationFadeOut, easing = InfinityMotion.EmphasizedAccelerate)) + fadeOut(tween(InfinityMotion.DurationShort)),
+                                        ) {
+                                            InfinityPillButton(
+                                                text = stringResource(Res.string.recording_discard),
+                                                onClick = {
+                                                    haptics.perform(InfinityHapticEvent.DESTRUCTIVE)
+                                                    onDiscard()
+                                                },
+                                                tone = InfinityPillTone.DANGER,
+                                                compact = true,
+                                            )
+                                        }
+                                        Spacer(Modifier.weight(1f))
+                                        buttons(false)
+                                    }
+                                }
+                            }
                         }
-                    })
+                        // 退场内容在过渡期间保持绘制，但不接收点击。
+                        if (!foreground) Box(Modifier.matchParentSize().pointerInput(Unit) {
+                            awaitPointerEventScope {
+                                while (true) awaitPointerEvent().changes.forEach { it.consume() }
+                            }
+                        })
+                    }
                 }
             }
         }
@@ -1538,11 +1582,13 @@ private fun RecordingNarrowBody(
     view: RecordingView,
     organized: Boolean,
     pinned: Boolean,
+    compactChrome: Boolean,
     onMode: () -> Unit,
     onOrganizedChange: (Boolean) -> Unit,
     onEdit: () -> Unit,
     onConsent: () -> Unit,
-    transcriptTools: @Composable (Boolean) -> Unit,
+    transcriptDropdown: @Composable () -> Unit,
+    transcriptBanners: @Composable () -> Unit,
     onPlay: (Long) -> Unit,
     onTogglePlayback: () -> Unit,
     onPlaybackSpeedChange: (Float) -> Unit,
@@ -1555,6 +1601,7 @@ private fun RecordingNarrowBody(
     onCancelOrganize: () -> Unit,
     onSwitchToLocal: () -> Unit,
     onLanguage: () -> Unit,
+    onSelectLanguage: ((RecordingLanguage) -> Unit)?,
     onExport: (() -> Unit)?,
     editor: RecordingInlineEditor?,
     speakerTools: @Composable () -> Unit,
@@ -1587,7 +1634,7 @@ private fun RecordingNarrowBody(
     }
     val pinHeader = pinned || editor != null
     val padding = PaddingValues(start = edge, end = edge, top = 8.dp, bottom = edge)
-    val paneTabs: @Composable () -> Unit = {
+    val paneTabs: @Composable (Boolean) -> Unit = { activeTabOrganized ->
         InfinityPanelTabs(
             tabs = listOf(
                 InfinityPanelTab(false, stringResource(Res.string.recording_raw)),
@@ -1597,14 +1644,28 @@ private fun RecordingNarrowBody(
             onSelect = onOrganizedChange,
             bleed = edge,
             pagerState = pagerState,
+            compactPadding = compactChrome,
+            trailing = {
+                if (activeTabOrganized) {
+                    OrganizedPaneTrailingActions(
+                        view = view,
+                        compactLanguage = compactChrome,
+                        editing = editor != null,
+                        onLanguage = onLanguage,
+                        onSelectLanguage = onSelectLanguage,
+                        onEdit = onEdit,
+                        onExport = onExport,
+                    )
+                } else {
+                    transcriptDropdown()
+                }
+            },
         )
     }
     val paneSubHeader: @Composable (Boolean) -> Unit = { pageOrganized ->
-        if (pageOrganized) {
-            OrganizedPaneHeader(view, false, onLanguage, onEdit, onExport, editor != null)
-        } else {
+        if (!pageOrganized) {
             Column(Modifier.fillMaxWidth().animateContentSize(InfinityMotion.contentSizeSpec())) {
-                transcriptTools(false)
+                transcriptBanners()
                 speakerTools()
                 val stripSession = rememberLastNonNull(
                     current.takeIf { it.distinguishSpeakers && !view.active && view.state.speakerAnalysisId != it.id },
@@ -1616,7 +1677,9 @@ private fun RecordingNarrowBody(
                     exit = InfinityMotion.shrinkOut,
                 ) {
                     if (stripSession != null) {
-                        RecordingSpeakerStrip(stripSession, onSpeakerSelect)
+                        Box(Modifier.padding(top = 8.dp)) {
+                            RecordingSpeakerStrip(stripSession, onSpeakerSelect)
+                        }
                     }
                 }
             }
@@ -1636,7 +1699,7 @@ private fun RecordingNarrowBody(
                     onSeek = onSeek,
                     onSeekCommit = handleSeekCommit,
                 )
-                paneTabs()
+                paneTabs(organized)
             }
         }
         HorizontalPager(
@@ -1661,7 +1724,7 @@ private fun RecordingNarrowBody(
                             onSeek = onSeek,
                             onSeekCommit = handleSeekCommit,
                         )
-                        paneTabs()
+                        paneTabs(pageOrganized)
                         paneSubHeader(pageOrganized)
                     }
                 }
@@ -1703,7 +1766,8 @@ private fun RecordingWideBody(
     onMode: () -> Unit,
     onEdit: () -> Unit,
     onConsent: () -> Unit,
-    transcriptTools: @Composable (Boolean) -> Unit,
+    transcriptDropdown: @Composable () -> Unit,
+    transcriptBanners: @Composable () -> Unit,
     onPlay: (Long) -> Unit,
     onTogglePlayback: () -> Unit,
     onPlaybackSpeedChange: (Float) -> Unit,
@@ -1716,6 +1780,7 @@ private fun RecordingWideBody(
     onCancelOrganize: () -> Unit,
     onSwitchToLocal: () -> Unit,
     onLanguage: () -> Unit,
+    onSelectLanguage: ((RecordingLanguage) -> Unit)?,
     onExport: (() -> Unit)?,
     editor: RecordingInlineEditor?,
     speakerTools: @Composable () -> Unit,
@@ -1734,6 +1799,10 @@ private fun RecordingWideBody(
         seekJumpSeq++
     }
     val padding = PaddingValues(top = 12.dp, bottom = 16.dp)
+    val stripSession = rememberLastNonNull(
+        current.takeIf { it.distinguishSpeakers && !view.active && view.state.speakerAnalysisId != it.id },
+        current.id,
+    )
     Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
         WorkspaceRecorder(
             view = view,
@@ -1746,11 +1815,26 @@ private fun RecordingWideBody(
             onSeek = onSeek,
             onSeekCommit = handleSeekCommit,
         )
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(10.dp))
         Row(Modifier.weight(1f).fillMaxWidth()) {
             Column(Modifier.weight(1f).fillMaxHeight().padding(end = 16.dp)) {
-                transcriptTools(true)
+                RecordingPaneHeader(stringResource(Res.string.recording_raw)) {
+                    transcriptDropdown()
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                transcriptBanners()
                 speakerTools()
+                AnimatedVisibility(
+                    visible = current.distinguishSpeakers && !view.active && view.state.speakerAnalysisId != current.id,
+                    enter = InfinityMotion.expandIn,
+                    exit = InfinityMotion.shrinkOut,
+                ) {
+                    if (stripSession != null) {
+                        Box(Modifier.padding(top = 10.dp)) {
+                            RecordingSpeakerStrip(stripSession, onSpeakerSelect)
+                        }
+                    }
+                }
                 RecordingTranscriptList(
                     view = view,
                     paragraphs = paragraphs,
@@ -1766,7 +1850,18 @@ private fun RecordingWideBody(
             }
             VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
             Column(Modifier.weight(1f).fillMaxHeight().padding(start = 16.dp)) {
-                OrganizedPaneHeader(view, true, onLanguage, onEdit, onExport, editor != null)
+                RecordingPaneHeader(stringResource(Res.string.recording_organized)) {
+                    OrganizedPaneTrailingActions(
+                        view = view,
+                        compactLanguage = false,
+                        editing = editor != null,
+                        onLanguage = onLanguage,
+                        onSelectLanguage = onSelectLanguage,
+                        onEdit = onEdit,
+                        onExport = onExport,
+                    )
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 RecordingOrganizedList(
                     view, null, true, padding, onMode, Modifier.weight(1f).fillMaxWidth(),
                     onOrganize, onRetryOrganize, onCancelOrganize, onConsent, onSwitchToLocal, onPlay, editor,
@@ -2790,7 +2885,7 @@ private fun RecordingModeRow(route: RecordingRoute, onMode: () -> Unit) {
     }
 }
 
-/** 一栏正文上方的页头行；带 [title] 时是内屏的栏标题，下方加分隔线。 */
+/** 宽屏双栏的单栏页头（46dp 对称高度，左栏标题 + 右侧紧贴下拉/紧凑图标）。 */
 @Composable
 private fun RecordingPaneHeader(title: String?, content: @Composable RowScope.() -> Unit) {
     Row(
@@ -2801,7 +2896,7 @@ private fun RecordingPaneHeader(title: String?, content: @Composable RowScope.()
         if (title != null) {
             Text(
                 title,
-                style = InfinityTypography.titleSmall,
+                style = InfinityTypography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
@@ -2815,39 +2910,133 @@ private fun RecordingPaneHeader(title: String?, content: @Composable RowScope.()
 
 private val PaneHeaderHeight = 48.dp
 
-/** 逐字稿操作与进度跟随栏位；缺少模型时可在同处下载。 */
-@OptIn(ExperimentalLayoutApi::class)
+/** 录音页统一轻胶囊下拉触发器（遵循视觉宪法：2–7 项原地展开下拉选单配 `⌄` 箭头）。 */
 @Composable
-private fun TranscriptPaneHeader(
-    view: RecordingView,
-    titled: Boolean,
-    onDownload: () -> Unit,
-    onCancelDownload: () -> Unit,
-    onRecognize: () -> Unit,
-    onCancelRecognize: () -> Unit,
+private fun RecordingDropdownPill(
+    label: String,
+    leadingIcon: ImageVector,
+    active: Boolean,
+    contentDescription: String,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
 ) {
-    if (view.current == null) return
-    val moreAlpha by animateFloatAsState(
-        targetValue = if (!view.active) 1f else 0f,
-        animationSpec = tween(InfinityMotion.DurationShort),
-        label = "recording_transcript_more_alpha",
-    )
-    AnimatedVisibility(
-        visible = titled || !view.active,
-        enter = InfinityMotion.expandIn,
-        exit = InfinityMotion.shrinkOut,
+    val scheme = MaterialTheme.colorScheme
+    Surface(
+        shape = CircleShape,
+        color = if (active) scheme.primary.copy(alpha = 0.14f) else scheme.surfaceContainerHigh,
+        border = BorderStroke(
+            0.75.dp,
+            if (active) scheme.primary.copy(alpha = 0.55f) else scheme.outlineVariant.copy(alpha = 0.65f),
+        ),
+        modifier = Modifier
+            .clip(CircleShape)
+            .semantics { this.contentDescription = contentDescription }
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
     ) {
-        RecordingPaneHeader(if (titled) stringResource(Res.string.recording_raw) else null) {
-            InfinityIconButton(
-                icon = Icons.Rounded.MoreHoriz,
-                contentDescription = stringResource(Res.string.recording_transcript_actions),
-                onClick = onRecognize,
-                enabled = !view.active,
-                modifier = Modifier.alpha(moreAlpha),
+        Row(
+            modifier = Modifier.padding(start = 8.dp, end = 5.dp, top = 5.dp, bottom = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Icon(
+                imageVector = leadingIcon,
+                contentDescription = null,
+                tint = if (active) scheme.primary else scheme.onSurfaceVariant,
+                modifier = Modifier.size(14.dp),
+            )
+            Text(
+                text = label,
+                style = InfinityTypography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                color = if (active) scheme.primary else scheme.onSurface,
+                maxLines = 1,
+                softWrap = false,
+            )
+            Icon(
+                imageVector = Icons.Rounded.ExpandMore,
+                contentDescription = null,
+                tint = if (active) scheme.primary else scheme.onSurfaceVariant,
+                modifier = Modifier.size(15.dp),
             )
         }
     }
-    if (titled) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+}
+
+/** 逐字稿右侧「转写 ⌄」轻胶囊与紧贴 3 项下拉选单（重新识别 / 本次热词 / 导出逐字稿）。 */
+@Composable
+private fun RecordingTranscriptDropdownControl(
+    view: RecordingView,
+    canRecognize: Boolean,
+    onRecognize: () -> Unit,
+    onOpenHotwords: () -> Unit,
+    onExportRaw: (() -> Unit)?,
+    onLegacyMenu: () -> Unit,
+) {
+    val current = view.current ?: return
+    var expanded by remember(current.id) { mutableStateOf(false) }
+    LaunchedEffect(view.active) {
+        if (view.active) expanded = false
+    }
+    val alpha by animateFloatAsState(
+        targetValue = if (!view.active) 1f else 0f,
+        animationSpec = tween(InfinityMotion.DurationShort),
+        label = "recording_transcript_menu_alpha",
+    )
+    if (view.active && alpha < 0.01f) return
+    Box(modifier = Modifier.alpha(alpha)) {
+        RecordingDropdownPill(
+            label = stringResource(Res.string.recording_transcript_menu_short),
+            leadingIcon = Icons.Rounded.GraphicEq,
+            active = expanded,
+            contentDescription = stringResource(Res.string.recording_transcript_actions),
+            enabled = !view.active,
+            onClick = {
+                if (onExportRaw != null) expanded = true else onLegacyMenu()
+            },
+        )
+        InfinityDropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            alignToAnchorEnd = true,
+        ) {
+            InfinityMenuItem(
+                leadingIcon = { Icon(Icons.Rounded.Refresh, null, Modifier.size(18.dp)) },
+                text = { Text(stringResource(Res.string.recording_recognize), maxLines = 1, softWrap = false) },
+                enabled = canRecognize,
+                onClick = {
+                    expanded = false
+                    onRecognize()
+                },
+            )
+            InfinityMenuItem(
+                leadingIcon = { Icon(Icons.Rounded.Description, null, Modifier.size(18.dp)) },
+                text = { Text(stringResource(Res.string.recording_hotword_session), maxLines = 1, softWrap = false) },
+                onClick = {
+                    expanded = false
+                    onOpenHotwords()
+                },
+            )
+            InfinityMenuItem(
+                leadingIcon = { Icon(Icons.Rounded.IosShare, null, Modifier.size(18.dp)) },
+                text = { Text(stringResource(Res.string.recording_export_raw), maxLines = 1, softWrap = false) },
+                enabled = current.segments.isNotEmpty() && onExportRaw != null,
+                onClick = {
+                    expanded = false
+                    onExportRaw?.invoke()
+                },
+            )
+        }
+    }
+}
+
+/** 逐字稿动态状态横幅（仅在重新识别或缺少离线听写模型时展开，空闲态零空行）。 */
+@Composable
+private fun TranscriptPaneStatusBanners(
+    view: RecordingView,
+    onDownload: () -> Unit,
+    onCancelDownload: () -> Unit,
+    onCancelRecognize: () -> Unit,
+) {
+    if (view.current == null) return
     val lastRecognizeProgress = rememberLastNonNull(view.state.recognizeProgress, view.current?.id)
     AnimatedVisibility(
         visible = view.recognizing,
@@ -2868,75 +3057,97 @@ private fun TranscriptPaneHeader(
         exit = InfinityMotion.shrinkOut,
     ) {
         if (missingModel != null) {
-            BettboxListGroup { RecordingAsrControls(missingModel, onDownload, onCancelDownload, inTranscript = true) }
+            Box(Modifier.padding(top = 8.dp)) {
+                BettboxListGroup { RecordingAsrControls(missingModel, onDownload, onCancelDownload, inTranscript = true) }
+            }
         }
     }
 }
 
+/** 整理稿页签/栏头右侧紧凑动作组：语言紧贴下拉胶囊 + 编辑文稿（EditNote）+ 导出。 */
 @Composable
-private fun OrganizedPaneHeader(
+private fun OrganizedPaneTrailingActions(
     view: RecordingView,
-    titled: Boolean,
+    compactLanguage: Boolean,
+    editing: Boolean,
     onLanguage: () -> Unit,
+    onSelectLanguage: ((RecordingLanguage) -> Unit)?,
     onEdit: () -> Unit,
     onExport: (() -> Unit)?,
-    editing: Boolean,
 ) {
     val current = view.current ?: return
-    val canEdit = !view.active && !view.organizing && current.organized.isNotBlank()
+    val showEditSlot = !view.active && current.organized.isNotBlank()
+    val canEdit = showEditSlot && !view.organizing
     val canExport = !view.active && onExport != null && (current.organized.isNotBlank() || current.segments.isNotEmpty() || current.audioBytes > 0L)
+    var languageMenuOpen by remember(current.id) { mutableStateOf(false) }
+    LaunchedEffect(editing) {
+        if (editing) languageMenuOpen = false
+    }
     val editAlpha by animateFloatAsState(
-        targetValue = when {
-            canEdit -> 1f
-            !view.active && current.organized.isNotBlank() -> 0.35f
-            else -> 0f
-        },
+        targetValue = if (canEdit) 1f else 0.35f,
         animationSpec = tween(InfinityMotion.DurationShort),
         label = "recording_organized_edit_alpha",
     )
-    val exportAlpha by animateFloatAsState(
-        targetValue = if (canExport) 1f else 0f,
-        animationSpec = tween(InfinityMotion.DurationShort),
-        label = "recording_organized_export_alpha",
-    )
-    RecordingPaneHeader(if (titled) stringResource(Res.string.recording_organized) else null) {
-        AnimatedVisibility(
-            visible = !editing,
-            enter = expandHorizontally(tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate)) + fadeIn(tween(InfinityMotion.DurationMedium)),
-            exit = shrinkHorizontally(tween(InfinityMotion.DurationShort + InfinityMotion.DurationFadeOut, easing = InfinityMotion.EmphasizedAccelerate)) + fadeOut(tween(InfinityMotion.DurationShort)),
+    AnimatedVisibility(
+        visible = !editing,
+        enter = expandHorizontally(tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate)) + fadeIn(tween(InfinityMotion.DurationMedium)),
+        exit = shrinkHorizontally(tween(InfinityMotion.DurationShort + InfinityMotion.DurationFadeOut, easing = InfinityMotion.EmphasizedAccelerate)) + fadeOut(tween(InfinityMotion.DurationShort)),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                val next = current.publishedLanguage != null && current.outputLanguage != current.publishedLanguage
-                InfinityPillButton(
-                    text = if (next) stringResource(Res.string.recording_language_next, current.outputLanguage.label) else current.outputLanguage.label,
-                    onClick = onLanguage,
-                    tone = InfinityPillTone.NEUTRAL,
-                    icon = Icons.Rounded.Language,
-                    compact = true,
+            val next = current.publishedLanguage != null && current.outputLanguage != current.publishedLanguage
+            val baseLabel = if (compactLanguage) current.outputLanguage.shortLabel else current.outputLanguage.label
+            val pillLabel = if (next) stringResource(Res.string.recording_language_next, baseLabel) else baseLabel
+            Box {
+                RecordingDropdownPill(
+                    label = pillLabel,
+                    leadingIcon = Icons.Rounded.Language,
+                    active = languageMenuOpen,
+                    contentDescription = stringResource(Res.string.recording_output_language),
+                    onClick = {
+                        if (onSelectLanguage != null) languageMenuOpen = true else onLanguage()
+                    },
                 )
+                InfinityDropdownMenu(
+                    expanded = languageMenuOpen,
+                    onDismissRequest = { languageMenuOpen = false },
+                    alignToAnchorEnd = false,
+                ) {
+                    RecordingLanguage.entries.forEach { language ->
+                        InfinityMenuItem(
+                            text = { Text(language.label, maxLines = 1, softWrap = false) },
+                            selected = language == current.outputLanguage,
+                            onClick = {
+                                languageMenuOpen = false
+                                onSelectLanguage?.invoke(language)
+                            },
+                        )
+                    }
+                }
+            }
+            if (showEditSlot) {
                 InfinityIconButton(
-                    icon = Icons.Rounded.Edit,
+                    icon = Icons.Rounded.EditNote,
                     contentDescription = stringResource(Res.string.recording_edit_summary),
                     onClick = onEdit,
                     enabled = canEdit,
+                    size = InfinityIconButtonSize.Compact,
                     modifier = Modifier.alpha(editAlpha),
                 )
-                if (onExport != null) {
-                    InfinityIconButton(
-                        icon = Icons.Rounded.IosShare,
-                        contentDescription = stringResource(Res.string.recording_export_action),
-                        onClick = onExport,
-                        enabled = canExport,
-                        modifier = Modifier.alpha(exportAlpha),
-                    )
-                }
+            }
+            if (canExport && onExport != null) {
+                InfinityIconButton(
+                    icon = Icons.Rounded.IosShare,
+                    contentDescription = stringResource(Res.string.recording_export_action),
+                    onClick = onExport,
+                    enabled = true,
+                    size = InfinityIconButtonSize.Compact,
+                )
             }
         }
     }
-    if (titled) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 }
 
 /** 正在录入的片段每多这么多字，列表再跟到底一次。 */

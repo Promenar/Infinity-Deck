@@ -45,6 +45,25 @@ class RecordingRichSummaryTest {
         assertEquals("${fence}text\n[]\n$fence", sanitizeRecordingRichMarkdown("${fence}echarts\n[]\n$fence"))
         assertEquals("${fence}text\n{\"series\":invalid}\n$fence", sanitizeRecordingRichMarkdown("${fence}echarts\n{\"series\":invalid}\n$fence"))
         assertEquals("甲\n${fence}mermaid\nflowchart TD\n$fence", sanitizeRecordingRichMarkdown("甲\n${fence}mermaid\nflowchart TD"))
+        val brokenMermaid = "${fence}mermaid\nflowchart TD\n    B -->|\"结论\"|\"不建议使用\"\n$fence"
+        val fixedMermaid = "${fence}mermaid\nflowchart TD\n    B -->|\"结论\"| auto_node_1[\"不建议使用\"]\n$fence"
+        assertEquals(fixedMermaid, sanitizeRecordingRichMarkdown(brokenMermaid))
+    }
+
+    @Test fun 综述自带主标题时避免倒挂三级摘要头并兼容历史存档() {
+        val item = RecordingSession("id", 1, "会议", outputLanguage = RecordingLanguage.Chinese)
+        val headed = renderRecordingSummary(item, "# 综合业务规划综述\n\n正文结论", emptyList())
+        assertTrue(headed.startsWith("# 综合业务规划综述\n\n正文结论"))
+        val plain = renderRecordingSummary(item, "一段纯段落摘要。", emptyList())
+        assertTrue(plain.startsWith("### 摘要\n\n一段纯段落摘要。"))
+        assertEquals(
+            "# 综合业务规划综述\n\n正文",
+            normalizeLeadingRecordingSummaryHeading("### 摘要\n\n# 综合业务规划综述\n\n正文"),
+        )
+        assertEquals(
+            "### 摘要\n\n纯段落正文",
+            normalizeLeadingRecordingSummaryHeading("### 摘要\n\n纯段落正文"),
+        )
     }
 
     @Test fun 解析仅移除文档外层标题并保留围栏内文字() {

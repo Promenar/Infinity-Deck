@@ -294,6 +294,7 @@ fun RichContentWebView(
     minHeight: Int = 40,
     maxHeight: Int = 600,
     onHandleCreated: ((RichContentWebViewHandle) -> Unit)? = null,
+    onRenderFailed: ((String?) -> Unit)? = null,
 ) {
     RichContentWebViewInternal(
         html = html,
@@ -303,6 +304,7 @@ fun RichContentWebView(
         maxHeight = maxHeight,
         workspaceMediaSource = null,
         onHandleCreated = onHandleCreated,
+        onRenderFailed = onRenderFailed,
     )
 }
 
@@ -315,6 +317,7 @@ internal fun RichContentWebViewInternal(
     maxHeight: Int = 600,
     workspaceMediaSource: HtmlWorkspaceMediaSource? = null,
     onHandleCreated: ((RichContentWebViewHandle) -> Unit)? = null,
+    onRenderFailed: ((String?) -> Unit)? = null,
 ) {
     val palette = rememberRichContentPalette()
     val inspectionMode = LocalInspectionMode.current
@@ -380,6 +383,7 @@ internal fun RichContentWebViewInternal(
                         }
                     },
                     onHandleCreated = onHandleCreated,
+                    onRenderFailed = onRenderFailed,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -399,5 +403,6 @@ internal expect fun PlatformRichContentWebView(
     workspaceMediaSource: HtmlWorkspaceMediaSource?,
     onHeightMeasured: (RichContentHeightKey, Int) -> Unit,
     onHandleCreated: ((RichContentWebViewHandle) -> Unit)?,
+    onRenderFailed: ((String?) -> Unit)?,
     modifier: Modifier,
 )

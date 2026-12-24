@@ -99,6 +99,7 @@
     <string name="recording_setup_mb">%1$d MB</string>
     <string name="recording_setup_percent">%1$d%</string>
     <string name="recording_transcript_actions">Transcript options</string>
+    <string name="recording_transcript_menu_short">Tools</string>
     <string name="recording_append_summary_pending">Organize the added transcript</string>
     <string name="recording_dialog_close">Close</string>
     <string name="recording_dialog_resources">Model and libraries</string>

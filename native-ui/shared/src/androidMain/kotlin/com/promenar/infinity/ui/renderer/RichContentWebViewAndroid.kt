@@ -186,6 +186,7 @@ internal actual fun PlatformRichContentWebView(
     workspaceMediaSource: HtmlWorkspaceMediaSource?,
     onHeightMeasured: (RichContentHeightKey, Int) -> Unit,
     onHandleCreated: ((RichContentWebViewHandle) -> Unit)?,
+    onRenderFailed: ((String?) -> Unit)?,
     modifier: Modifier,
 ) {
     val context = LocalContext.current
@@ -195,6 +196,7 @@ internal actual fun PlatformRichContentWebView(
     val currentHeightKey by rememberUpdatedState(heightKey)
     val currentOnHeightMeasured by rememberUpdatedState(onHeightMeasured)
     val currentOnHandleCreated by rememberUpdatedState(onHandleCreated)
+    val currentOnRenderFailed by rememberUpdatedState(onRenderFailed)
 
     var pageVisible by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
@@ -221,14 +223,30 @@ internal actual fun PlatformRichContentWebView(
                 if (disposed) return
                 pageVisible = true
                 val measuredKey = currentHeightKey
-                // 双重测量 + 延迟重测，覆盖 JS 动态渲染（Mermaid/ECharts 等）
+                // 双重测量 + 延迟重测，覆盖 JS 动态渲染（Mermaid/ECharts 等）并监听文档级渲染错误状态
                 fun measure() {
                     if (disposed || view == null || (url != null && view.url != url)) return
                     view.evaluateJavascript(
-                        "(function() { return Math.max(document.body.scrollHeight, document.documentElement.scrollHeight); })()",
-                    ) { heightStr ->
+                        """(function() {
+                            var ds = document.documentElement ? document.documentElement.dataset : null;
+                            if (ds && ds.infinityRenderState === 'error') {
+                                return 'ERR:' + (ds.infinityRenderError || '');
+                            }
+                            return 'OK:' + Math.max(document.body.scrollHeight, document.documentElement.scrollHeight);
+                        })()""",
+                    ) { rawResult ->
                         if (disposed) return@evaluateJavascript
-                        val raw = heightStr?.trim()?.toDoubleOrNull()?.roundToInt()
+                        val decoded = rawResult
+                            ?.trim()
+                            ?.removeSurrounding("\"")
+                            ?.replace("\\\"", "\"")
+                            ?.replace("\\\\", "\\")
+                            ?: return@evaluateJavascript
+                        if (decoded.startsWith("ERR:")) {
+                            currentOnRenderFailed?.invoke(decoded.removePrefix("ERR:").ifBlank { null })
+                            return@evaluateJavascript
+                        }
+                        val raw = decoded.removePrefix("OK:").trim().toDoubleOrNull()?.roundToInt()
                         if (raw != null && raw > 0) {
                             val clamped = raw.coerceIn(currentMinHeight, currentMaxHeight)
                             currentOnHeightMeasured(measuredKey, clamped)
@@ -239,6 +257,7 @@ internal actual fun PlatformRichContentWebView(
                 view?.postDelayed({ measure() }, 100)
                 view?.postDelayed({ measure() }, 400)
                 view?.postDelayed({ measure() }, 900)
+                view?.postDelayed({ measure() }, 1500)
             }
         }
     }

@@ -14,6 +14,16 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.144.1-beta] - 2026-12-24
+
+- **录音详情双端布局收紧、窄屏合并页签栏与宽屏双栏对齐（Android + macOS 共享；对照已确认原型 `RecordingDetailLayoutV1Prototype`）**：
+  - **窄屏合并 48dp 页签操作行**：扩展 `InfinityPanelTabs` 支持可选 `trailing` 槽位与紧凑内边距，将逐字稿/整理稿专属动作直接融进 `逐字稿 | 整理稿` 页签行右侧，彻底消除原 48dp 幽灵空行与 `...` 重复入口；动态进度与缺失模型横幅仅在需要时于下方展开。
+  - **统一紧贴下拉选单与大字号防挤压**：逐字稿操作改为 `转写 ⌄` 轻胶囊触发 `InfinityDropdownMenu`（重新识别 / 本次热词 / 导出逐字稿），整理稿语言切换改为带 `⌄` 的紧贴下拉胶囊并同步改为 `EditNote` 图标与顶栏标题重命名区分，取代原先两处居中模态弹窗；在 `360dp / 130%` 大字号与窄屏下自动切换紧凑短标签（`中文 / EN`）并省略不可用图标的隐形占位，确保中英文页签零碰撞溢出。
+  - **折叠屏内屏与桌面宽屏双栏补齐**：左栏补齐此前缺失的 `RecordingSpeakerStrip`（拆分说话人名称与弱化等宽百分比防连读，保留渐隐横滑）；空闲查看已保存录音时将「继续录音」上移至顶栏操作区释放双栏完整阅读高度（活跃录制与多录音返回仍保留底栏）。
+- **整理稿主标题层级去重与跨端 Mermaid 容错渲染升级（Android + macOS 共享）**：
+  - **消除 H3 压 H1 倒挂**：`RecordingSummary.renderRecordingSummary` 在综述正文已含一级至三级主标题时不再外包 `### 摘要`，`RecordingRichSummaryComponents.splitRecordingBodyBlocks` 同步在展示期兼容清理历史已保存录音开头多余的 `### 摘要` 行而不改写本地原文件。
+  - **Mermaid 三层防护（提示词 + 确定性自动修复 + 零炸弹光学雾带降级）**：收紧 `RecordingModel` 云端综述提示词强制字母数字节点 ID 与方括号包裹；新增 `MermaidSyntaxRepair` 自动修复模型高频裸双引号目标/源节点（如 `B -->|"评估结论"|"..."`）及方括号内未引号括号，并在 `sanitizeRecordingRichMarkdown` 与 `MermaidBlock` 渲染前双端生效（已保存旧录音实时恢复）；在 `RichContentWebView`（Android WebView 与 macOS WKWebView）补齐异步渲染错误回传，`MermaidRenderer` 启用 `suppressErrorRendering` + `mermaid.parse` 预检，仍无法解析时拦截原生炸弹图并隐藏失效的放大/导出按钮，统一降级为全站 `InfinityOpticalVeilContainer` 光学左渐隐雾带并提供源码展开与一键复制。
+
 ## [0.144.0-beta] - 2026-12-24
 
 - **剧场沉浸式全幅场景立绘、分支级场景历史、角色「灵魂档案」、内置按需「剧场助手」与资产页一键绘制微调（Android + macOS 共享，Room 保持 v43 零迁移；对照已确认原型 `theater-atmosphere-and-studio-v1`）**：

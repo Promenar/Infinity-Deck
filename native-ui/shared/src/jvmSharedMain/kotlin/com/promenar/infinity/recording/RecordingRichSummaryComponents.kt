@@ -158,7 +158,7 @@ internal sealed interface RecordingBodyBlock {
  * 净化整理稿中历史残留的孤立时间戳链接行并返回富格式 Markdown 正文段，保证代码围栏内部不被改动。
  */
 internal fun splitRecordingBodyBlocks(markdown: String): List<RecordingBodyBlock> {
-    val sanitized = stripStandaloneRecordingSeekLines(markdown)
+    val sanitized = normalizeLeadingRecordingSummaryHeading(stripStandaloneRecordingSeekLines(markdown))
     if (sanitized.isBlank()) return emptyList()
     return listOf(RecordingBodyBlock.MarkdownChunk(sanitized))
 }

@@ -139,6 +139,11 @@ private data class DesktopRichRenderResult(
     val measuredHeightDp: Int,
 )
 
+private sealed interface DesktopRichRenderOutcome {
+    data class Success(val result: DesktopRichRenderResult) : DesktopRichRenderOutcome
+    data class RenderError(val message: String?) : DesktopRichRenderOutcome
+}
+
 /**
  * 桌面端富内容渲染 LRU 缓存（上限 32 条）：列表滚动复用或切回会话时首帧直出高清快照，不重复拉起离屏 WebKit。
  */
@@ -172,11 +177,13 @@ internal actual fun PlatformRichContentWebView(
     workspaceMediaSource: HtmlWorkspaceMediaSource?,
     onHeightMeasured: (RichContentHeightKey, Int) -> Unit,
     onHandleCreated: ((RichContentWebViewHandle) -> Unit)?,
+    onRenderFailed: ((String?) -> Unit)?,
     modifier: Modifier,
 ) {
     val currentHeightKey by rememberUpdatedState(heightKey)
     val currentOnHeightMeasured by rememberUpdatedState(onHeightMeasured)
     val currentOnHandleCreated by rememberUpdatedState(onHandleCreated)
+    val currentOnRenderFailed by rememberUpdatedState(onRenderFailed)
 
     val handle = remember { DesktopRichContentWebViewHandle() }
     LaunchedEffect(handle) { currentOnHandleCreated?.invoke(handle) }
@@ -200,7 +207,7 @@ internal actual fun PlatformRichContentWebView(
             return@LaunchedEffect
         }
         renderFailed = false
-        val result = renderRichContentWithWebKit(
+        val outcome = renderRichContentWithWebKit(
             html = finalHtml,
             widthDp = widthBucket,
             minHeight = minHeight,
@@ -208,15 +215,23 @@ internal actual fun PlatformRichContentWebView(
             fixedHeight = fixedHeight,
             workspaceMediaSource = workspaceMediaSource,
         )
-        if (result != null) {
-            handle.updateSnapshot(result.png)
-            if (workspaceMediaSource == null) {
-                DesktopRichRenderCache.put(finalHtml, widthBucket, minHeight, clampedMaxHeight, result)
+        when (outcome) {
+            is DesktopRichRenderOutcome.Success -> {
+                val result = outcome.result
+                handle.updateSnapshot(result.png)
+                if (workspaceMediaSource == null) {
+                    DesktopRichRenderCache.put(finalHtml, widthBucket, minHeight, clampedMaxHeight, result)
+                }
+                rendered = result
+                currentOnHeightMeasured(currentHeightKey, result.measuredHeightDp)
             }
-            rendered = result
-            currentOnHeightMeasured(currentHeightKey, result.measuredHeightDp)
-        } else {
-            renderFailed = true
+            is DesktopRichRenderOutcome.RenderError -> {
+                renderFailed = true
+                currentOnRenderFailed?.invoke(outcome.message)
+            }
+            null -> {
+                renderFailed = true
+            }
         }
     }
 
@@ -256,7 +271,7 @@ private suspend fun renderRichContentWithWebKit(
     maxHeight: Int,
     fixedHeight: Boolean,
     workspaceMediaSource: HtmlWorkspaceMediaSource?,
-): DesktopRichRenderResult? = withContext(Dispatchers.IO) {
+): DesktopRichRenderOutcome? = withContext(Dispatchers.IO) {
     try {
         val secured = secureRichContentDocument(html)
         val readyHtml = DesktopRichContentAssetInliner.prepareForWebKit(secured, workspaceMediaSource)
@@ -267,6 +282,12 @@ private suspend fun renderRichContentWithWebKit(
             client.awaitEvent("loaded")
             // 等待 Mermaid / ECharts / KaTeX / PlantUML 异步渲染完成首轮布局。
             delay(220L)
+            if (readyHtml.contains("data-infinity-async-render")) {
+                val asyncError = awaitInfinityRenderState(client)
+                if (asyncError != null) {
+                    return@withContext DesktopRichRenderOutcome.RenderError(asyncError.ifBlank { null })
+                }
+            }
             if (readyHtml.contains("https://kroki.io/plantuml/svg/")) {
                 awaitAsyncDiagramReady(client)
             }
@@ -274,10 +295,12 @@ private suspend fun renderRichContentWithWebKit(
             val captureHeight = if (fixedHeight) probeHeight else measuredHeight.coerceIn(minHeight.coerceAtLeast(40), probeHeight)
             val snapshot = client.snapshot(0.0, 0.0, renderW.toDouble(), captureHeight.toDouble())
             val bitmap = decodeSkiaImageBitmap(snapshot.png) ?: return@withContext null
-            DesktopRichRenderResult(
-                bitmap = bitmap,
-                png = snapshot.png,
-                measuredHeightDp = measuredHeight,
+            DesktopRichRenderOutcome.Success(
+                DesktopRichRenderResult(
+                    bitmap = bitmap,
+                    png = snapshot.png,
+                    measuredHeightDp = measuredHeight,
+                ),
             )
         }
     } catch (cancelled: CancellationException) {
@@ -285,6 +308,24 @@ private suspend fun renderRichContentWithWebKit(
     } catch (_: Throwable) {
         null
     }
+}
+
+private suspend fun awaitInfinityRenderState(client: WkOffscreenClient): String? {
+    val js = """
+        (function() {
+            var ds = document.documentElement ? document.documentElement.dataset : null;
+            if (!ds || !ds.infinityRenderState) return 'pending';
+            if (ds.infinityRenderState === 'error') return 'error:' + (ds.infinityRenderError || '');
+            return ds.infinityRenderState;
+        })()
+    """.trimIndent()
+    repeat(15) {
+        val state = runCatching { client.eval(js) }.getOrNull()?.trim()?.trim('"') ?: "pending"
+        if (state == "ok") return null
+        if (state.startsWith("error:")) return state.removePrefix("error:")
+        delay(120L)
+    }
+    return null
 }
 
 private suspend fun measureRichDocumentHeight(

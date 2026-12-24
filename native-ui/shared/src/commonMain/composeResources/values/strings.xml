@@ -142,6 +142,11 @@
     <string name="code_block_save">Save code</string>
     <string name="code_block_copy">Copy code</string>
     <string name="code_block_copied">Code copied</string>
+    <string name="mermaid_render_syntax_error">Diagram syntax error, unable to render</string>
+    <string name="mermaid_render_toggle_source">Source</string>
+    <string name="mermaid_render_hide_source">Hide</string>
+    <string name="mermaid_render_copy_source">Copy</string>
+    <string name="mermaid_render_copied">Copied</string>
     <string name="secret_field_placeholder">Enter a new secret</string>
     <string name="secret_field_show">Temporarily show full secret</string>
     <string name="secret_field_hide">Hide secret</string>

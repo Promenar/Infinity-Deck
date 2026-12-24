@@ -3,8 +3,10 @@ package com.promenar.infinity.recording
 import kotlinx.serialization.Serializable
 
 @Serializable
-internal enum class RecordingLanguage(val label: String, val instruction: String) {
-    Chinese("简体中文", "简体中文"), English("English", "English"), Japanese("日本語", "日本語");
+internal enum class RecordingLanguage(val label: String, val instruction: String, val shortLabel: String) {
+    Chinese("简体中文", "简体中文", "中文"),
+    English("English", "English", "EN"),
+    Japanese("日本語", "日本語", "日本語");
 
     companion object {
         fun fromLocale(tag: String): RecordingLanguage = when (tag.substringBefore('-').substringBefore('_')) {
@@ -55,6 +57,32 @@ internal fun RecordingLanguage.labels() = when (this) {
     RecordingLanguage.Japanese -> RecordingSummaryLabels("概要", "発言者ごとの要点", "議論の要点", "次の対応", "発言者")
 }
 
+private val LEADING_MARKDOWN_HEADING_REGEX = Regex("""^#{1,3}\s+\S""")
+private val LEADING_REDUNDANT_SUMMARY_HEADING_REGEX = Regex("""^###\s+(?:摘要|Summary|概要)\s*$""")
+private val MAJOR_MARKDOWN_HEADING_REGEX = Regex("""^#{1,2}\s+\S""")
+
+/**
+ * 综述正文自身已带一级至三级主标题时，不再外包一层 `### 摘要` 造成 H3 压 H1 的层级倒挂。
+ */
+internal fun recordingOverviewStartsWithHeading(overview: String): Boolean {
+    val firstLine = overview.lineSequence().firstOrNull { it.isNotBlank() }?.trimStart() ?: return false
+    return LEADING_MARKDOWN_HEADING_REGEX.containsMatchIn(firstLine)
+}
+
+/**
+ * 兼容展示历史已保存整理稿：若文档开头为 `### 摘要`（或英文/日文同义项）且紧随一级/二级主标题，
+ * 渲染期直接去掉多余的 `### 摘要` 行，不修改用户本地磁盘原文件。
+ */
+internal fun normalizeLeadingRecordingSummaryHeading(markdown: String): String {
+    val lines = markdown.lines()
+    val firstNonBlank = lines.indexOfFirst { it.isNotBlank() }
+    if (firstNonBlank < 0) return markdown
+    if (!LEADING_REDUNDANT_SUMMARY_HEADING_REGEX.matches(lines[firstNonBlank].trim())) return markdown
+    val nextNonBlank = ((firstNonBlank + 1) until lines.size).firstOrNull { lines[it].isNotBlank() } ?: return markdown
+    if (!MAJOR_MARKDOWN_HEADING_REGEX.containsMatchIn(lines[nextNonBlank].trimStart())) return markdown
+    return lines.drop(nextNonBlank).joinToString("\n")
+}
+
 internal fun renderRecordingSummary(
     item: RecordingSession,
     overview: String,
@@ -62,7 +90,12 @@ internal fun renderRecordingSummary(
     actions: List<String> = emptyList(),
 ): String = buildString {
     val labels = item.outputLanguage.labels()
-    append("### ").append(labels.summary).append("\n\n").append(overview.trim())
+    val trimmedOverview = overview.trim()
+    if (recordingOverviewStartsWithHeading(trimmedOverview)) {
+        append(trimmedOverview)
+    } else {
+        append("### ").append(labels.summary).append("\n\n").append(trimmedOverview)
+    }
     val groups = points.filter { it.text.isNotBlank() }.groupBy { it.speakerId.takeIf { item.distinguishSpeakers } }
     for ((speaker, entries) in groups.filterKeys { it != null }.entries.withIndex()) {
         if (speaker == 0) append("\n\n### ").append(labels.speakers)

@@ -9,6 +9,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -108,11 +109,13 @@ fun <T> InfinityPanelTabs(
     bleed: Dp = 0.dp,
     scrollState: ScrollState = rememberScrollState(),
     pagerState: PagerState? = null,
+    compactPadding: Boolean = false,
+    trailing: (@Composable RowScope.() -> Unit)? = null,
 ) {
     if (tabs.isEmpty()) return
     val haptics = LocalInfinityHaptics.current
     val density = LocalDensity.current
-    val tabPadding = panelTabHorizontalPadding(tabs.size)
+    val tabPadding = if (compactPadding) PanelTabCompactPadding else panelTabHorizontalPadding(tabs.size)
     val edge = (contentInset - tabPadding).coerceAtLeast(0.dp)
     val edgePx = with(density) { edge.roundToPx() }
     // 各页签在滚动行内的起点与宽度（像素），用来摆放指示条和把选中项滚入视野。
@@ -154,61 +157,73 @@ fun <T> InfinityPanelTabs(
             .onSizeChanged { viewport = it.width },
     ) {
         HorizontalDivider(Modifier.align(Alignment.BottomStart), color = divider)
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .horizontalFadingEdges(
-                    state = scrollState,
-                    length = PanelTabFadeWidth,
-                )
-                .infinityHorizontalWheelScroll(scrollState)
-                .horizontalScroll(scrollState),
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
+            Box(
                 Modifier
-                    .selectableGroup()
-                    .drawWithContent {
-                        drawContent()
-                        // 配合 HorizontalPager 时直接在绘制阶段读取连续页位；否则沿用点选动画坐标，首帧未初始化时落到选中页签。
-                        val indicator = if (pagerState != null) {
-                            val maxPage = (minOf(tabs.size, pagerState.pageCount) - 1).coerceAtLeast(0)
-                            val position = (pagerState.currentPage + pagerState.currentPageOffsetFraction).coerceIn(0f, maxPage.toFloat())
-                            panelTabIndicatorBounds(bounds, position, padPx)
-                        } else {
-                            val placed = bounds[activeIndex]
-                            val animated = indicatorWidth.value > 0f
-                            val x = if (animated) indicatorX.value else placed?.let { (it.first + padPx).toFloat() }
-                            val width = if (animated) indicatorWidth.value else placed?.let { (it.second - padPx * 2).coerceAtLeast(0).toFloat() }
-                            if (x != null && width != null) x to width else null
-                        }
-                        if (indicator != null && indicator.second > 0f) {
-                            val height = PanelTabIndicatorHeight.toPx()
-                            drawRoundRect(
-                                color = indicatorColor,
-                                topLeft = Offset(indicator.first, size.height - height),
-                                size = Size(indicator.second, height * 2),
-                                cornerRadius = CornerRadius(height, height),
-                            )
-                        }
-                    },
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Spacer(Modifier.width(edge))
-                tabs.forEachIndexed { index, tab ->
-                    PanelTab(
-                        tab = tab,
-                        selected = index == activeIndex,
-                        horizontalPadding = tabPadding,
-                        onClick = {
-                            haptics.select(index == activeIndex)
-                            if (index != activeIndex) onSelect(tab.value)
-                        },
-                        modifier = Modifier.onGloballyPositioned { coordinates ->
-                            bounds[index] = coordinates.positionInParent().x.roundToInt() to coordinates.size.width
-                        },
+                    .weight(1f)
+                    .horizontalFadingEdges(
+                        state = scrollState,
+                        length = PanelTabFadeWidth,
                     )
+                    .infinityHorizontalWheelScroll(scrollState)
+                    .horizontalScroll(scrollState),
+            ) {
+                Row(
+                    Modifier
+                        .selectableGroup()
+                        .drawWithContent {
+                            drawContent()
+                            // 配合 HorizontalPager 时直接在绘制阶段读取连续页位；否则沿用点选动画坐标，首帧未初始化时落到选中页签。
+                            val indicator = if (pagerState != null) {
+                                val maxPage = (minOf(tabs.size, pagerState.pageCount) - 1).coerceAtLeast(0)
+                                val position = (pagerState.currentPage + pagerState.currentPageOffsetFraction).coerceIn(0f, maxPage.toFloat())
+                                panelTabIndicatorBounds(bounds, position, padPx)
+                            } else {
+                                val placed = bounds[activeIndex]
+                                val animated = indicatorWidth.value > 0f
+                                val x = if (animated) indicatorX.value else placed?.let { (it.first + padPx).toFloat() }
+                                val width = if (animated) indicatorWidth.value else placed?.let { (it.second - padPx * 2).coerceAtLeast(0).toFloat() }
+                                if (x != null && width != null) x to width else null
+                            }
+                            if (indicator != null && indicator.second > 0f) {
+                                val height = PanelTabIndicatorHeight.toPx()
+                                drawRoundRect(
+                                    color = indicatorColor,
+                                    topLeft = Offset(indicator.first, size.height - height),
+                                    size = Size(indicator.second, height * 2),
+                                    cornerRadius = CornerRadius(height, height),
+                                )
+                            }
+                        },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Spacer(Modifier.width(edge))
+                    tabs.forEachIndexed { index, tab ->
+                        PanelTab(
+                            tab = tab,
+                            selected = index == activeIndex,
+                            horizontalPadding = tabPadding,
+                            onClick = {
+                                haptics.select(index == activeIndex)
+                                if (index != activeIndex) onSelect(tab.value)
+                            },
+                            modifier = Modifier.onGloballyPositioned { coordinates ->
+                                bounds[index] = coordinates.positionInParent().x.roundToInt() to coordinates.size.width
+                            },
+                        )
+                    }
+                    Spacer(Modifier.width(if (trailing != null) InfinitySpacing.XSmall else edge))
                 }
-                Spacer(Modifier.width(edge))
+            }
+            if (trailing != null) {
+                Row(
+                    modifier = Modifier.padding(end = contentInset),
+                    verticalAlignment = Alignment.CenterVertically,
+                    content = trailing,
+                )
             }
         }
     }
