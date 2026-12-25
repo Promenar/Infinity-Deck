@@ -28,6 +28,11 @@ class ThemePreferenceStore(
         const val RICH_HAPTICS_KEY = "haptic_rich_enabled"
         const val STREAMING_HAPTICS_KEY = "haptic_streaming_enabled"
         const val TOUCH_LOCK_UNLOCK_KEY = "chat_touch_lock_unlock"
+        const val SCREENSAVER_ENABLED_KEY = "screensaver_enabled"
+        const val SCREENSAVER_TRIGGER_KEY = "screensaver_trigger"
+        const val SCREENSAVER_IDLE_MINUTES_KEY = "screensaver_idle_minutes"
+        const val SCREENSAVER_SHOW_CLOCK_KEY = "screensaver_show_clock"
+        const val SCREENSAVER_BRIGHTNESS_KEY = "screensaver_brightness"
         const val TURN_TOP_ANCHOR_KEY = "chat_turn_top_anchor"
         const val AGENT_STREAM_SCROLL_MODE_KEY = "chat_agent_stream_scroll_mode"
         const val CHAT_STREAM_SCROLL_MODE_KEY = "chat_pure_stream_scroll_mode"
@@ -69,6 +74,11 @@ class ThemePreferenceStore(
             RICH_HAPTICS_KEY,
             STREAMING_HAPTICS_KEY,
             TOUCH_LOCK_UNLOCK_KEY,
+            SCREENSAVER_ENABLED_KEY,
+            SCREENSAVER_TRIGGER_KEY,
+            SCREENSAVER_IDLE_MINUTES_KEY,
+            SCREENSAVER_SHOW_CLOCK_KEY,
+            SCREENSAVER_BRIGHTNESS_KEY,
             TURN_TOP_ANCHOR_KEY,
             AGENT_STREAM_SCROLL_MODE_KEY,
             CHAT_STREAM_SCROLL_MODE_KEY,
@@ -183,6 +193,42 @@ class ThemePreferenceStore(
     fun setTouchLockUnlock(unlock: TouchLockUnlock) {
         _state.value = _state.value.copy(touchLockUnlock = unlock)
         preferences.edit().putString(TOUCH_LOCK_UNLOCK_KEY, unlock.name.lowercase()).apply()
+    }
+
+    fun setScreensaverEnabled(enabled: Boolean) {
+        _state.value = _state.value.copy(
+            oledScreensaver = _state.value.oledScreensaver.copy(enabled = enabled),
+        )
+        preferences.edit().putBoolean(SCREENSAVER_ENABLED_KEY, enabled).apply()
+    }
+
+    fun setScreensaverTrigger(trigger: OledScreensaverTrigger) {
+        _state.value = _state.value.copy(
+            oledScreensaver = _state.value.oledScreensaver.copy(trigger = trigger),
+        )
+        preferences.edit().putString(SCREENSAVER_TRIGGER_KEY, trigger.toPreferenceValue()).apply()
+    }
+
+    fun setScreensaverIdleMinutes(minutes: Int) {
+        val normalized = OledScreensaverPreferences.normalizeIdleTimeoutMinutes(minutes)
+        _state.value = _state.value.copy(
+            oledScreensaver = _state.value.oledScreensaver.copy(idleTimeoutMinutes = normalized),
+        )
+        preferences.edit().putInt(SCREENSAVER_IDLE_MINUTES_KEY, normalized).apply()
+    }
+
+    fun setScreensaverShowClock(showClock: Boolean) {
+        _state.value = _state.value.copy(
+            oledScreensaver = _state.value.oledScreensaver.copy(showClock = showClock),
+        )
+        preferences.edit().putBoolean(SCREENSAVER_SHOW_CLOCK_KEY, showClock).apply()
+    }
+
+    fun setScreensaverBrightness(brightness: OledScreensaverBrightness) {
+        _state.value = _state.value.copy(
+            oledScreensaver = _state.value.oledScreensaver.copy(brightness = brightness),
+        )
+        preferences.edit().putString(SCREENSAVER_BRIGHTNESS_KEY, brightness.toPreferenceValue()).apply()
     }
 
     fun setTurnTopAnchorEnabled(enabled: Boolean) {
@@ -332,6 +378,15 @@ class ThemePreferenceStore(
             richHapticsEnabled = snapshot.preference<Boolean>(RICH_HAPTICS_KEY) ?: true,
             streamingHapticsEnabled = snapshot.preference<Boolean>(STREAMING_HAPTICS_KEY) ?: true,
             touchLockUnlock = TouchLockUnlock.fromPreferenceValue(snapshot.preference(TOUCH_LOCK_UNLOCK_KEY)),
+            oledScreensaver = OledScreensaverPreferences(
+                enabled = snapshot.preference<Boolean>(SCREENSAVER_ENABLED_KEY) ?: false,
+                trigger = OledScreensaverTrigger.fromPreferenceValue(snapshot.preference(SCREENSAVER_TRIGGER_KEY)),
+                idleTimeoutMinutes = OledScreensaverPreferences.normalizeIdleTimeoutMinutes(
+                    snapshot.preference<Int>(SCREENSAVER_IDLE_MINUTES_KEY),
+                ),
+                showClock = snapshot.preference<Boolean>(SCREENSAVER_SHOW_CLOCK_KEY) ?: true,
+                brightness = OledScreensaverBrightness.fromPreferenceValue(snapshot.preference(SCREENSAVER_BRIGHTNESS_KEY)),
+            ),
             turnTopAnchorEnabled = snapshot.preference<Boolean>(TURN_TOP_ANCHOR_KEY) ?: true,
             agentStreamScrollMode = ChatStreamScrollMode.fromPreferenceValue(
                 snapshot.preference(AGENT_STREAM_SCROLL_MODE_KEY),

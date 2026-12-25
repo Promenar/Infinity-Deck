@@ -38,6 +38,7 @@ import com.promenar.infinity.ui.common.InfinityIconButtonVariant
 import com.promenar.infinity.ui.common.InfinityLinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -64,6 +65,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.promenar.infinity.ui.chat.components.RunDockLabel
 import com.promenar.infinity.ui.common.LocalInfinityHaptics
+import com.promenar.infinity.ui.screensaver.ActiveTouchLockTracker
 import com.promenar.infinity.ui.testing.UiTags
 import com.promenar.infinity.ui.theme.InfinityTouchLockAccent
 import com.promenar.infinity.ui.theme.InfinityTouchLockContent
@@ -140,6 +142,10 @@ internal data class TouchLockUiState(
  */
 @Composable
 internal fun TouchLockDialog(state: TouchLockUiState, unlock: TouchLockUnlock, onUnlock: () -> Unit) {
+    DisposableEffect(Unit) {
+        ActiveTouchLockTracker.enter()
+        onDispose { ActiveTouchLockTracker.exit() }
+    }
     Dialog(
         onDismissRequest = {},
         properties = DialogProperties(

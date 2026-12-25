@@ -14,6 +14,14 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.147.0-beta] - 2026-12-25
+
+- **Android 手机端 OLED 前台全屏待机屏保（适配无线充电底座，Room 保持 v43 零迁移；对照已确认原型 `OledScreensaverV1Prototype`）**：
+  - **同源星尘点阵时钟与品牌动画**：复用设置页常驻 `LedMorphWordmark`（星尘字标 ↔ 3D 莫比乌斯 ∞ 灯珠环，新增 OLED 低亮暗谷保底、强化前后景立体层级与约 30fps 控温节流），并新增同源蓝噪声微粒时钟 `StardustLedClock`（分钟跳变时星尘微粒错峰旋涡重组），叠加约 64s/89s 无理数周期缓慢利萨茹像素微漂移与纯黑 `#000000` 沉浸全屏，兼顾无线底座防烧屏与低发热。
+  - **智能体实时运行概要与柔和待确认提示**：屏保可见时自动聚合全局运行中的智能体会话、当前计划步骤与进度条、后台子代理与剧场演绎；无任务运行自动彻底隐藏保持纯黑留白；出现待审批或提问时在底部以柔和琥珀微光提示，不打断中央品牌动画主角地位。
+  - **充电监听、无操作定时与触摸锁优先**：在 `MainActivity` 通过 `onUserInteraction` 与 `ACTION_BATTERY_CHANGED` 零额外权限追踪无操作时长与供电状态（充电时 / 仅无线充电 / 始终），仅在启用且满足触发条件时设置屏幕常亮；任意屏幕触碰（消费首击防误触）或停止充电（自动触发态）均立即退出并恢复系统栏与窗口亮度，并与 `TouchLockDialog` 保持触摸锁优先让位。
+  - **外观设置入口与本机备份隔离**：在手机端「设置 → 外观」新增「待机屏保」分组（启用开关、触发条件 / 无操作等待 / 屏幕亮度单行下拉、显示时间开关、立即预览），偏好登记为本机设备专属配置（不随跨设备备份迁移），并补充 `OledScreensaverStateTest`、`ThemeViewModelTest` 与 `BackupPreferenceInventoryTest` 回归覆盖。
+
 ## [0.146.0-beta] - 2026-12-25
 
 - **录音独立「云端整理模型」与桌面端双栏设置直达（Android + macOS 共享，Room 保持 v43 零迁移；对照已确认原型 `RecordingAndConstraintCleanupV1Prototype`）**：

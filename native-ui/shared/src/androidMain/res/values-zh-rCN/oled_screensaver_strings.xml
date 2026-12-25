@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="screensaver_section_title">待机屏保</string>
+    <string name="screensaver_enable_title">启用待机屏保</string>
+    <string name="screensaver_trigger_title">触发条件</string>
+    <string name="screensaver_trigger_charging">充电时</string>
+    <string name="screensaver_trigger_wireless">仅无线充电</string>
+    <string name="screensaver_trigger_always">始终</string>
+    <string name="screensaver_idle_title">无操作等待</string>
+    <string name="screensaver_idle_minutes_fmt">%1$d 分钟</string>
+    <string name="screensaver_show_clock_title">显示时间</string>
+    <string name="screensaver_brightness_title">屏幕亮度</string>
+    <string name="screensaver_brightness_ultra_dim">极暗</string>
+    <string name="screensaver_brightness_dim">柔暗</string>
+    <string name="screensaver_brightness_system">跟随系统</string>
+    <string name="screensaver_preview_title">立即预览</string>
+    <string name="screensaver_waiting_approval">等待确认</string>
+    <string name="screensaver_tap_to_handle">轻点屏幕处理</string>
+    <string name="screensaver_round_fmt">第 %1$d 轮</string>
+    <string name="screensaver_steps_fmt">%1$d/%2$d 步</string>
+    <string name="screensaver_subagent_running_fmt">%1$d 个子代理运行中</string>
+    <string name="screensaver_extra_running_fmt">另有 %1$d 项运行中</string>
+    <string name="screensaver_phase_thinking">思考中</string>
+    <string name="screensaver_phase_streaming">生成中</string>
+    <string name="screensaver_phase_tools">执行工具中</string>
+    <string name="screensaver_phase_preparing">准备中</string>
+    <string name="screensaver_pending_more_fmt">共 %1$d 项</string>
+    <string name="screensaver_a11y_wake">待机屏保运行中，轻点屏幕任意位置退出</string>
+</resources>

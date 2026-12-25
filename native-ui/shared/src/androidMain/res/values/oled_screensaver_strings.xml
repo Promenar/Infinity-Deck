@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="screensaver_section_title">Standby screensaver</string>
+    <string name="screensaver_enable_title">Enable standby screensaver</string>
+    <string name="screensaver_trigger_title">Trigger condition</string>
+    <string name="screensaver_trigger_charging">While charging</string>
+    <string name="screensaver_trigger_wireless">Wireless charging only</string>
+    <string name="screensaver_trigger_always">Always</string>
+    <string name="screensaver_idle_title">Idle timeout</string>
+    <string name="screensaver_idle_minutes_fmt">%1$d min</string>
+    <string name="screensaver_show_clock_title">Show time</string>
+    <string name="screensaver_brightness_title">Screen brightness</string>
+    <string name="screensaver_brightness_ultra_dim">Ultra dim</string>
+    <string name="screensaver_brightness_dim">Soft dim</string>
+    <string name="screensaver_brightness_system">Follow system</string>
+    <string name="screensaver_preview_title">Preview now</string>
+    <string name="screensaver_waiting_approval">Waiting for confirmation</string>
+    <string name="screensaver_tap_to_handle">Tap screen to handle</string>
+    <string name="screensaver_round_fmt">Round %1$d</string>
+    <string name="screensaver_steps_fmt">%1$d/%2$d steps</string>
+    <string name="screensaver_subagent_running_fmt">%1$d subagents running</string>
+    <string name="screensaver_extra_running_fmt">+%1$d running</string>
+    <string name="screensaver_phase_thinking">Thinking</string>
+    <string name="screensaver_phase_streaming">Generating</string>
+    <string name="screensaver_phase_tools">Running tools</string>
+    <string name="screensaver_phase_preparing">Preparing</string>
+    <string name="screensaver_pending_more_fmt">%1$d pending</string>
+    <string name="screensaver_a11y_wake">Standby screensaver active, tap anywhere to wake</string>
+</resources>

@@ -77,6 +77,20 @@ import com.promenar.infinity.resources.haptics_setting_summary
 import com.promenar.infinity.resources.haptics_setting_title
 import com.promenar.infinity.resources.haptics_settings_section
 import com.promenar.infinity.resources.motion_section_title
+import com.promenar.infinity.resources.screensaver_brightness_dim
+import com.promenar.infinity.resources.screensaver_brightness_system
+import com.promenar.infinity.resources.screensaver_brightness_title
+import com.promenar.infinity.resources.screensaver_brightness_ultra_dim
+import com.promenar.infinity.resources.screensaver_enable_title
+import com.promenar.infinity.resources.screensaver_idle_minutes_fmt
+import com.promenar.infinity.resources.screensaver_idle_title
+import com.promenar.infinity.resources.screensaver_preview_title
+import com.promenar.infinity.resources.screensaver_section_title
+import com.promenar.infinity.resources.screensaver_show_clock_title
+import com.promenar.infinity.resources.screensaver_trigger_always
+import com.promenar.infinity.resources.screensaver_trigger_charging
+import com.promenar.infinity.resources.screensaver_trigger_title
+import com.promenar.infinity.resources.screensaver_trigger_wireless
 import com.promenar.infinity.resources.settings_batch1_color_description
 import com.promenar.infinity.resources.settings_batch1_display_style
 import com.promenar.infinity.resources.settings_batch1_dynamic_color_summary
@@ -123,6 +137,7 @@ import com.promenar.infinity.ui.common.SettingsToggle
 import com.promenar.infinity.ui.common.UnavailableReasons
 import com.promenar.infinity.ui.common.infinityMenuHost
 import com.promenar.infinity.ui.common.pressFeedback
+import com.promenar.infinity.ui.screensaver.LocalOledScreensaverPreviewLauncher
 import com.promenar.infinity.ui.theme.ChatStreamScrollMode
 import com.promenar.infinity.ui.theme.ComposerGlowStyle
 import com.promenar.infinity.ui.theme.ComposerSurfaceStyle
@@ -138,6 +153,9 @@ import com.promenar.infinity.ui.theme.InfinitySchemeStyle
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.InfinityThemeMode
+import com.promenar.infinity.ui.theme.OledScreensaverBrightness
+import com.promenar.infinity.ui.theme.OledScreensaverPreferences
+import com.promenar.infinity.ui.theme.OledScreensaverTrigger
 import com.promenar.infinity.ui.theme.ThemePreferenceStore
 import com.promenar.infinity.ui.theme.TouchLockUnlock
 import com.promenar.infinity.ui.wallpaper.ChatWallpaperConfig
@@ -181,6 +199,11 @@ fun ThemeScreen(
             onChatStreamScrollModeSelect = viewModel::setChatStreamScrollMode,
             onHapticsChange = viewModel::setHapticsEnabled,
             onTouchLockUnlockChange = viewModel::setTouchLockUnlock,
+            onScreensaverEnabledChange = viewModel::setScreensaverEnabled,
+            onScreensaverTriggerSelect = viewModel::setScreensaverTrigger,
+            onScreensaverIdleMinutesSelect = viewModel::setScreensaverIdleMinutes,
+            onScreensaverShowClockChange = viewModel::setScreensaverShowClock,
+            onScreensaverBrightnessSelect = viewModel::setScreensaverBrightness,
             onCustomColorApply = viewModel::applyCustomColor,
             onSchemeStyleSelect = viewModel::setSchemeStyle,
             onComposerGlowSelect = viewModel::setComposerGlowStyle,
@@ -213,6 +236,12 @@ fun ThemeScreenContent(
     onChatStreamScrollModeSelect: (ChatStreamScrollMode) -> Unit = {},
     onHapticsChange: (Boolean) -> Unit = {},
     onTouchLockUnlockChange: (TouchLockUnlock) -> Unit = {},
+    onScreensaverEnabledChange: (Boolean) -> Unit = {},
+    onScreensaverTriggerSelect: (OledScreensaverTrigger) -> Unit = {},
+    onScreensaverIdleMinutesSelect: (Int) -> Unit = {},
+    onScreensaverShowClockChange: (Boolean) -> Unit = {},
+    onScreensaverBrightnessSelect: (OledScreensaverBrightness) -> Unit = {},
+    onPreviewScreensaver: (() -> Unit)? = null,
     onCustomColorApply: (Int) -> Unit = {},
     onSchemeStyleSelect: (InfinitySchemeStyle) -> Unit = {},
     onComposerGlowSelect: (ComposerGlowStyle) -> Unit = {},
@@ -379,6 +408,18 @@ fun ThemeScreenContent(
                         TouchLockUnlockSelector(preferences.touchLockUnlock, onTouchLockUnlockChange)
                     }
                 }
+                item("oled-screensaver") {
+                    val previewLauncher = onPreviewScreensaver ?: LocalOledScreensaverPreviewLauncher.current
+                    OledScreensaverSettingsSection(
+                        prefs = preferences.oledScreensaver,
+                        onEnabledChange = onScreensaverEnabledChange,
+                        onTriggerSelect = onScreensaverTriggerSelect,
+                        onIdleMinutesSelect = onScreensaverIdleMinutesSelect,
+                        onShowClockChange = onScreensaverShowClockChange,
+                        onBrightnessSelect = onScreensaverBrightnessSelect,
+                        onPreview = previewLauncher,
+                    )
+                }
             }
             if (capabilities.supportsHaptics) {
                 item("haptics") {
@@ -400,6 +441,147 @@ fun ThemeScreenContent(
                 }
             }
             item("bottom-space") { Spacer(modifier = Modifier.height(24.dp)) }
+        }
+    }
+}
+
+/** 手机端 OLED 待机屏保设置组：闭合枚举收口为单行下拉，无平铺单选与冗余脚注。 */
+@Composable
+private fun OledScreensaverSettingsSection(
+    prefs: OledScreensaverPreferences,
+    onEnabledChange: (Boolean) -> Unit,
+    onTriggerSelect: (OledScreensaverTrigger) -> Unit,
+    onIdleMinutesSelect: (Int) -> Unit,
+    onShowClockChange: (Boolean) -> Unit,
+    onBrightnessSelect: (OledScreensaverBrightness) -> Unit,
+    onPreview: (() -> Unit)?,
+) {
+    var triggerMenuOpen by remember { mutableStateOf(false) }
+    var idleMenuOpen by remember { mutableStateOf(false) }
+    var brightnessMenuOpen by remember { mutableStateOf(false) }
+
+    val triggerOptions = listOf(
+        OledScreensaverTrigger.CHARGING to Res.string.screensaver_trigger_charging,
+        OledScreensaverTrigger.WIRELESS_CHARGING to Res.string.screensaver_trigger_wireless,
+        OledScreensaverTrigger.ALWAYS to Res.string.screensaver_trigger_always,
+    )
+    val brightnessOptions = listOf(
+        OledScreensaverBrightness.ULTRA_DIM to Res.string.screensaver_brightness_ultra_dim,
+        OledScreensaverBrightness.DIM to Res.string.screensaver_brightness_dim,
+        OledScreensaverBrightness.SYSTEM to Res.string.screensaver_brightness_system,
+    )
+
+    InfinitySettingsSection(
+        title = stringResource(Res.string.screensaver_section_title),
+    ) {
+        SettingsToggle(
+            title = stringResource(Res.string.screensaver_enable_title),
+            checked = prefs.enabled,
+            onCheckedChange = onEnabledChange,
+            modifier = Modifier.testTag("theme_screensaver_enabled_switch"),
+        )
+        ThemeDropdownSettingRow(
+            title = stringResource(Res.string.screensaver_trigger_title),
+            value = stringResource(triggerOptions.first { it.first == prefs.trigger }.second),
+            expanded = triggerMenuOpen,
+            onOpen = { triggerMenuOpen = true },
+            onDismiss = { triggerMenuOpen = false },
+            enabled = prefs.enabled,
+            modifier = Modifier.testTag("theme_screensaver_trigger_picker"),
+        ) {
+            triggerOptions.forEach { (option, labelRes) ->
+                InfinityMenuItem(
+                    text = {
+                        Text(
+                            text = stringResource(labelRes),
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    },
+                    selected = prefs.trigger == option,
+                    onClick = {
+                        onTriggerSelect(option)
+                        triggerMenuOpen = false
+                    },
+                    modifier = Modifier.testTag("theme_screensaver_trigger_${option.name.lowercase()}"),
+                )
+            }
+        }
+        ThemeDropdownSettingRow(
+            title = stringResource(Res.string.screensaver_idle_title),
+            value = stringResource(Res.string.screensaver_idle_minutes_fmt, prefs.normalizedIdleTimeoutMinutes),
+            expanded = idleMenuOpen,
+            onOpen = { idleMenuOpen = true },
+            onDismiss = { idleMenuOpen = false },
+            enabled = prefs.enabled,
+            modifier = Modifier.testTag("theme_screensaver_idle_picker"),
+        ) {
+            OledScreensaverPreferences.ALLOWED_IDLE_TIMEOUT_MINUTES.forEach { minutes ->
+                InfinityMenuItem(
+                    text = {
+                        Text(
+                            text = stringResource(Res.string.screensaver_idle_minutes_fmt, minutes),
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    },
+                    selected = prefs.normalizedIdleTimeoutMinutes == minutes,
+                    onClick = {
+                        onIdleMinutesSelect(minutes)
+                        idleMenuOpen = false
+                    },
+                    modifier = Modifier.testTag("theme_screensaver_idle_${minutes}m"),
+                )
+            }
+        }
+        SettingsToggle(
+            title = stringResource(Res.string.screensaver_show_clock_title),
+            checked = prefs.showClock,
+            onCheckedChange = onShowClockChange,
+            enabled = prefs.enabled,
+            modifier = Modifier.testTag("theme_screensaver_show_clock_switch"),
+        )
+        ThemeDropdownSettingRow(
+            title = stringResource(Res.string.screensaver_brightness_title),
+            value = stringResource(brightnessOptions.first { it.first == prefs.brightness }.second),
+            expanded = brightnessMenuOpen,
+            onOpen = { brightnessMenuOpen = true },
+            onDismiss = { brightnessMenuOpen = false },
+            enabled = prefs.enabled,
+            modifier = Modifier.testTag("theme_screensaver_brightness_picker"),
+        ) {
+            brightnessOptions.forEach { (option, labelRes) ->
+                InfinityMenuItem(
+                    text = {
+                        Text(
+                            text = stringResource(labelRes),
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    },
+                    selected = prefs.brightness == option,
+                    onClick = {
+                        onBrightnessSelect(option)
+                        brightnessMenuOpen = false
+                    },
+                    modifier = Modifier.testTag("theme_screensaver_brightness_${option.name.lowercase()}"),
+                )
+            }
+        }
+        if (onPreview != null) {
+            InfinitySettingsItem(
+                title = stringResource(Res.string.screensaver_preview_title),
+                onClick = onPreview,
+                modifier = Modifier.testTag("theme_screensaver_preview_row"),
+                trailingContent = {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
+                    )
+                },
+            )
         }
     }
 }

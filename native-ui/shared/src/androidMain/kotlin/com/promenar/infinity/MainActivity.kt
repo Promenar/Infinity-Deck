@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.os.Looper
+import android.os.SystemClock
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -104,6 +105,10 @@ open class MainActivity : ComponentActivity() {
         ShareIntentViewModel.factory(durableShareInbox, applicationContext.contentResolver)
     }
     private val shareIntentQueue: ShareIntentQueue get() = shareIntentViewModel.queue
+    /** 最近一次窗口用户交互单调时间戳，供手机端 OLED 待机屏保零侵入计时。 */
+    private val lastUserInteractionElapsedMs = kotlinx.coroutines.flow.MutableStateFlow(SystemClock.elapsedRealtime())
+    /** 设置页「立即预览」待机屏保请求递增序号。 */
+    private val screensaverPreviewRequestSeq = kotlinx.coroutines.flow.MutableStateFlow(0L)
     @Volatile private var currentSessionId: String? = null
     /** 当前路由上的聊天会话；它的子代理审批在会话流内显示，全局弹窗跳过。 */
     private var visibleChatSessionId by androidx.compose.runtime.mutableStateOf<String?>(null)
@@ -221,6 +226,9 @@ open class MainActivity : ComponentActivity() {
                         LocalInfinityNoticeController provides noticeController,
                         LocalAmbientLightField provides ambientLightField,
                         LocalCanvasThumbnailController provides canvasThumbnailController,
+                        com.promenar.infinity.ui.screensaver.LocalOledScreensaverPreviewLauncher provides {
+                            screensaverPreviewRequestSeq.value += 1L
+                        },
                     ) {
                     val rootBackDispatcher = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
                     Box(
@@ -425,6 +433,15 @@ open class MainActivity : ComponentActivity() {
                             backdrop = rootBackdrop,
                             onOverlayActiveChange = { noticeOverlayActive = it },
                         )
+                        com.promenar.infinity.ui.screensaver.OledScreensaverHost(
+                            app = app,
+                            prefs = themePreferences.oledScreensaver,
+                            lastInteractionElapsedMs = lastUserInteractionElapsedMs,
+                            previewRequestSeq = screensaverPreviewRequestSeq,
+                            onUserActivity = {
+                                lastUserInteractionElapsedMs.value = SystemClock.elapsedRealtime()
+                            },
+                        )
                         CanvasThumbnailOffscreenHost(canvasThumbnailController)
                     }
                     }
@@ -473,10 +490,16 @@ open class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        lastUserInteractionElapsedMs.value = SystemClock.elapsedRealtime()
         lifecycleScope.launch {
             shareIntentQueue.refreshDurableCount()
             consumeShareIntentsIfReady()
         }
+    }
+
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        lastUserInteractionElapsedMs.value = SystemClock.elapsedRealtime()
     }
 
     @VisibleForTesting

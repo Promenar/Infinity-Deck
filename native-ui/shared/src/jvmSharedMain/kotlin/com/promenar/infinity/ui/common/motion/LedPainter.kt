@@ -189,10 +189,14 @@ internal class MotionClock {
 /**
  * 逐帧推进的动效时钟；[running] 为 false、[LocalMotionPaused] 为 true 或宿主生命周期未处于 [Lifecycle.State.RESUMED]
  * 时停在当前时刻且不申请帧；回到前台或解除遮挡后重置帧间隔基准，无缝续接不跳变。
- * [speed] 可整体放慢或加快（设置页预览用 1）。
+ * [speed] 可整体放慢或加快（设置页预览用 1）；[minFrameIntervalNanos] > 0 时按目标帧间隔节流，兼顾无线充电底座发热控制。
  */
 @Composable
-internal fun rememberMotionClock(running: Boolean, speed: Float = 1f): MotionClock {
+internal fun rememberMotionClock(
+    running: Boolean,
+    speed: Float = 1f,
+    minFrameIntervalNanos: Long = 0L,
+): MotionClock {
     val clock = remember { MotionClock() }
     if (LocalInspectionMode.current) return clock
     val paused = LocalMotionPaused.current
@@ -215,7 +219,7 @@ internal fun rememberMotionClock(running: Boolean, speed: Float = 1f): MotionClo
         onDispose { lifecycle.removeObserver(observer) }
     }
     val active = shouldTrack && resumed
-    LaunchedEffect(active, speed) {
+    LaunchedEffect(active, speed, minFrameIntervalNanos) {
         if (!active) {
             clock.delta = 0f
             return@LaunchedEffect
@@ -224,8 +228,12 @@ internal fun rememberMotionClock(running: Boolean, speed: Float = 1f): MotionClo
         while (true) {
             withInfiniteAnimationFrameNanos { now ->
                 if (last > 0) {
+                    val elapsedNanos = now - last
+                    if (minFrameIntervalNanos > 0L && elapsedNanos < minFrameIntervalNanos) {
+                        return@withInfiniteAnimationFrameNanos
+                    }
                     // 切到后台再回来时间隔很大，限制单帧推进量，粒子不会一下飞出去。
-                    val delta = ((now - last) / 1_000_000_000f).coerceAtMost(0.1f) * speed
+                    val delta = (elapsedNanos / 1_000_000_000f).coerceAtMost(0.1f) * speed
                     clock.delta = delta
                     clock.time += delta
                 }

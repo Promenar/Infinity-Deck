@@ -67,12 +67,16 @@ internal fun LedMorphWordmark(
     pointer: WordmarkPointer? = null,
     centerFraction: Float = WordmarkCenterFraction,
     particleScale: Float = 1f,
+    minWordBase: Float = 0.2f,
+    minRingBase: Float = 0.07f,
+    ringDepthPower: Boolean = false,
+    minFrameIntervalNanos: Long = 0L,
 ) {
     val wordmark = stringResource(Res.string.brand_wordmark)
     val density = LocalDensity.current.density
     val animate = rememberAnimationsEnabled() && !LocalInspectionMode.current
     val palette = rememberMotionPalette()
-    val clock = rememberMotionClock(running = animate)
+    val clock = rememberMotionClock(running = animate, minFrameIntervalNanos = minFrameIntervalNanos)
     val scene = remember(particleScale) { LedMorphScene() }
     val dim by animateFloatAsState(if (dispersed) 0.3f else 1f, tween(500), label = "led_morph_dim")
 
@@ -91,12 +95,12 @@ internal fun LedMorphWordmark(
             if (mask == null) return@Canvas
             if (dim >= 0.999f) {
                 // 全不透明稳态直接绘制到目标画布，避免每帧分配全屏离屏 FBO 与 Vulkan 显存。
-                drawLedMorph(scene, mask, centerY, time, delta, tapped, palette, particleScale)
+                drawLedMorph(scene, mask, centerY, time, delta, tapped, palette, particleScale, minWordBase, minRingBase, ringDepthPower)
             } else {
                 drawIntoCanvas { canvas ->
                     scene.layerPaint.alpha = dim.coerceIn(0f, 1f)
                     canvas.saveLayer(Rect(0f, 0f, size.width, size.height), scene.layerPaint)
-                    drawLedMorph(scene, mask, centerY, time, delta, tapped, palette, particleScale)
+                    drawLedMorph(scene, mask, centerY, time, delta, tapped, palette, particleScale, minWordBase, minRingBase, ringDepthPower)
                     canvas.restore()
                 }
             }
@@ -110,7 +114,19 @@ internal fun LedMorphWordmark(
  * 两种形态按横向位置一一配对、错开出发，飞行途中带少量旋涡偏移与零星闪光。
  * 点按跳到下一形态；环阶段拖动转视角。
  */
-private fun DrawScope.drawLedMorph(scene: LedMorphScene, mask: WordmarkMask, centerY: Float, t: Float, delta: Float, tapped: Boolean, palette: MotionPalette, particleScale: Float) {
+private fun DrawScope.drawLedMorph(
+    scene: LedMorphScene,
+    mask: WordmarkMask,
+    centerY: Float,
+    t: Float,
+    delta: Float,
+    tapped: Boolean,
+    palette: MotionPalette,
+    particleScale: Float,
+    minWordBase: Float = 0.2f,
+    minRingBase: Float = 0.07f,
+    ringDepthPower: Boolean = false,
+) {
     val k = density
     val columns = mobiusLedColumns(particleScale)
     val beads = scene.layout?.takeIf { it.mask === mask && it.width == size.width && it.count == columns * MobiusLedLanes }
@@ -149,7 +165,7 @@ private fun DrawScope.drawLedMorph(scene: LedMorphScene, mask: WordmarkMask, cen
             val dw = beads.dw[i]
             val bandWave = beads.sinWordBand[i] * cosWordBand - beads.cosWordBand[i] * sinWordBand
             val band = pow14(0.5f + 0.5f * bandWave)
-            level = beadLevel(id, t, band, 0.2f) * (0.6f + 0.4f * dw)
+            level = beadLevel(id, t, band, minWordBase) * (0.6f + 0.4f * dw)
             bead = (0.7f + 0.8f * dw) * k
         }
         val fly = if (e > 0f && e < 1f) sin(PI.toFloat() * e) else 0f
@@ -180,8 +196,10 @@ private fun DrawScope.drawLedMorph(scene: LedMorphScene, mask: WordmarkMask, cen
             val sin2U = 2f * su * cu
             val cos2U = cu * cu - su * su
             val band = pow14(0.5f + 0.5f * (sin2U * cosRingBand - cos2U * sinRingBand))
-            val ringLevel = beadLevel(id, t, band) * (0.35f + 0.65f * p[2])
-            val ringBead = (0.8f + 0.9f * p[2]) * k
+            val depth = p[2].coerceIn(0f, 1f)
+            val depthShade = if (ringDepthPower) 0.20f + 0.80f * depth * depth else 0.35f + 0.65f * depth
+            val ringLevel = beadLevel(id, t, band, minRingBase) * depthShade
+            val ringBead = (0.8f + 0.9f * depth) * k
             level += (ringLevel - level) * e
             bead += (ringBead - bead) * e
         }

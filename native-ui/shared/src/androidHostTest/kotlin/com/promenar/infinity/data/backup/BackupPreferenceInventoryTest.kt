@@ -737,4 +737,18 @@ class BackupPreferenceInventoryTest {
         assertThat(BackupPreferencePolicy.isRetired("settings", "user_avatar")).isFalse()
         assertThat(BackupPreferencePolicy.isAllowed("settings", "profile_show_brand")).isTrue()
     }
+
+    @Test
+    fun `待机屏保偏好登记为本机设备体验且不随备份迁移`() {
+        listOf(
+            "screensaver_enabled",
+            "screensaver_trigger",
+            "screensaver_idle_minutes",
+            "screensaver_show_clock",
+            "screensaver_brightness",
+        ).forEach { key ->
+            assertWithMessage(key).that(BackupPreferencePolicy.isKnown("infinity_settings", key)).isTrue()
+            assertWithMessage(key).that(BackupPreferencePolicy.isAllowed("infinity_settings", key)).isFalse()
+        }
+    }
 }

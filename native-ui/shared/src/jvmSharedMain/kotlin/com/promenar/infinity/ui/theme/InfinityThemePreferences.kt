@@ -32,6 +32,60 @@ enum class TouchLockUnlock {
     }
 }
 
+/** OLED 待机屏保的触发条件。 */
+enum class OledScreensaverTrigger {
+    /** 有线或无线充电时触发，停止充电自动退出。 */
+    CHARGING,
+    /** 仅无线充电时触发，离开底座自动退出。 */
+    WIRELESS_CHARGING,
+    /** 前台无操作到达时长即触发。 */
+    ALWAYS;
+
+    internal fun toPreferenceValue(): String = name.lowercase()
+
+    companion object {
+        internal fun fromPreferenceValue(value: String?): OledScreensaverTrigger =
+            entries.firstOrNull { it.name.equals(value, ignoreCase = true) } ?: CHARGING
+    }
+}
+
+/** OLED 待机屏保的窗口亮度档位。 */
+enum class OledScreensaverBrightness {
+    /** 极暗：极低窗口亮度与柔和星尘压暗，适合夜间床头无线底座。 */
+    ULTRA_DIM,
+    /** 柔暗：默认低亮，兼顾暗房护眼与日间桌面辨识。 */
+    DIM,
+    /** 跟随系统当前亮度，仅保留纯黑底与轻度画面压暗。 */
+    SYSTEM;
+
+    internal fun toPreferenceValue(): String = name.lowercase()
+
+    companion object {
+        internal fun fromPreferenceValue(value: String?): OledScreensaverBrightness =
+            entries.firstOrNull { it.name.equals(value, ignoreCase = true) } ?: DIM
+    }
+}
+
+/** 手机端 OLED 待机屏保配置；本机硬件体验，不跨设备备份迁移。 */
+data class OledScreensaverPreferences(
+    val enabled: Boolean = false,
+    val trigger: OledScreensaverTrigger = OledScreensaverTrigger.CHARGING,
+    val idleTimeoutMinutes: Int = DEFAULT_IDLE_TIMEOUT_MINUTES,
+    val showClock: Boolean = true,
+    val brightness: OledScreensaverBrightness = OledScreensaverBrightness.DIM,
+) {
+    val normalizedIdleTimeoutMinutes: Int
+        get() = normalizeIdleTimeoutMinutes(idleTimeoutMinutes)
+
+    companion object {
+        const val DEFAULT_IDLE_TIMEOUT_MINUTES = 3
+        val ALLOWED_IDLE_TIMEOUT_MINUTES: List<Int> = listOf(1, 3, 5, 10, 15)
+
+        fun normalizeIdleTimeoutMinutes(minutes: Int?): Int =
+            if (minutes != null && minutes in ALLOWED_IDLE_TIMEOUT_MINUTES) minutes else DEFAULT_IDLE_TIMEOUT_MINUTES
+    }
+}
+
 /** 对话流式输出超出一屏后的跟随策略。 */
 enum class ChatStreamScrollMode {
     /** 持续跟随最新输出，用户回看历史时暂停。 */
@@ -85,6 +139,8 @@ data class InfinityThemePreferences(
     val turnTopAnchorEnabled: Boolean = true,
     val agentStreamScrollMode: ChatStreamScrollMode = ChatStreamScrollMode.FOLLOW_TAIL,
     val chatStreamScrollMode: ChatStreamScrollMode = ChatStreamScrollMode.STAY_AT_TURN_START,
+    /** Android 手机端前台 OLED 待机屏保配置。 */
+    val oledScreensaver: OledScreensaverPreferences = OledScreensaverPreferences(),
 ) {
     fun resolveStreamScrollMode(toolsEnabled: Boolean): ChatStreamScrollMode =
         if (toolsEnabled) agentStreamScrollMode else chatStreamScrollMode

@@ -17,6 +17,8 @@ import com.promenar.infinity.ui.theme.InfinityColorSource
 import com.promenar.infinity.ui.theme.InfinitySchemeStyle
 import com.promenar.infinity.ui.theme.InfinityThemeMode
 import com.promenar.infinity.ui.theme.InfinityThemePreferences
+import com.promenar.infinity.ui.theme.OledScreensaverBrightness
+import com.promenar.infinity.ui.theme.OledScreensaverTrigger
 import com.promenar.infinity.ui.theme.ThemePreferenceStore
 import com.promenar.infinity.ui.theme.TouchLockUnlock
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -146,6 +148,26 @@ class ThemeViewModel(
 
     fun setTouchLockUnlock(unlock: TouchLockUnlock) {
         store.setTouchLockUnlock(unlock)
+    }
+
+    fun setScreensaverEnabled(enabled: Boolean) {
+        store.setScreensaverEnabled(enabled)
+    }
+
+    fun setScreensaverTrigger(trigger: OledScreensaverTrigger) {
+        store.setScreensaverTrigger(trigger)
+    }
+
+    fun setScreensaverIdleMinutes(minutes: Int) {
+        store.setScreensaverIdleMinutes(minutes)
+    }
+
+    fun setScreensaverShowClock(showClock: Boolean) {
+        store.setScreensaverShowClock(showClock)
+    }
+
+    fun setScreensaverBrightness(brightness: OledScreensaverBrightness) {
+        store.setScreensaverBrightness(brightness)
     }
 
     fun setTurnTopAnchorEnabled(enabled: Boolean) {

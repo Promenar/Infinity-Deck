@@ -7,6 +7,8 @@ import com.promenar.infinity.ui.theme.ChatStreamScrollMode
 import com.promenar.infinity.ui.theme.InfinityColorSource
 import com.promenar.infinity.ui.theme.InfinityThemeMode
 import com.promenar.infinity.ui.theme.InfinityThemePreferences
+import com.promenar.infinity.ui.theme.OledScreensaverBrightness
+import com.promenar.infinity.ui.theme.OledScreensaverTrigger
 import com.promenar.infinity.ui.theme.ThemePreferenceStore
 import com.promenar.infinity.ui.theme.TouchLockUnlock
 import io.mockk.every
@@ -41,6 +43,10 @@ class ThemeViewModelTest {
             }
             every { putBoolean(any(), any()) } answers {
                 sharedPrefsMap[firstArg()] = secondArg<Boolean>()
+                this@mockk
+            }
+            every { putInt(any(), any()) } answers {
+                sharedPrefsMap[firstArg()] = secondArg<Int>()
                 this@mockk
             }
             every { apply() } returns Unit
@@ -188,5 +194,30 @@ class ThemeViewModelTest {
         assertThat(viewModel.uiState.value.preferences.touchLockUnlock).isEqualTo(TouchLockUnlock.SLIDE)
         // 重新读取偏好仍是滑动解锁。
         assertThat(createStore().state.value.touchLockUnlock).isEqualTo(TouchLockUnlock.SLIDE)
+    }
+
+    @Test
+    fun `待机屏保五项偏好独立持久化并在重建后恢复`() = runTest {
+        val store = createStore()
+        val viewModel = ThemeViewModel(store, dynamicColorAvailable = true)
+        val defaults = viewModel.uiState.value.preferences.oledScreensaver
+        assertThat(defaults.enabled).isFalse()
+        assertThat(defaults.trigger).isEqualTo(OledScreensaverTrigger.CHARGING)
+        assertThat(defaults.idleTimeoutMinutes).isEqualTo(3)
+        assertThat(defaults.showClock).isTrue()
+        assertThat(defaults.brightness).isEqualTo(OledScreensaverBrightness.DIM)
+
+        viewModel.setScreensaverEnabled(true)
+        viewModel.setScreensaverTrigger(OledScreensaverTrigger.WIRELESS_CHARGING)
+        viewModel.setScreensaverIdleMinutes(10)
+        viewModel.setScreensaverShowClock(false)
+        viewModel.setScreensaverBrightness(OledScreensaverBrightness.ULTRA_DIM)
+
+        val updated = createStore().state.value.oledScreensaver
+        assertThat(updated.enabled).isTrue()
+        assertThat(updated.trigger).isEqualTo(OledScreensaverTrigger.WIRELESS_CHARGING)
+        assertThat(updated.idleTimeoutMinutes).isEqualTo(10)
+        assertThat(updated.showClock).isFalse()
+        assertThat(updated.brightness).isEqualTo(OledScreensaverBrightness.ULTRA_DIM)
     }
 }
