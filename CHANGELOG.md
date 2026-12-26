@@ -14,6 +14,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- 官网首页和下载页接入光匣，支持预览 Android 和 macOS 安装包、联动 SHA-256 校验值与复制反馈。修正窄屏下载按钮溢出，并在切换新版时清除失效的校验信息。
+
 ## [0.147.1-beta] - 2026-12-26
 
 - **修复局域网实时同步重启后离线设备误显「待首次同步」并补齐跨天时间分档（Android + macOS 共享，Room 保持 v43 零迁移）**：

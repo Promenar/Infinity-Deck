@@ -8,6 +8,8 @@
 - [marked](https://marked.js.org) 在构建期直接读取仓库根的 `docs/guide/*.md`（十篇专题指南单一事实源）、`docs/release-notes/v<版本>.md` 与 `CHANGELOG.md`。
 - 零第三方字体与 CDN 依赖；全站支持零 CDN `⌘K` 即时检索与实机截图全清灯箱。
 - 首页首屏采用原生 WebGL2 4-Level HDR 织光丝带引擎（`src/scripts/silk-ribbon.ts`），支持点击/按钮在 `∞` 丝带与字标间形态切换，并在页面隐藏、滑出首屏或 `prefers-reduced-motion` 时自动休眠。
+- 首页和下载页共用「光匣」。点击图标切换 APK 与 DMG 预览，悬停或聚焦下载链接时同步选中对应平台。下载仍由链接直接触发。校验纹路由当前安装包的 SHA-256 逐位生成，复制时局部点亮。核对安装包请使用完整校验值。
+- 下载区进入视口才初始化 WebGL2。离屏或页面隐藏时停绘，减少动态时显示静帧，图形上下文不可用时保留原图标。热更新只提供校验文件时，预览隐藏旧摘要和刻线，校验区改用新版文件链接。
 
 ## 目录
 
@@ -17,6 +19,7 @@
 | `src/views/` | 首页（`Home`）、三栏文档中心（`Docs`）、版本演进与实机画廊（`Changelog`）、下载页（`Download`）、404 与英文桥接页（`EnglishNotice`） |
 | `src/pages/` | 静态路由入口（含 `/docs/[slug]/`、`/guides/[slug]/` 旧链接迁移与 `sitemap.xml.js`） |
 | `src/components/DownloadPanel.astro` | 下载台（首页与下载页共用，加载后自动检测 GitHub 最新 Release） |
+| `src/scripts/package-preview.ts`、`src/scripts/package-glass.ts`、`src/lib/package-etch.mjs` | 光匣交互与生命周期、玻璃层片着色器、校验刻纹映射 |
 | `src/lib/docs.mjs` | 十篇 `docs/guide/*.md` 解析、目录提取、链接改写与 `⌘K` 搜索索引生成 |
 | `src/lib/` | 资源哈希版本化（`asset.mjs`）、更新日志解析（`changelog.mjs`）与 Release 读取（`release.mjs`） |
 | `src/data/gallery.mjs` | 7 大实机工作流画框、4 项日常交互细节、16 张 `v0.87.0-beta` 画廊与历史里程碑归档配置 |

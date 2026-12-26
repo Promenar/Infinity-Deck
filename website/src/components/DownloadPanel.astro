@@ -18,9 +18,11 @@ const reqs = [
 ];
 ---
 <div class="dl" data-release={release.tag}>
-  <div class="icon-orb">
+  <button type="button" class="package-preview" disabled aria-label="安装包预览">
     <img src="/icon.png" alt="Infinity Deck 应用图标" width="156" height="156">
-  </div>
+    <canvas width="360" height="360" aria-hidden="true"></canvas>
+    <small></small>
+  </button>
   <div>
     <Heading>下载 Infinity Deck</Heading>
     <p class="ver">
@@ -34,7 +36,7 @@ const reqs = [
           <path d="m7 10 5 5 5-5"></path>
           <path d="M5 21h14"></path>
         </svg>
-        <span>下载 Android 侧载版 APK</span>
+        <span>下载 Android<span class="package-detail"> 侧载版</span> APK</span>
         <small data-size>{formatSize(release.apk.size)}</small>
       </a>
       {release.macos ? (
@@ -44,7 +46,7 @@ const reqs = [
             <path d="m7 10 5 5 5-5"></path>
             <path d="M5 21h14"></path>
           </svg>
-          <span>下载 macOS（Apple Silicon）DMG</span>
+          <span>下载 macOS<span class="package-detail">（Apple Silicon）</span> DMG</span>
           <small data-macos-size>{formatSize(release.macos.size)}</small>
         </a>
       ) : (
