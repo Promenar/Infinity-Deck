@@ -852,6 +852,7 @@ JNIEXPORT jboolean JNICALL JFN(isLaunchAtLoginEnabled)(JNIEnv *env, jclass cls) 
 @implementation InfinityBlackoutWindow
 - (BOOL)canBecomeKeyWindow { return YES; }
 - (BOOL)canBecomeMainWindow { return NO; }
+- (NSRect)constrainFrameRect:(NSRect)frameRect toScreen:(NSScreen *)screen { return frameRect; }
 @end
 
 static __weak NSWindow *gScreensaverPrimaryWin = nil;
@@ -861,6 +862,11 @@ static id gScreensaverLocalMonitor = nil;
 static NSMutableArray *gScreensaverWorkspaceObservers = nil;
 static NSMutableArray *gScreensaverAppObservers = nil;
 static BOOL gScreensaverCursorHidden = NO;
+static BOOL gHasSavedPresentationOptions = NO;
+static NSApplicationPresentationOptions gSavedPresentationOptions = NSApplicationPresentationDefault;
+static NSRect gScreensaverTargetFrame;
+static BOOL gHasScreensaverTargetFrame = NO;
+static BOOL gEnforcingScreensaverFrame = NO;
 static NSPoint gScreensaverStartMouseLoc;
 static CFTimeInterval gScreensaverEnteredAt = 0.0;
 static _Atomic BOOL gScreensaverActive = NO;
@@ -896,6 +902,24 @@ static void closeAllBlackoutWindows(void) {
     [gBlackoutWindows removeAllObjects];
 }
 
+static void enforceScreensaverPrimaryGeometry(void) {
+    if (!atomic_load(&gScreensaverActive) || gEnforcingScreensaverFrame) return;
+    NSWindow *primary = gScreensaverPrimaryWin;
+    if (!primary || !gHasScreensaverTargetFrame) return;
+    gEnforcingScreensaverFrame = YES;
+    @try {
+        NSWindowLevel targetLevel = NSScreenSaverWindowLevel + 1;
+        if (primary.level < targetLevel) {
+            primary.level = targetLevel;
+        }
+        if (!NSEqualRects(primary.frame, gScreensaverTargetFrame)) {
+            [primary setFrame:gScreensaverTargetFrame display:YES];
+        }
+    } @finally {
+        gEnforcingScreensaverFrame = NO;
+    }
+}
+
 static void exitScreensaverOverlayInternal(BOOL restorePreviousApp) {
     gScreensaverSessionGen += 1;
     removeScreensaverMonitorsAndObservers();
@@ -903,9 +927,14 @@ static void exitScreensaverOverlayInternal(BOOL restorePreviousApp) {
         [NSCursor unhide];
         gScreensaverCursorHidden = NO;
     }
+    if (gHasSavedPresentationOptions) {
+        NSApp.presentationOptions = gSavedPresentationOptions;
+        gHasSavedPresentationOptions = NO;
+    }
     closeAllBlackoutWindows();
     NSWindow *primary = gScreensaverPrimaryWin;
     gScreensaverPrimaryWin = nil;
+    gHasScreensaverTargetFrame = NO;
     if (primary) {
         [primary orderOut:nil];
     }
@@ -959,26 +988,30 @@ static void applyScreensaverOverlayOnMain(
     removeScreensaverMonitorsAndObservers();
     closeAllBlackoutWindows();
 
+    // 必须先激活本进程并隐藏系统菜单栏与程序坞，macOS 才会释放顶部 30pt 菜单栏区域并取消多屏独立空间菜单栏。
+    [NSApp activateIgnoringOtherApps:YES];
+    if (!gHasSavedPresentationOptions) {
+        gSavedPresentationOptions = NSApp.presentationOptions;
+        gHasSavedPresentationOptions = YES;
+    }
+    NSApp.presentationOptions = NSApplicationPresentationHideMenuBar | NSApplicationPresentationHideDock;
+
     NSWindowCollectionBehavior behavior =
         NSWindowCollectionBehaviorCanJoinAllSpaces |
         NSWindowCollectionBehaviorFullScreenAuxiliary |
         NSWindowCollectionBehaviorStationary |
         NSWindowCollectionBehaviorIgnoresCycle;
 
-    gScreensaverPrimaryWin = primaryWin;
-    primaryWin.level = NSScreenSaverWindowLevel;
-    primaryWin.collectionBehavior = behavior;
-    primaryWin.opaque = YES;
-    primaryWin.backgroundColor = NSColor.blackColor;
-    primaryWin.hasShadow = NO;
-    primaryWin.hidesOnDeactivate = NO;
-    primaryWin.ignoresMouseEvents = NO;
-    [primaryWin setFrame:targetScreen.frame display:YES];
-
+    // 所有受保护显示器（包含主目标屏自身）先铺一层不受 constrainFrameRect 约束的纯黑原生遮罩（level = 1000），
+    // 彻底盖住主副屏顶部 30pt 菜单栏与刘海区域，防止 AWT 首帧或约束回弹露出顶栏。
     if (!gBlackoutWindows) gBlackoutWindows = [NSMutableArray array];
+    NSMutableOrderedSet<NSNumber *> *allProtectedIndices = [NSMutableOrderedSet orderedSetWithObject:@((NSInteger)safePrimaryIdx)];
     for (NSNumber *num in blackoutIndices) {
+        [allProtectedIndices addObject:num];
+    }
+    for (NSNumber *num in allProtectedIndices) {
         NSInteger idx = num.integerValue;
-        if (idx < 0 || (NSUInteger)idx >= screens.count || (NSUInteger)idx == safePrimaryIdx) continue;
+        if (idx < 0 || (NSUInteger)idx >= screens.count) continue;
         NSScreen *subScreen = screens[(NSUInteger)idx];
         InfinityBlackoutWindow *bw = [[InfinityBlackoutWindow alloc]
             initWithContentRect:subScreen.frame
@@ -997,7 +1030,19 @@ static void applyScreensaverOverlayOnMain(
         [gBlackoutWindows addObject:bw];
     }
 
-    [NSApp activateIgnoringOtherApps:YES];
+    // 主动画 Compose 窗置于主屏纯黑遮罩正上方（level = 1001），绝不依赖 Compose alwaysOnTop（其会降级为 Floating=3 压在菜单栏下方）。
+    gScreensaverPrimaryWin = primaryWin;
+    gScreensaverTargetFrame = targetScreen.frame;
+    gHasScreensaverTargetFrame = YES;
+    primaryWin.level = NSScreenSaverWindowLevel + 1;
+    primaryWin.collectionBehavior = behavior;
+    primaryWin.opaque = YES;
+    primaryWin.backgroundColor = NSColor.blackColor;
+    primaryWin.hasShadow = NO;
+    primaryWin.hidesOnDeactivate = NO;
+    primaryWin.ignoresMouseEvents = NO;
+    [primaryWin setFrame:targetScreen.frame display:YES];
+    [primaryWin orderFrontRegardless];
     [primaryWin makeKeyAndOrderFront:nil];
 
     if (hideCursor && !gScreensaverCursorHidden) {
@@ -1008,6 +1053,14 @@ static void applyScreensaverOverlayOnMain(
     gScreensaverEnteredAt = CACurrentMediaTime();
     gScreensaverStartMouseLoc = NSEvent.mouseLocation;
     atomic_store(&gScreensaverActive, YES);
+
+    // AWT 在窗口显示瞬间可能补发一轮 setBounds/setLevel，延迟 90ms 与监听位置/尺寸变化时自动回正至全屏与 level=1001。
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(90 * NSEC_PER_MSEC)), dispatch_get_main_queue(), ^{
+        if (expectedGen == gScreensaverSessionGen) {
+            NSApp.presentationOptions = NSApplicationPresentationHideMenuBar | NSApplicationPresentationHideDock;
+            enforceScreensaverPrimaryGeometry();
+        }
+    });
 
     NSEventMask wakeMask =
         NSEventMaskKeyDown |
@@ -1054,6 +1107,13 @@ static void applyScreensaverOverlayOnMain(
 
     if (!gScreensaverAppObservers) gScreensaverAppObservers = [NSMutableArray array];
     NSNotificationCenter *appCenter = NSNotificationCenter.defaultCenter;
+    for (NSNotificationName name in @[NSWindowDidMoveNotification, NSWindowDidResizeNotification]) {
+        [gScreensaverAppObservers addObject:[appCenter addObserverForName:name object:primaryWin queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+            if (expectedGen == gScreensaverSessionGen) {
+                enforceScreensaverPrimaryGeometry();
+            }
+        }]];
+    }
     for (NSNotificationName name in @[
         NSApplicationDidChangeScreenParametersNotification,
         NSApplicationDidResignActiveNotification,
@@ -1140,4 +1200,29 @@ JNIEXPORT void JNICALL JFN(exitScreensaverOverlay)(JNIEnv *env, jclass cls, jboo
 
 JNIEXPORT jboolean JNICALL JFN(isScreensaverOverlayActive)(JNIEnv *env, jclass cls) {
     return atomic_load(&gScreensaverActive) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jstring JNICALL JFN(screensaverOverlayDebugInfo)(JNIEnv *env, jclass cls) {
+    @autoreleasepool {
+        __block NSString *info = @"";
+        void (^collect)(void) = ^{
+            BOOL active = atomic_load(&gScreensaverActive);
+            NSWindow *primary = gScreensaverPrimaryWin;
+            NSRect f = primary ? primary.frame : NSZeroRect;
+            NSInteger level = primary ? (NSInteger)primary.level : 0;
+            NSUInteger blackouts = gBlackoutWindows ? gBlackoutWindows.count : 0;
+            NSApplicationPresentationOptions opts = NSApp.presentationOptions;
+            BOOL hideMenu = (opts & NSApplicationPresentationHideMenuBar) != 0;
+            BOOL hideDock = (opts & NSApplicationPresentationHideDock) != 0;
+            info = [NSString stringWithFormat:@"active=%d level=%ld frame=%.1f,%.1f,%.1f,%.1f blackouts=%lu hideMenu=%d hideDock=%d",
+                active ? 1 : 0, (long)level, f.origin.x, f.origin.y, f.size.width, f.size.height,
+                (unsigned long)blackouts, hideMenu ? 1 : 0, hideDock ? 1 : 0];
+        };
+        if ([NSThread isMainThread]) {
+            collect();
+        } else {
+            dispatch_sync(dispatch_get_main_queue(), collect);
+        }
+        return (*env)->NewStringUTF(env, info.UTF8String);
+    }
 }

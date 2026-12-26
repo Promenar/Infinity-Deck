@@ -51,6 +51,9 @@ import com.promenar.infinity.ui.theme.InfinityThemeMode
 import com.promenar.infinity.ui.theme.InfinityThemePreferences
 import com.promenar.infinity.ui.theme.LocalDesktopReduceMotion
 import java.awt.Color as AwtColor
+import java.awt.EventQueue
+import java.awt.event.WindowAdapter
+import java.awt.event.WindowEvent
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -184,7 +187,9 @@ fun DesktopOledScreensaverHost(
             undecorated = true,
             transparent = false,
             resizable = false,
-            alwaysOnTop = true,
+            // 严禁传 alwaysOnTop = true：AWT 会将窗口层级降为 NSFloatingWindowLevel(3)，压在 macOS 菜单栏(24)下方；
+            // 全屏层级由 MacChromeBridge.enterScreensaverOverlay 统一提升至 NSScreenSaverWindowLevel+1(1001)。
+            alwaysOnTop = false,
             focusable = true,
             state = windowState,
             onKeyEvent = { event ->
@@ -197,18 +202,33 @@ fun DesktopOledScreensaverHost(
             },
         ) {
             DisposableEffect(window, currentPlan, sessionSeq) {
+                var disposed = false
+                var elevated = false
                 window.background = AwtColor.BLACK
                 window.contentPane.background = AwtColor.BLACK
                 val blackoutCsv = currentPlan.blackoutDisplayIndices.joinToString(",")
-                runCatching {
-                    MacChromeBridge.enterScreensaverOverlay(
-                        windowTitle = DESKTOP_SCREENSAVER_WINDOW_TITLE,
-                        primaryDisplayIndex = currentPlan.primaryDisplay.index,
-                        blackoutIndicesCsv = blackoutCsv,
-                        hideCursor = true,
-                    )
+                fun elevateNativeOverlay() {
+                    if (disposed || elevated) return
+                    elevated = true
+                    runCatching {
+                        MacChromeBridge.enterScreensaverOverlay(
+                            windowTitle = DESKTOP_SCREENSAVER_WINDOW_TITLE,
+                            primaryDisplayIndex = currentPlan.primaryDisplay.index,
+                            blackoutIndicesCsv = blackoutCsv,
+                            hideCursor = true,
+                        )
+                    }
+                }
+                val openListener = object : WindowAdapter() {
+                    override fun windowOpened(e: WindowEvent) = elevateNativeOverlay()
+                }
+                window.addWindowListener(openListener)
+                EventQueue.invokeLater {
+                    if (window.isShowing) elevateNativeOverlay()
                 }
                 onDispose {
+                    disposed = true
+                    window.removeWindowListener(openListener)
                     runCatching {
                         MacChromeBridge.exitScreensaverOverlay(restorePreviousApp = false)
                     }

@@ -47,5 +47,6 @@ object MacChromeBridge {
     )
     @JvmStatic external fun exitScreensaverOverlay(restorePreviousApp: Boolean)
     @JvmStatic external fun isScreensaverOverlayActive(): Boolean
+    @JvmStatic external fun screensaverOverlayDebugInfo(): String
     @JvmStatic external fun runtimeInfo(): String
 }

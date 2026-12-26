@@ -111,5 +111,11 @@ class DesktopOledScreensaverStateTest {
         val displays = parseMacDisplaysSpec(spec)
         assertTrue(displays.isNotEmpty(), "macOS 宿主机至少应返回一块显示器，原始输出=$spec")
         assertTrue(displays.any { it.isMain })
+
+        // 未进入护屏态时，原生诊断信息应确认非活跃、无残留遮罩且未隐藏系统菜单栏与程序坞。
+        val debugInfo = MacChromeBridge.screensaverOverlayDebugInfo()
+        assertTrue("active=0" in debugInfo, "空闲态 debugInfo=$debugInfo")
+        assertTrue("blackouts=0" in debugInfo, "空闲态不应残留黑屏遮罩：$debugInfo")
+        assertTrue("hideMenu=0" in debugInfo && "hideDock=0" in debugInfo, "空闲态不应隐藏系统栏：$debugInfo")
     }
 }
