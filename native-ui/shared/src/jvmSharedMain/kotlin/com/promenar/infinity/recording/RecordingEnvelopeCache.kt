@@ -6,7 +6,9 @@ import com.promenar.infinity.recording.contracts.RecordingAudioSourceProvider
 import com.promenar.infinity.utils.AtomicFileOps.writeBytesAtomically
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.coroutineContext
 import kotlinx.serialization.Required
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -30,6 +32,10 @@ internal data class RecordingEnvelopeCacheData(
 }
 
 internal class RecordingEnvelopeRepository {
+    // 只在内存保留最近一次原音的显示数据。归档、同步和旧客户端仍使用原有的峰值缓存。
+    private data class Display(val ref: RecordingAudioRef, val frames: Long, val levels: List<Float>)
+    @Volatile private var recent: Display? = null
+
     private val json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
@@ -40,6 +46,7 @@ internal class RecordingEnvelopeRepository {
         ref: RecordingAudioRef,
         frameCount: Long,
         provider: RecordingAudioSourceProvider,
+        forDisplay: Boolean = false,
     ): List<Float> = withContext(Dispatchers.IO) {
         require(frameCount >= 0L)
         val barCount = minOf(frameCount, 96L).toInt()
@@ -49,7 +56,7 @@ internal class RecordingEnvelopeRepository {
             if (failure is CancellationException) throw failure
             null
         }
-        if (cached != null &&
+        val hit = cached != null &&
             cached.schemaVersion == RecordingEnvelopeCacheData.CURRENT_SCHEMA_VERSION &&
             cached.audioRevision == ref.audioRevision &&
             cached.frameCount == frameCount &&
@@ -57,11 +64,20 @@ internal class RecordingEnvelopeRepository {
             cached.algorithmVersion == RecordingEnvelopeCacheData.CURRENT_ALGORITHM_VERSION &&
             cached.peakValues.size == barCount &&
             cached.peakValues.all { it in 0f..1f }
-        ) {
-            return@withContext cached.peakValues
+        if (hit) {
+            if (!forDisplay) return@withContext checkNotNull(cached).peakValues
+            recent?.takeIf { it.ref == ref && it.frames == frameCount }?.let { return@withContext it.levels }
         }
 
-        val peaks = if (barCount == 0) emptyList() else buildPeaks(ref, frameCount, barCount, provider)
+        val meter = if (forDisplay) VoiceprintMeter(frameCount) else null
+        val peaks = try {
+            if (barCount == 0) emptyList() else buildPeaks(ref, frameCount, barCount, provider, meter)
+        } catch (failure: java.io.IOException) {
+            if (hit) return@withContext checkNotNull(cached).peakValues
+            throw failure
+        }
+        if (meter != null) recent = Display(ref, frameCount, meter.levels)
+        if (hit) return@withContext checkNotNull(meter).levels
         val data = RecordingEnvelopeCacheData(
             audioRevision = ref.audioRevision,
             frameCount = frameCount,
@@ -74,7 +90,7 @@ internal class RecordingEnvelopeRepository {
             if (failure is CancellationException) throw failure
             // 缓存写入失败时仍可使用本次计算的波形。
         }
-        peaks
+        meter?.levels ?: peaks
     }
 
     private suspend fun buildPeaks(
@@ -82,6 +98,7 @@ internal class RecordingEnvelopeRepository {
         frameCount: Long,
         barCount: Int,
         provider: RecordingAudioSourceProvider,
+        meter: VoiceprintMeter?,
     ): List<Float> {
         val buffer = ShortArray(4096)
         // 拆成商与余数计算柱边界，避免总帧数与柱序号相乘时溢出。
@@ -93,11 +110,14 @@ internal class RecordingEnvelopeRepository {
                 val end = quotient * (index + 1) + remainder * (index + 1) / barCount
                 var peak = 0
                 while (position < end) {
+                    coroutineContext.ensureActive()
                     val requested = minOf(buffer.size.toLong(), end - position).toInt()
                     val count = reader.read(buffer, maxFrames = requested)
                     check(count in 1..requested) { "音频帧数不足或读取数量异常" }
                     repeat(count) { sample ->
-                        peak = maxOf(peak, abs(buffer[sample].toInt()))
+                        val magnitude = abs(buffer[sample].toInt())
+                        peak = maxOf(peak, magnitude)
+                        meter?.accept(position + sample, magnitude)
                     }
                     position += count.toLong()
                 }

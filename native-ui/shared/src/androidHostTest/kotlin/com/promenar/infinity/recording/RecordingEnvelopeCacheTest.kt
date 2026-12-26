@@ -149,4 +149,25 @@ class RecordingEnvelopeCacheTest {
         assertFalse(store.envelopeFile(fresh.id).exists())
         assertFalse(store.audio(fresh.id).parentFile!!.exists())
     }
+    @Test
+    fun displayUsesRealPcmWithoutChangingTheSyncedEnvelope() = runBlocking<Unit> {
+        val store = RecordingStore(root)
+        val samples = ShortArray(512 * 40)
+        samples.fill(4096, 40, 80)
+        samples[120] = Short.MIN_VALUE
+        val session = store.newSession("录音").copy(audioBytes = samples.size * 2L)
+        writeTestRecordingWav(store.audio(session.id), samples)
+        val visual = store.playbackEnvelope(session, forDisplay = true)
+        assertEquals(512, visual.size)
+        assertEquals(0f, visual[0])
+        assertEquals(.46f, visual[1], .0001f)
+        assertEquals(0f, visual[2])
+        assertTrue(visual[3] > visual[1])
+        assertTrue(visual.drop(4).all { it == 0f })
+        val archived = store.playbackEnvelope(session)
+        assertEquals(96, archived.size)
+        assertEquals(1f, archived.first())
+        assertTrue(store.audio(session.id).delete())
+        assertEquals(archived, RecordingStore(root).playbackEnvelope(session, forDisplay = true))
+    }
 }

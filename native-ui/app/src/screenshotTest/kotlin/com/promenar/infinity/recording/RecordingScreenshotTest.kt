@@ -59,6 +59,42 @@ private fun RecordingFrame(mode: InfinityThemeMode, content: @Composable () -> U
     }
 }
 
+// 测试对白按回放全长和实时末尾 16 秒采样，响度以整数百分比保存。
+private val playbackSample = listOf(
+    0, 0, 0, 0, 8, 60, 75, 72, 72, 31, 10, 36, 71, 70, 35, 56, 82, 78, 63, 53, 66, 44, 36, 29,
+    46, 66, 38, 8, 47, 77, 74, 69, 49, 16, 0, 0, 0, 0, 0, 0, 11, 73, 71, 62, 58, 65, 77, 82,
+    80, 53, 8, 66, 75, 70, 56, 62, 71, 71, 45, 8, 16, 57, 67, 68, 73, 75, 70, 67, 64, 58, 52, 28,
+    1, 0, 0, 0, 0, 24, 65, 72, 68, 36, 17, 47, 75, 74, 69, 52, 70, 69, 68, 40, 65, 67, 45, 29,
+    27, 64, 64, 72, 75, 71, 72, 67, 55, 13, 12, 54, 71, 65, 40, 5, 53, 78, 72, 63, 58, 70, 69, 59,
+    38, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 30, 65, 72, 54, 11, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 40, 52, 56, 52, 36, 2, 75, 68, 70, 42, 1, 0, 0, 0, 0,
+    0, 0, 2, 5, 20, 86, 62, 71, 77, 80, 78, 52, 10, 66, 88, 69, 2, 71, 81, 74, 32, 6, 19, 64,
+    48, 25, 16, 76, 74, 70, 15, 0, 0, 0, 0, 0, 0, 38, 64, 54, 49, 19, 66, 54, 27, 68, 72, 36,
+    16, 86, 77, 63, 38, 47, 68, 65, 59, 48, 26, 42, 60, 53, 16, 47, 83, 64, 71, 65, 58, 52, 51, 19,
+    0, 0, 0, 0, 0, 0, 1, 83, 97, 76, 3, 62, 62, 53, 27, 7, 8, 9, 61, 62, 51, 8, 12, 9,
+    50, 41, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 93, 97, 81, 40, 2, 58, 82, 33, 43, 22, 27, 83, 73, 68, 52, 43, 13, 1, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 3, 69, 98, 76, 56, 27, 2, 36, 63, 46, 37, 2, 2, 65, 90, 100, 100,
+    100, 71, 60, 54, 98, 96, 68, 36, 5, 39, 74, 100, 70, 31, 56, 100, 100, 94, 76, 2, 0, 0, 0, 0,
+    0, 0, 0, 64, 59, 40, 11, 68, 97, 80, 69, 64, 61, 58, 20, 72, 100, 69, 100, 80, 77, 57, 9, 62,
+    100, 95, 45, 6, 98, 73, 62, 32, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 27, 76, 82, 80, 74,
+    55, 21, 1, 0, 0, 0, 0, 0, 0, 16, 92, 77, 73, 75, 83, 62, 10, 70, 85, 76, 70, 74, 15, 52,
+    82, 82, 74, 63, 82, 84, 80, 70, 19, 24, 74, 41, 12, 82, 73, 65, 51, 12, 0, 0, 0, 0, 1, 16,
+    21, 72, 82, 76, 53, 10, 5, 27, 76, 77, 26, 25, 54, 76, 53, 12, 60, 81, 79, 46, 8, 6, 59, 82,
+    79, 87, 27, 57, 87, 78, 59, 76, 71, 47, 10, 32, 84, 80, 68, 23, 75, 63, 10, 16, 31, 63, 60, 62,
+    60, 32, 4, 0, 0, 0, 0, 0
+).map { it / 100f }
+
+private val captureSample = listOf(
+    71, 65, 70, 38, 0, 0, 0, 0, 0, 1, 60, 50, 0, 0, 0, 0, 34, 55, 44, 73, 31, 0, 0, 4,
+    65, 73, 76, 49, 75, 69, 57, 46, 39, 64, 57, 0, 0, 47, 51, 56, 59, 48, 77, 51, 68, 47, 51, 35,
+    74, 66, 53, 6, 0, 0, 85, 56, 61, 18, 48, 51, 10, 44, 0, 0, 0, 0, 0, 0, 0, 0, 0, 77,
+    73, 58, 52, 37, 78, 45, 2, 0, 0, 0, 0, 61, 80, 21, 54, 26, 68, 100, 81, 83, 71, 36, 86, 60,
+    100, 61, 0, 0, 42, 52, 71, 77, 64, 62, 100, 84, 40, 99, 62, 71, 16, 0, 0, 0, 0, 77, 74, 27,
+    0, 0, 52, 79, 79, 53, 78, 61, 74, 73, 83, 64, 58, 57, 68, 22, 0, 11, 61, 72, 9, 71, 30, 67,
+    52, 72, 8, 79, 65, 80, 71, 52, 66, 65, 64, 15, 61, 56, 5, 0
+).map { it / 100f }
+
 @Composable
 private fun RecordingExample(
     session: RecordingSession?,
@@ -74,7 +110,7 @@ private fun RecordingExample(
     organizeRun: RecordingOrganizeRun? = null,
 ) {
     val active = session?.phase == RecordingPhase.Recording || session?.phase == RecordingPhase.Paused
-    val waveform = remember { MutableStateFlow(RecordingWaveformSamples(List(160) { ((it * 7) % 13) / 13f }, 160)) }
+    val waveform = remember { MutableStateFlow(RecordingWaveformSamples(captureSample, 160)) }
     RecordingPageContent(
         state = RecordingScreenState(
             sessions = history,
@@ -85,7 +121,7 @@ private fun RecordingExample(
             recognizeProgress = if (recognizing) .45f else 0f,
             speakerAnalysisId = session?.id.takeIf { analyzing },
             speakerProgress = if (analyzing) .45f else 0f,
-            durationMs = 92_000,
+            durationMs = session?.durationMs ?: 0L,
             partial = partial,
             failure = failure,
             ready = true,
@@ -96,8 +132,9 @@ private fun RecordingExample(
         organized = organized,
         route = route,
         waveform = waveform,
+        playbackEnvelope = if (!active && session != null && session.audioBytes > 0) playbackSample else emptyList(),
         playing = playing,
-        positionMs = 26_000f,
+        positionMs = minOf(26_000f, (session?.durationMs ?: 0L) * .65f),
         asrModel = asr,
     )
 }
@@ -371,6 +408,29 @@ fun recordingHotwordLibraryPreview() = RecordingFrame(InfinityThemeMode.LIGHT) {
         ready = true,
         unknown = { text -> listOf('蔺').filter { it in text } },
         onSave = { null }, onDelete = {}, onToggle = { _, _ -> }, onImport = { null }, onBack = {},
+    )
+}
+
+@PreviewTest
+@Preview(name = "多人声纹 深中390", widthDp = 390, heightDp = 844, locale = "zh-rCN")
+@Composable
+fun recordingVoiceprintPreview() = RecordingFrame(InfinityThemeMode.DARK) {
+    val bytes = 20_550L * 32
+    RecordingExample(
+        recordingSample(organized = "").copy(
+            title = "地铁听写",
+            audioBytes = bytes,
+            distinguishSpeakers = true,
+            speakerAnalyzedBytes = bytes,
+            speakers = List(3) { RecordingSpeaker(it) },
+            segments = listOf(
+                RecordingSegment(150, 4940, "进隧道的时候，网络断了几秒。录下来的声音还在吗？", speakerId = 0),
+                RecordingSegment(5490, 10730, "在。你听，从我说话开始，一直到关门的声音，都很清楚。", speakerId = 1),
+                RecordingSegment(11640, 15800, "我听到了。中间停了一小会儿，那是我们都没说话。", speakerId = 2),
+                RecordingSegment(16200, 20380, "对，这一段就留着吧。下次直接从这里接着听。", speakerId = 0),
+            ),
+        ),
+        playing = true,
     )
 }
 

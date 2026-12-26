@@ -368,13 +368,14 @@ internal class RecordingStore(
         }
     }
 
-    suspend fun playbackEnvelope(session: RecordingSession): List<Float> {
+    suspend fun playbackEnvelope(session: RecordingSession, forDisplay: Boolean = false): List<Float> {
         require(validSessionId(session.id))
         return envelopeRepository.loadOrBuild(
             envelopeFile(session.id),
             RecordingAudioRef(session.id, session.audio.audioRevision),
             session.audioBytes / 2L,
             asWavAudioSourceProvider(),
+            forDisplay = forDisplay && audio(session.id).isFile,
         )
     }
 

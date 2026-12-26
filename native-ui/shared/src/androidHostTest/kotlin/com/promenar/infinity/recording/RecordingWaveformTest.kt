@@ -14,11 +14,13 @@ class RecordingWaveformTest {
         sampler.accept(ShortArray(320), 320)
         assertEquals(1, captured.size)
         assertEquals(0.8944f, captured.single().levels.single(), 0.0001f)
+        assertEquals(.41566f, captured.single().displayLevels.single(), .0001f)
 
         repeat(200) { sampler.accept(ShortArray(1_600), 1_600) }
         assertEquals(201L, captured.last().sequence)
         assertEquals(160, captured.last().levels.size)
         assertTrue(captured.last().levels.all { it == 0f })
+        assertEquals(captured.last().levels, captured.last().displayLevels)
     }
 
     @Test fun sampleAndOffsetChangeTogetherAndExistingBarsNeverRebound() {

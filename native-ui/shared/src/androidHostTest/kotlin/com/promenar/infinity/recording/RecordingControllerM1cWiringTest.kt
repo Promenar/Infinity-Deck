@@ -158,6 +158,7 @@ class RecordingControllerM1cWiringTest {
         val originalEnvelope = controller.playbackEnvelope(recording)
         assertEquals(96, originalEnvelope.size)
         assertTrue(originalEnvelope.any { it > 0f })
+        assertEquals(512, controller.playbackEnvelope(recording, forDisplay = true).size)
         val cache = store.envelopeFile(recording.id)
         // 清除提前读取时生成的缓存，验证归档流程会在释放 PCM 前重新生成缓存。
         assertTrue(cache.delete())
@@ -168,6 +169,7 @@ class RecordingControllerM1cWiringTest {
         val cachedBytes = cache.readBytes()
 
         assertEquals(originalEnvelope, controller.playbackEnvelope(archived))
+        assertEquals(originalEnvelope, controller.playbackEnvelope(archived, forDisplay = true))
         assertArrayEquals(cachedBytes, cache.readBytes())
         assertEquals(0, archiver.decodeCalls)
     }

@@ -1162,7 +1162,8 @@ internal class RecordingController(
             )
         } else current.audio
 
-    suspend fun playbackEnvelope(session: RecordingSession): List<Float> = store.playbackEnvelope(session)
+    suspend fun playbackEnvelope(session: RecordingSession, forDisplay: Boolean = false): List<Float> =
+        store.playbackEnvelope(session, forDisplay)
 
     fun playbackEnvelope(id: String, audioBytes: Long): List<Float> = store.playbackEnvelope(id, audioBytes)
 

@@ -14,6 +14,7 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- Android 与 macOS 的实时录音和回放共用声纹波形。以原音响度和瞬时峰值呈现轻重与停顿，多人分段沿用逐字稿配色。拖动时逐字稿预览平滑显隐，时间轴位置保持稳定。本地原音新增高精度显示，归档与同步缓存格式保持兼容。
 - 官网首页和下载页接入光匣，支持预览 Android 和 macOS 安装包、联动 SHA-256 校验值与复制反馈。修正窄屏下载按钮溢出，并在切换新版时清除失效的校验信息。
 
 ## [0.147.1-beta] - 2026-12-26

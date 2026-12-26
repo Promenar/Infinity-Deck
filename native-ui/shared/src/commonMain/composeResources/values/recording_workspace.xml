@@ -30,7 +30,7 @@
     <string name="recording_final_running">Generating the summary</string>
     <string name="recording_generate_summary">Generate summary</string>
     <string name="recording_original_audio">Original audio</string>
-    <string name="recording_playing_source">Playing original audio</string>
+    <string name="recording_playing_source">Playing</string>
     <string name="recording_today">Today</string>
     <string name="recording_yesterday">Yesterday</string>
     <string name="recording_new">New recording</string>
