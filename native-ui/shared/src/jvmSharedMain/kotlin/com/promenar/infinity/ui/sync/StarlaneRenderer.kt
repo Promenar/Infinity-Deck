@@ -1,10 +1,7 @@
 package com.promenar.infinity.ui.sync
 
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Paint
-import androidx.compose.ui.graphics.PointMode
-import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.lerp
 import com.promenar.infinity.data.sync.realtime.DeviceId
@@ -23,11 +20,8 @@ private class Dots(count: Int) {
         xy[2 * i + 1] = y
     }
 
-    fun emit(scope: DrawScope, paint: Paint, color: Color, alpha: Float, diameter: Float) {
-        if (alpha <= 0f || xy.isEmpty()) return
-        paint.strokeWidth = max(.8f, diameter)
-        paint.color = color.copy(alpha = alpha.coerceAtMost(1f))
-        scope.drawContext.canvas.drawRawPoints(PointMode.Points, xy, paint)
+    fun emit(raster: StarlaneRaster, color: Color, alpha: Float, diameter: Float) {
+        raster.points(xy, color.toArgb(), alpha, diameter)
     }
 }
 
@@ -40,11 +34,8 @@ private val phone by lazy { DeviceMesh(false) }
 
 /** 设备坐标、视角、景深、双股星流来自星渡原型。将同材质微晶分批投影，逐帧复用坐标缓冲。 */
 internal class StarlaneRenderer {
-    private val paint = Paint().apply {
-        blendMode = BlendMode.Plus
-        isAntiAlias = true
-        strokeCap = StrokeCap.Round
-    }
+    private lateinit var raster: StarlaneRaster
+    private lateinit var surface: StarlaneSurface
     private val computer by lazy { Hull(notebook) }
     private val handset by lazy { Hull(phone) }
     private val seed = SyncSeeds()
@@ -68,14 +59,22 @@ internal class StarlaneRenderer {
         canvas: DrawScope, poses: List<DevicePose>, peers: List<ConstellationPeer>,
         enabled: Boolean, weights: List<Float>, connections: List<Float>, time: Float, motion: Boolean,
     ) = with(canvas) {
+        val w = size.width.roundToInt()
+        val h = size.height.roundToInt()
+        if (w <= 0 || h <= 0) return@with
+        if (!this@StarlaneRenderer::raster.isInitialized || raster.width != w || raster.height != h) {
+            raster = StarlaneRaster(w, h)
+            surface = StarlaneSurface(w, h)
+        }
+        raster.clear(StarlaneInk.space.toArgb())
         val a = time * TAU / 6
         for (i in 0 until 1100) {
             val x = dust[i * 2] * size.width + 2.2f * density * sin(a + dust[i] * TAU)
             val y = dust[i * 2 + 1] * size.height + 1.3f * density * cos(a + dust[i + 1] * TAU)
             if (i < 980) sky.set(i, x, y) else sparks.set(i - 980, x, y)
         }
-        sky.emit(this, paint, StarlaneInk.blue, .145f, .53f * density)
-        sparks.emit(this, paint, InfinityStarCold, .13f + .035f * sin(2 * a), .76f * density)
+        sky.emit(raster, StarlaneInk.blue, .145f, .53f * density)
+        sparks.emit(raster, InfinityStarCold, .13f + .035f * sin(2 * a), .76f * density)
         sending.keys.removeAll { id -> peers.none { it.id == id && it.activity.send } }
         receiving.keys.removeAll { id -> peers.none { it.id == id && it.activity.receive } }
         for ((i, peer) in peers.withIndex()) {
@@ -102,6 +101,7 @@ internal class StarlaneRenderer {
             val tint = lerp(StarlaneInk.idle, StarlaneInk.devices[i], online)
             hull(p, a, gain, tint)
         }
+        drawImage(surface.upload(raster.pixels))
     }
 
     private fun DrawScope.hull(p: DevicePose, a: Float, gain: Float, tint: Color) {
@@ -131,16 +131,16 @@ internal class StarlaneRenderer {
             }
             when (part) {
                 0 -> {
-                    points.emit(this, paint, tint, .012f * gain, 5.3f * pixel)
-                    points.emit(this, paint, edge, .08f * gain, 1.94f * pixel)
-                    points.emit(this, paint, edge, .47f * gain, .82f * pixel)
+                    points.emit(raster, tint, .012f * gain, 5.3f * pixel)
+                    points.emit(raster, edge, .08f * gain, 1.94f * pixel)
+                    points.emit(raster, edge, .47f * gain, .82f * pixel)
                 }
-                1 -> points.emit(this, paint, edge, .265f * gain, .65f * pixel)
-                2 -> points.emit(this, paint, tint, .14f * gain, .59f * pixel)
-                3 -> points.emit(this, paint, tint, .29f * gain, .56f * pixel)
+                1 -> points.emit(raster, edge, .265f * gain, .65f * pixel)
+                2 -> points.emit(raster, tint, .14f * gain, .59f * pixel)
+                3 -> points.emit(raster, tint, .29f * gain, .56f * pixel)
                 4 -> {
-                    points.emit(this, paint, edge, .036f * gain, 2.8f * pixel)
-                    points.emit(this, paint, InfinityStarCold, (.33f + .11f * sin(3 * a)) * gain, .86f * pixel)
+                    points.emit(raster, edge, .036f * gain, 2.8f * pixel)
+                    points.emit(raster, InfinityStarCold, (.33f + .11f * sin(3 * a)) * gain, .86f * pixel)
                 }
             }
         }
@@ -187,10 +187,10 @@ internal class StarlaneRenderer {
                 if (i < 188) glints.set(i, x, y)
             }
             val color = if (side > 0) lerp(StarlaneInk.blue, tint, .78f) else StarlaneInk.blue
-            strands.emit(this, paint, color, .109f * gain, px * .68f)
-            grains.emit(this, paint, color, .29f * gain, px * .68f)
-            glints.emit(this, paint, tint, .06f * gain, px * 2.35f)
-            glints.emit(this, paint, if (side > 0) InfinityStarWarm else InfinityStarCold, .46f * gain, px * .92f)
+            strands.emit(raster, color, .109f * gain, px * .68f)
+            grains.emit(raster, color, .29f * gain, px * .68f)
+            glints.emit(raster, tint, .06f * gain, px * 2.35f)
+            glints.emit(raster, if (side > 0) InfinityStarWarm else InfinityStarCold, .46f * gain, px * .92f)
         }
     }
 
@@ -204,7 +204,7 @@ internal class StarlaneRenderer {
             val width = spine[j + 2] * (.12f + .42f * abs(noise[i * 3]))
             pulse.set(i, spine[j] + width * noise[3 * i + 1], spine[j + 1] + width * noise[3 * i + 2])
         }
-        pulse.emit(this, paint, StarlaneInk.amber, .027f * weight, 3.5f * density)
-        pulse.emit(this, paint, InfinityStarWarm, .52f * weight, .91f * density)
+        pulse.emit(raster, StarlaneInk.amber, .027f * weight, 3.5f * density)
+        pulse.emit(raster, InfinityStarWarm, .52f * weight, .91f * density)
     }
 }
