@@ -310,6 +310,9 @@ data class RealtimeSyncStatus(
     val lastErrorByPeer: Map<DeviceId, String> = emptyMap(),
     val lastGlobalError: String? = null,
     val recordingSyncMode: RecordingSyncMode = RecordingSyncMode.TEXT_AND_M4A,
+    /** 本机复制链路最近有载荷读写的对端。探活、请求与确认均不计入。 */
+    val sendingPeerIds: Set<DeviceId> = emptySet(),
+    val receivingPeerIds: Set<DeviceId> = emptySet(),
 )
 
 interface TransportProvider {

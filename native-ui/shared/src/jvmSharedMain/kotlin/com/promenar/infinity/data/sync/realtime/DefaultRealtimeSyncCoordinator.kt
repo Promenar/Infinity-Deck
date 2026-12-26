@@ -166,7 +166,8 @@ class DefaultRealtimeSyncCoordinator(
             running = null
             _status.update {
                 it.copy(activeLanSummary = null, nearbyPeers = emptyList(), activePairing = null,
-                    syncingPeerIds = emptySet(), connectedPeerIds = emptySet())
+                    syncingPeerIds = emptySet(), connectedPeerIds = emptySet(),
+                    sendingPeerIds = emptySet(), receivingPeerIds = emptySet())
             }
             emit("停止")
         }
@@ -750,7 +751,8 @@ class DefaultRealtimeSyncCoordinator(
         fun detach(id: DeviceId): RealtimeReplicationSession? = synchronized(manualSyncs) {
             val previous = links.remove(id)
             if (previous != null) _status.update {
-                it.copy(connectedPeerIds = it.connectedPeerIds - id, syncingPeerIds = it.syncingPeerIds - id)
+                it.copy(connectedPeerIds = it.connectedPeerIds - id, syncingPeerIds = it.syncingPeerIds - id,
+                    sendingPeerIds = it.sendingPeerIds - id, receivingPeerIds = it.receivingPeerIds - id)
             }
             previous
         }
@@ -775,6 +777,19 @@ class DefaultRealtimeSyncCoordinator(
         private fun noteLinkSyncing(id: DeviceId, link: SyncLink, syncing: Boolean) = synchronized(manualSyncs) {
             val session = links[id]
             if (session?.link === link) noteSyncing(id, syncing || session in manualSyncs)
+        }
+
+        private fun noteTransfer(link: SyncLink, direction: TransferDirection, active: Boolean) = synchronized(manualSyncs) {
+            val id = link.peerDeviceId
+            // 旧链路的延迟退场不能熄灭重连后新链路上的传输。
+            if (stopping.get() || links[id]?.link !== link) return@synchronized
+            fun Set<DeviceId>.updated() = if (active) this + id else this - id
+            _status.update { current ->
+                when (direction) {
+                    TransferDirection.SEND -> current.copy(sendingPeerIds = current.sendingPeerIds.updated())
+                    TransferDirection.RECEIVE -> current.copy(receivingPeerIds = current.receivingPeerIds.updated())
+                }
+            }
         }
 
         fun wakeDial(id: DeviceId) { dials[id]?.wake?.trySend(Unit) }
@@ -1058,7 +1073,10 @@ class DefaultRealtimeSyncCoordinator(
             var session: RealtimeReplicationSession? = null
             try {
                 if (!verifier.isActiveTrusted(id, link.peerSpkiSha256)) return
-                val wire = RealtimeWireProtocol(link)
+                val activity = TransferDirection.entries.associateWith { direction ->
+                    RealtimeTransferPulse(scope) { active -> noteTransfer(link, direction, active) }
+                }
+                val wire = RealtimeWireProtocol(link) { direction -> activity.getValue(direction).record() }
                 val nonce = ByteArray(32).also(random::nextBytes)
                 val local = makeHello(trust.find(id) ?: return, nonce)
                 val remote = withTimeoutOrNull(5_000) {
@@ -1096,6 +1114,7 @@ class DefaultRealtimeSyncCoordinator(
                     synchronized(manualSyncs) {
                         links[id] = created
                         _status.update { it.copy(connectedPeerIds = it.connectedPeerIds + id, syncingPeerIds = it.syncingPeerIds - id,
+                            sendingPeerIds = it.sendingPeerIds - id, receivingPeerIds = it.receivingPeerIds - id,
                             lastErrorByPeer = it.lastErrorByPeer - id) }
                     }
                     previous?.close()

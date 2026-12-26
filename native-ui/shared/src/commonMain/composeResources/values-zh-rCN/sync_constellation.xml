@@ -1,0 +1,10 @@
+<resources>
+    <string name="sync_flow_local">本机</string>
+    <string name="sync_flow_links">%1$d / %2$d 台已连接</string>
+    <string name="sync_flow_sending">发送中</string>
+    <string name="sync_flow_receiving">接收中</string>
+    <string name="sync_flow_both">双向传输中</string>
+    <string name="sync_flow_idle">暂无连接</string>
+    <string name="sync_flow_previous">上一组设备</string>
+    <string name="sync_flow_next">下一组设备</string>
+</resources>

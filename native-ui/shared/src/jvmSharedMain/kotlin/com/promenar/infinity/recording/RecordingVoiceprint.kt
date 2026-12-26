@@ -87,13 +87,15 @@ private class SignalGeometry(
     val width: Float,
     val height: Float,
     val density: Float,
+    playback: Boolean,
 ) {
     val layers = mutableMapOf<Int, VoiceprintInk>()
     val pitch = width / max(1, profile.levels.size)
     init {
         val mid = height * .5f
         val count = profile.levels.size
-        val dots = (pitch / density * 6f).toInt().coerceIn(7, 42)
+        val peaks = if (playback) profile.peakColumns(width, density) else null
+        val dots = (pitch / density * 6f).toInt().coerceIn(if (playback) 2 else 7, 42)
         for (i in 0 until count) {
             val amp = profile.levels[i]
             if (amp <= 0f) continue
@@ -124,13 +126,16 @@ private class SignalGeometry(
                 close()
             }
             // 细点固定在各自 PCM 窗口内，静音段不补点。边沿依实际幅值收束。
-            val steps = ceil(half / (density * 1.6f)).toInt().coerceAtLeast(1)
-            for (step in -steps..steps) layer.bars.add(x, mid + half * step / steps)
-            layer.glints.add(x, mid - half)
-            layer.glints.add(x, mid + half)
+            if (peaks == null || peaks[i]) {
+                val steps = ceil(half / (density * 1.6f)).toInt().coerceAtLeast(1)
+                for (step in -steps..steps) layer.bars.add(x, mid + half * step / steps)
+                layer.glints.add(x, mid - half)
+                layer.glints.add(x, mid + half)
+            }
+            val phase = if (dots < 7) i * .41421356f else 0f
             for (j in 0 until dots) {
                 val u = (j * .618034f) % 1f
-                val v = ((j + 1) * .7548777f) % 1f
+                val v = ((j + 1) * .7548777f + phase) % 1f
                 layer.dust.add(x0 + u * pitch, mid + (2 * v - 1) * half)
             }
         }
@@ -188,7 +193,7 @@ internal fun RecordingVoiceprint(
         val h = size.height - if (ribbon > 0f) ribbon + 3.dp.toPx() else 0f
         if (size.width <= 0f || h <= 0f) return@Canvas
         val geometry = cache[0]?.takeIf { it.profile === profile && it.width == size.width && it.height == h && it.density == density }
-            ?: SignalGeometry(profile, size.width, h, density).also { cache[0] = it }
+            ?: SignalGeometry(profile, size.width, h, density, playback = samples == null).also { cache[0] = it }
         val head = fraction.coerceIn(0f, 1f)
         val playhead = samples == null && (scrubbing || playing || head > 0f) && !dimmed
         val gain = if (dimmed) .46f else if (paused) .77f else 1f
@@ -238,10 +243,19 @@ internal fun RecordingVoiceprint(
                 }
             }
             if (playhead) {
-                val x = head * size.width
-                val color = lerp(tint(profile.speakerAt(head)), scheme.onSurface, .47f)
-                drawLine(color, Offset(x, density), Offset(x, h - density), 1.45f * density, StrokeCap.Round)
-                drawCircle(color, min(h / 4, (if (scrubbing) 3.4f else 2.3f) * density), Offset(x, 3.4f * density))
+                // 仅将游标整体限在可绘范围内，进度和发言人仍按原始时间坐标计算。
+                val rim = .65f * density
+                val inset = minOf(size.width / 2, h / 4, (if (scrubbing) 3.4f else 2.3f) * density + rim)
+                val x = (head * size.width).coerceIn(inset, size.width - inset)
+                val tip = Offset(x, max(inset, min(h / 2, 3.4f * density)))
+                val stem = 1.45f * density
+                val end = Offset(x, h - min(h / 2, stem / 2 + rim))
+                val backing = scheme.surface.copy(alpha = .86f)
+                val color = lerp(tint(profile.speakerAt(head)), scheme.onSurface, .62f)
+                drawLine(backing, tip, end, stem + 2 * rim, StrokeCap.Round)
+                drawCircle(backing, inset, tip)
+                drawLine(color, tip, end, stem, StrokeCap.Round)
+                drawCircle(color, max(inset / 2, inset - rim), tip)
             }
         }
     }

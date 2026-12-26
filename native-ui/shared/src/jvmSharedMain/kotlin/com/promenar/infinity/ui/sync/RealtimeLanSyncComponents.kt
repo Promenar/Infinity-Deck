@@ -238,8 +238,7 @@ fun formatRealtimeEndpoint(endpoint: NumericEndpoint): String {
 
 /** 依据对端平台文案选择合适的矢量设备图标（零 Emoji）。 */
 fun realtimeSyncPeerIcon(platform: String?): ImageVector {
-    val normalized = platform.orEmpty().lowercase()
-    return if ("mac" in normalized || "desktop" in normalized || "linux" in normalized || "win" in normalized) {
+    return if (platform.isSyncComputer()) {
         Icons.Rounded.LaptopMac
     } else {
         Icons.Rounded.PhoneAndroid
@@ -531,7 +530,7 @@ internal fun RealtimeLanSyncContent(
 }
 
 @Composable
-private fun RealtimeStatusBannerCard(
+internal fun RealtimeStatusBannerCard(
     status: RealtimeSyncStatus,
     onToggleEnabled: (Boolean) -> Unit,
     onToggleGlobalSecrets: (Boolean) -> Unit,
@@ -631,6 +630,8 @@ private fun RealtimeStatusBannerCard(
                         .testTag("sync_rt_master_switch"),
                 )
             }
+
+            SyncConstellation(status)
 
             status.activeLanSummary?.takeIf { it.isNotBlank() }?.let { lanSummary ->
                 SyncStatusPill(

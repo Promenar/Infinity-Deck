@@ -1,8 +1,8 @@
 {
   "entries": {
     "com/promenar/infinity/recording/RecordingScreenshotTestKt/recordingAsrDownloadPreview_听写模型下载 浅中360_bcabfca2_0.png": {
-      "base_sha256": "8690b658c36d7ab7311f8ecbc4dd09df40eff5ac0da8dfc479b9457dd565d1b6",
-      "linux_sha256": "8690b658c36d7ab7311f8ecbc4dd09df40eff5ac0da8dfc479b9457dd565d1b6"
+      "base_sha256": "25d4f6ae3ce2efeacf22081e9cfe1d542b3a042013b380d63fe88d6c53cb66d6",
+      "linux_sha256": "25d4f6ae3ce2efeacf22081e9cfe1d542b3a042013b380d63fe88d6c53cb66d6"
     },
     "com/promenar/infinity/recording/RecordingScreenshotTestKt/recordingConsentPreview_云端待确认 浅中360_2b71ee42_0.png": {
       "base_sha256": "3ad5aafa3cf1dddb221cc0b6aaba736d58d4abfcc5369708fdd1ea4638e836d8",
@@ -29,8 +29,8 @@
       "linux_sha256": "5e1e6c4ef1010878e5728e6fa1888dca9690e7c0e3026bfd6e3ee58726b37358"
     },
     "com/promenar/infinity/recording/RecordingScreenshotTestKt/recordingRawOnlyPreview_仅转写 整理稿 浅中360_843f0370_0.png": {
-      "base_sha256": "bb327d3c1873746f8480f02c440242cacf29494663daac77f8bae60c6a6aca8b",
-      "linux_sha256": "bb327d3c1873746f8480f02c440242cacf29494663daac77f8bae60c6a6aca8b"
+      "base_sha256": "945a169c4fd096b81ef533479c65f8445c86e21866dd6c7f4ecb56d1570e0825",
+      "linux_sha256": "945a169c4fd096b81ef533479c65f8445c86e21866dd6c7f4ecb56d1570e0825"
     },
     "com/promenar/infinity/recording/RecordingScreenshotTestKt/recordingRunningPreview_录音中 深中360_86955e8c_0.png": {
       "base_sha256": "a602e8bccc781a9193d43db712936b18c2f821bdec27cf6242d5fa5d3da5403a",
@@ -45,16 +45,16 @@
       "linux_sha256": "ebdbd52a37e0cd20cd0f73b26cac87a67b856fe039cbc5890d70596d6edd9a07"
     },
     "com/promenar/infinity/recording/RecordingScreenshotTestKt/recordingSavedPreview_已保存到资料 浅中360_6b37a19e_0.png": {
-      "base_sha256": "538783ee01e6eab998f97d07774800b53f9dbc3a662a94a2fad01101505f7728",
-      "linux_sha256": "538783ee01e6eab998f97d07774800b53f9dbc3a662a94a2fad01101505f7728"
+      "base_sha256": "a08ca3eaa47255ea0b17b9755d72ef69eb3a54822ff902f1d1cc0afaf94073df",
+      "linux_sha256": "a08ca3eaa47255ea0b17b9755d72ef69eb3a54822ff902f1d1cc0afaf94073df"
     },
     "com/promenar/infinity/recording/RecordingScreenshotTestKt/recordingSpeakerAnalysisPreview_说话人分析 浅中360_5549d4ed_0.png": {
-      "base_sha256": "d25b4f0e16f937d1936f0b77d565671b7625e5986336600595bb789e23ffe477",
-      "linux_sha256": "d25b4f0e16f937d1936f0b77d565671b7625e5986336600595bb789e23ffe477"
+      "base_sha256": "61a066d31bfe6eb6a55b8ca4e953c2acc37ae320371478a65f3088c5dc554f3b",
+      "linux_sha256": "61a066d31bfe6eb6a55b8ca4e953c2acc37ae320371478a65f3088c5dc554f3b"
     },
     "com/promenar/infinity/recording/RecordingScreenshotTestKt/recordingTranscriptPreview_逐字稿 浅英360 大字_c69ca40d_0.png": {
-      "base_sha256": "a503589cd9b3e7c177ce704712037ad2b1d1d85d99aebe14c98d6b2d4f24d2b2",
-      "linux_sha256": "a503589cd9b3e7c177ce704712037ad2b1d1d85d99aebe14c98d6b2d4f24d2b2"
+      "base_sha256": "04b1bca782089168e7606125ade3004a06f14b6ff35e84b8d56e5ef851bce9cb",
+      "linux_sha256": "04b1bca782089168e7606125ade3004a06f14b6ff35e84b8d56e5ef851bce9cb"
     },
     "com/promenar/infinity/ui/ReleasePreviewScreenshotTestKt/agentHubExpandedEmptyAgentLargeFontReleasePreview_Agent hub expanded empty agent Chinese font scale 2_20f5e8fe_0.png": {
       "base_sha256": "4f101b9799291a302f95a5a11c08d32e004a0afa0819f223788547553e1b36a7",

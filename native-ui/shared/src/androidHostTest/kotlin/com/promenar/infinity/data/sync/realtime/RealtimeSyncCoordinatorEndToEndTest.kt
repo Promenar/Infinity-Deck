@@ -112,6 +112,10 @@ class RealtimeSyncCoordinatorEndToEndTest {
                 eventually { b.database.storyArtifactDao().getTurnCommit("剧场", "父回合") != null }
                 a.coordinator.setPeerPaused(bId, true)
                 eventually { a.coordinator.status.value.connectedPeerIds.isEmpty() && b.coordinator.status.value.connectedPeerIds.isEmpty() }
+                for (node in listOf(a, b)) {
+                    assertTrue(node.coordinator.status.value.sendingPeerIds.isEmpty())
+                    assertTrue(node.coordinator.status.value.receivingPeerIds.isEmpty())
+                }
                 a.writeStoryTurn("左分支", "父回合", "{\"分支\":\"左\"}", 30)
                 b.writeStoryTurn("右分支", "父回合", "{\"分支\":\"右\"}", 31)
                 a.coordinator.setPeerPaused(bId, false)
@@ -255,12 +259,21 @@ class RealtimeSyncCoordinatorEndToEndTest {
                 delay(1_800)
                 assertEquals(SyncPeerNowResult.AlignedUpToDate, a.coordinator.syncPeerNow(bId))
                 delay(450)
+                val aId = a.device()
+                val received = async(start = CoroutineStart.UNDISPATCHED) {
+                    a.coordinator.status.firstWithTimeout { bId in it.receivingPeerIds }
+                }
+                val sent = async(start = CoroutineStart.UNDISPATCHED) {
+                    b.coordinator.status.firstWithTimeout { aId in it.sendingPeerIds }
+                }
                 val applied = async(start = CoroutineStart.UNDISPATCHED) {
                     a.coordinator.remoteAppliedDomains.firstWithTimeout { SyncDomain.CREDENTIALS in it }
                 }
                 // 静默写入绕开本地监听，只有对端探活触发的捕获能及时发现它。
                 b.secrets.putSilently(SecretCatalog.tavilyApiKey, byteArrayOf(5, 4, 3))
                 assertEquals(SyncPeerNowResult.SyncedChanges, a.coordinator.syncPeerNow(bId))
+                assertEquals(setOf(aId), sent.await().sendingPeerIds)
+                assertEquals(setOf(bId), received.await().receivingPeerIds)
                 assertTrue(SyncDomain.CREDENTIALS in applied.await())
                 assertArrayEquals(byteArrayOf(5, 4, 3), a.secrets.get(SecretCatalog.tavilyApiKey))
 

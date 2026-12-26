@@ -22,6 +22,36 @@ import org.junit.jupiter.api.Test
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 class RecordingVoiceprintRenderTest {
     @Test
+    fun `回放首尾完整保留圆头并与指针同轴`() {
+        val progress = mutableFloatStateOf(0f)
+        ImageComposeScene(300, 96, density = Density(2f)) {
+            InfinityTheme(darkTheme = true) {
+                RecordingVoiceprint(
+                    Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface),
+                    spans = listOf(RecordingWaveformSpeakerSpan(0f, 1f, 2)),
+                    levels = List(512) { .65f },
+                    fraction = progress.floatValue,
+                    scrubbing = true,
+                )
+            }
+        }.use { scene ->
+            for (edge in 0..1) {
+                progress.floatValue = edge.toFloat()
+                val bytes = scene.render(edge * 200_000_000L).use { frame ->
+                    checkNotNull(frame.encodeToData(EncodedImageFormat.PNG)).use { it.bytes }
+                }
+                val image = ImageIO.read(ByteArrayInputStream(bytes))
+                fun lit(y: Int) = (0 until 300).filter { x -> (image.getRGB(x, y) shr 8 and 255) > 150 }
+                val cap = lit(8)
+                val stem = lit(16)
+                assertTrue(cap.size in 12..15 && stem.size in 2..4)
+                assertTrue(kotlin.math.abs(cap.average() - stem.average()) < 1.0)
+                assertTrue(if (edge == 0) cap.last() < 16 else cap.first() >= 284)
+            }
+        }
+    }
+
+    @Test
     fun `拖动时预览渐入并在松手提交后渐隐`() {
         val item = RecordingSession(
             id = "preview", title = "录音", createdAt = 0, audioBytes = 640_000,

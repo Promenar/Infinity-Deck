@@ -1,0 +1,242 @@
+package com.promenar.infinity.ui.sync
+
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleStartEffect
+import com.promenar.infinity.data.sync.realtime.DeviceId
+import com.promenar.infinity.data.sync.realtime.RealtimeSyncStatus
+import com.promenar.infinity.resources.*
+import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
+import com.promenar.infinity.ui.theme.InfinityMotion
+import com.promenar.infinity.ui.theme.InfinityStarCold
+import com.promenar.infinity.ui.theme.StarlaneInk
+import org.jetbrains.compose.resources.stringResource
+
+@Composable
+private fun LinkActivity.label(): String = stringResource(when (this) {
+    LinkActivity.Sending -> Res.string.sync_flow_sending
+    LinkActivity.Receiving -> Res.string.sync_flow_receiving
+    LinkActivity.Both -> Res.string.sync_flow_both
+    LinkActivity.Online -> Res.string.sync_rt_peer_status_online
+    LinkActivity.Offline -> Res.string.sync_rt_peer_status_offline
+    LinkActivity.Paused -> Res.string.sync_rt_peer_status_paused
+})
+
+@Composable
+internal fun SyncConstellation(status: RealtimeSyncStatus) {
+    val peers = remember(status) { status.constellation() }
+    val enabled = status.enabled && !status.activeLanSummary.isNullOrBlank()
+    val inspecting = LocalInspectionMode.current
+    val motion = rememberAnimationsEnabled() && !inspecting
+    var visible by remember { mutableStateOf(false) }
+    var started by remember { mutableStateOf(false) }
+    if (!inspecting) LifecycleStartEffect(Unit) {
+        started = true
+        onStopOrDispose { started = false }
+    }
+    val clock = remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(motion, visible, started, enabled) {
+        if (!motion || !visible || !started || !enabled) return@LaunchedEffect
+        var last = 0L
+        while (true) withFrameNanos { now ->
+            if (last == 0L) last = now
+            // 让常驻视图在高刷设备上也保持稳定的功耗，离屏恢复时延续原相位。
+            if (now - last >= 30_000_000L) {
+                clock.floatValue = (clock.floatValue + minOf(now - last, 80_000_000L) * 1e-9f) % 600f
+                last = now
+            }
+        }
+    }
+    val shell = RoundedCornerShape(14.dp)
+    BoxWithConstraints(
+        Modifier.fillMaxWidth().clip(shell).background(StarlaneInk.space)
+            .border(.75.dp, StarlaneInk.idle.copy(alpha = .15f), shell)
+            .onGloballyPositioned { visible = !it.boundsInWindow().isEmpty }
+            .testTag("sync_constellation"),
+    ) {
+        val perPage = if (maxWidth < 294.dp) 2 else 3
+        val pages = maxOf(1, (peers.size + perPage - 1) / perPage)
+        val identities = peers.map { it.id }
+        var page by remember(identities, perPage) { mutableIntStateOf(0) }
+        var focus by remember(identities, page, perPage) { mutableStateOf<DeviceId?>(null) }
+        val height = (maxWidth * .56f).coerceIn(216.dp, 304.dp)
+        val density = LocalDensity.current
+        val local = stringResource(Res.string.sync_flow_local)
+        val area = maxWidth
+        val hostComputer = status.localPlatform.isSyncComputer()
+        Column {
+            Crossfade(
+                targetState = identities.drop(page * perPage).take(perPage),
+                animationSpec = if (motion) tween(InfinityMotion.DurationShort) else snap(),
+                label = "starlane_peers",
+            ) { keys ->
+                val renderer = remember { StarlaneRenderer() }
+                val group = keys.mapNotNull { key -> peers.find { it.id == key } }
+                val devices = listOf(hostComputer) + group.map { it.desktop }
+                val poses = remember(area, height, density, devices) {
+                    with(density) { constellationLayout(area.toPx(), height.toPx(), devices) }
+                }
+                val weights = poses.indices.map { i ->
+                    animateFloatAsState(
+                        targetValue = if (i == 0 || focus == null || group[i - 1].id == focus) 1f else .18f,
+                        animationSpec = if (motion) tween(InfinityMotion.DurationShort) else snap(),
+                        label = "starlane_focus",
+                    )
+                }
+                val connections = group.map { peer ->
+                    animateFloatAsState(
+                        targetValue = if (peer.activity.connected) 1f else 0f,
+                        animationSpec = if (motion) tween(InfinityMotion.DurationShort) else snap(),
+                        label = "starlane_connection",
+                    )
+                }
+                Box(Modifier.fillMaxWidth().height(height)) {
+                    Canvas(Modifier.fillMaxSize()) {
+                        renderer.draw(
+                            this, poses, group, enabled, weights.map { it.value },
+                            connections.map { it.value }, clock.floatValue, motion,
+                        )
+                    }
+                    for ((i, pose) in poses.withIndex()) {
+                        val remote = group.getOrNull(i - 1)
+                        val title = remote?.name ?: local
+                        val active = remote != null && focus == remote.id
+                        val interaction = remember { MutableInteractionSource() }
+                        val focused by interaction.collectIsFocusedAsState()
+                        val pressed by interaction.collectIsPressedAsState()
+                        val hovered by interaction.collectIsHoveredAsState()
+                        val color = StarlaneInk.devices[i]
+                        val emphasis by animateFloatAsState(
+                            when {
+                                active || pressed -> 1f
+                                focused || hovered -> .58f
+                                else -> 0f
+                            },
+                            animationSpec = if (motion) tween(InfinityMotion.DurationShort) else snap(),
+                            label = "starlane_device",
+                        )
+                        val online = remote?.activity?.connected ?: enabled
+                        val linkState = remote?.activity?.label()
+                        val x = with(density) { pose.x.toDp() }
+                        val y = with(density) { pose.y.toDp() }
+                        val scale = with(density) { pose.scale.toDp() }
+                        val half = minOf(x - 3.dp, area - x - 3.dp, if (poses.size >= 4) area * .144f else area * .223f, 84.dp)
+                        val top = maxOf(0.dp, y - scale * .82f)
+                        val bottom = minOf(height, y + scale * (if (pose.desktop) .97f else .87f) + 27.dp)
+                        Box(
+                            Modifier.absoluteOffset(x - half, top).size(half * 2, bottom - top)
+                                .clip(RoundedCornerShape(12.dp))
+                                .semantics {
+                                    contentDescription = remote?.name ?: status.localDeviceName
+                                    if (linkState != null) stateDescription = linkState
+                                    selected = active
+                                }
+                                .clickable(interactionSource = interaction, indication = null, role = Role.Button) {
+                                    focus = if (active) null else remote?.id
+                                }
+                                .testTag("sync_device_$i"),
+                            contentAlignment = Alignment.BottomCenter,
+                        ) {
+                            Text(
+                                title,
+                                modifier = Modifier.clip(CircleShape).background(StarlaneInk.panel)
+                                    .background(color.copy(alpha = emphasis * .15f))
+                                    .border(1.dp, color.copy(alpha = .08f + .87f * emphasis), CircleShape)
+                                    .padding(horizontal = 7.dp, vertical = 3.dp),
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                color = if (online || active) InfinityStarCold else StarlaneInk.idle,
+                            )
+                        }
+                    }
+                }
+            }
+            val target = peers.find { it.id == focus }
+            val linked = peers.count { it.activity.connected }
+            val summary = when {
+                target != null -> target.activity.label()
+                peers.any { it.activity.send } && peers.any { it.activity.receive } -> LinkActivity.Both.label()
+                peers.any { it.activity.send } -> LinkActivity.Sending.label()
+                peers.any { it.activity.receive } -> LinkActivity.Receiving.label()
+                else -> stringResource(Res.string.sync_flow_links, linked, peers.size)
+            }
+            Row(
+                Modifier.padding(horizontal = 12.dp).fillMaxWidth().heightIn(min = 36.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                val name = target?.name ?: status.localDeviceName
+                val detail = if (peers.isEmpty()) stringResource(Res.string.sync_flow_idle) else summary
+                if (pages > 1 && area < 370.dp * density.fontScale) {
+                    Column(Modifier.weight(1f).padding(vertical = 5.dp)) {
+                        DeviceCaption(name)
+                        ActivityCaption(detail)
+                    }
+                } else {
+                    DeviceCaption(name, Modifier.weight(1f))
+                    ActivityCaption(detail)
+                }
+                if (pages > 1) {
+                    for (next in listOf(false, true)) {
+                        val step = if (next) 1 else -1
+                        val canTurn = page + step in 0 until pages
+                        Icon(
+                            if (next) Icons.AutoMirrored.Rounded.KeyboardArrowRight else Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                            contentDescription = stringResource(if (next) Res.string.sync_flow_next else Res.string.sync_flow_previous),
+                            tint = if (canTurn) InfinityStarCold else StarlaneInk.idle.copy(alpha = .42f),
+                            modifier = Modifier.size(40.dp).clip(CircleShape).background(StarlaneInk.panel)
+                                .clickable(enabled = canTurn, role = Role.Button) { page = nextConstellationPage(page, step, pages) }.padding(7.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DeviceCaption(name: String, modifier: Modifier = Modifier) {
+    Text(name, modifier, style = MaterialTheme.typography.labelMedium, color = InfinityStarCold,
+        maxLines = 1, overflow = TextOverflow.Ellipsis)
+}
+
+@Composable
+private fun ActivityCaption(label: String) {
+    Text(label, style = MaterialTheme.typography.labelSmall, color = StarlaneInk.idle,
+        maxLines = 1, overflow = TextOverflow.Ellipsis)
+}

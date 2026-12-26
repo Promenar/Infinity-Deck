@@ -91,8 +91,20 @@ private enum class FrameType(val code: Int, val maxSize: Int) {
     POLICY_UPDATE(16, 9),
 }
 
+internal enum class TransferDirection { SEND, RECEIVE }
+
+private fun WireFrame.carriesPayload(): Boolean = when (this) {
+    is WireFrame.Delta -> batch.entries.any { it.mutations.isNotEmpty() }
+    is WireFrame.BaselineChunk -> bytes.isNotEmpty()
+    is WireFrame.CasDataChunk -> bytes.isNotEmpty()
+    else -> false
+}
+
 /** 只接收经过双向身份校验的复制链路。一个协程读取，多个发送方共享写锁。 */
-internal class RealtimeWireProtocol(private val link: SyncLink) {
+internal class RealtimeWireProtocol(
+    private val link: SyncLink,
+    private val onPayload: (TransferDirection) -> Unit = {},
+) {
     init {
         require(link.purpose == LinkPurpose.REPLICATION && link.tlsProtocol == "TLSv1.3") {
             "复制帧需要已认证的 TLS 1.3 复制链路"
@@ -118,6 +130,7 @@ internal class RealtimeWireProtocol(private val link: SyncLink) {
                 output.encode(frame)
                 output.flush()
                 lastWrite = System.nanoTime()
+                if (frame.carriesPayload()) onPayload(TransferDirection.SEND)
                 true
             } finally {
                 sendBuffer.clear()
@@ -139,6 +152,7 @@ internal class RealtimeWireProtocol(private val link: SyncLink) {
                     pending = it
                     checkSyncWire(body.remaining == 0, "复制帧包含多余字节")
                     lastRead = System.nanoTime()
+                    if (it.carriesPayload()) onPayload(TransferDirection.RECEIVE)
                 }
             }
         } catch (failure: Throwable) {

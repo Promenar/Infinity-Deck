@@ -3,6 +3,7 @@ package com.promenar.infinity.data.sync.realtime
 import com.promenar.infinity.data.sync.realtime.protocol.RealtimeIncomingTransfer
 import com.promenar.infinity.data.sync.realtime.protocol.RealtimeWireProtocol
 import com.promenar.infinity.data.sync.realtime.protocol.SYNC_CHUNK_BYTES
+import com.promenar.infinity.data.sync.realtime.protocol.TransferDirection
 import com.promenar.infinity.data.sync.realtime.protocol.WireFrame
 import com.promenar.infinity.data.sync.realtime.protocol.WireLane
 import com.promenar.infinity.data.sync.realtime.protocol.wipe
@@ -21,6 +22,9 @@ import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertArrayEquals
@@ -30,6 +34,61 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RealtimeWireProtocolTest {
+    @Test
+    fun `仅完成读写的非空增量和数据分片产生方向事件`(): Unit = runBlocking {
+        val output = MemoryLink()
+        val emitted = mutableListOf<TransferDirection>()
+        val writer = RealtimeWireProtocol(output) { emitted.add(it) }
+        val lane = WireLane(SyncLane.DATA)
+        val control = listOf(
+            WireFrame.Ping, WireFrame.Pong, WireFrame.Ack(lane, DurableAck("纪元", SyncLane.DATA, 2)),
+            WireFrame.BaselineRequest(lane), WireFrame.BaselineBegin(lane, "纪元", 2),
+            WireFrame.BaselineEnd(lane, ByteArray(32)),
+            WireFrame.CasGet("a".repeat(64), 2), WireFrame.CasDataBegin("a".repeat(64), 2),
+            WireFrame.CasDataEnd(ByteArray(32)),
+        )
+        control.forEach { writer.write(it) }
+        val entry = Mutation(
+            SyncLane.DATA, SyncDomain.MESSAGE, "测试", "消息",
+            LamportVersion(1, DeviceId("a".repeat(64)), 1), byteArrayOf(7),
+        )
+        val data = listOf(
+            WireFrame.Delta(lane, DeltaBatch("纪元", SyncLane.DATA, listOf(DeltaEntry(1, listOf(entry))))),
+            WireFrame.BaselineChunk(lane, byteArrayOf(1)),
+            WireFrame.CasDataChunk(byteArrayOf(2)),
+        )
+        assertFalse(writer.write(data.first()) { false })
+        assertTrue(emitted.isEmpty())
+        data.forEach { writer.write(it) }
+        assertEquals(List(data.size) { TransferDirection.SEND }, emitted)
+        emitted.clear()
+        val reader = RealtimeWireProtocol(MemoryLink(output.outputStream.toByteArray())) { emitted.add(it) }
+        repeat(control.size) { reader.read() }
+        assertTrue(emitted.isEmpty())
+        repeat(data.size) { reader.read().wipe() }
+        assertEquals(List(data.size) { TransferDirection.RECEIVE }, emitted)
+        val broken = MemoryLink(byteArrayOf(10, 0, 0, 0, 2, 1))
+        expectSyncFailure<IOException> { RealtimeWireProtocol(broken) { emitted.add(it) }.read() }
+        assertEquals(data.size, emitted.size)
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test
+    fun `连续分片只更新一次活动状态且从最后一次真实读写计时`() = runTest {
+        val changes = mutableListOf<Boolean>()
+        val pulse = RealtimeTransferPulse(this, { testScheduler.currentTime }) { changes.add(it) }
+        repeat(1000) { pulse.record() }
+        advanceTimeBy(500)
+        pulse.record()
+        advanceTimeBy(599)
+        assertEquals(listOf(true), changes)
+        advanceTimeBy(1)
+        runCurrent()
+        assertEquals(listOf(true, false), changes)
+        pulse.record()
+        assertEquals(listOf(true, false, true), changes)
+    }
+
     @Test
     fun `同一监听端口按协商用途接受配对并对复制强制校验信任`(): Unit = runBlocking {
         withTimeout(12_000) {

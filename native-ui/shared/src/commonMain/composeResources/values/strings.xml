@@ -2697,9 +2697,9 @@
     <string name="sync_rt_mode_realtime">LAN Real-Time Sync</string>
     <string name="sync_rt_mode_migration">Full QR Migration</string>
     <string name="sync_rt_action_qr_pair">Pair by QR</string>
-    <string name="sync_rt_status_enabled">LAN Real-Time Sync On</string>
-    <string name="sync_rt_status_disabled">LAN Real-Time Sync Off</string>
-    <string name="sync_rt_status_no_lan">Waiting for Physical LAN</string>
+    <string name="sync_rt_status_enabled">LAN sync on</string>
+    <string name="sync_rt_status_disabled">LAN sync off</string>
+    <string name="sync_rt_status_no_lan">Waiting for LAN</string>
     <string name="sync_rt_local_device_prefix">This device: %1$s</string>
     <string name="sync_rt_physical_lan_tag">Direct physical LAN</string>
     <string name="sync_rt_master_switch_cd">Toggle LAN real-time sync</string>

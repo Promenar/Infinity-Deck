@@ -1,6 +1,7 @@
 package com.promenar.infinity.recording
 
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /** 采集窗口与回放进度共用从左到右的坐标。负值表示尚未确认发言人。 */
@@ -13,6 +14,27 @@ internal class VoiceprintProfile(
     fun speakerAt(fraction: Float): Int = spans.firstOrNull {
         fraction >= it.startFraction && (fraction < it.endFraction || fraction == 1f && it.endFraction == 1f)
     }?.speakerId ?: -1
+
+    /** 只为回放选择纵向点列。每列保留原位峰值，换人或静音时分开取峰，丝线仍逐采样绘制。 */
+    fun peakColumns(widthPx: Float, density: Float): BooleanArray {
+        val count = (widthPx / maxOf(1.3f, density * 1.2f)).roundToInt().coerceAtLeast(1)
+        if (count >= levels.size) return BooleanArray(levels.size) { levels[it] > 0f }
+        val show = BooleanArray(levels.size)
+        var start = 0
+        for (column in 1..count) {
+            val end = column * levels.size / count
+            while (start < end) {
+                var peak = start++
+                if (levels[peak] == 0f) continue
+                while (start < end && speakers[start] == speakers[peak] && levels[start] > 0f) {
+                    if (levels[start] > levels[peak]) peak = start
+                    start++
+                }
+                show[peak] = true
+            }
+        }
+        return show
+    }
 }
 
 internal fun voiceprintProfile(

@@ -31,6 +31,24 @@ class RecordingVoiceprintTest {
         assertTrue(view.silk.all { it in 0f..1f })
     }
 
+    @Test fun narrowDisplayKeepsPhysicalSpacingAndPreservesTheOriginalPeaks() {
+        val samples = MutableList(512) { .4f }.apply { this[13] = 1f }
+        val profile = voiceprintProfile(samples, emptyList())
+        val accents = profile.peakColumns(widthPx = 384f, density = 2.625f)
+        assertTrue(accents.count { it } in 100..130)
+        assertTrue(accents[13])
+        assertEquals(samples, profile.levels.toList())
+        assertTrue(profile.peakColumns(680f, 1f).all { it })
+        assertTrue(profile.peakColumns(384f, 1f).count { it } in 290..300)
+    }
+
+    @Test fun evenOneDisplayColumnSeparatesSpeakersAndSilence() {
+        val profile = voiceprintProfile(listOf(1f, .7f, .4f, 0f, .6f, 0f, .3f, .5f), turns)
+        val accents = profile.peakColumns(widthPx = 1f, density = 3f)
+        assertEquals(listOf(0, 2, 4, 7), accents.indices.filter { accents[it] })
+        assertTrue(voiceprintProfile(emptyList(), emptyList()).peakColumns(1f, 3f).isEmpty())
+    }
+
     @Test fun liveTimelineAnchorsRecentSamplesAtTheRightAndClipsSpeakerHistory() {
         val view = voiceprintProfile(List(3) { .8f }, turns, liveDurationMs = 1000)
         assertEquals(160, view.levels.size)
