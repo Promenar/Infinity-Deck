@@ -53,8 +53,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.promenar.infinity.domain.generation.GenerationPhase
+import com.promenar.infinity.platform.LocalPlatformCapabilities
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.screensaver_a11y_wake
+import com.promenar.infinity.resources.screensaver_a11y_wake_desktop
+import com.promenar.infinity.resources.screensaver_desktop_move_to_handle
 import com.promenar.infinity.resources.screensaver_extra_running_fmt
 import com.promenar.infinity.resources.screensaver_pending_more_fmt
 import com.promenar.infinity.resources.screensaver_phase_preparing
@@ -88,7 +91,7 @@ private const val ScreensaverFrameIntervalNanos = 33_333_333L // ~30fps 无线�
  * - 叠加缓慢利萨茹像素微漂移防烧屏，任意触碰立即消费并退出。
  */
 @Composable
-internal fun OledScreensaverContent(
+fun OledScreensaverContent(
     timeText: String,
     dateText: String,
     showClock: Boolean,
@@ -96,10 +99,14 @@ internal fun OledScreensaverContent(
     status: OledScreensaverStatus,
     onWake: () -> Unit,
     modifier: Modifier = Modifier,
+    fadeAlpha: Float = 1f,
 ) {
     val inspection = LocalInspectionMode.current
+    val isDesktop = LocalPlatformCapabilities.current.isDesktop
     val animationsEnabled = rememberAnimationsEnabled() && !inspection
-    val wakeLabel = stringResource(Res.string.screensaver_a11y_wake)
+    val wakeLabel = stringResource(
+        if (isDesktop) Res.string.screensaver_a11y_wake_desktop else Res.string.screensaver_a11y_wake,
+    )
     var driftSeconds by remember { mutableFloatStateOf(0f) }
 
     LaunchedEffect(animationsEnabled) {
@@ -113,7 +120,7 @@ internal fun OledScreensaverContent(
         }
     }
 
-    val contentAlpha = brightness.contentAlpha()
+    val contentAlpha = (brightness.contentAlpha() * fadeAlpha.coerceIn(0f, 1f)).coerceIn(0f, 1f)
     val density = LocalDensity.current
 
     BoxWithConstraints(
@@ -141,18 +148,33 @@ internal fun OledScreensaverContent(
                     }
                 }
             },
+        contentAlignment = Alignment.Center,
     ) {
         val wide = maxWidth >= 600.dp
+        val aspectRatio = maxWidth.value / maxHeight.value.coerceAtLeast(1f)
+        val ultrawide = isDesktop && wide && aspectRatio >= 2.2f
         val (driftXdp, driftYdp) = if (animationsEnabled) {
-            oledBurnInDriftOffsetDp(driftSeconds, maxRadiusX = if (wide) 12f else 9f, maxRadiusY = 12f)
+            oledBurnInDriftOffsetDp(
+                elapsedSeconds = driftSeconds,
+                maxRadiusX = when {
+                    isDesktop && wide -> 24f
+                    wide -> 12f
+                    else -> 9f
+                },
+                maxRadiusY = if (isDesktop) 14f else 12f,
+            )
         } else {
             0f to 0f
         }
         val driftXpx = with(density) { driftXdp.dp.toPx() }
         val driftYpx = with(density) { driftYdp.dp.toPx() }
+        val stageMaxWidth = if (isDesktop) 680.dp else 560.dp
+        // 超宽 OLED 显示器在空闲无状态态收紧时钟与字标间距并居中落点，避免上方偏挤、底部留出幽灵空位。
+        val ultrawideIdleCentered = ultrawide && status is OledScreensaverStatus.Idle
 
         Column(
             modifier = Modifier
+                .widthIn(max = stageMaxWidth)
                 .fillMaxSize()
                 .graphicsLayer {
                     translationX = driftXpx
@@ -161,7 +183,15 @@ internal fun OledScreensaverContent(
                 },
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Spacer(Modifier.weight(if (wide) 0.16f else 0.17f))
+            Spacer(
+                Modifier.weight(
+                    when {
+                        ultrawideIdleCentered -> 0.25f
+                        wide -> 0.16f
+                        else -> 0.17f
+                    },
+                ),
+            )
 
             if (showClock) {
                 Column(
@@ -174,7 +204,13 @@ internal fun OledScreensaverContent(
                         minFrameIntervalNanos = ScreensaverFrameIntervalNanos,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(if (wide) 78.dp else 70.dp),
+                            .height(
+                                when {
+                                    ultrawide -> 74.dp
+                                    wide -> 78.dp
+                                    else -> 70.dp
+                                },
+                            ),
                     )
                     Text(
                         text = dateText,
@@ -187,7 +223,11 @@ internal fun OledScreensaverContent(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Spacer(Modifier.weight(if (wide) 0.06f else 0.08f))
+                if (ultrawideIdleCentered) {
+                    Spacer(Modifier.height(10.dp))
+                } else {
+                    Spacer(Modifier.weight(if (wide) 0.06f else 0.08f))
+                }
             } else {
                 Spacer(Modifier.weight(0.14f))
             }
@@ -196,7 +236,13 @@ internal fun OledScreensaverContent(
             LedMorphWordmark(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(if (wide) 210.dp else 220.dp),
+                    .height(
+                        when {
+                            ultrawide -> 176.dp
+                            wide -> 210.dp
+                            else -> 220.dp
+                        },
+                    ),
                 centerFraction = 0.5f,
                 minWordBase = 0.36f,
                 minRingBase = 0.48f,
@@ -204,30 +250,40 @@ internal fun OledScreensaverContent(
                 minFrameIntervalNanos = ScreensaverFrameIntervalNanos,
             )
 
-            // 固定高度底部状态区：空闲态彻底纯黑留白，任务启停与待确认切换严格锁死垂直锚点零跳动
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(if (wide) 92.dp else 104.dp)
-                    .padding(horizontal = if (wide) 48.dp else 28.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                AnimatedContent(
-                    targetState = status,
-                    transitionSpec = {
-                        fadeIn(tween(360)) togetherWith fadeOut(tween(260))
-                    },
-                    label = "oled_screensaver_status",
-                ) { current ->
-                    when (current) {
-                        OledScreensaverStatus.Idle -> Spacer(Modifier.fillMaxSize())
-                        is OledScreensaverStatus.Running -> ScreensaverRunningSummary(current, wide)
-                        is OledScreensaverStatus.PendingApproval -> ScreensaverPendingApprovalHint(current, wide)
+            if (!ultrawideIdleCentered) {
+                // 固定高度底部状态区：空闲态彻底纯黑留白，任务启停与待确认切换严格锁死垂直锚点零跳动
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(if (wide) 92.dp else 104.dp)
+                        .padding(horizontal = if (wide) 48.dp else 28.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    AnimatedContent(
+                        targetState = status,
+                        transitionSpec = {
+                            fadeIn(tween(360)) togetherWith fadeOut(tween(260))
+                        },
+                        label = "oled_screensaver_status",
+                    ) { current ->
+                        when (current) {
+                            OledScreensaverStatus.Idle -> Spacer(Modifier.fillMaxSize())
+                            is OledScreensaverStatus.Running -> ScreensaverRunningSummary(current, wide)
+                            is OledScreensaverStatus.PendingApproval -> ScreensaverPendingApprovalHint(current, wide, isDesktop)
+                        }
                     }
                 }
             }
 
-            Spacer(Modifier.weight(if (wide) 0.18f else 0.25f))
+            Spacer(
+                Modifier.weight(
+                    when {
+                        ultrawideIdleCentered -> 0.27f
+                        wide -> 0.18f
+                        else -> 0.25f
+                    },
+                ),
+            )
         }
     }
 }
@@ -318,10 +374,15 @@ private fun ScreensaverRunningSummary(
 private fun ScreensaverPendingApprovalHint(
     state: OledScreensaverStatus.PendingApproval,
     wide: Boolean,
+    isDesktop: Boolean,
 ) {
     val headerSegments = buildList {
         add(stringResource(Res.string.screensaver_waiting_approval))
-        add(stringResource(Res.string.screensaver_tap_to_handle))
+        add(
+            stringResource(
+                if (isDesktop) Res.string.screensaver_desktop_move_to_handle else Res.string.screensaver_tap_to_handle,
+            ),
+        )
         if (state.pendingCount > 1) {
             add(stringResource(Res.string.screensaver_pending_more_fmt, state.pendingCount))
         }

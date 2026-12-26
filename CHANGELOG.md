@@ -14,6 +14,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- **macOS 桌面端多屏 OLED 待机护屏与顶部通知栏快捷入口（`macOS 1.147.0`，Room 保持 v43 零迁移；对照已盲审通过原型 D1–D6）**：
+  - **无权限系统级空闲触发与多屏纯黑保护**：在 `MacChrome.m` / `MacChromeBridge` 新增 `CGEventSourceSecondsSinceLastEventType` 全局无权限 HID 空闲计时与 `NSScreen` / `CGDisplayIsBuiltin` 多屏拓扑查询，不受其他常驻应用防息屏断言（`NoDisplaySleepAssertion`）阻断；新增原生 `NSScreenSaverWindowLevel` 多屏护屏管线（主目标屏居中展示同源 `StardustLedClock` + `LedMorphWordmark` 星尘字标/3D 莫比乌斯环与低亮智能体运行/等待确认状态，32:9 超宽屏居中 `680dp` 舞台令两侧 ~98.8% 纯黑熄灭并加大防烧屏利萨茹位移；其余受保护屏幕由零 GPU 消耗纯黑 `#000000` 原生 `InfinityBlackoutWindow` 熄灭），支持自动隐藏光标、24pt 鼠标防微震唤醒、按键/点击消费防误触以及唤醒时自动切回原前台应用（有待确认项时自动切回主窗口）。
+  - **顶部通知栏 `∞` 菜单快捷入口与精修矢量图标**：复用既有 macOS `NSStatusItem` 菜单栏图标，微调 `1.55pt` 莫比乌斯收腰矢量居中路径，新增独立分组的「立即护屏」快捷入口与非零精简状态摘要（全站统一「等待确认」术语）。
+  - **双端「设置 → 外观 → 待机屏保」统一与视觉宪法收口**：在桌面端开放「待机屏保」分组（启用开关、保护范围「全部屏幕 / 仅外接屏幕 / 仅主屏幕」下拉、无操作等待、显示时间、画面亮度「极暗 / 柔暗 / 标准」、立即护屏「进入」微边按钮），登记 `screensaver_display_scope` 本机设备专属偏好排除备份；同步将双端即时触发行尾由 `>` 收口为 `InfinityButton` 微边按钮、补齐下拉展开时 `⌄`→`⌃` 旋转反馈，并补充 `DesktopOledScreensaverStateTest`、`DesktopKeepAliveControllerTest`、`ThemePreferenceStoreTest` 与 `BackupPreferenceInventoryTest` 回归测试。
+
 ## [0.147.0-beta] - 2026-12-25
 
 - **Android 手机端 OLED 前台全屏待机屏保（适配无线充电底座，Room 保持 v43 零迁移；对照已确认原型 `OledScreensaverV1Prototype`）**：

@@ -110,9 +110,9 @@ internal object BackupPreferencePolicy {
             "wallpaper_image_file", "wallpaper_accent_argb", "wallpaper_compact_framing", "wallpaper_wide_framing",
             // 资料页长期记忆“新”标记的上次查看时间与侧栏固定文件夹（引用本机位置 id）只描述当前设备。
             "library_memories_last_seen", "file_manager_pins", "legacy_recycle_cleanup_complete",
-            // 手机端 OLED 待机屏保与无线底座触发策略属于设备专属硬件体验，不随纯偏好备份迁移。
-            "screensaver_enabled", "screensaver_trigger", "screensaver_idle_minutes",
-            "screensaver_show_clock", "screensaver_brightness",
+            // OLED 待机屏保与多屏/无线底座触发策略属于本机设备专属硬件体验，不随纯偏好备份迁移。
+            "screensaver_enabled", "screensaver_trigger", "screensaver_display_scope",
+            "screensaver_idle_minutes", "screensaver_show_clock", "screensaver_brightness",
         ),
         "generation_notification_permission" to setOf("post_notifications_asked"),
         // restore_tx_id 是向导发起恢复的本机标记，只在下次启动结算引导时读取。

@@ -25,6 +25,7 @@ object MacChromeBridge {
         statusLevel: Int,
         summary: String,
         metrics: String,
+        screensaverLabel: String,
         showLabel: String,
         newChatLabel: String,
         backgroundLabel: String,
@@ -36,5 +37,15 @@ object MacChromeBridge {
     @JvmStatic external fun postNotification(identifier: String, title: String, body: String, sessionId: String)
     @JvmStatic external fun setLaunchAtLogin(enabled: Boolean): Boolean
     @JvmStatic external fun isLaunchAtLoginEnabled(): Boolean
+    @JvmStatic external fun systemIdleSeconds(): Double
+    @JvmStatic external fun listDisplays(): String
+    @JvmStatic external fun enterScreensaverOverlay(
+        windowTitle: String,
+        primaryDisplayIndex: Int,
+        blackoutIndicesCsv: String,
+        hideCursor: Boolean,
+    )
+    @JvmStatic external fun exitScreensaverOverlay(restorePreviousApp: Boolean)
+    @JvmStatic external fun isScreensaverOverlayActive(): Boolean
     @JvmStatic external fun runtimeInfo(): String
 }

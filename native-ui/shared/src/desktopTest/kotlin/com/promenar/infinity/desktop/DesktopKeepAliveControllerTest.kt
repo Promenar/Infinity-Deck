@@ -78,6 +78,8 @@ class DesktopKeepAliveControllerTest {
 
     @Test
     fun `宿主托盘与通知事件指令解析覆盖全部合法路由与异常输入`() {
+        assertEquals(DesktopHostCommand.StartScreensaver, parseDesktopHostCommand("screensaver_now"))
+        assertEquals(DesktopHostCommand.ScreensaverWake, parseDesktopHostCommand("screensaver_wake"))
         assertEquals(DesktopHostCommand.ShowWindow, parseDesktopHostCommand("show"))
         assertEquals(DesktopHostCommand.NewChat, parseDesktopHostCommand(" new_chat "))
         assertEquals(DesktopHostCommand.OpenBackgroundSettings, parseDesktopHostCommand("background"))
@@ -90,15 +92,18 @@ class DesktopKeepAliveControllerTest {
     }
 
     @Test
-    fun `托盘菜单文案支持中英文且随状态切换`() {
+    fun `托盘菜单文案支持中英文、精简非零摘要与立即护屏快捷入口`() {
         val approval = DesktopKeepAliveSnapshot(activeGenerations = 1, runningJobs = 2, pendingApprovals = 1, keepAliveAsserted = true)
         val zh = formatDesktopTrayMenuText(approval, english = false)
-        assertTrue("等待审批" in zh.summary)
-        assertTrue("生成中 1" in zh.metrics && "后台任务 2" in zh.metrics && "待审批 1" in zh.metrics)
+        assertTrue("等待确认" in zh.summary)
+        assertEquals("3 个任务运行中 · 1 项等待确认", zh.metrics)
+        assertEquals("立即护屏", zh.screensaverLabel)
         assertEquals("退出 Infinity Deck", zh.quitLabel)
 
         val en = formatDesktopTrayMenuText(DesktopKeepAliveSnapshot(), english = true)
         assertTrue("Ready" in en.summary)
+        assertEquals("", en.metrics)
+        assertEquals("Start Screensaver", en.screensaverLabel)
         assertEquals("Quit Infinity Deck", en.quitLabel)
     }
 
@@ -182,6 +187,7 @@ class DesktopKeepAliveControllerTest {
             statusLevel: Int,
             summary: String,
             metrics: String,
+            screensaverLabel: String,
             showLabel: String,
             newChatLabel: String,
             backgroundLabel: String,

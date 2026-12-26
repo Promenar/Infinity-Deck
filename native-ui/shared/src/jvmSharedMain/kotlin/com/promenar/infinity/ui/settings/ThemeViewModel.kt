@@ -11,6 +11,7 @@ import com.promenar.infinity.platform.defaultPlatformCapabilities
 import com.promenar.infinity.ui.theme.ChatStreamScrollMode
 import com.promenar.infinity.ui.theme.ComposerGlowStyle
 import com.promenar.infinity.ui.theme.ComposerSurfaceStyle
+import com.promenar.infinity.ui.theme.DesktopScreensaverDisplayScope
 import com.promenar.infinity.ui.theme.EmptyChatStyle
 import com.promenar.infinity.ui.theme.GenerationIndicatorStyle
 import com.promenar.infinity.ui.theme.InfinityColorSource
@@ -156,6 +157,10 @@ class ThemeViewModel(
 
     fun setScreensaverTrigger(trigger: OledScreensaverTrigger) {
         store.setScreensaverTrigger(trigger)
+    }
+
+    fun setScreensaverDisplayScope(scope: DesktopScreensaverDisplayScope) {
+        store.setScreensaverDisplayScope(scope)
     }
 
     fun setScreensaverIdleMinutes(minutes: Int) {

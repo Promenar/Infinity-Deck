@@ -257,6 +257,7 @@ class DesktopRecordingMaintenanceGateTest {
             statusLevel: Int,
             summary: String,
             metrics: String,
+            screensaverLabel: String,
             showLabel: String,
             newChatLabel: String,
             backgroundLabel: String,

@@ -4,10 +4,12 @@ import androidx.compose.runtime.compositionLocalOf
 import com.promenar.infinity.data.model.TaskStep
 import com.promenar.infinity.domain.generation.GenerationPhase
 import com.promenar.infinity.domain.generation.GenerationTaskSnapshot
+import com.promenar.infinity.ui.theme.DesktopScreensaverDisplayScope
 import com.promenar.infinity.ui.theme.OledScreensaverBrightness
 import com.promenar.infinity.ui.theme.OledScreensaverPreferences
 import com.promenar.infinity.ui.theme.OledScreensaverTrigger
 import kotlin.math.PI
+import kotlin.math.hypot
 import kotlin.math.sin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -63,8 +65,116 @@ internal object ActiveTouchLockTracker {
     }
 }
 
-/** 设置页「立即预览」触发器，由 Android 宿主 Activity 注入。 */
+/** 设置页「立即预览 / 立即护屏」触发器，由 Android 或桌面端宿主注入。 */
 val LocalOledScreensaverPreviewLauncher = compositionLocalOf<(() -> Unit)?> { null }
+
+/** 桌面端原生桥识别护屏主动画窗口的专用标题（与主窗口 chrome 隔离）。 */
+const val DESKTOP_SCREENSAVER_WINDOW_TITLE = "Infinity Deck Screensaver"
+
+/** macOS 物理/逻辑显示器拓扑描述（坐标与尺寸为 AppKit 全局逻辑点）。 */
+data class DesktopDisplayInfo(
+    val index: Int,
+    val x: Double,
+    val y: Double,
+    val width: Double,
+    val height: Double,
+    val isMain: Boolean,
+    val isBuiltIn: Boolean,
+)
+
+/** 桌面多屏护屏分配方案：一块主动画屏 + 其余纯黑熄灭副屏索引。 */
+data class DesktopScreensaverTargetPlan(
+    val primaryDisplay: DesktopDisplayInfo,
+    val blackoutDisplayIndices: List<Int>,
+)
+
+/** 解析原生桥返回的多屏描述行：`index,x,y,width,height,isMain(0/1),isBuiltIn(0/1)`。 */
+fun parseMacDisplaysSpec(raw: String): List<DesktopDisplayInfo> =
+    raw.lineSequence()
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+        .mapNotNull { line ->
+            val parts = line.split(',')
+            if (parts.size != 7) return@mapNotNull null
+            val index = parts[0].toIntOrNull() ?: return@mapNotNull null
+            val x = parts[1].toDoubleOrNull()?.takeIf(Double::isFinite) ?: return@mapNotNull null
+            val y = parts[2].toDoubleOrNull()?.takeIf(Double::isFinite) ?: return@mapNotNull null
+            val w = parts[3].toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 } ?: return@mapNotNull null
+            val h = parts[4].toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 } ?: return@mapNotNull null
+            DesktopDisplayInfo(
+                index = index,
+                x = x,
+                y = y,
+                width = w,
+                height = h,
+                isMain = parts[5] == "1",
+                isBuiltIn = parts[6] == "1",
+            )
+        }
+        .toList()
+
+/**
+ * 按用户选择的保护范围生成桌面端多屏护屏目标：
+ * - [DesktopScreensaverDisplayScope.ALL_DISPLAYS]：主屏呈现星尘时钟与品牌动画，其余全部屏幕纯黑熄灭；
+ * - [DesktopScreensaverDisplayScope.PRIMARY_ONLY]：仅覆盖主屏，不熄灭副屏；
+ * - [DesktopScreensaverDisplayScope.EXTERNAL_ONLY]：仅保护外接屏幕（外接主屏优先，否则选面积最大的外接屏）；
+ *   若当前未连接外接屏，自动触发返回 null 跳过，手动立即护屏可通过 [fallbackToPrimaryWhenNoExternal] 兜底保护主屏。
+ */
+fun resolveDesktopScreensaverTargets(
+    displays: List<DesktopDisplayInfo>,
+    scope: DesktopScreensaverDisplayScope,
+    fallbackToPrimaryWhenNoExternal: Boolean = false,
+): DesktopScreensaverTargetPlan? {
+    if (displays.isEmpty()) return null
+    val mainDisplay = displays.firstOrNull { it.isMain } ?: displays.first()
+    return when (scope) {
+        DesktopScreensaverDisplayScope.ALL_DISPLAYS -> DesktopScreensaverTargetPlan(
+            primaryDisplay = mainDisplay,
+            blackoutDisplayIndices = displays.filter { it.index != mainDisplay.index }.map { it.index },
+        )
+        DesktopScreensaverDisplayScope.PRIMARY_ONLY -> DesktopScreensaverTargetPlan(
+            primaryDisplay = mainDisplay,
+            blackoutDisplayIndices = emptyList(),
+        )
+        DesktopScreensaverDisplayScope.EXTERNAL_ONLY -> {
+            val externals = displays.filter { !it.isBuiltIn }
+            if (externals.isEmpty()) {
+                if (!fallbackToPrimaryWhenNoExternal) return null
+                DesktopScreensaverTargetPlan(
+                    primaryDisplay = mainDisplay,
+                    blackoutDisplayIndices = emptyList(),
+                )
+            } else {
+                val primary = externals.firstOrNull { it.isMain }
+                    ?: externals.maxBy { it.width * it.height }
+                DesktopScreensaverTargetPlan(
+                    primaryDisplay = primary,
+                    blackoutDisplayIndices = externals.filter { it.index != primary.index }.map { it.index },
+                )
+            }
+        }
+    }
+}
+
+/** 桌面端自动触发判定：基于系统级无权限 HID 空闲秒数，不受第三方应用禁止息屏断言阻断。 */
+fun shouldAutoTriggerDesktopScreensaver(
+    prefs: OledScreensaverPreferences,
+    systemIdleSeconds: Double,
+    hasTargetDisplays: Boolean,
+): Boolean {
+    if (!prefs.enabled || !hasTargetDisplays) return false
+    if (!systemIdleSeconds.isFinite() || systemIdleSeconds < 0.0) return false
+    return systemIdleSeconds >= prefs.normalizedIdleTimeoutMinutes * 60.0
+}
+
+/** 桌面端鼠标防微震唤醒判定：默认位移达到 24pt 才唤醒，防止桌面微振误退护屏。 */
+fun exceedsMouseWakeThreshold(
+    startX: Double,
+    startY: Double,
+    currentX: Double,
+    currentY: Double,
+    thresholdPt: Double = 24.0,
+): Boolean = hypot(currentX - startX, currentY - startY) >= thresholdPt
 
 fun OledScreensaverTrigger.isSatisfiedBy(source: ChargingSource): Boolean = when (this) {
     OledScreensaverTrigger.CHARGING -> source == ChargingSource.WIRED || source == ChargingSource.WIRELESS

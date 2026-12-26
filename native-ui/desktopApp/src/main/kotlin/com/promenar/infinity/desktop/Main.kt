@@ -31,6 +31,7 @@ import com.promenar.infinity.desktop.dragdrop.DesktopWindowDropTarget
 import com.promenar.infinity.desktop.nativebridge.MacChromeBridge
 import com.promenar.infinity.desktop.nativebridge.MacPtyBridge
 import com.promenar.infinity.desktop.nativebridge.WkBridgeNative
+import com.promenar.infinity.desktop.screensaver.DesktopOledScreensaverHost
 import com.promenar.infinity.desktop.shell.DesktopVerificationSeedResult
 import com.promenar.infinity.desktop.shell.ProvideDesktopLocaleEnvironment
 import com.promenar.infinity.desktop.shell.applyDesktopThemeMode
@@ -41,6 +42,7 @@ import com.promenar.infinity.navigation.NavDestinations
 import com.promenar.infinity.ui.common.DesktopDropRegistry
 import com.promenar.infinity.ui.common.LocalDesktopDropRegistry
 import com.promenar.infinity.ui.common.enableDesktopNewTextContextMenu
+import com.promenar.infinity.ui.screensaver.LocalOledScreensaverPreviewLauncher
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.LocalDesktopReduceMotion
 import java.awt.Color as AwtColor
@@ -259,6 +261,8 @@ fun main(args: Array<String>) {
                     var quitCheckInProgress by remember { mutableStateOf(false) }
                     val quitScope = rememberCoroutineScope()
                     var trayNewChatTrigger by remember { mutableIntStateOf(0) }
+                    var manualScreensaverTriggerSeq by remember { mutableIntStateOf(0) }
+                    var screensaverNativeWakeSeq by remember { mutableIntStateOf(0) }
                     var externalOpenSessionRequest by remember { mutableStateOf<Pair<String, Int>?>(null) }
                     var externalOpenSettingsRouteRequest by remember { mutableStateOf<Pair<String, Int>?>(null) }
                     var externalSeq by remember { mutableIntStateOf(0) }
@@ -348,6 +352,12 @@ fun main(args: Array<String>) {
                     LaunchedEffect(keepAlive) {
                         keepAlive.commands.collect { cmd ->
                             when (cmd) {
+                                DesktopHostCommand.StartScreensaver -> {
+                                    manualScreensaverTriggerSeq += 1
+                                }
+                                DesktopHostCommand.ScreensaverWake -> {
+                                    screensaverNativeWakeSeq += 1
+                                }
                                 DesktopHostCommand.ShowWindow -> showMainWindow()
                                 DesktopHostCommand.NewChat -> {
                                     showMainWindow()
@@ -367,6 +377,14 @@ fun main(args: Array<String>) {
                             }
                         }
                     }
+
+                    DesktopOledScreensaverHost(
+                        graph = activeGraph,
+                        autoIdleEnabled = !useEphemeral,
+                        manualTriggerSeq = manualScreensaverTriggerSeq,
+                        nativeWakeSeq = screensaverNativeWakeSeq,
+                        onFocusMainWindow = ::showMainWindow,
+                    )
 
                     Window(
                         visible = windowVisible,
@@ -403,6 +421,7 @@ fun main(args: Array<String>) {
                                 onDismissQuitDialog = { showQuitDialog = false },
                                 onHideToBackgroundFromQuit = ::hideMainWindow,
                                 onConfirmQuit = ::performQuit,
+                                onStartScreensaver = { manualScreensaverTriggerSeq += 1 },
                                 close = ::handleWindowClose,
                             )
                         }
@@ -591,6 +610,7 @@ private fun FrameWindowScope.DesktopWindowContent(
     onDismissQuitDialog: () -> Unit = {},
     onHideToBackgroundFromQuit: () -> Unit = {},
     onConfirmQuit: () -> Unit = {},
+    onStartScreensaver: () -> Unit = {},
     close: () -> Unit,
 ) {
     val desktopSettings by graph.settingsStore.state.collectAsState()
@@ -757,6 +777,7 @@ private fun FrameWindowScope.DesktopWindowContent(
     CompositionLocalProvider(
         LocalDesktopReduceMotion provides reduceMotion,
         LocalDesktopDropRegistry provides dropRegistry,
+        LocalOledScreensaverPreviewLauncher provides onStartScreensaver,
     ) {
         DesktopAppRoot(
             graph = graph,

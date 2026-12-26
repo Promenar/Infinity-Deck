@@ -66,10 +66,28 @@ enum class OledScreensaverBrightness {
     }
 }
 
-/** 手机端 OLED 待机屏保配置；本机硬件体验，不跨设备备份迁移。 */
+/** macOS 桌面端 OLED 护屏保护范围：主屏放品牌时钟动画，其余受保护屏纯黑熄灭。 */
+enum class DesktopScreensaverDisplayScope {
+    /** 全部屏幕：主屏放星尘动画，其余屏幕纯黑熄灭。 */
+    ALL_DISPLAYS,
+    /** 仅外接屏幕：只保护外接显示器，不覆盖笔记本内建屏。 */
+    EXTERNAL_ONLY,
+    /** 仅主屏幕：只保护主显示器，不影响副屏正常显示。 */
+    PRIMARY_ONLY;
+
+    internal fun toPreferenceValue(): String = name.lowercase()
+
+    companion object {
+        internal fun fromPreferenceValue(value: String?): DesktopScreensaverDisplayScope =
+            entries.firstOrNull { it.name.equals(value, ignoreCase = true) } ?: ALL_DISPLAYS
+    }
+}
+
+/** OLED 待机屏保配置（手机端充电策略 / 桌面端多屏保护范围）；本机硬件体验，不跨设备备份迁移。 */
 data class OledScreensaverPreferences(
     val enabled: Boolean = false,
     val trigger: OledScreensaverTrigger = OledScreensaverTrigger.CHARGING,
+    val displayScope: DesktopScreensaverDisplayScope = DesktopScreensaverDisplayScope.ALL_DISPLAYS,
     val idleTimeoutMinutes: Int = DEFAULT_IDLE_TIMEOUT_MINUTES,
     val showClock: Boolean = true,
     val brightness: OledScreensaverBrightness = OledScreensaverBrightness.DIM,

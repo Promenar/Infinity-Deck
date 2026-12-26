@@ -1,6 +1,7 @@
 // macOS 窗口外观与材质原生桥：侧栏系统材质、外观切换、红绿灯定位与标题栏拖动区域。
 // 所有 AppKit 调用投递到主线程；JNI 入口运行在 JVM 线程，统一包裹 @autoreleasepool 防止对象泄漏。
 #import <Cocoa/Cocoa.h>
+#import <CoreGraphics/CoreGraphics.h>
 #import <QuartzCore/QuartzCore.h>
 #import <ServiceManagement/ServiceManagement.h>
 #import <UserNotifications/UserNotifications.h>
@@ -33,9 +34,14 @@ static NSString *toNs(JNIEnv *env, jstring s) {
 - (NSView *)hitTest:(NSPoint)point { return nil; }
 @end
 
+static NSString *const kScreensaverWindowTitle = @"Infinity Deck Screensaver";
+
 static NSWindow *findWindow(NSString *title) {
     NSWindow *fallbackAwt = nil;
     for (NSWindow *w in NSApp.windows) {
+        if ([w.title isEqualToString:kScreensaverWindowTitle] && ![title isEqualToString:kScreensaverWindowTitle]) {
+            continue;
+        }
         if ([w.title isEqualToString:title]) return w;
         if (!fallbackAwt && w.level == NSNormalWindowLevel &&
             [NSStringFromClass(w.class) containsString:@"AWTWindow"]) {
@@ -43,6 +49,14 @@ static NSWindow *findWindow(NSString *title) {
         }
     }
     return fallbackAwt;
+}
+
+static NSWindow *findExactWindowByTitle(NSString *title) {
+    if (!title.length) return nil;
+    for (NSWindow *w in NSApp.windows) {
+        if ([w.title isEqualToString:title]) return w;
+    }
+    return nil;
 }
 
 static __weak NSWindow *gWin;
@@ -511,6 +525,7 @@ static void enqueueHostEvent(NSString *event) {
 }
 
 @interface InfinityTrayActionTarget : NSObject
+- (void)onStartScreensaver:(id)sender;
 - (void)onShowWindow:(id)sender;
 - (void)onNewChat:(id)sender;
 - (void)onOpenBackground:(id)sender;
@@ -518,6 +533,10 @@ static void enqueueHostEvent(NSString *event) {
 @end
 
 @implementation InfinityTrayActionTarget
+- (void)onStartScreensaver:(id)sender {
+    // 立即护屏不强制唤起主窗口，由护屏宿主直接接管目标显示器。
+    enqueueHostEvent(@"screensaver_now");
+}
 - (void)onShowWindow:(id)sender {
     [NSApp activateIgnoringOtherApps:YES];
     [gWin makeKeyAndOrderFront:nil];
@@ -565,16 +584,16 @@ didReceiveNotificationResponse:(UNNotificationResponse *)response
 @end
 
 static NSBezierPath *infinityGlyphPath(void) {
-    // 18x18pt 画布内绘制简洁对称的无限符号路径，笔画 1.85pt，不额外占宽。
+    // 18x18pt 画布内严格以 (9.0, 9.0) 垂直水平居中绘制 1.55pt 精修莫比乌斯收腰无限符号，不额外占宽。
     NSBezierPath *path = [NSBezierPath bezierPath];
-    path.lineWidth = 1.85;
+    path.lineWidth = 1.55;
     path.lineCapStyle = NSLineCapStyleRound;
     path.lineJoinStyle = NSLineJoinStyleRound;
     [path moveToPoint:NSMakePoint(9.0, 9.0)];
-    [path curveToPoint:NSMakePoint(16.0, 9.0) controlPoint1:NSMakePoint(11.3, 13.0) controlPoint2:NSMakePoint(16.0, 12.6)];
-    [path curveToPoint:NSMakePoint(9.0, 9.0) controlPoint1:NSMakePoint(16.0, 5.4) controlPoint2:NSMakePoint(11.3, 5.0)];
-    [path curveToPoint:NSMakePoint(2.0, 9.0) controlPoint1:NSMakePoint(6.7, 13.0) controlPoint2:NSMakePoint(2.0, 12.6)];
-    [path curveToPoint:NSMakePoint(9.0, 9.0) controlPoint1:NSMakePoint(2.0, 5.4) controlPoint2:NSMakePoint(6.7, 5.0)];
+    [path curveToPoint:NSMakePoint(15.8, 9.0) controlPoint1:NSMakePoint(11.1, 12.6) controlPoint2:NSMakePoint(15.8, 12.3)];
+    [path curveToPoint:NSMakePoint(9.0, 9.0) controlPoint1:NSMakePoint(15.8, 5.7) controlPoint2:NSMakePoint(11.1, 5.4)];
+    [path curveToPoint:NSMakePoint(2.2, 9.0) controlPoint1:NSMakePoint(6.9, 12.6) controlPoint2:NSMakePoint(2.2, 12.3)];
+    [path curveToPoint:NSMakePoint(9.0, 9.0) controlPoint1:NSMakePoint(2.2, 5.7) controlPoint2:NSMakePoint(6.9, 5.4)];
     return path;
 }
 
@@ -636,14 +655,17 @@ JNIEXPORT void JNICALL JFN(setKeepAliveActive)(JNIEnv *env, jclass cls, jboolean
     }
 }
 
+static void exitScreensaverOverlayInternal(BOOL restorePreviousApp);
+
 JNIEXPORT void JNICALL JFN(updateStatusItem)(
     JNIEnv *env, jclass cls, jint statusLevel,
     jstring summary, jstring metrics,
-    jstring showLabel, jstring newChatLabel, jstring backgroundLabel, jstring quitLabel
+    jstring screensaverLabel, jstring showLabel, jstring newChatLabel, jstring backgroundLabel, jstring quitLabel
 ) {
     @autoreleasepool {
         NSString *summaryStr = toNs(env, summary);
         NSString *metricsStr = toNs(env, metrics);
+        NSString *screensaverStr = toNs(env, screensaverLabel);
         NSString *showStr = toNs(env, showLabel);
         NSString *newChatStr = toNs(env, newChatLabel);
         NSString *bgStr = toNs(env, backgroundLabel);
@@ -669,6 +691,13 @@ JNIEXPORT void JNICALL JFN(updateStatusItem)(
                 [menu addItem:stat];
             }
             [menu addItem:[NSMenuItem separatorItem]];
+
+            if (screensaverStr.length > 0) {
+                NSMenuItem *ssItem = [[NSMenuItem alloc] initWithTitle:screensaverStr action:@selector(onStartScreensaver:) keyEquivalent:@""];
+                ssItem.target = gTrayTarget;
+                [menu addItem:ssItem];
+                [menu addItem:[NSMenuItem separatorItem]];
+            }
 
             NSMenuItem *showItem = [[NSMenuItem alloc] initWithTitle:showStr action:@selector(onShowWindow:) keyEquivalent:@""];
             showItem.target = gTrayTarget;
@@ -698,6 +727,7 @@ JNIEXPORT void JNICALL JFN(updateStatusItem)(
 JNIEXPORT void JNICALL JFN(removeStatusItem)(JNIEnv *env, jclass cls) {
     @autoreleasepool {
         dispatch_async(dispatch_get_main_queue(), ^{
+            exitScreensaverOverlayInternal(NO);
             if (gStatusItem) {
                 [NSStatusBar.systemStatusBar removeStatusItem:gStatusItem];
                 gStatusItem = nil;
@@ -813,4 +843,301 @@ JNIEXPORT jboolean JNICALL JFN(isLaunchAtLoginEnabled)(JNIEnv *env, jclass cls) 
         }
         return JNI_FALSE;
     }
+}
+
+// ---------- macOS 原生多屏 OLED 待机护屏（零权限全局空闲检测、多屏纯黑遮罩、隐藏光标与防微震唤醒） ----------
+
+@interface InfinityBlackoutWindow : NSWindow
+@end
+@implementation InfinityBlackoutWindow
+- (BOOL)canBecomeKeyWindow { return YES; }
+- (BOOL)canBecomeMainWindow { return NO; }
+@end
+
+static __weak NSWindow *gScreensaverPrimaryWin = nil;
+static NSMutableArray<NSWindow *> *gBlackoutWindows = nil;
+static NSRunningApplication *gPrevFrontApp = nil;
+static id gScreensaverLocalMonitor = nil;
+static NSMutableArray *gScreensaverWorkspaceObservers = nil;
+static NSMutableArray *gScreensaverAppObservers = nil;
+static BOOL gScreensaverCursorHidden = NO;
+static NSPoint gScreensaverStartMouseLoc;
+static CFTimeInterval gScreensaverEnteredAt = 0.0;
+static _Atomic BOOL gScreensaverActive = NO;
+static uint64_t gScreensaverSessionGen = 0;
+
+static void removeScreensaverMonitorsAndObservers(void) {
+    if (gScreensaverLocalMonitor) {
+        [NSEvent removeMonitor:gScreensaverLocalMonitor];
+        gScreensaverLocalMonitor = nil;
+    }
+    if (gScreensaverWorkspaceObservers) {
+        NSNotificationCenter *wsCenter = NSWorkspace.sharedWorkspace.notificationCenter;
+        for (id obs in gScreensaverWorkspaceObservers) {
+            [wsCenter removeObserver:obs];
+        }
+        [gScreensaverWorkspaceObservers removeAllObjects];
+    }
+    if (gScreensaverAppObservers) {
+        NSNotificationCenter *defaultCenter = NSNotificationCenter.defaultCenter;
+        for (id obs in gScreensaverAppObservers) {
+            [defaultCenter removeObserver:obs];
+        }
+        [gScreensaverAppObservers removeAllObjects];
+    }
+}
+
+static void closeAllBlackoutWindows(void) {
+    if (!gBlackoutWindows) return;
+    for (NSWindow *bw in gBlackoutWindows) {
+        [bw orderOut:nil];
+        [bw close];
+    }
+    [gBlackoutWindows removeAllObjects];
+}
+
+static void exitScreensaverOverlayInternal(BOOL restorePreviousApp) {
+    gScreensaverSessionGen += 1;
+    removeScreensaverMonitorsAndObservers();
+    if (gScreensaverCursorHidden) {
+        [NSCursor unhide];
+        gScreensaverCursorHidden = NO;
+    }
+    closeAllBlackoutWindows();
+    NSWindow *primary = gScreensaverPrimaryWin;
+    gScreensaverPrimaryWin = nil;
+    if (primary) {
+        [primary orderOut:nil];
+    }
+    atomic_store(&gScreensaverActive, NO);
+    NSRunningApplication *prevApp = gPrevFrontApp;
+    gPrevFrontApp = nil;
+    if (restorePreviousApp && prevApp && !prevApp.terminated) {
+        [prevApp activateWithOptions:0];
+    }
+}
+
+static void triggerScreensaverWakeOnMain(BOOL restorePreviousApp) {
+    if (!atomic_load(&gScreensaverActive)) return;
+    exitScreensaverOverlayInternal(restorePreviousApp);
+    enqueueHostEvent(@"screensaver_wake");
+}
+
+static void applyScreensaverOverlayOnMain(
+    NSString *titleStr,
+    int primaryDisplayIndex,
+    NSArray<NSNumber *> *blackoutIndices,
+    BOOL hideCursor,
+    uint64_t expectedGen,
+    int attempt
+) {
+    if (expectedGen != gScreensaverSessionGen) return;
+    NSWindow *primaryWin = findExactWindowByTitle(titleStr);
+    if (!primaryWin) {
+        if (attempt < 10) {
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(35 * NSEC_PER_MSEC)), dispatch_get_main_queue(), ^{
+                applyScreensaverOverlayOnMain(titleStr, primaryDisplayIndex, blackoutIndices, hideCursor, expectedGen, attempt + 1);
+            });
+        }
+        return;
+    }
+
+    NSArray<NSScreen *> *screens = NSScreen.screens;
+    if (!screens.count) return;
+    NSUInteger safePrimaryIdx = (primaryDisplayIndex >= 0 && (NSUInteger)primaryDisplayIndex < screens.count)
+        ? (NSUInteger)primaryDisplayIndex : 0;
+    NSScreen *targetScreen = screens[safePrimaryIdx];
+
+    // 若本次调用前尚未记录前一个前台应用，且当前前台应用不是本进程，记录以便唤醒时无缝切回。
+    if (!gPrevFrontApp) {
+        NSRunningApplication *front = NSWorkspace.sharedWorkspace.frontmostApplication;
+        if (front && front.processIdentifier != NSProcessInfo.processInfo.processIdentifier) {
+            gPrevFrontApp = front;
+        }
+    }
+
+    removeScreensaverMonitorsAndObservers();
+    closeAllBlackoutWindows();
+
+    NSWindowCollectionBehavior behavior =
+        NSWindowCollectionBehaviorCanJoinAllSpaces |
+        NSWindowCollectionBehaviorFullScreenAuxiliary |
+        NSWindowCollectionBehaviorStationary |
+        NSWindowCollectionBehaviorIgnoresCycle;
+
+    gScreensaverPrimaryWin = primaryWin;
+    primaryWin.level = NSScreenSaverWindowLevel;
+    primaryWin.collectionBehavior = behavior;
+    primaryWin.opaque = YES;
+    primaryWin.backgroundColor = NSColor.blackColor;
+    primaryWin.hasShadow = NO;
+    primaryWin.hidesOnDeactivate = NO;
+    primaryWin.ignoresMouseEvents = NO;
+    [primaryWin setFrame:targetScreen.frame display:YES];
+
+    if (!gBlackoutWindows) gBlackoutWindows = [NSMutableArray array];
+    for (NSNumber *num in blackoutIndices) {
+        NSInteger idx = num.integerValue;
+        if (idx < 0 || (NSUInteger)idx >= screens.count || (NSUInteger)idx == safePrimaryIdx) continue;
+        NSScreen *subScreen = screens[(NSUInteger)idx];
+        InfinityBlackoutWindow *bw = [[InfinityBlackoutWindow alloc]
+            initWithContentRect:subScreen.frame
+                      styleMask:NSWindowStyleMaskBorderless
+                        backing:NSBackingStoreBuffered
+                          defer:NO];
+        bw.releasedWhenClosed = NO;
+        bw.level = NSScreenSaverWindowLevel;
+        bw.collectionBehavior = behavior;
+        bw.opaque = YES;
+        bw.backgroundColor = NSColor.blackColor;
+        bw.hasShadow = NO;
+        bw.hidesOnDeactivate = NO;
+        [bw setFrame:subScreen.frame display:YES];
+        [bw orderFrontRegardless];
+        [gBlackoutWindows addObject:bw];
+    }
+
+    [NSApp activateIgnoringOtherApps:YES];
+    [primaryWin makeKeyAndOrderFront:nil];
+
+    if (hideCursor && !gScreensaverCursorHidden) {
+        [NSCursor hide];
+        gScreensaverCursorHidden = YES;
+    }
+
+    gScreensaverEnteredAt = CACurrentMediaTime();
+    gScreensaverStartMouseLoc = NSEvent.mouseLocation;
+    atomic_store(&gScreensaverActive, YES);
+
+    NSEventMask wakeMask =
+        NSEventMaskKeyDown |
+        NSEventMaskLeftMouseDown |
+        NSEventMaskRightMouseDown |
+        NSEventMaskOtherMouseDown |
+        NSEventMaskScrollWheel |
+        NSEventMaskMouseMoved |
+        NSEventMaskLeftMouseDragged;
+
+    gScreensaverLocalMonitor = [NSEvent addLocalMonitorForEventsMatchingMask:wakeMask handler:^NSEvent *(NSEvent *event) {
+        if (!atomic_load(&gScreensaverActive)) return event;
+        CFTimeInterval elapsed = CACurrentMediaTime() - gScreensaverEnteredAt;
+        if (event.type == NSEventTypeMouseMoved) {
+            // 350ms 初始宽限避免刚点完「立即护屏」时的手部余颤立即误退；之后需移动满 24pt 才唤醒。
+            if (elapsed < 0.35) {
+                gScreensaverStartMouseLoc = NSEvent.mouseLocation;
+                return event;
+            }
+            NSPoint cur = NSEvent.mouseLocation;
+            if (hypot(cur.x - gScreensaverStartMouseLoc.x, cur.y - gScreensaverStartMouseLoc.y) >= 24.0) {
+                triggerScreensaverWakeOnMain(YES);
+                return nil;
+            }
+            return event;
+        }
+        // 按键、点击或滚轮在 150ms 防抖后立即唤醒，并消费该事件避免穿透误触后台应用。
+        if (elapsed < 0.15) return nil;
+        triggerScreensaverWakeOnMain(YES);
+        return nil;
+    }];
+
+    if (!gScreensaverWorkspaceObservers) gScreensaverWorkspaceObservers = [NSMutableArray array];
+    NSNotificationCenter *wsCenter = NSWorkspace.sharedWorkspace.notificationCenter;
+    for (NSNotificationName name in @[
+        NSWorkspaceScreensDidSleepNotification,
+        NSWorkspaceWillSleepNotification,
+        NSWorkspaceSessionDidResignActiveNotification,
+    ]) {
+        [gScreensaverWorkspaceObservers addObject:[wsCenter addObserverForName:name object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+            triggerScreensaverWakeOnMain(NO);
+        }]];
+    }
+
+    if (!gScreensaverAppObservers) gScreensaverAppObservers = [NSMutableArray array];
+    NSNotificationCenter *appCenter = NSNotificationCenter.defaultCenter;
+    for (NSNotificationName name in @[
+        NSApplicationDidChangeScreenParametersNotification,
+        NSApplicationDidResignActiveNotification,
+    ]) {
+        [gScreensaverAppObservers addObject:[appCenter addObserverForName:name object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+            // 切出其他应用（如 Cmd+Tab、系统锁屏）或显示器插拔时立即有序退场，绝不残留黑窗或隐藏光标。
+            CFTimeInterval elapsed = CACurrentMediaTime() - gScreensaverEnteredAt;
+            if ([name isEqualToString:NSApplicationDidResignActiveNotification] && elapsed < 0.45) return;
+            triggerScreensaverWakeOnMain(NO);
+        }]];
+    }
+}
+
+JNIEXPORT jdouble JNICALL JFN(systemIdleSeconds)(JNIEnv *env, jclass cls) {
+    @autoreleasepool {
+        CFTimeInterval idle = CGEventSourceSecondsSinceLastEventType(
+            kCGEventSourceStateCombinedSessionState,
+            kCGAnyInputEventType
+        );
+        if (!isfinite(idle) || idle < 0.0) return 0.0;
+        return (jdouble)idle;
+    }
+}
+
+JNIEXPORT jstring JNICALL JFN(listDisplays)(JNIEnv *env, jclass cls) {
+    @autoreleasepool {
+        __block NSString *result = @"";
+        void (^collect)(void) = ^{
+            NSArray<NSScreen *> *screens = NSScreen.screens;
+            NSMutableString *buf = [NSMutableString string];
+            for (NSUInteger i = 0; i < screens.count; i++) {
+                NSScreen *s = screens[i];
+                NSRect f = s.frame;
+                NSNumber *num = s.deviceDescription[@"NSScreenNumber"];
+                CGDirectDisplayID did = num ? (CGDirectDisplayID)num.unsignedIntValue : kCGNullDirectDisplay;
+                BOOL isBuiltIn = (did != kCGNullDirectDisplay && CGDisplayIsBuiltin(did)) ? YES : NO;
+                BOOL isMain = (i == 0);
+                [buf appendFormat:@"%lu,%.1f,%.1f,%.1f,%.1f,%d,%d\n",
+                    (unsigned long)i, f.origin.x, f.origin.y, f.size.width, f.size.height,
+                    isMain ? 1 : 0, isBuiltIn ? 1 : 0];
+            }
+            result = buf;
+        };
+        if ([NSThread isMainThread]) {
+            collect();
+        } else {
+            dispatch_sync(dispatch_get_main_queue(), collect);
+        }
+        return (*env)->NewStringUTF(env, result.UTF8String);
+    }
+}
+
+JNIEXPORT void JNICALL JFN(enterScreensaverOverlay)(
+    JNIEnv *env, jclass cls,
+    jstring windowTitle, jint primaryDisplayIndex, jstring blackoutIndicesCsv, jboolean hideCursor
+) {
+    @autoreleasepool {
+        NSString *titleStr = toNs(env, windowTitle);
+        NSString *csvStr = toNs(env, blackoutIndicesCsv);
+        NSMutableArray<NSNumber *> *blackouts = [NSMutableArray array];
+        for (NSString *part in [csvStr componentsSeparatedByString:@","]) {
+            NSString *trimmed = [part stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+            if (trimmed.length > 0) {
+                [blackouts addObject:@(trimmed.integerValue)];
+            }
+        }
+        BOOL shouldHideCursor = (hideCursor == JNI_TRUE);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            gScreensaverSessionGen += 1;
+            uint64_t gen = gScreensaverSessionGen;
+            applyScreensaverOverlayOnMain(titleStr, (int)primaryDisplayIndex, blackouts, shouldHideCursor, gen, 0);
+        });
+    }
+}
+
+JNIEXPORT void JNICALL JFN(exitScreensaverOverlay)(JNIEnv *env, jclass cls, jboolean restorePreviousApp) {
+    @autoreleasepool {
+        BOOL restore = (restorePreviousApp == JNI_TRUE);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            exitScreensaverOverlayInternal(restore);
+        });
+    }
+}
+
+JNIEXPORT jboolean JNICALL JFN(isScreensaverOverlayActive)(JNIEnv *env, jclass cls) {
+    return atomic_load(&gScreensaverActive) ? JNI_TRUE : JNI_FALSE;
 }

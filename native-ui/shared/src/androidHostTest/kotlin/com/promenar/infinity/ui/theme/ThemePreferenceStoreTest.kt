@@ -549,4 +549,31 @@ class ThemePreferenceStoreTest {
         verify { editor.putLong("theme_primary_color", ThemePreferenceStore.BUILT_IN_PRIMARY_COLOR) }
         verify(exactly = 0) { editor.remove("theme_primary_color") }
     }
+
+    @Test
+    fun `桌面待机屏保保护范围默认全部屏幕并持久化往返`() {
+        val strings = mutableMapOf<String, String>()
+        val editor = mockk<SharedPreferences.Editor>(relaxed = true)
+        every { editor.putString(any(), any()) } answers {
+            strings[firstArg()] = secondArg()
+            editor
+        }
+        every { editor.apply() } returns Unit
+        val prefs = mockk<SharedPreferences>(relaxed = true) {
+            every { all } answers { strings.toMap() }
+            every { edit() } returns editor
+        }
+
+        val store = ThemePreferenceStore(contextFor(prefs))
+        assertThat(store.state.value.oledScreensaver.displayScope)
+            .isEqualTo(DesktopScreensaverDisplayScope.ALL_DISPLAYS)
+
+        store.setScreensaverDisplayScope(DesktopScreensaverDisplayScope.EXTERNAL_ONLY)
+        assertThat(store.state.value.oledScreensaver.displayScope)
+            .isEqualTo(DesktopScreensaverDisplayScope.EXTERNAL_ONLY)
+        verify { editor.putString("screensaver_display_scope", "external_only") }
+
+        val reloaded = ThemePreferenceStore(contextFor(prefs)).state.value.oledScreensaver
+        assertThat(reloaded.displayScope).isEqualTo(DesktopScreensaverDisplayScope.EXTERNAL_ONLY)
+    }
 }

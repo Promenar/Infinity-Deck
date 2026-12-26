@@ -54,8 +54,10 @@ data class DesktopKeepAliveSnapshot(
         }
 }
 
-/** 来自菜单栏托盘或系统通知的宿主指令。 */
+/** 来自菜单栏托盘、系统通知或原生护屏遮罩的宿主指令。 */
 sealed interface DesktopHostCommand {
+    data object StartScreensaver : DesktopHostCommand
+    data object ScreensaverWake : DesktopHostCommand
     data object ShowWindow : DesktopHostCommand
     data object NewChat : DesktopHostCommand
     data object OpenBackgroundSettings : DesktopHostCommand
@@ -70,6 +72,7 @@ interface DesktopNativeKeepAlivePort {
         statusLevel: Int,
         summary: String,
         metrics: String,
+        screensaverLabel: String,
         showLabel: String,
         newChatLabel: String,
         backgroundLabel: String,
@@ -91,6 +94,7 @@ object MacDesktopNativeKeepAlivePort : DesktopNativeKeepAlivePort {
         statusLevel: Int,
         summary: String,
         metrics: String,
+        screensaverLabel: String,
         showLabel: String,
         newChatLabel: String,
         backgroundLabel: String,
@@ -99,6 +103,7 @@ object MacDesktopNativeKeepAlivePort : DesktopNativeKeepAlivePort {
         statusLevel = statusLevel,
         summary = summary,
         metrics = metrics,
+        screensaverLabel = screensaverLabel,
         showLabel = showLabel,
         newChatLabel = newChatLabel,
         backgroundLabel = backgroundLabel,
@@ -123,6 +128,8 @@ internal fun parseDesktopHostCommand(raw: String?): DesktopHostCommand? {
     val value = raw?.trim().orEmpty()
     if (value.isEmpty()) return null
     return when {
+        value == "screensaver_now" -> DesktopHostCommand.StartScreensaver
+        value == "screensaver_wake" -> DesktopHostCommand.ScreensaverWake
         value == "show" -> DesktopHostCommand.ShowWindow
         value == "new_chat" -> DesktopHostCommand.NewChat
         value == "background" -> DesktopHostCommand.OpenBackgroundSettings
@@ -168,6 +175,7 @@ internal fun computeKeepAliveSnapshot(
 internal data class DesktopTrayMenuText(
     val summary: String,
     val metrics: String,
+    val screensaverLabel: String,
     val showLabel: String,
     val newChatLabel: String,
     val backgroundLabel: String,
@@ -179,18 +187,35 @@ internal fun formatDesktopTrayMenuText(
     english: Boolean,
 ): DesktopTrayMenuText {
     val summary = when (snapshot.trayStatusLevel) {
-        MacChromeBridge.STATUS_APPROVAL -> if (english) "Infinity Deck - Approval Needed" else "Infinity Deck（等待审批）"
-        MacChromeBridge.STATUS_RUNNING -> if (english) "Infinity Deck - Running in Background" else "Infinity Deck（后台运行中）"
-        else -> if (english) "Infinity Deck - Ready" else "Infinity Deck（后台待命）"
+        MacChromeBridge.STATUS_APPROVAL -> if (english) "Infinity Deck · Confirmation Needed" else "Infinity Deck · 等待确认"
+        MacChromeBridge.STATUS_RUNNING -> if (english) "Infinity Deck · Running" else "Infinity Deck · 后台运行中"
+        else -> if (english) "Infinity Deck · Ready" else "Infinity Deck · 后台待命"
     }
-    val metrics = if (english) {
-        "Active ${snapshot.activeGenerations} / Jobs ${snapshot.runningJobs} / Pending ${snapshot.pendingApprovals}"
-    } else {
-        "生成中 ${snapshot.activeGenerations} / 后台任务 ${snapshot.runningJobs} / 待审批 ${snapshot.pendingApprovals}"
+    val activeTotal = snapshot.activeGenerations + snapshot.runningJobs + if (snapshot.isRecording) 1 else 0
+    val metricsParts = buildList {
+        if (activeTotal > 0) {
+            add(
+                if (english) {
+                    if (activeTotal == 1) "1 task running" else "$activeTotal tasks running"
+                } else {
+                    "$activeTotal 个任务运行中"
+                },
+            )
+        }
+        if (snapshot.pendingApprovals > 0) {
+            add(
+                if (english) {
+                    "${snapshot.pendingApprovals} waiting for confirmation"
+                } else {
+                    "${snapshot.pendingApprovals} 项等待确认"
+                },
+            )
+        }
     }
     return DesktopTrayMenuText(
         summary = summary,
-        metrics = metrics,
+        metrics = metricsParts.joinToString(" · "),
+        screensaverLabel = if (english) "Start Screensaver" else "立即护屏",
         showLabel = if (english) "Show Main Window" else "显示主窗口",
         newChatLabel = if (english) "New Chat" else "新建对话",
         backgroundLabel = if (english) "Background & Schedules" else "后台与定时任务",
@@ -307,6 +332,7 @@ class DesktopKeepAliveController internal constructor(
                             statusLevel = snap.trayStatusLevel,
                             summary = menu.summary,
                             metrics = menu.metrics,
+                            screensaverLabel = menu.screensaverLabel,
                             showLabel = menu.showLabel,
                             newChatLabel = menu.newChatLabel,
                             backgroundLabel = menu.backgroundLabel,

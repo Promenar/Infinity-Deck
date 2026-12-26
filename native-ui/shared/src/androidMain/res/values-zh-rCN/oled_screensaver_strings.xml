@@ -6,16 +6,25 @@
     <string name="screensaver_trigger_charging">充电时</string>
     <string name="screensaver_trigger_wireless">仅无线充电</string>
     <string name="screensaver_trigger_always">始终</string>
+    <string name="screensaver_display_scope_title">保护范围</string>
+    <string name="screensaver_display_scope_all">全部屏幕</string>
+    <string name="screensaver_display_scope_external">仅外接屏幕</string>
+    <string name="screensaver_display_scope_primary">仅主屏幕</string>
     <string name="screensaver_idle_title">无操作等待</string>
     <string name="screensaver_idle_minutes_fmt">%1$d 分钟</string>
     <string name="screensaver_show_clock_title">显示时间</string>
     <string name="screensaver_brightness_title">屏幕亮度</string>
+    <string name="screensaver_brightness_desktop_title">画面亮度</string>
     <string name="screensaver_brightness_ultra_dim">极暗</string>
     <string name="screensaver_brightness_dim">柔暗</string>
     <string name="screensaver_brightness_system">跟随系统</string>
+    <string name="screensaver_brightness_standard">标准</string>
     <string name="screensaver_preview_title">立即预览</string>
+    <string name="screensaver_launch_now_title">立即护屏</string>
+    <string name="screensaver_launch_action_label">进入</string>
     <string name="screensaver_waiting_approval">等待确认</string>
     <string name="screensaver_tap_to_handle">轻点屏幕处理</string>
+    <string name="screensaver_desktop_move_to_handle">移动鼠标或按键处理</string>
     <string name="screensaver_round_fmt">第 %1$d 轮</string>
     <string name="screensaver_steps_fmt">%1$d/%2$d 步</string>
     <string name="screensaver_subagent_running_fmt">%1$d 个子代理运行中</string>
@@ -26,4 +35,5 @@
     <string name="screensaver_phase_preparing">准备中</string>
     <string name="screensaver_pending_more_fmt">共 %1$d 项</string>
     <string name="screensaver_a11y_wake">待机屏保运行中，轻点屏幕任意位置退出</string>
+    <string name="screensaver_a11y_wake_desktop">待机屏保运行中，移动鼠标或按任意键退出</string>
 </resources>

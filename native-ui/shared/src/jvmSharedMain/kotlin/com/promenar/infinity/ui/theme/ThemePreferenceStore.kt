@@ -30,6 +30,7 @@ class ThemePreferenceStore(
         const val TOUCH_LOCK_UNLOCK_KEY = "chat_touch_lock_unlock"
         const val SCREENSAVER_ENABLED_KEY = "screensaver_enabled"
         const val SCREENSAVER_TRIGGER_KEY = "screensaver_trigger"
+        const val SCREENSAVER_DISPLAY_SCOPE_KEY = "screensaver_display_scope"
         const val SCREENSAVER_IDLE_MINUTES_KEY = "screensaver_idle_minutes"
         const val SCREENSAVER_SHOW_CLOCK_KEY = "screensaver_show_clock"
         const val SCREENSAVER_BRIGHTNESS_KEY = "screensaver_brightness"
@@ -76,6 +77,7 @@ class ThemePreferenceStore(
             TOUCH_LOCK_UNLOCK_KEY,
             SCREENSAVER_ENABLED_KEY,
             SCREENSAVER_TRIGGER_KEY,
+            SCREENSAVER_DISPLAY_SCOPE_KEY,
             SCREENSAVER_IDLE_MINUTES_KEY,
             SCREENSAVER_SHOW_CLOCK_KEY,
             SCREENSAVER_BRIGHTNESS_KEY,
@@ -207,6 +209,13 @@ class ThemePreferenceStore(
             oledScreensaver = _state.value.oledScreensaver.copy(trigger = trigger),
         )
         preferences.edit().putString(SCREENSAVER_TRIGGER_KEY, trigger.toPreferenceValue()).apply()
+    }
+
+    fun setScreensaverDisplayScope(scope: DesktopScreensaverDisplayScope) {
+        _state.value = _state.value.copy(
+            oledScreensaver = _state.value.oledScreensaver.copy(displayScope = scope),
+        )
+        preferences.edit().putString(SCREENSAVER_DISPLAY_SCOPE_KEY, scope.toPreferenceValue()).apply()
     }
 
     fun setScreensaverIdleMinutes(minutes: Int) {
@@ -381,6 +390,9 @@ class ThemePreferenceStore(
             oledScreensaver = OledScreensaverPreferences(
                 enabled = snapshot.preference<Boolean>(SCREENSAVER_ENABLED_KEY) ?: false,
                 trigger = OledScreensaverTrigger.fromPreferenceValue(snapshot.preference(SCREENSAVER_TRIGGER_KEY)),
+                displayScope = DesktopScreensaverDisplayScope.fromPreferenceValue(
+                    snapshot.preference(SCREENSAVER_DISPLAY_SCOPE_KEY),
+                ),
                 idleTimeoutMinutes = OledScreensaverPreferences.normalizeIdleTimeoutMinutes(
                     snapshot.preference<Int>(SCREENSAVER_IDLE_MINUTES_KEY),
                 ),

@@ -743,6 +743,7 @@ class BackupPreferenceInventoryTest {
         listOf(
             "screensaver_enabled",
             "screensaver_trigger",
+            "screensaver_display_scope",
             "screensaver_idle_minutes",
             "screensaver_show_clock",
             "screensaver_brightness",
