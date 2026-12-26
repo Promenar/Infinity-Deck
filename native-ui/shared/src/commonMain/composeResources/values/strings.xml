@@ -2721,6 +2721,7 @@
     <string name="sync_rt_peer_last_just_now">Synced just now</string>
     <string name="sync_rt_peer_last_minutes">Synced %1$d min ago</string>
     <string name="sync_rt_peer_last_hours">Synced %1$d hr ago</string>
+    <string name="sync_rt_peer_last_days">Synced %1$d d ago</string>
     <string name="sync_rt_peer_last_never">Pending first sync</string>
     <string name="sync_rt_peer_syncing_detail">Reconciling changes…</string>
     <string name="sync_rt_peer_action_sync_now">Sync Now</string>

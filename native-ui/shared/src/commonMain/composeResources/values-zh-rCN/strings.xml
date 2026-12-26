@@ -2713,6 +2713,7 @@
     <string name="sync_rt_peer_last_just_now">刚刚已对齐</string>
     <string name="sync_rt_peer_last_minutes">%1$d 分钟前已对齐</string>
     <string name="sync_rt_peer_last_hours">%1$d 小时前已对齐</string>
+    <string name="sync_rt_peer_last_days">%1$d 天前已对齐</string>
     <string name="sync_rt_peer_last_never">待首次同步</string>
     <string name="sync_rt_peer_syncing_detail">正在比对并合并增量…</string>
     <string name="sync_rt_peer_action_sync_now">立即同步</string>

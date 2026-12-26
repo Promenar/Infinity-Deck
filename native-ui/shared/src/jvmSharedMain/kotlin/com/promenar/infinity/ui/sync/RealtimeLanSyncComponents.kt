@@ -129,6 +129,7 @@ import com.promenar.infinity.resources.sync_rt_peer_feedback_reconnecting
 import com.promenar.infinity.resources.sync_rt_peer_feedback_synced
 import com.promenar.infinity.resources.sync_rt_peer_feedback_uptodate
 import com.promenar.infinity.resources.sync_rt_peer_reconnecting
+import com.promenar.infinity.resources.sync_rt_peer_last_days
 import com.promenar.infinity.resources.sync_rt_peer_last_hours
 import com.promenar.infinity.resources.sync_rt_peer_last_just_now
 import com.promenar.infinity.resources.sync_rt_peer_last_minutes
@@ -253,21 +254,45 @@ fun realtimePeerDisplayTitle(peer: PeerTrust): String =
 fun isValidRealtimePairingQr(rawText: String): Boolean =
     runCatching { RealtimePairingQrPayload.decode(rawText)?.use { true } ?: false }.getOrDefault(false)
 
+/** 上次对齐距今时间的纯逻辑分档，便于双端复用与边界单测。 */
+sealed interface RealtimeLastSyncedBucket {
+    data object Syncing : RealtimeLastSyncedBucket
+    data object Never : RealtimeLastSyncedBucket
+    data object JustNow : RealtimeLastSyncedBucket
+    data class Minutes(val count: Int) : RealtimeLastSyncedBucket
+    data class Hours(val count: Int) : RealtimeLastSyncedBucket
+    data class Days(val count: Int) : RealtimeLastSyncedBucket
+}
+
+fun resolveRealtimeLastSyncedBucket(
+    lastSyncedAtMs: Long?,
+    nowMs: Long,
+    isSyncing: Boolean,
+): RealtimeLastSyncedBucket {
+    if (isSyncing) return RealtimeLastSyncedBucket.Syncing
+    if (lastSyncedAtMs == null || lastSyncedAtMs <= 0L) return RealtimeLastSyncedBucket.Never
+    val elapsedSec = ((nowMs - lastSyncedAtMs) / 1_000L).coerceAtLeast(0L)
+    return when {
+        elapsedSec < 60L -> RealtimeLastSyncedBucket.JustNow
+        elapsedSec < 3_600L -> RealtimeLastSyncedBucket.Minutes((elapsedSec / 60L).toInt().coerceAtLeast(1))
+        elapsedSec < 86_400L -> RealtimeLastSyncedBucket.Hours((elapsedSec / 3_600L).toInt().coerceAtLeast(1))
+        else -> RealtimeLastSyncedBucket.Days((elapsedSec / 86_400L).toInt().coerceAtLeast(1))
+    }
+}
+
 /** 格式化上次对齐距今时间（供移动端与桌面悬浮窗复用）。 */
 @Composable
 fun formatRealtimeLastSyncedText(
     lastSyncedAtMs: Long?,
     nowMs: Long,
     isSyncing: Boolean,
-): String {
-    if (isSyncing) return stringResource(Res.string.sync_rt_peer_syncing_detail)
-    if (lastSyncedAtMs == null || lastSyncedAtMs <= 0L) return stringResource(Res.string.sync_rt_peer_last_never)
-    val elapsedSec = ((nowMs - lastSyncedAtMs) / 1_000L).coerceAtLeast(0L)
-    return when {
-        elapsedSec < 60L -> stringResource(Res.string.sync_rt_peer_last_just_now)
-        elapsedSec < 3_600L -> stringResource(Res.string.sync_rt_peer_last_minutes, (elapsedSec / 60L).toInt())
-        else -> stringResource(Res.string.sync_rt_peer_last_hours, (elapsedSec / 3_600L).toInt().coerceAtLeast(1))
-    }
+): String = when (val bucket = resolveRealtimeLastSyncedBucket(lastSyncedAtMs, nowMs, isSyncing)) {
+    RealtimeLastSyncedBucket.Syncing -> stringResource(Res.string.sync_rt_peer_syncing_detail)
+    RealtimeLastSyncedBucket.Never -> stringResource(Res.string.sync_rt_peer_last_never)
+    RealtimeLastSyncedBucket.JustNow -> stringResource(Res.string.sync_rt_peer_last_just_now)
+    is RealtimeLastSyncedBucket.Minutes -> stringResource(Res.string.sync_rt_peer_last_minutes, bucket.count)
+    is RealtimeLastSyncedBucket.Hours -> stringResource(Res.string.sync_rt_peer_last_hours, bucket.count)
+    is RealtimeLastSyncedBucket.Days -> stringResource(Res.string.sync_rt_peer_last_days, bucket.count)
 }
 
 /** 手动点击「同步」的行内原地反馈状态（零高度变化，绝不展开外挂通知条）。 */

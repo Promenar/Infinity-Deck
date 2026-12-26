@@ -20,6 +20,8 @@ import com.promenar.infinity.data.sync.realtime.domain.ToolLedgerIntentClaimer
 import com.promenar.infinity.data.sync.realtime.domain.ToolLedgerKey
 import com.promenar.infinity.data.sync.realtime.domain.syncJson
 import com.promenar.infinity.data.sync.realtime.store.RoomPeerTrustStore
+import com.promenar.infinity.data.sync.realtime.store.SyncPairedPeerEntity
+import com.promenar.infinity.data.sync.realtime.store.SyncPeerCursorEntity
 import com.promenar.infinity.data.sync.realtime.transport.LanSockets
 import com.promenar.infinity.data.sync.realtime.transport.RealtimeIdentityManager
 import com.promenar.infinity.platform.AndroidKeyValueStoreFactory
@@ -326,6 +328,123 @@ class RealtimeSyncCoordinatorEndToEndTest {
             assertNull(ToolLedgerIntentClaimer.claimNextIntentInTx(a.database, owner, session, assistant, call))
         }
         eventually { b.database.toolExecutionLedgerDao().get(session, assistant, call)?.status == ToolLedgerStatus.INPUT_ANSWERED }
+    }
+
+    @Test
+    fun `重启后离线设备从游标与偏好恢复上次同步时间且未同步新设备保持待首次同步`(): Unit = runBlocking {
+        val bus = DiscoveryBus()
+        Node(31, bus).use { node ->
+            val dao = node.database.realtimeSyncDao()
+            val syncedPeer = DeviceId("a1".repeat(32))
+            val prefPeer = DeviceId("b2".repeat(32))
+            val neverSyncedPeer = DeviceId("c3".repeat(32))
+            val cursorAt = 1_798_242_867_785L
+            val prefNewerAt = 1_798_249_000_000L
+
+            listOf(syncedPeer, prefPeer, neverSyncedPeer).forEachIndexed { idx, id ->
+                dao.putPairedPeer(
+                    SyncPairedPeerEntity(
+                        deviceId = id.value,
+                        spkiSha256 = ByteArray(32) { (idx + 1).toByte() },
+                        state = PeerTrustState.ACTIVE.code,
+                        trustGeneration = 1,
+                        pairId = null,
+                        transcriptHash = null,
+                        pairExpiresAtMs = null,
+                        displayName = "设备-$idx",
+                        platform = "Android",
+                        syncSecretsEnabled = true,
+                        updatedAtMs = 1_797_000_000_000L,
+                    ),
+                )
+            }
+            dao.putCursor(
+                SyncPeerCursorEntity(
+                    peerId = syncedPeer.value,
+                    lane = SyncLane.DATA.code,
+                    remoteEpoch = "epoch-r1",
+                    appliedSeq = 18_205,
+                    localEpoch = "epoch-l1",
+                    ackedSeq = 32_035,
+                    updatedAtMs = cursorAt,
+                ),
+            )
+            dao.putCursor(
+                SyncPeerCursorEntity(
+                    peerId = prefPeer.value,
+                    lane = SyncLane.DATA.code,
+                    remoteEpoch = "epoch-r2",
+                    appliedSeq = 10,
+                    localEpoch = "epoch-l1",
+                    ackedSeq = 10,
+                    updatedAtMs = cursorAt,
+                ),
+            )
+            // 仅有一条零进度的游标不算已完成过同步。
+            dao.putCursor(
+                SyncPeerCursorEntity(
+                    peerId = neverSyncedPeer.value,
+                    lane = SyncLane.DATA.code,
+                    remoteEpoch = null,
+                    appliedSeq = 0,
+                    localEpoch = "epoch-l1",
+                    ackedSeq = 0,
+                    updatedAtMs = cursorAt,
+                ),
+            )
+            node.preferences.open("realtime_sync").edit(commit = true) {
+                putLong("last_synced_${prefPeer.value}", prefNewerAt)
+            }
+
+            // 模拟应用重启：所有对端均离线。
+            node.coordinator.start()
+            eventually { node.coordinator.status.value.pairedPeers.size == 3 }
+
+            val restored = node.coordinator.status.value.lastSyncedAtByPeer
+            assertEquals(cursorAt, restored[syncedPeer])
+            assertEquals(prefNewerAt, restored[prefPeer])
+            assertNull(restored[neverSyncedPeer])
+
+            // 撤销配对后应同步清除历史同步时间与持久化键。
+            node.coordinator.revokePeer(prefPeer)
+            assertNull(node.coordinator.status.value.lastSyncedAtByPeer[prefPeer])
+            assertEquals(0L, node.preferences.open("realtime_sync").getLong("last_synced_${prefPeer.value}", 0L))
+        }
+        // 总开关关闭状态下冷启同样应恢复已配对设备的上次同步时间，不误报待首次同步。
+        Node(32, bus).use { node ->
+            val dao = node.database.realtimeSyncDao()
+            val offlinePeer = DeviceId("d4".repeat(32))
+            val cursorAt = 1_798_214_448_878L
+            dao.putPairedPeer(
+                SyncPairedPeerEntity(
+                    deviceId = offlinePeer.value,
+                    spkiSha256 = ByteArray(32) { 4 },
+                    state = PeerTrustState.ACTIVE.code,
+                    trustGeneration = 1,
+                    pairId = null,
+                    transcriptHash = null,
+                    pairExpiresAtMs = null,
+                    displayName = "离线关闭态设备",
+                    platform = "Android",
+                    syncSecretsEnabled = true,
+                    updatedAtMs = 1_797_000_000_000L,
+                ),
+            )
+            dao.putCursor(
+                SyncPeerCursorEntity(
+                    peerId = offlinePeer.value,
+                    lane = SyncLane.DATA.code,
+                    remoteEpoch = "epoch-r4",
+                    appliedSeq = 26_064,
+                    localEpoch = "epoch-l4",
+                    ackedSeq = 30_103,
+                    updatedAtMs = cursorAt,
+                ),
+            )
+            node.preferences.open("realtime_sync").edit(commit = true) { putBoolean("enabled", false) }
+            node.coordinator.start()
+            assertEquals(cursorAt, node.coordinator.status.value.lastSyncedAtByPeer[offlinePeer])
+        }
     }
 
     private suspend fun <T> Flow<T>.firstWithTimeout(predicate: (T) -> Boolean): T =

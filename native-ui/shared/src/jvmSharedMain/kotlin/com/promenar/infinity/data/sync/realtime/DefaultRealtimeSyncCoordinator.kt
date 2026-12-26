@@ -112,7 +112,14 @@ class DefaultRealtimeSyncCoordinator(
         _status.update { it.copy(enabled = enabled, globalSecretsEnabled = globalPolicy, lastGlobalError = null) }
         if (!enabled) {
             val peers = RoomPeerTrustStore(database, identityManager).peers.first()
-            _status.update { it.copy(pairedPeers = peers.filter { peer -> peer.state in displayedTrust }) }
+            val displayed = peers.filter { peer -> peer.state in displayedTrust }
+            val persistedSyncedAt = loadPersistedLastSyncedAt(displayed)
+            _status.update { current ->
+                current.copy(
+                    pairedPeers = displayed,
+                    lastSyncedAtByPeer = mergeLastSyncedAt(current.lastSyncedAtByPeer, persistedSyncedAt),
+                )
+            }
             return
         }
         try {
@@ -124,11 +131,18 @@ class DefaultRealtimeSyncCoordinator(
                 seedExistingRecordingsWithRuntime(active)
                 recordingBridge?.notifyProjected()
                 val peers = active.trust.peers.first()
+                val displayed = peers.filter { peer -> peer.state in displayedTrust }
+                val persistedSyncedAt = loadPersistedLastSyncedAt(displayed)
                 if (!canStart()) {
                     withContext(NonCancellable) { active.shutdown() }
                     return
                 }
                 running = active
+                _status.update { current ->
+                    current.copy(
+                        lastSyncedAtByPeer = mergeLastSyncedAt(current.lastSyncedAtByPeer, persistedSyncedAt),
+                    )
+                }
                 active.updatePeers(peers)
                 active.startWorkers()
             } catch (failure: Throwable) {
@@ -266,6 +280,8 @@ class DefaultRealtimeSyncCoordinator(
                         updatePairedStatus(trust.transition(deviceId, peer.trustGeneration, TrustEvent.Revoke))
                     }
                     forgetEndpoint(deviceId)
+                    forgetLastSyncedAt(deviceId)
+                    _status.update { it.copy(lastSyncedAtByPeer = it.lastSyncedAtByPeer - deviceId) }
                     emit("撤销", deviceId)
                 }
             }
@@ -1136,8 +1152,14 @@ class DefaultRealtimeSyncCoordinator(
                     session?.close()
                 }
                 forgetEndpoint(id)
+                forgetLastSyncedAt(id)
                 peerHosts.remove(id)
-                _status.update { it.copy(nearbyPeers = visibleNearbyPeers()) }
+                _status.update {
+                    it.copy(
+                        nearbyPeers = visibleNearbyPeers(),
+                        lastSyncedAtByPeer = it.lastSyncedAtByPeer - id,
+                    )
+                }
                 emit(if (notify) "撤销" else "收到撤销", id)
             }
         }
@@ -1174,6 +1196,46 @@ class DefaultRealtimeSyncCoordinator(
         runCatching { localPreferences.edit(commit = true) { remove("endpoint_${id.value}") } }
     }
 
+    private fun lastSyncedKey(id: DeviceId): String = "last_synced_${id.value}"
+
+    private fun rememberLastSyncedAt(id: DeviceId, syncedAt: Long) {
+        if (syncedAt <= 0L) return
+        runCatching { localPreferences.edit(commit = true) { putLong(lastSyncedKey(id), syncedAt) } }
+    }
+
+    private fun forgetLastSyncedAt(id: DeviceId) {
+        runCatching { localPreferences.edit(commit = true) { remove(lastSyncedKey(id)) } }
+    }
+
+    /** 结合数据库同步游标与本机偏好恢复已配对设备的最近一次对齐时间，零表结构变更且兼容老设备历史游标。 */
+    private suspend fun loadPersistedLastSyncedAt(peers: List<PeerTrust>): Map<DeviceId, Long> {
+        if (peers.isEmpty()) return emptyMap()
+        val fromCursors = runCatching {
+            database.realtimeSyncDao().lastSyncedAtByPeer().associate { DeviceId(it.peerId) to it.lastSyncedAtMs }
+        }.getOrDefault(emptyMap())
+        val restored = LinkedHashMap<DeviceId, Long>(peers.size)
+        for (peer in peers) {
+            val cursorAt = fromCursors[peer.deviceId]?.takeIf { it > 0L } ?: 0L
+            val prefAt = runCatching { localPreferences.getLong(lastSyncedKey(peer.deviceId), 0L) }.getOrDefault(0L)
+            val best = maxOf(cursorAt, prefAt)
+            if (best > 0L) restored[peer.deviceId] = best
+        }
+        return restored
+    }
+
+    private fun mergeLastSyncedAt(
+        current: Map<DeviceId, Long>,
+        persisted: Map<DeviceId, Long>,
+    ): Map<DeviceId, Long> {
+        if (persisted.isEmpty()) return current
+        val merged = LinkedHashMap(current)
+        for ((id, at) in persisted) {
+            val existing = merged[id] ?: 0L
+            if (at > existing) merged[id] = at
+        }
+        return merged
+    }
+
     private fun requireRuntime() = checkNotNull(running) { "局域网实时同步尚未启动" }
 
     private fun updatePairedStatus(peer: PeerTrust) {
@@ -1191,6 +1253,7 @@ class DefaultRealtimeSyncCoordinator(
 
     private fun notePeerSynced(id: DeviceId) {
         val syncedAt = clockMillis()
+        rememberLastSyncedAt(id, syncedAt)
         _status.update { it.copy(lastSyncedAtByPeer = it.lastSyncedAtByPeer + (id to syncedAt),
             lastErrorByPeer = it.lastErrorByPeer - id) }
     }

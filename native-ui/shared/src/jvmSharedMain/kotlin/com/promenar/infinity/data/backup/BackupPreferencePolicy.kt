@@ -204,7 +204,7 @@ internal object BackupPreferencePolicy {
         exactDenied[namespace]?.contains(key) == true ||
             // 本地模型覆盖配置按设备及模型标识存储。
             namespace == "local_model_overrides" ||
-            (namespace == "realtime_sync" && key.startsWith("endpoint_")) ||
+            (namespace == "realtime_sync" && (key.startsWith("endpoint_") || key.startsWith("last_synced_"))) ||
             isDeniedNormalized(key)
 
     fun isRetired(namespace: String, key: String): Boolean =

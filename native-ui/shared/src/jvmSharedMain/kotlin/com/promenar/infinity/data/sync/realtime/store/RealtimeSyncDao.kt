@@ -1,5 +1,6 @@
 package com.promenar.infinity.data.sync.realtime.store
 
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
@@ -7,6 +8,12 @@ import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
+
+/** 聚合每台已同步对端在全部同步通道上的最近落盘游标更新时间（只读投影，零表结构变更）。 */
+data class SyncPeerLastSyncedRow(
+    @ColumnInfo(name = "peer_id") val peerId: String,
+    @ColumnInfo(name = "last_synced_at_ms") val lastSyncedAtMs: Long,
+)
 
 @Dao
 abstract class RealtimeSyncDao {
@@ -36,6 +43,14 @@ abstract class RealtimeSyncDao {
 
     @Query("DELETE FROM sync_peer_cursors")
     abstract suspend fun clearCursors()
+
+    @Query(
+        """SELECT peer_id, MAX(updated_at_ms) AS last_synced_at_ms
+            FROM sync_peer_cursors
+            WHERE (applied_seq > 0 OR acked_seq > 0) AND updated_at_ms > 0
+            GROUP BY peer_id""",
+    )
+    abstract suspend fun lastSyncedAtByPeer(): List<SyncPeerLastSyncedRow>
 
     @Query(
         """SELECT MIN(COALESCE(c.acked_seq, 0)) FROM sync_paired_peers p

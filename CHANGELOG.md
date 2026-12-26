@@ -14,6 +14,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.147.1-beta] - 2026-12-26
+
+- **修复局域网实时同步重启后离线设备误显「待首次同步」并补齐跨天时间分档（Android + macOS 共享，Room 保持 v43 零迁移）**：
+  - **持久化恢复已配对设备上次对齐时间**：在 `RealtimeSyncDao` 新增 `lastSyncedAtByPeer()` 聚合查询，从既有 `sync_peer_cursors` 表读取有效同步记录（`applied_seq > 0 OR acked_seq > 0`）的最近 `updated_at_ms`；在 `DefaultRealtimeSyncCoordinator` 将 `notePeerSynced()` 同步写入本机 `realtime_sync / last_synced_<deviceId>` 偏好（覆盖零增量确认「已是最新」场景），启动（含总开关关闭态冷启）时与游标时间取最新值回填 `lastSyncedAtByPeer`，撤销配对时双边清理；将 `realtime_sync / last_synced_*` 登记至 `BackupPreferencePolicy` 本机设备专属排除清单。
+  - **补齐跨天时间文案与双端回归**：在 `RealtimeLanSyncComponents` 新增 `RealtimeLastSyncedBucket` / `resolveRealtimeLastSyncedBucket` 纯逻辑分档并补齐 `≥ 24 小时` 的 `%1$d 天前已对齐` / `Synced %1$d d ago` 资源；补充 `RealtimeLastSyncedDisplayTest`、`RealtimeSyncCoordinatorEndToEndTest` 重启与撤销回归及 `BackupPreferenceInventoryTest` 契约校验。
 - **macOS 桌面端多屏 OLED 待机护屏与顶部通知栏快捷入口（`macOS 1.147.1`，Room 保持 v43 零迁移；对照已盲审通过原型 D1–D6）**：
   - **无权限系统级空闲触发、全屏隐藏系统菜单栏与多屏纯黑保护**：在 `MacChrome.m` / `MacChromeBridge` 新增 `CGEventSourceSecondsSinceLastEventType` 全局无权限 HID 空闲计时与 `NSScreen` / `CGDisplayIsBuiltin` 多屏拓扑查询，不受其他常驻应用防息屏断言（`NoDisplaySleepAssertion`）阻断；护屏启动时设置 `NSApplicationPresentationHideMenuBar | NSApplicationPresentationHideDock` 隐藏全屏菜单栏与程序坞（退出原样还原）、对全部受保护屏幕（含主目标屏）铺设不受 `constrainFrameRect` 约束的纯黑 `#000000` 原生 `InfinityBlackoutWindow`（`NSScreenSaverWindowLevel`）并将主动画 Compose 窗关闭 AWT `alwaysOnTop` 降级后提升至 `NSScreenSaverWindowLevel + 1` 且监听防回弹，彻底消除顶部 macOS 菜单栏残留；主屏居中展示同源 `StardustLedClock` + `LedMorphWordmark` 星尘字标/3D 莫比乌斯环与低亮智能体运行/等待确认状态（32:9 超宽屏居中 `680dp` 舞台令两侧 ~98.8% 纯黑熄灭并加大防烧屏利萨茹位移），支持自动隐藏光标、24pt 鼠标防微震唤醒、按键/点击消费防误触以及唤醒时自动切回原前台应用（有待确认项时自动切回主窗口）。
   - **顶部通知栏 `∞` 菜单快捷入口与精修矢量图标**：复用既有 macOS `NSStatusItem` 菜单栏图标，微调 `1.55pt` 莫比乌斯收腰矢量居中路径，新增独立分组的「立即护屏」快捷入口与非零精简状态摘要（全站统一「等待确认」术语）。

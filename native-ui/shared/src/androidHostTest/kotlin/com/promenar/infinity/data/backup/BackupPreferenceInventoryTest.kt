@@ -752,4 +752,11 @@ class BackupPreferenceInventoryTest {
             assertWithMessage(key).that(BackupPreferencePolicy.isAllowed("infinity_settings", key)).isFalse()
         }
     }
+
+    @Test
+    fun `局域网实时同步单设备上次对齐时间键登记为本机状态且不随备份迁移`() {
+        val key = "last_synced_6b90fe68cc831c2a"
+        assertThat(BackupPreferencePolicy.isKnown("realtime_sync", key)).isTrue()
+        assertThat(BackupPreferencePolicy.isAllowed("realtime_sync", key)).isFalse()
+    }
 }
