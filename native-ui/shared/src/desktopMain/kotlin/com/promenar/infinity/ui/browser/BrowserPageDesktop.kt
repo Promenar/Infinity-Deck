@@ -30,6 +30,7 @@ import com.promenar.infinity.ui.renderer.LocalDesktopWindowTitle
 import com.promenar.infinity.ui.renderer.resolveDesktopHostWindowTitle
 import org.jetbrains.compose.resources.stringResource
 
+/** 独立预览或未注入 [LocalAgentBrowserHost] 时的兼容兜底；主会话路由已由 `ChatDesktopEntry` 提供 `graph.agentBrowser`。 */
 @Composable
 internal actual fun rememberPlatformAgentBrowserHost(): AgentBrowserHost = remember {
     DefaultDesktopAgentBrowserHost.instance

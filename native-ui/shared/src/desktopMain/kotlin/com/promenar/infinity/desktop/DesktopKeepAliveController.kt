@@ -239,6 +239,8 @@ class DesktopKeepAliveController internal constructor(
     private val port: DesktopNativeKeepAlivePort = MacDesktopNativeKeepAlivePort,
     private val enableNativeTray: Boolean = true,
     private val database: InfinityDatabase? = null,
+    private val onWindowHiddenChanged: (Boolean) -> Unit = {},
+    private val suppressGenericSessionNotification: (String) -> Boolean = { false },
 ) : Closeable {
     constructor(
         graph: DesktopAppGraph,
@@ -254,6 +256,8 @@ class DesktopKeepAliveController internal constructor(
         port = port,
         enableNativeTray = enableNativeTray,
         database = graph.database,
+        onWindowHiddenChanged = { graph.desktopWindowHidden.set(it) },
+        suppressGenericSessionNotification = graph::isSystemTurnSuppressingGenericNotice,
     )
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -282,6 +286,10 @@ class DesktopKeepAliveController internal constructor(
 
     @Volatile
     var windowHidden: Boolean = false
+        set(value) {
+            field = value
+            onWindowHiddenChanged(value)
+        }
 
     private var eventLoopJob: Job? = null
     private var monitorJob: Job? = null
@@ -368,29 +376,31 @@ class DesktopKeepAliveController internal constructor(
     ) {
         if (!windowHidden || !notificationsEnabled()) return
         currentSessions.forEach { (sessionId, current) ->
+            if (suppressGenericSessionNotification(sessionId)) return@forEach
             val prev = previousSessions[sessionId]
             if (prev?.phase != current.phase) {
+                val identifier = desktopSessionNotificationIdentifier(sessionId)
                 when (current.phase) {
                     GenerationPhase.WAITING_APPROVAL -> port.postNotification(
-                        identifier = "approval-$sessionId-${current.taskId}",
+                        identifier = identifier,
                         title = if (english) "Approval Required" else "需要确认工具执行",
                         body = if (english) "An agent action is waiting for your approval." else "有待确认的工具或宿主提权请求，点击立即审批",
                         sessionId = sessionId,
                     )
                     GenerationPhase.WAITING_INPUT -> port.postNotification(
-                        identifier = "input-$sessionId-${current.taskId}",
+                        identifier = identifier,
                         title = if (english) "Agent Needs Input" else "智能体等待你的回复",
                         body = if (english) "Click to return to the session." else "点击回到对应会话继续处理",
                         sessionId = sessionId,
                     )
                     GenerationPhase.COMPLETED -> if (prev != null) port.postNotification(
-                        identifier = "done-$sessionId-${current.taskId}",
+                        identifier = identifier,
                         title = if (english) "Response Ready" else "对话生成已完成",
                         body = if (english) "Click to view the completed reply." else "后台回复已就绪，点击查看结果",
                         sessionId = sessionId,
                     )
                     GenerationPhase.FAILED -> if (prev != null) port.postNotification(
-                        identifier = "fail-$sessionId-${current.taskId}",
+                        identifier = identifier,
                         title = if (english) "Generation Failed" else "对话生成失败",
                         body = if (english) "Click to inspect error details." else "后台任务遇到错误，点击查看详情",
                         sessionId = sessionId,

@@ -48,6 +48,8 @@ import com.promenar.infinity.ui.library.DesktopLibraryRuntime
 import com.promenar.infinity.ui.library.LocalDesktopLibraryRuntime
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -296,8 +298,65 @@ internal suspend fun resolveDesktopDraftFile(
                 else -> null
             }
         }
-        null -> return@withContext fallbackServices.resolveDraftFile(ref)
+        null -> {
+            val fallback = fallbackServices.resolveDraftFile(ref) ?: return@withContext null
+            val fallbackRoot = when {
+                ref.locationId.startsWith("desktop-workspace:") -> primaryDirectory?.root
+                ref.locationId.startsWith("desktop-private:") || ref.locationId.startsWith("desktop-session:") -> privateRoot
+                else -> null
+            } ?: return@withContext null
+            val verified = resolveVerifiedDraftFileInRoot(fallbackRoot, ref.path) ?: return@withContext null
+            return@withContext verified to fallback.second
+        }
         else -> null
     }
-    targetRoot?.let { root -> draftFileInRoot(root, ref.path)?.let { it to primaryWorkspaceRoot } }
+    targetRoot?.let { root -> resolveVerifiedDraftFileInRoot(root, ref.path)?.let { it to primaryWorkspaceRoot } }
+}
+
+/**
+ * 在真实根目录内逐段以 NOFOLLOW_LINKS 核验相对路径：
+ * 拒绝任何 `.` / `..` / 越界绝对路径，拦截中间目录或叶节点符号链接（无论指向根内或根外），
+ * 放行真实存在的普通可读文件与目录（兼容资源管理器拖入目录粘贴路径）。
+ */
+private fun resolveVerifiedDraftFileInRoot(root: File, rawPath: String): File? {
+    if (rawPath.isEmpty() || rawPath.endsWith('/') || '\u0000' in rawPath || '\\' in rawPath) {
+        return null
+    }
+    val segments = rawPath.split('/').filter { it.isNotEmpty() }
+    if (segments.isEmpty() || segments.any { it == "." || it == ".." }) {
+        return null
+    }
+    val rootReal = try {
+        root.toPath().toRealPath()
+    } catch (_: Exception) {
+        return null
+    }
+    if (!Files.isDirectory(rootReal, NOFOLLOW_LINKS)) return null
+
+    var cursor = rootReal
+    for (index in segments.indices) {
+        val next = try {
+            cursor.resolve(segments[index])
+        } catch (_: Exception) {
+            return null
+        }
+        if (next.parent != cursor || !next.normalize().startsWith(rootReal)) return null
+        val attrs = try {
+            Files.readAttributes(next, java.nio.file.attribute.BasicFileAttributes::class.java, NOFOLLOW_LINKS)
+        } catch (_: Exception) {
+            return null
+        }
+        if (attrs.isSymbolicLink) return null
+        val isLeaf = index == segments.lastIndex
+        if (isLeaf) {
+            if (!attrs.isRegularFile && !attrs.isDirectory) return null
+        } else {
+            if (!attrs.isDirectory) return null
+        }
+        cursor = next
+    }
+    val normalized = cursor.normalize()
+    if (normalized == rootReal || !normalized.startsWith(rootReal)) return null
+    if (!Files.isReadable(normalized)) return null
+    return normalized.toFile()
 }

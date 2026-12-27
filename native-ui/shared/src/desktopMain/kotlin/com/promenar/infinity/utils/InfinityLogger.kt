@@ -7,7 +7,7 @@ import java.nio.file.Files
 
 actual object InfinityLogger {
     private const val TAG = "InfinityLogger"
-    private const val DIAGNOSTIC_CAPACITY = 128
+    private const val DIAGNOSTIC_CAPACITY = 512
     private val diagnostics = ArrayDeque<Diagnostic>(DIAGNOSTIC_CAPACITY)
 
     internal data class Diagnostic(val event: String, val fields: Map<String, Any?>)

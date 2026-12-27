@@ -85,14 +85,6 @@ import com.promenar.infinity.resources.local_models_desktop_settings_off
 import com.promenar.infinity.resources.local_models_desktop_settings_ready
 import com.promenar.infinity.resources.skill_agent_task
 import com.promenar.infinity.resources.skill_agent_task_desc
-import com.promenar.infinity.resources.skill_browser_click
-import com.promenar.infinity.resources.skill_browser_click_desc
-import com.promenar.infinity.resources.skill_browser_open
-import com.promenar.infinity.resources.skill_browser_open_desc
-import com.promenar.infinity.resources.skill_browser_snapshot
-import com.promenar.infinity.resources.skill_browser_snapshot_desc
-import com.promenar.infinity.resources.skill_browser_type
-import com.promenar.infinity.resources.skill_browser_type_desc
 import com.promenar.infinity.resources.skill_calculator
 import com.promenar.infinity.resources.skill_calculator_desc
 import com.promenar.infinity.resources.skill_create_directory
@@ -1451,10 +1443,6 @@ internal class DesktopAgentRuntimeSettingsViewModel(
             Triple("python_exec", Res.string.skill_python_exec, Res.string.skill_python_exec_desc),
             Triple("python_sandbox", Res.string.skill_python_sandbox, Res.string.skill_python_sandbox_desc),
             Triple("media_fetch", Res.string.skill_media_fetch, Res.string.skill_media_fetch_desc),
-            Triple("browser_open", Res.string.skill_browser_open, Res.string.skill_browser_open_desc),
-            Triple("browser_snapshot", Res.string.skill_browser_snapshot, Res.string.skill_browser_snapshot_desc),
-            Triple("browser_click", Res.string.skill_browser_click, Res.string.skill_browser_click_desc),
-            Triple("browser_type", Res.string.skill_browser_type, Res.string.skill_browser_type_desc),
             Triple("state_define", Res.string.state_tool_define, Res.string.state_tool_define_desc),
             Triple("state_update", Res.string.state_tool_update, Res.string.state_tool_update_desc),
             Triple("state_get", Res.string.state_tool_get, Res.string.state_tool_get_desc),

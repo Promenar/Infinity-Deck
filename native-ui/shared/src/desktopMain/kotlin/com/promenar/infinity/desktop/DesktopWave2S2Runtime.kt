@@ -128,6 +128,7 @@ import com.promenar.infinity.data.workspace.SessionWorkspace
 import com.promenar.infinity.data.workspace.WorkspaceFileDestinationBinding
 import com.promenar.infinity.data.workspace.WorkspaceFileTarget
 import com.promenar.infinity.data.workspace.WorkspaceFileTargetResolver
+import com.promenar.infinity.desktop.nativebridge.MacChromeBridge
 import com.promenar.infinity.distribution.AppBuildInfo
 import com.promenar.infinity.domain.agentconfig.AgentConfigTools
 import com.promenar.infinity.domain.generation.DEFAULT_STREAM_RETRY_LIMIT
@@ -142,6 +143,9 @@ import com.promenar.infinity.domain.network.AgentNetworkPolicy
 import com.promenar.infinity.domain.ports.ScheduledTaskPort
 import com.promenar.infinity.domain.script.ScriptLanguages
 import com.promenar.infinity.domain.script.ScriptRuntime
+import com.promenar.infinity.domain.trigger.SystemTurnKind
+import com.promenar.infinity.domain.trigger.SystemTurnOutcome
+import com.promenar.infinity.domain.trigger.SystemTurnRequest
 import com.promenar.infinity.domain.usecase.AgentConfigResolver
 import com.promenar.infinity.domain.usecase.RagConfigPersistence
 import com.promenar.infinity.platform.KeyValueStore
@@ -213,6 +217,8 @@ class DesktopWave2S2Runtime internal constructor(
     private val gate: SessionExecutionGate,
     private val routes: ProviderRequestRouter,
     private val http: OkHttpClient,
+    private val enableBrowserTools: Boolean = defaultPlatformCapabilities().supportsWkWebViewBrowser,
+    private val systemTurnNotifier: DesktopSystemTurnNotifier = MacDesktopSystemTurnNotifier,
 ) {
     private val owner = SupervisorJob()
     private val scope = CoroutineScope(owner + Dispatchers.IO)
@@ -440,6 +446,11 @@ class DesktopWave2S2Runtime internal constructor(
             route.config.protocolType, route.remoteModelId)
     }
 
+    private suspend fun mediaTargetForSession(sessionId: String): MediaViewTarget =
+        (store.getSession(sessionId) ?: graph.sessionRepository.getById(sessionId))
+            ?.let { mediaTarget(it) }
+            ?: MediaViewTarget()
+
     private val builtinRegistry = DefaultSkillRegistry().apply {
         listOf(
             CalculatorSkill(), CurrentTimeSkill(), AskUserTool(), RequestSecretSkill(), ShowSecretSkill(vault),
@@ -510,8 +521,13 @@ class DesktopWave2S2Runtime internal constructor(
             register(PythonExecSkill(builtinExecService, backgroundJobManager))
             register(GitExecSkill(builtinExecService, backgroundJobManager))
         }
-        if (defaultPlatformCapabilities().supportsWkWebViewBrowser) {
-            browserTools(graph.workspaceBrowser, networkPolicy).forEach(::register)
+        if (enableBrowserTools) {
+            val screenshotPublisher = DesktopWorkspaceBrowserScreenshotPublisher(
+                store = graph.s2WorkspaceFiles,
+                viewer = mediaViewer,
+                target = ::mediaTargetForSession,
+            )
+            browserTools(graph.agentBrowser, networkPolicy, screenshotPublisher).forEach(::register)
         }
         backgroundJobTools(backgroundJobManager).forEach(::register)
         val theater = TheaterAgentService(
@@ -1080,7 +1096,7 @@ class DesktopWave2S2Runtime internal constructor(
         )
     }
 
-    private val systemTurnRuntime: DefaultSystemTurnRuntime by lazy {
+    private val baseSystemTurnRuntime: DefaultSystemTurnRuntime by lazy {
         DefaultSystemTurnRuntime(
             startup = systems.backupRuntime.state,
             store = store,
@@ -1092,7 +1108,9 @@ class DesktopWave2S2Runtime internal constructor(
             trackForeground = {},
             interactions = interactions,
             executionGate = gate,
-            notify = { _, _, _ -> },
+            notify = { request, outcome, reply ->
+                dispatchSystemTurnNotification(request, outcome, reply)
+            },
             failureText = { error ->
                 val defaultReason = resolveDesktopString(Res.string.schedule_notification_failed_reason, "本轮未能完成")
                 error?.let {
@@ -1109,6 +1127,34 @@ class DesktopWave2S2Runtime internal constructor(
             subagentCompletions = subagentCompletions,
             admitMessageWake = mailbox::admitWake,
         )
+    }
+    private val systemTurnRuntime: com.promenar.infinity.data.trigger.SystemTurnRuntime by lazy {
+        val delegate = baseSystemTurnRuntime
+        object : com.promenar.infinity.data.trigger.SystemTurnRuntime by delegate {
+            override suspend fun run(
+                request: SystemTurnRequest,
+                ticket: com.promenar.infinity.data.trigger.SystemTurnAdmissionTicket,
+            ): SystemTurnOutcome? {
+                graph.beginSystemTurn(request.sessionId)
+                return try {
+                    delegate.run(request, ticket)
+                } finally {
+                    graph.endSystemTurn(request.sessionId)
+                }
+            }
+
+            override suspend fun runSubagentCompletion(
+                request: SystemTurnRequest,
+                ticket: com.promenar.infinity.data.trigger.SystemTurnAdmissionTicket,
+            ): SystemTurnOutcome? {
+                graph.beginSystemTurn(request.sessionId)
+                return try {
+                    delegate.runSubagentCompletion(request, ticket)
+                } finally {
+                    graph.endSystemTurn(request.sessionId)
+                }
+            }
+        }
     }
     internal val systemTurnDispatcher: DefaultSystemTurnDispatcher by lazy {
         DefaultSystemTurnDispatcher(
@@ -1176,7 +1222,7 @@ class DesktopWave2S2Runtime internal constructor(
 
     internal suspend fun recoverSubagents() {
         val sessions = subagentRuns.all().map { it.sessionId }.distinct()
-        systemTurnRuntime.recoverSubagentCompletions(sessions)
+        baseSystemTurnRuntime.recoverSubagentCompletions(sessions)
         subagentLauncher.recover()
     }
 
@@ -1257,6 +1303,31 @@ class DesktopWave2S2Runtime internal constructor(
         }
     }
 
+    internal fun dispatchSystemTurnNotification(
+        request: SystemTurnRequest,
+        outcome: SystemTurnOutcome,
+        reply: String?,
+    ) {
+        if (!graph.settingsStore.state.value.desktopNotificationsEnabled) return
+        // 前台正在查看该会话时抑制普通完成横幅与提示音，避免打扰；待确认/失败或后台隐藏窗口仍提醒。
+        val viewingInForeground = !graph.desktopWindowHidden.get() &&
+            graph.chatService.activeSessionId.value == request.sessionId
+        if (viewingInForeground && outcome == SystemTurnOutcome.Completed) return
+        val english = !graph.platformServices.localeController.currentLocale().language.equals("zh", ignoreCase = true)
+        val notification = formatDesktopSystemTurnNotification(request, outcome, reply, english) ?: return
+        graph.markSystemTurnNotified(request.sessionId)
+        runCatching {
+            systemTurnNotifier.postNotification(
+                identifier = notification.identifier,
+                title = notification.title,
+                body = notification.body,
+                sessionId = notification.sessionId,
+            )
+        }.onFailure { failure ->
+            InfinityLogger.logError("DesktopSystemTurnNotification", failure)
+        }
+    }
+
     internal suspend fun stopWork() = closeDesktopResources(
         { activeExecs.stop() },
         { owner.cancelAndJoin() },
@@ -1294,3 +1365,65 @@ private fun formatDesktopString(resource: StringResource, vararg args: Any, fall
             if (args.isEmpty()) getString(resource) else getString(resource, *args)
         }
     }.getOrDefault(fallback)
+
+internal fun interface DesktopSystemTurnNotifier {
+    fun postNotification(identifier: String, title: String, body: String, sessionId: String)
+}
+
+internal object MacDesktopSystemTurnNotifier : DesktopSystemTurnNotifier {
+    override fun postNotification(identifier: String, title: String, body: String, sessionId: String) {
+        if (!System.getProperty("os.name").orEmpty().contains("mac", ignoreCase = true)) return
+        MacChromeBridge.load()
+        MacChromeBridge.postNotification(identifier, title, body, sessionId)
+    }
+}
+
+internal fun desktopSessionNotificationIdentifier(sessionId: String): String =
+    "agent-session-$sessionId"
+
+internal data class DesktopSystemTurnNotification(
+    val identifier: String,
+    val title: String,
+    val body: String,
+    val sessionId: String,
+)
+
+internal fun formatDesktopSystemTurnNotification(
+    request: SystemTurnRequest,
+    outcome: SystemTurnOutcome,
+    reply: String?,
+    english: Boolean,
+): DesktopSystemTurnNotification? {
+    val sourceLabel = when (request.kind) {
+        SystemTurnKind.SCHEDULE -> if (english) "Scheduled Task" else "定时任务"
+        SystemTurnKind.JOB_EXIT -> if (english) "Background Job" else "后台任务"
+        SystemTurnKind.SUBAGENT_DONE -> if (english) "Subagent" else "子代理"
+        SystemTurnKind.SESSION_MESSAGE -> if (english) "Session Message" else "会话消息"
+        SystemTurnKind.SCRIPT_WAKE -> if (english) "Script Wake" else "脚本唤醒"
+    }
+    val rawSubject = request.title.lineSequence().map(String::trim).firstOrNull(String::isNotEmpty).orEmpty()
+    val subject = if (rawSubject.isNotEmpty()) "$sourceLabel · ${rawSubject.take(48)}" else sourceLabel
+    val (title, body) = when (outcome) {
+        is SystemTurnOutcome.Skipped -> return null
+        SystemTurnOutcome.Completed -> Pair(
+            (if (english) "Completed · $subject" else "已完成 · $subject").take(80),
+            reply?.lineSequence()?.map(String::trim)?.firstOrNull(String::isNotEmpty)?.take(120)
+                ?: if (english) "This turn is complete. Click to view in chat." else "本轮处理已完成，点击回到会话查看",
+        )
+        SystemTurnOutcome.NeedsUser -> Pair(
+            (if (english) "Action Needed · $subject" else "需要确认 · $subject").take(80),
+            if (english) "Waiting for your approval or reply. Click to continue." else "有待确认的操作或回复，点击回到会话继续",
+        )
+        is SystemTurnOutcome.Failed -> Pair(
+            (if (english) "Failed · $subject" else "执行失败 · $subject").take(80),
+            outcome.message.lineSequence().map(String::trim).firstOrNull(String::isNotEmpty)?.take(120)
+                ?: if (english) "This turn could not be completed. Click to view details." else "本轮未能完成，点击回到会话查看详情",
+        )
+    }
+    return DesktopSystemTurnNotification(
+        identifier = desktopSessionNotificationIdentifier(request.sessionId),
+        title = title,
+        body = body,
+        sessionId = request.sessionId,
+    )
+}

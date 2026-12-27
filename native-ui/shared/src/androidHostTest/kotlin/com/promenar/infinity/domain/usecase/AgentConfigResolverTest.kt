@@ -86,7 +86,7 @@ class AgentConfigResolverTest {
 
         val config = resolver.resolve(agent)
 
-        assertEquals("", config.modelId)
+        assertEquals("global-model", config.modelId)
         assertNull(config.inferenceDefaults.temperature)
         assertNull(config.inferenceDefaults.topP)
         assertNull(config.inferenceDefaults.maxTokens)

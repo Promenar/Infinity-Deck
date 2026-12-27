@@ -14,6 +14,14 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.148.3-beta] - 2026-12-27
+
+- **双端一致与 macOS 桌面 ADE 收口（Android `v0.148.3-beta / 408` + macOS `1.148.4`，Room 保持 v43 零迁移）**：
+  - **macOS 桌面端系统回合原生通知与保活去重**：将 `DesktopWave2S2Runtime.systemTurnRuntime.notify` 接入 `MacChromeBridge.postNotification`（按中英文、结果与来源类型生成简洁通知，并在前台正在查看对应会话时抑制普通完成横幅），与 `DesktopKeepAliveController` 统一会话级合并标识 `agent-session-<sessionId>` 及系统回合期间通用通知去重。
+  - **桌面浏览器宿主懒生命周期收敛与无效设置清理**：尊重 `c6bb539fc` 桌面端默认关闭内置交互式浏览器、由本地 `stdio` MCP（`Chrome DevTools` 软预置）承接网页交互的策略，撤回设置页中误加入的 4 项失效内置浏览器开关；在 `DesktopAppGraph` 内将旧离屏 `DesktopWorkspaceBrowser` 替换为加锁懒初始化的 `AgentBrowserHost` + `DesktopWorkspaceBrowserScreenshotPublisher`（未启用时零初始化开销，退出时防 EDT 死锁并幂等释放）。
+  - **桌面文件安全加固与内置说明书同步**：`AppExternalDocumentTargetsDesktop` 补齐 UTF-8 255 字节长文件名冲突截断、写入暂存流前 SHA-256 核验与并发同内容复用（已提交条目不因索引补偿失败被误删）；`DesktopConversationHost.resolveDesktopDraftFile` 改用逐段 `NOFOLLOW_LINKS` 属性核验，拦截根内外符号链接同时放行合法工作区目录拖入草稿；同步更新双端内置 Agent 说明书（`SKILL.md` 及 `references/`）中 `agents_read`/`agents_write` 与 macOS `Chrome DevTools` MCP 口径；提高桌面 `InfinityLogger` 内存诊断缓冲容量至 512。
+  - **同步纳入上一轮桌面全量同源能力与共享层修复**：包含 `macOS 1.148.3` 全量 24 项桌面端对齐（上下文占用分层明细、持久化工具白名单、自动标题、子代理停止/重试、资料库与资源管理器同源化、外部文档直入索引资料库、GitHub 设备码登录、钥匙串实时提供商凭据等）及共享层 `AgentConfigResolver` 空白智能体模型自动继承全局默认模型。
+
 - **macOS 桌面端全量同源能力对齐（`macOS 1.148.3`，Room 保持 v43 零迁移）**：
   - **上下文占用环与草稿预算切换真实共享引擎**：移除桌面端简陋估算器，在 `DesktopWave2S2Runtime` 暴露只读无写副作用的 `estimateContextUsage` / `estimateDraftDocumentBudget`（经 `peekBuiltinWorkspacePath` 与注入 `fallbackModelId` 避免桌面未初始化 `ProviderManager.getInstance()` 异常，同步修复 `AgentConfigResolver` 空串智能体模型继承全局默认模型），使桌面上下文面板完整呈现系统提示/工具定义/对话分色构成条、折叠明细、折叠工具回执提示与 `contextUsageBaseline` 基线校准。
   - **生成运行时、工具链与核心图全面补齐**：`DesktopWave2S2Runtime` 补接 `ToolAllowlistStore`（桌面「始终允许」白名单生效）、`ContextCompactionPipeline(contextFolds)`、`ProductionFileAudit`、`AgentConfigService` + `AgentsReadTool`/`AgentsWriteTool` 审批目标、`GitInvalidatingGenerationRunner`、`branchSessionService.afterTools`、`PostProcessor` 自动标题生成、`ContextBuilder.productionTasks`、手动压缩 `presentations.begin/finish`、子代理重试上限与本地化文案及默认 `ragOptions` 兜底；`DesktopAppGraph` 补齐 `keychainRepository` 实时提供商凭据流、`recordingLibraryBackend().remove`、`branchSessionService.recover()`、`reconcileSharedSource`、导出器 `modelName`、`installedProductionMediaRuntime` 全局共享与真实 `activeTheaterLiveState` 供 OLED 护屏与恢复锁共同监听。

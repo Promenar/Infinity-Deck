@@ -14,7 +14,7 @@ Android & macOS 同源共享 · 局域网实时同步 · 多步智能体 · 多�
 
 ---
 
-> 当前源码版本：`v0.148.2-beta`（Android `407` · macOS `1.148.3`；最新公开发行版：`v0.139.0-beta`）。完整更新明细见 [更新日志](CHANGELOG.md)，Apple Silicon 源码构建方式见 [开发构建指南](docs/guide/development.md#macos-桌面构建)。
+> 当前源码版本：`v0.148.3-beta`（Android `408` · macOS `1.148.4`；最新公开发行版：`v0.139.0-beta`）。完整更新明细见 [更新日志](CHANGELOG.md)，Apple Silicon 源码构建方式见 [开发构建指南](docs/guide/development.md#macos-桌面构建)。
 
 ## 核心能力
 

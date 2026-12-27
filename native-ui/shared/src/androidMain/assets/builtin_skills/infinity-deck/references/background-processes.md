@@ -37,7 +37,7 @@
 - `capture_secret` 只支持前台，与 `background: true` 同用返回 `SECRET_CAPTURE_BACKGROUND_UNSUPPORTED`。
 - 返回 `job_id`、`state`、`runner`、`started_at`、`launch_confirmed`、`guidance`。`launch_confirmed` 为 false（SSH 始终如此，Termux 拿到 PID 前如此）时先用 `job_status` 确认，不要重发。系统拒绝前台服务时会附 `warning`。
 - 并发任务数受会话上限（32）与全局上限（64）约束，超出返回 `JOB_SESSION_LIMIT` 或 `JOB_GLOBAL_LIMIT`。
-- **本地回调服务与内置浏览器登录（仅 Android）**：CLI 启动本地回环监听（如 `127.0.0.1:<端口>` OAuth 回调）并需用户在内置浏览器授权时，用 `background: true`（建议 `on_exit: "wake"`、不传 `stdin`）启动监听 → 用 `job_wait`/`job_status` 取登录地址 → `browser_open` 打开页面 → **直接结束本轮把浏览器交给用户**；**严禁在回调完成前调用 `job_stop`**。macOS 桌面端 `browser_open` 为不可见离屏 WebView，无法交由用户交互登录，请把登录链接直接交由用户在系统浏览器打开。
+- **本地回调服务与内置浏览器登录（仅 Android）**：CLI 启动本地回环监听（如 `127.0.0.1:<端口>` OAuth 回调）并需用户在内置浏览器授权时，用 `background: true`（建议 `on_exit: "wake"`、不传 `stdin`）启动监听 → 用 `job_wait`/`job_status` 取登录地址 → `browser_open` 打开页面 → **直接结束本轮把浏览器交给用户**；**严禁在回调完成前调用 `job_stop`**。macOS 桌面端未注册内置 `browser_*` 工具，请直接把登录链接交由用户在系统浏览器打开（或借助本地 `Chrome DevTools` MCP）。
 - **前台自动让出转后台**：macOS PTY `shell_exec`、Android Linux `shell_exec` 与 `ssh_exec` 默认 15 秒自动让出返回 `state: "running"` 与 `job_id`（`yield_after_seconds: 0` 关闭）；`media_fetch`（15s）、`comfy_run_workflow`（20s，默认 `on_exit: "wake"`）、`generate_image`（20s）、`generate_speech`（25s）、`generate_music`/`generate_video`（30s）超时后均自动转后台任务，统一用 `job_*` 跟踪。Android 内置 `shell_exec` 与各平台 `python_exec` 不自动让出。
 
 ## 查询、等待、输入、停止

@@ -47,11 +47,15 @@ class DesktopUiHostsParityTest {
         DesktopAppPaths.fromBaseDir(directory.canonicalFile.resolve(name))
 
     @Test
-    fun `桌面内置工具清单包含全部四项浏览器工具且无重复条目`() {
+    fun `桌面内置工具清单隐藏失效内置浏览器开关且无重复条目`() {
         val toolIds = DesktopAgentRuntimeSettingsViewModel.DESKTOP_BUILTIN_TOOL_SPECS.map { it.first }
         assertTrue(
-            toolIds.containsAll(listOf("browser_open", "browser_snapshot", "browser_click", "browser_type")),
-            "缺少浏览器内置工具：$toolIds",
+            toolIds.none { it in setOf("browser_open", "browser_snapshot", "browser_click", "browser_type") },
+            "桌面默认关闭内置浏览器，不应暴露失效开关：$toolIds",
+        )
+        assertTrue(
+            toolIds.containsAll(listOf("web_search", "web_fetch", "view_media", "shell_exec")),
+            "缺少桌面核心内置工具：$toolIds",
         )
         assertEquals(toolIds.distinct().size, toolIds.size)
     }

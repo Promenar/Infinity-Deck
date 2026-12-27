@@ -23,10 +23,11 @@ import com.promenar.infinity.data.local.inference.LocalSessionModelBridge
 import com.promenar.infinity.desktop.DesktopAppGraph
 import com.promenar.infinity.distribution.AppBuildInfo
 import com.promenar.infinity.desktop.shell.rememberDesktopThemePreferenceStore
+import com.promenar.infinity.platform.LocalPlatformCapabilities
 import com.promenar.infinity.platform.LocalPlatformUiActions
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.delete_session_worktree_failed
-import com.promenar.infinity.ui.browser.DefaultDesktopAgentBrowserHost
+import com.promenar.infinity.ui.browser.AgentBrowserHost
 import com.promenar.infinity.ui.browser.LocalAgentBrowserHost
 import com.promenar.infinity.ui.chat.command.DesktopSlashCommandDeps
 import com.promenar.infinity.ui.chat.command.LocalDesktopSlashCommandDeps
@@ -47,6 +48,9 @@ import com.promenar.infinity.ui.workspace.WorkspacePickerHost
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -87,8 +91,9 @@ fun DesktopChatRoute(
     }
     val inspectorPreferenceStore = graph.wave2S2.inspectorPreferences
     val themePreferenceStore = rememberDesktopThemePreferenceStore(graph)
-    val browserHost = remember(runtimeOverrides.agentBrowserHost) {
-        runtimeOverrides.agentBrowserHost ?: DefaultDesktopAgentBrowserHost.instance
+    val supportsBuiltInBrowser = LocalPlatformCapabilities.current.supportsBuiltInBrowser
+    val browserHost = remember(graph, runtimeOverrides.agentBrowserHost, supportsBuiltInBrowser) {
+        resolveDesktopChatBrowserHost(graph, runtimeOverrides.agentBrowserHost, supportsBuiltInBrowser)
     }
     val readAloudBackend = remember(graph) {
         lazy {
@@ -186,8 +191,8 @@ fun DesktopChatRoute(
             sessionArtifacts = graph.sessionArtifacts,
             backgroundJobController = graph.backgroundJobManager,
             scheduledTaskController = graph.scheduledTaskController,
-            agentBrowserSessionIds = browserHost.sessionIds,
-            agentBrowserState = { sid -> browserHost.state(sid) },
+            agentBrowserSessionIds = browserHost?.sessionIds ?: EmptyDesktopBrowserSessionIds,
+            agentBrowserState = { sid -> browserHost?.state(sid) },
             observeSessionTitle = { sid -> graph.database.sessionDao().observeById(sid).map { it?.title } },
             branchControls = graph.branchSessionService,
             toolLiveOutputStore = runtimeOverrides.toolLiveOutputStore ?: graph.wave2S2.live,
@@ -291,6 +296,15 @@ fun DesktopChatRoute(
         }
     }
 }
+
+private val EmptyDesktopBrowserSessionIds: StateFlow<Set<String>> =
+    MutableStateFlow<Set<String>>(emptySet()).asStateFlow()
+
+internal fun resolveDesktopChatBrowserHost(
+    graph: DesktopAppGraph,
+    overrideHost: AgentBrowserHost?,
+    supportsBuiltInBrowser: Boolean,
+): AgentBrowserHost? = overrideHost ?: if (supportsBuiltInBrowser) graph.agentBrowser else null
 
 private suspend fun resolveDesktopTerminalWorkspaceDir(
     graph: DesktopAppGraph,

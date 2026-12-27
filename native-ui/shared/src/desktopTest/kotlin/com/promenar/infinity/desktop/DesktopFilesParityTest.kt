@@ -32,6 +32,7 @@ import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -301,6 +302,181 @@ class DesktopFilesParityTest {
                 // 跨会话位置与未授权全局位置一律拒绝
                 assertNull(resolveDesktopDraftFile(graph, sessionId, FileRef("session:other-session", "/note.md"), runtime))
                 assertNull(resolveDesktopDraftFile(graph, sessionId, FileRef("kb", "/anything.md"), runtime))
+            }
+        }
+    }
+
+    @Test
+    fun `外部文档超长文件名碰撞按 UTF-8 字节安全截断且落盘无覆盖无乱码`() = runBlocking<Unit> {
+        val validMaxChinese = "测".repeat(84) + ".md"
+        assertEquals(255, validMaxChinese.toByteArray(Charsets.UTF_8).size)
+        assertEquals(validMaxChinese, DesktopExternalDocumentTargets.normalizeLibraryDocumentName(validMaxChinese))
+        assertNull(DesktopExternalDocumentTargets.normalizeLibraryDocumentName("测".repeat(85) + ".md"))
+        assertNull(DesktopExternalDocumentTargets.normalizeLibraryDocumentName("a".repeat(253) + ".md"))
+
+        val chineseCollision = DesktopExternalDocumentTargets.collisionDocumentName("中".repeat(83) + ".md", 1)
+        assertTrue(chineseCollision.toByteArray(Charsets.UTF_8).size <= 255)
+        assertEquals("中".repeat(82) + " (1).md", chineseCollision)
+
+        val asciiCollision = DesktopExternalDocumentTargets.collisionDocumentName("a".repeat(251) + ".md", 10)
+        assertEquals(255, asciiCollision.toByteArray(Charsets.UTF_8).size)
+        assertEquals("a".repeat(247) + " (10).md", asciiCollision)
+
+        val surrogateCollision = DesktopExternalDocumentTargets.collisionDocumentName("𠀀".repeat(63) + ".md", 1)
+        assertEquals(255, surrogateCollision.toByteArray(Charsets.UTF_8).size)
+        assertEquals("𠀀".repeat(62) + " (1).md", surrogateCollision)
+
+        val surrogateMidBoundary = DesktopExternalDocumentTargets.collisionDocumentName("𠀀".repeat(63) + ".md", 10)
+        assertEquals(252, surrogateMidBoundary.toByteArray(Charsets.UTF_8).size)
+        assertEquals("𠀀".repeat(61) + " (10).md", surrogateMidBoundary)
+
+        val extremeExtCollision = DesktopExternalDocumentTargets.collisionDocumentName("a." + "b".repeat(252), 1)
+        assertTrue(extremeExtCollision.toByteArray(Charsets.UTF_8).size <= 255)
+        assertNotNull(DesktopExternalDocumentTargets.normalizeLibraryDocumentName(extremeExtCollision))
+
+        DesktopAppGraph.createEphemeral(paths()).use { graph ->
+            val targets = DesktopExternalDocumentTargets(graph)
+            val root = graph.ensureLibraryRoot()
+            val folder = graph.indexedWorkspace.createDirectoryInWorkspace(
+                workspaceRootUuid = root.uuid,
+                uuid = UUID.randomUUID().toString(),
+                name = "长名",
+                parentUuid = root.uuid,
+                materializedPath = "/长名",
+            )
+
+            // 252 UTF-8 字节中文长文件名发生同名异内容冲突
+            val longChineseName = "文".repeat(83) + ".md"
+            assertEquals(252, longChineseName.toByteArray(Charsets.UTF_8).size)
+            val zhFirst = targets.saveToKnowledgeDirectory(
+                stagedDocument("# 中文长名第一版", longChineseName),
+                folder.uuid,
+            ) as ExternalDocumentLibrarySaveResult.Saved
+            val zhSecond = targets.saveToKnowledgeDirectory(
+                stagedDocument("# 中文长名第二版", longChineseName),
+                folder.uuid,
+            ) as ExternalDocumentLibrarySaveResult.Saved
+
+            assertEquals(longChineseName, zhFirst.name)
+            assertNotEquals(zhFirst.documentId, zhSecond.documentId)
+            assertNotEquals(zhFirst.name, zhSecond.name)
+            assertTrue(zhSecond.name.toByteArray(Charsets.UTF_8).size <= 255)
+            assertEquals("文".repeat(82) + " (1).md", zhSecond.name)
+            assertEquals("# 中文长名第一版", File(root.physicalRootPath, "长名/${zhFirst.name}").readText())
+            assertEquals("# 中文长名第二版", File(root.physicalRootPath, "长名/${zhSecond.name}").readText())
+
+            // 254 UTF-8 字节 ASCII 长文件名发生同名异内容冲突
+            val longAsciiName = "a".repeat(251) + ".md"
+            assertEquals(254, longAsciiName.toByteArray(Charsets.UTF_8).size)
+            val asciiFirst = targets.saveToKnowledgeDirectory(
+                stagedDocument("# ASCII first", longAsciiName),
+                folder.uuid,
+            ) as ExternalDocumentLibrarySaveResult.Saved
+            val asciiSecond = targets.saveToKnowledgeDirectory(
+                stagedDocument("# ASCII second", longAsciiName),
+                folder.uuid,
+            ) as ExternalDocumentLibrarySaveResult.Saved
+
+            assertEquals(longAsciiName, asciiFirst.name)
+            assertNotEquals(asciiFirst.documentId, asciiSecond.documentId)
+            assertTrue(asciiSecond.name.toByteArray(Charsets.UTF_8).size <= 255)
+            assertEquals("a".repeat(248) + " (1).md", asciiSecond.name)
+            assertEquals("# ASCII first", File(root.physicalRootPath, "长名/${asciiFirst.name}").readText())
+            assertEquals("# ASCII second", File(root.physicalRootPath, "长名/${asciiSecond.name}").readText())
+        }
+    }
+
+    @Test
+    fun `外部文档摘要不匹配不落盘不触发索引且并发同内容保存干净复用`() = runBlocking<Unit> {
+        DesktopAppGraph.createEphemeral(paths()).use { graph ->
+            val targets = DesktopExternalDocumentTargets(graph)
+            val root = graph.ensureLibraryRoot()
+            val folder = graph.indexedWorkspace.createDirectoryInWorkspace(
+                workspaceRootUuid = root.uuid,
+                uuid = UUID.randomUUID().toString(),
+                name = "校验",
+                parentUuid = root.uuid,
+                materializedPath = "/校验",
+            )
+
+            val validDoc = stagedDocument("# 实际正文\n\n摘要校验测试", "坏摘要.md")
+            val mismatched = validDoc.copy(sha256 = "0".repeat(64))
+            val failed = targets.saveToKnowledgeDirectory(mismatched, folder.uuid)
+            assertTrue(failed is ExternalDocumentLibrarySaveResult.Failed)
+
+            assertNull(graph.indexedWorkspace.getByMaterializedPath(root.uuid, "/校验/坏摘要.md"))
+            assertNull(
+                graph.database.fileEntryDao().getAnyStateByMaterializedPathForLifecycle(root.uuid, "/校验/坏摘要.md"),
+            )
+            assertTrue(graph.indexedWorkspace.observeChildren(root.uuid, folder.uuid).first().isEmpty())
+            assertTrue(graph.database.vectorizationTaskDao().observeLibraryTasks(root.uuid).first().isEmpty())
+            assertTrue(graph.wave3.pendingDocumentIndexCoordinator.snapshot().isEmpty())
+            assertTrue(File(root.physicalRootPath, "校验").listFiles().orEmpty().isEmpty())
+
+            // 并发同名同内容保存时干净复用单一条目，不生成多余副本
+            val sameDocs = List(4) { stagedDocument("# 并发同内容正文", "并发文档.md") }
+            val results = sameDocs.map { doc ->
+                async(Dispatchers.IO) { targets.saveToKnowledgeDirectory(doc, folder.uuid) }
+            }.awaitAll()
+            val savedResults = results.map { it as ExternalDocumentLibrarySaveResult.Saved }
+            assertEquals(1, savedResults.map { it.documentId }.distinct().size)
+            assertTrue(savedResults.all { it.path == "/校验/并发文档.md" })
+            assertEquals(1, graph.indexedWorkspace.observeChildren(root.uuid, folder.uuid).first().size)
+        }
+    }
+
+    @Test
+    fun `resolveDesktopDraftFile 逐段校验符号链接拦截中间目录和叶文件链接`() = runBlocking<Unit> {
+        DesktopAppGraph.createEphemeral(paths()).use { graph ->
+            val workspaceDir = Files.createDirectory(temporary.resolve("symlink-ws")).toRealPath().toFile()
+            val outsideDir = Files.createDirectory(temporary.resolve("symlink-outside")).toRealPath().toFile()
+            val outsideFile = outsideDir.resolve("secret.txt").apply { writeText("机密") }
+
+            val nestedDir = workspaceDir.resolve("docs/nested").apply { mkdirs() }
+            val nestedFile = nestedDir.resolve("guide.md").apply { writeText("正常文档") }
+            val realDir = workspaceDir.resolve("real-dir").apply { mkdirs() }
+            val insideFile = realDir.resolve("inside.md").apply { writeText("根内文档") }
+
+            Files.createSymbolicLink(workspaceDir.resolve("link-out-dir").toPath(), outsideDir.toPath())
+            Files.createSymbolicLink(workspaceDir.resolve("link-in-dir").toPath(), realDir.toPath())
+            Files.createSymbolicLink(workspaceDir.resolve("leaf-out.md").toPath(), outsideFile.toPath())
+            Files.createSymbolicLink(workspaceDir.resolve("leaf-in.md").toPath(), insideFile.toPath())
+
+            val workspace = WorkspaceEntity("ws-symlink", WorkspaceEntity.KIND_SHARED, "链接检查", workspaceDir.path, 1)
+            graph.database.workspaceDao().insert(workspace)
+            val sessionId = "symlink-session"
+            graph.agentRepository.create(Agent("sym-agent", "安全助手"))
+            graph.sessionRepository.create(Session(sessionId, "sym-agent", title = "安全会话", workspaceId = workspace.id))
+
+            DesktopLibraryRuntime(graph).use { runtime ->
+                val ok = resolveDesktopDraftFile(
+                    graph,
+                    sessionId,
+                    FileRef("workspace:${workspace.id}", "/docs/nested/guide.md"),
+                    runtime,
+                )
+                assertEquals(nestedFile.canonicalFile, ok?.first)
+                assertEquals(workspaceDir.canonicalFile, ok?.second?.canonicalFile)
+
+                // 真实目录本身允许拖入草稿以粘贴工作区目录路径
+                val okDir = resolveDesktopDraftFile(graph, sessionId, FileRef("workspace:${workspace.id}", "/docs/nested"), runtime)
+                assertEquals(nestedFile.parentFile.canonicalFile, okDir?.first)
+                assertEquals(workspaceDir.canonicalFile, okDir?.second?.canonicalFile)
+
+                // 符号链接目录本身及其子路径（指向根外与根内）均拒绝
+                assertNull(resolveDesktopDraftFile(graph, sessionId, FileRef("workspace:${workspace.id}", "/link-out-dir"), runtime))
+                assertNull(resolveDesktopDraftFile(graph, sessionId, FileRef("workspace:${workspace.id}", "/link-in-dir"), runtime))
+                assertNull(resolveDesktopDraftFile(graph, sessionId, FileRef("workspace:${workspace.id}", "/link-out-dir/secret.txt"), runtime))
+                assertNull(resolveDesktopDraftFile(graph, sessionId, FileRef("workspace:${workspace.id}", "/link-in-dir/inside.md"), runtime))
+
+                // 叶文件符号链接（指向根外与根内）均拒绝
+                assertNull(resolveDesktopDraftFile(graph, sessionId, FileRef("workspace:${workspace.id}", "/leaf-out.md"), runtime))
+                assertNull(resolveDesktopDraftFile(graph, sessionId, FileRef("workspace:${workspace.id}", "/leaf-in.md"), runtime))
+
+                // 含 `.` / `..` 路径段均拒绝
+                assertNull(resolveDesktopDraftFile(graph, sessionId, FileRef("workspace:${workspace.id}", "/docs/../docs/nested/guide.md"), runtime))
+                assertNull(resolveDesktopDraftFile(graph, sessionId, FileRef("workspace:${workspace.id}", "/./docs/nested/guide.md"), runtime))
+                assertNull(resolveDesktopDraftFile(graph, sessionId, FileRef("workspace:${workspace.id}", "/../symlink-outside/secret.txt"), runtime))
             }
         }
     }

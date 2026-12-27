@@ -6,7 +6,6 @@ import com.promenar.infinity.data.artifact.FileSessionArtifacts
 import com.promenar.infinity.data.backup.BackupStartupState
 import com.promenar.infinity.data.branch.BranchPlanLedger
 import com.promenar.infinity.data.branch.BranchSessionService
-import com.promenar.infinity.data.browser.DesktopWorkspaceBrowser
 import com.promenar.infinity.data.canvas.CanvasStore
 import com.promenar.infinity.data.canvas.FileCanvasStore
 import com.promenar.infinity.data.chat.queue.ComposerQueueStore
@@ -129,6 +128,9 @@ import com.promenar.infinity.onboarding.settleStaleOnboardingFirstChat
 import com.promenar.infinity.platform.DesktopKeyValueStoreFactory
 import com.promenar.infinity.platform.DesktopPlatformAssets
 import com.promenar.infinity.platform.DesktopPlatformPaths
+import com.promenar.infinity.platform.defaultPlatformCapabilities
+import com.promenar.infinity.ui.browser.AgentBrowserHost
+import com.promenar.infinity.ui.browser.createDesktopAgentBrowserHost
 import com.promenar.infinity.recording.LOCAL_RECORDING_MIME
 import com.promenar.infinity.recording.RecordingActivityMonitor
 import com.promenar.infinity.recording.RecordingDocument
@@ -208,6 +210,9 @@ class DesktopAppGraph private constructor(
     internal val syncLanProvider: DesktopSyncLanProvider,
     private val installGlobalTimeouts: Boolean,
     s2Router: ProviderRequestRouter?,
+    private val agentBrowserHostFactory: (DesktopPlatformAssets) -> AgentBrowserHost = { createDesktopAgentBrowserHost(it) },
+    private val enableBrowserTools: Boolean = defaultPlatformCapabilities().supportsWkWebViewBrowser,
+    private val systemTurnNotifier: DesktopSystemTurnNotifier = MacDesktopSystemTurnNotifier,
 ) : AutoCloseable {
     val realtimeSyncCoordinator get() = wave4SysSync.realtimeSyncCoordinator
     private val closed = AtomicBoolean(false)
@@ -418,7 +423,40 @@ class DesktopAppGraph private constructor(
     internal val s2WorkspaceFiles = DesktopWorkspaceFiles(database, sessionWorkspaceResolver, paths.cachesDir, ::resolveS2Workspace)
     val canvasStore: CanvasStore = FileCanvasStore(paths.dataDir.resolve("canvas"), workspaceFiles = s2WorkspaceFiles)
     val sessionArtifacts = FileSessionArtifacts(paths.dataDir.resolve("session-artifacts"), canvasStore, s2WorkspaceFiles)
-    val workspaceBrowser = DesktopWorkspaceBrowser(platformAssets)
+    private val agentBrowserLock = Any()
+    private var agentBrowserInstance: AgentBrowserHost? = null
+    private var agentBrowserClosed = false
+    val agentBrowser: AgentBrowserHost
+        get() = synchronized(agentBrowserLock) {
+            check(!agentBrowserClosed && !closed.get()) { "DesktopAppGraph 已关闭，无法初始化浏览器宿主" }
+            agentBrowserInstance ?: agentBrowserHostFactory(platformAssets).also { agentBrowserInstance = it }
+        }
+    internal val isAgentBrowserInitialized: Boolean
+        get() = synchronized(agentBrowserLock) { agentBrowserInstance != null }
+    internal val desktopWindowHidden = AtomicBoolean(false)
+    private val activeSystemTurnCounts = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    private val recentSystemTurnNotifyNanos = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    internal fun beginSystemTurn(sessionId: String) {
+        activeSystemTurnCounts.compute(sessionId) { _, count -> (count ?: 0) + 1 }
+    }
+
+    internal fun endSystemTurn(sessionId: String) {
+        activeSystemTurnCounts.compute(sessionId) { _, count ->
+            val next = (count ?: 0) - 1
+            if (next > 0) next else null
+        }
+    }
+
+    internal fun markSystemTurnNotified(sessionId: String) {
+        recentSystemTurnNotifyNanos[sessionId] = System.nanoTime()
+    }
+
+    internal fun isSystemTurnSuppressingGenericNotice(sessionId: String): Boolean {
+        if ((activeSystemTurnCounts[sessionId] ?: 0) > 0) return true
+        val last = recentSystemTurnNotifyNanos[sessionId] ?: return false
+        return (System.nanoTime() - last) < SYSTEM_TURN_GENERIC_NOTICE_SUPPRESS_NANOS
+    }
     val documentReader = DesktopDocumentReader()
     val productionRepository = ProductionRepository(database, s2WorkspaceFiles)
     val sessionExporter = DefaultSessionExporter(
@@ -814,7 +852,14 @@ class DesktopAppGraph private constructor(
                 }
             }
         }
-        generationRuntime = DesktopWave2S2Runtime(this, sessionExecutionGate, providerRouter, workspaceHttp)
+        generationRuntime = DesktopWave2S2Runtime(
+            this,
+            sessionExecutionGate,
+            providerRouter,
+            workspaceHttp,
+            enableBrowserTools = enableBrowserTools,
+            systemTurnNotifier = systemTurnNotifier,
+        )
         generationRuntime.recoverAfterOpening()
         sessionDeletion.resumeAfterStartup()
         if (productionReviewStrings == null) {
@@ -1234,8 +1279,19 @@ class DesktopAppGraph private constructor(
     @Synchronized
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
+        val initializedBrowser = synchronized(agentBrowserLock) {
+            agentBrowserClosed = true
+            agentBrowserInstance.also { agentBrowserInstance = null }
+        }
         DesktopImageLoader.unbindWorkspaceMediaResolver(this)
         LocalSessionModelBridge.unbindRuntime(this)
+        // 若调用方位于 Swing EDT，先在当前线程收口浏览器宿主，避免 IO 协程反派回阻塞中的 EDT 形成死锁。
+        val browserForIoClose = if (initializedBrowser != null && javax.swing.SwingUtilities.isEventDispatchThread()) {
+            runCatching { runBlocking { initializedBrowser.shutdown() } }
+            null
+        } else {
+            initializedBrowser
+        }
         runBlocking(Dispatchers.IO) {
             closeDesktopResources(
                 { wave4SysSync.stopWork() },
@@ -1264,7 +1320,7 @@ class DesktopAppGraph private constructor(
                     syncRestoreLease.set(null)
                     _activeTheaterLiveState.value = emptyMap()
                 },
-                { workspaceBrowser.shutdown() },
+                { browserForIoClose?.shutdown() },
                 {
                     mediaLock.withLock {
                         closeDesktopResources({ productionRuntime?.shutdown() }, { mediaQueue?.shutdown() })
@@ -1313,9 +1369,15 @@ class DesktopAppGraph private constructor(
             router: ProviderRequestRouter?,
             embeddingHttp: HttpClient? = null,
             clock: () -> Long = System::currentTimeMillis,
+            agentBrowserHostFactory: (DesktopPlatformAssets) -> AgentBrowserHost = { createDesktopAgentBrowserHost(it) },
+            enableBrowserTools: Boolean = defaultPlatformCapabilities().supportsWkWebViewBrowser,
+            systemTurnNotifier: DesktopSystemTurnNotifier = MacDesktopSystemTurnNotifier,
         ): DesktopAppGraph = open(
             paths, InMemoryEphemeralSecretStore(), s2Router = router, embeddingHttp = embeddingHttp,
             clock = clock, ephemeral = true,
+            agentBrowserHostFactory = agentBrowserHostFactory,
+            enableBrowserTools = enableBrowserTools,
+            systemTurnNotifier = systemTurnNotifier,
         )
 
         private const val LIBRARY_SESSION = "__infinity_rag_workspace__"
@@ -1331,6 +1393,9 @@ class DesktopAppGraph private constructor(
             embeddingHttp: HttpClient? = null,
             clock: () -> Long = System::currentTimeMillis,
             ephemeral: Boolean = secretStore is InMemoryEphemeralSecretStore,
+            agentBrowserHostFactory: (DesktopPlatformAssets) -> AgentBrowserHost = { createDesktopAgentBrowserHost(it) },
+            enableBrowserTools: Boolean = defaultPlatformCapabilities().supportsWkWebViewBrowser,
+            systemTurnNotifier: DesktopSystemTurnNotifier = MacDesktopSystemTurnNotifier,
         ): DesktopAppGraph {
             paths.ensureCreated()
             val handle = DesktopDatabaseFactory.open(paths.databaseFile, queryDispatcher)
@@ -1363,6 +1428,9 @@ class DesktopAppGraph private constructor(
                     DesktopAppGraph(
                         paths, handle, secretStore, protocolFactory, storyLlmGateway,
                         platformPaths, preferences, assets, sys, lan, !ephemeral, s2Router,
+                        agentBrowserHostFactory = agentBrowserHostFactory,
+                        enableBrowserTools = enableBrowserTools,
+                        systemTurnNotifier = systemTurnNotifier,
                     ).also {
                         graph = it
                         DesktopImageLoader.bindWorkspaceMediaResolver(it, it.s2WorkspaceFiles)
@@ -1409,6 +1477,8 @@ private suspend fun settleDesktopRealtimeOnboarding(
         InfinityLogger.logError("OnboardingRealtimeSyncSettlement", failure)
     }
 }
+
+private const val SYSTEM_TURN_GENERIC_NOTICE_SUPPRESS_NANOS = 5_000_000_000L
 
 internal class InMemoryEphemeralSecretStore : SecretStore {
     private val map = LinkedHashMap<SecretId, ByteArray>()

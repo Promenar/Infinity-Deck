@@ -16,16 +16,21 @@ import com.promenar.infinity.data.browser.BrowserUiState
 import com.promenar.infinity.data.browser.withBrowserTimeout
 import com.promenar.infinity.platform.PlatformAssets
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
@@ -37,13 +42,16 @@ class AgentBrowserHost internal constructor(
     private val tabFactory: PlatformBrowserTabFactory,
     private val availabilityProvider: () -> BrowserAvailability,
     private val onNewWindowTransport: ((Any?, () -> PlatformBrowserTab) -> Boolean)? = null,
+    mainDispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
 ) : BrowserController {
-    private val main = Dispatchers.Main.immediate
+    private val main = mainDispatcher
     private val scope = CoroutineScope(SupervisorJob() + main)
     private val sessions = LinkedHashMap<String, AgentBrowserSession>(4, 0.75f, true)
     private val pool = BrowserPagePool(MAX_WEBVIEWS)
     private val epochs = BrowserSessionEpochs()
     private val _sessionIds = MutableStateFlow<Set<String>>(emptySet())
+    private val shutdownMutex = Mutex()
+    @Volatile private var shutDown = false
 
     /** 已打开浏览器的聊天会话，界面据此显示浏览器入口。 */
     val sessionIds: StateFlow<Set<String>> = _sessionIds.asStateFlow()
@@ -65,6 +73,35 @@ class AgentBrowserHost internal constructor(
         epochs.close(sessionId)
         sessions.remove(sessionId)?.destroy()
         _sessionIds.update { it - sessionId }
+    }
+
+    /** 在主调度器上销毁全部会话、推进代数并取消宿主协程作用域；重复调用幂等。 */
+    suspend fun shutdown() {
+        shutdownMutex.withLock {
+            if (shutDown) return
+            shutDown = true
+            try {
+                withContext(NonCancellable + main) {
+                    val snapshot = sessions.entries.toList()
+                    sessions.clear()
+                    snapshot.forEach { (sessionId, session) ->
+                        epochs.close(sessionId)
+                        try {
+                            session.destroy()
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            // 单个会话清理失败不阻断其余标签页与作用域释放。
+                        }
+                    }
+                    _sessionIds.value = emptySet()
+                }
+            } finally {
+                withContext(NonCancellable) {
+                    scope.coroutineContext[Job]?.cancelAndJoin()
+                }
+            }
+        }
     }
 
     /** 用户从地址栏打开网址，会话还没有浏览器时一并创建；仅主线程调用。 */
@@ -116,8 +153,9 @@ class AgentBrowserHost internal constructor(
         val epoch = epochs.capture(sessionId)
         return scope.launch {
             try {
+                if (shutDown) return@launch
                 loadScripts()
-                if (!epochs.isCurrent(sessionId, epoch)) return@launch
+                if (shutDown || !epochs.isCurrent(sessionId, epoch)) return@launch
                 val session = obtain(sessionId)
                 action(session)
                 session.control.updatePage { it.copy(lastErrorCode = null) }
@@ -132,8 +170,10 @@ class AgentBrowserHost internal constructor(
     }
 
     private suspend fun obtainReady(sessionId: String): AgentBrowserSession {
+        ensureOpen()
         val epoch = epochs.capture(sessionId)
         loadScripts()
+        ensureOpen()
         if (!epochs.isCurrent(sessionId, epoch)) throw BrowserActionException("NO_PAGE", "浏览器会话已关闭。")
         return obtain(sessionId)
     }
@@ -144,6 +184,7 @@ class AgentBrowserHost internal constructor(
             try {
                 scripts.await()
             } catch (cancelled: CancellationException) {
+                if (shutDown) throw BrowserActionException("NO_PAGE", "浏览器宿主已关闭。")
                 throw cancelled
             } catch (_: Exception) {
                 throw BrowserActionException("BROWSER_INIT_FAILED", "无法读取浏览器脚本，请重启应用后重试。")
@@ -151,10 +192,13 @@ class AgentBrowserHost internal constructor(
         }
     }
 
-    private fun existing(sessionId: String): AgentBrowserSession =
-        sessions[sessionId] ?: throw BrowserActionException("NO_PAGE", "No page is open in the Agent browser.")
+    private fun existing(sessionId: String): AgentBrowserSession {
+        ensureOpen()
+        return sessions[sessionId] ?: throw BrowserActionException("NO_PAGE", "No page is open in the Agent browser.")
+    }
 
     private fun obtain(sessionId: String): AgentBrowserSession {
+        ensureOpen()
         sessions[sessionId]?.let { return it }
         val source = loadedScripts ?: throw BrowserActionException("BROWSER_INITIALIZING", "浏览器脚本正在加载。")
         val session = AgentBrowserSession(
@@ -168,6 +212,10 @@ class AgentBrowserHost internal constructor(
         sessions[sessionId] = session
         _sessionIds.update { it + sessionId }
         return session
+    }
+
+    private fun ensureOpen() {
+        if (shutDown) throw BrowserActionException("NO_PAGE", "浏览器宿主已关闭。")
     }
 
     companion object {

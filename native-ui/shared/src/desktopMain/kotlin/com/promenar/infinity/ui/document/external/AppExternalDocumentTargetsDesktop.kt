@@ -19,12 +19,14 @@ import com.promenar.infinity.platform.PlatformUiActions
 import com.promenar.infinity.ui.hub.defaultNewSessionModelId
 import java.io.File
 import java.io.IOException
+import java.io.OutputStream
 import java.nio.channels.Channels
 import java.nio.channels.FileChannel
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.Path
 import java.nio.file.StandardOpenOption.READ
+import java.security.MessageDigest
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -122,10 +124,15 @@ class DesktopExternalDocumentTargets(
             val safeName = normalizeLibraryDocumentName(document.displayName)
                 ?: return@withContext ExternalDocumentLibrarySaveResult.Failed("文档文件名无效")
             val sourcePath = document.file.toPath().toAbsolutePath().normalize()
-            if (!Files.isRegularFile(sourcePath, NOFOLLOW_LINKS)) {
+            val sourceAttrs = try {
+                Files.readAttributes(sourcePath, java.nio.file.attribute.BasicFileAttributes::class.java, NOFOLLOW_LINKS)
+            } catch (_: Exception) {
+                null
+            }
+            if (sourceAttrs == null || sourceAttrs.isSymbolicLink || !sourceAttrs.isRegularFile) {
                 return@withContext ExternalDocumentLibrarySaveResult.Failed("暂存外部文档不可读取")
             }
-            val actualSize = Files.size(sourcePath)
+            val actualSize = sourceAttrs.size()
             if (actualSize <= 0L) {
                 return@withContext ExternalDocumentLibrarySaveResult.Failed("外部文档内容为空")
             }
@@ -165,12 +172,7 @@ class DesktopExternalDocumentTargets(
             val targetPath = childMaterializedPath(parent.materializedPath, candidateName)
             val existing = graph.indexedWorkspace.getByMaterializedPath(root.uuid, targetPath)
             if (existing != null) {
-                if (!existing.isDirectory && !existing.inRecycleBin &&
-                    existing.hash.equals(expectedSha256, ignoreCase = true)
-                ) {
-                    scheduleLibraryIndexingIfNeeded(root.uuid, existing)
-                    return existing
-                }
+                reuseIfMatching(root.uuid, existing, expectedSha256)?.let { return it }
                 return@repeat
             }
             val created = try {
@@ -183,15 +185,27 @@ class DesktopExternalDocumentTargets(
                     materializedPath = targetPath,
                     maxBytes = sizeBytes,
                 ) { output ->
-                    Files.newInputStream(sourcePath, NOFOLLOW_LINKS).use { input ->
-                        input.copyTo(output)
-                    }
+                    streamVerifiedSource(
+                        sourcePath = sourcePath,
+                        expectedSizeBytes = sizeBytes,
+                        expectedSha256 = expectedSha256,
+                        output = output,
+                    )
                 }
+            } catch (mismatch: ExternalDocumentVerificationException) {
+                throw IOException("外部文档内容校验失败", mismatch)
             } catch (collision: ExternalFolderException) {
-                if (collision.code == "CONFLICT") return@repeat
+                if (collision.code == "CONFLICT") {
+                    reuseExistingIfMatching(root.uuid, targetPath, expectedSha256)?.let { return it }
+                    if (isPathCollision(root, targetPath)) return@repeat
+                }
                 throw collision
             } catch (collision: IllegalStateException) {
-                if (graph.indexedWorkspace.getByMaterializedPath(root.uuid, targetPath) != null) return@repeat
+                val raced = graph.indexedWorkspace.getByMaterializedPath(root.uuid, targetPath)
+                if (raced != null) {
+                    reuseIfMatching(root.uuid, raced, expectedSha256)?.let { return it }
+                    return@repeat
+                }
                 throw collision
             }
             if (created.sizeBytes <= 0L || !created.hash.equals(expectedSha256, ignoreCase = true)) {
@@ -200,23 +214,83 @@ class DesktopExternalDocumentTargets(
                 }
                 throw IOException("外部文档内容校验失败")
             }
+            // 桌面端在 createFileInWorkspaceStreaming 返回前已完成落盘与入库，并发同内容保存可能已复用该条目；
+            // 校验通过后不得因二次调度索引失败而回滚删除，交由 PendingDocumentIndexCoordinator 补偿。
+            graph.indexedWorkspace.confirmCreatedEntry(root.uuid, created.uuid)
             try {
-                graph.indexedWorkspace.confirmCreatedEntry(root.uuid, created.uuid)
                 scheduleLibraryIndexingIfNeeded(root.uuid, created)
             } catch (cancelled: CancellationException) {
-                withContext(NonCancellable) {
-                    runCatching { graph.indexedWorkspace.rollbackCreatedEntry(root.uuid, created.uuid) }
-                }
                 throw cancelled
             } catch (failure: Exception) {
-                withContext(NonCancellable) {
-                    runCatching { graph.indexedWorkspace.rollbackCreatedEntry(root.uuid, created.uuid) }
-                }
-                throw failure
+                com.promenar.infinity.utils.InfinityLogger.logError("DesktopExternalDocumentTargets.index", failure)
             }
             return created
         }
         throw IllegalStateException("同名文件过多")
+    }
+
+    private fun streamVerifiedSource(
+        sourcePath: Path,
+        expectedSizeBytes: Long,
+        expectedSha256: String,
+        output: OutputStream,
+    ) {
+        if (!Files.isRegularFile(sourcePath, NOFOLLOW_LINKS)) {
+            throw ExternalDocumentVerificationException("暂存外部文档不可读取")
+        }
+        val digest = MessageDigest.getInstance("SHA-256")
+        var totalBytes = 0L
+        Channels.newInputStream(FileChannel.open(sourcePath, READ, NOFOLLOW_LINKS)).use { input ->
+            val buffer = ByteArray(STREAM_BUFFER_BYTES)
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                if (read == 0) continue
+                if (read.toLong() > expectedSizeBytes - totalBytes) {
+                    throw ExternalDocumentVerificationException("外部文档大小在写入期间发生变化")
+                }
+                output.write(buffer, 0, read)
+                digest.update(buffer, 0, read)
+                totalBytes += read
+            }
+        }
+        if (totalBytes <= 0L || totalBytes != expectedSizeBytes) {
+            throw ExternalDocumentVerificationException("外部文档大小校验失败")
+        }
+        val actualSha256 = digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xFF) }
+        if (!actualSha256.equals(expectedSha256, ignoreCase = true)) {
+            throw ExternalDocumentVerificationException("外部文档摘要校验失败")
+        }
+    }
+
+    private suspend fun reuseExistingIfMatching(
+        workspaceRootUuid: String,
+        targetPath: String,
+        expectedSha256: String,
+    ): FileEntry? {
+        val existing = graph.indexedWorkspace.getByMaterializedPath(workspaceRootUuid, targetPath) ?: return null
+        return reuseIfMatching(workspaceRootUuid, existing, expectedSha256)
+    }
+
+    private suspend fun reuseIfMatching(
+        workspaceRootUuid: String,
+        entry: FileEntry,
+        expectedSha256: String,
+    ): FileEntry? {
+        if (entry.isDirectory || entry.inRecycleBin || !entry.hash.equals(expectedSha256, ignoreCase = true)) {
+            return null
+        }
+        scheduleLibraryIndexingIfNeeded(workspaceRootUuid, entry)
+        return entry
+    }
+
+    private suspend fun isPathCollision(root: FileEntry, targetPath: String): Boolean {
+        if (graph.database.fileEntryDao().getAnyStateByMaterializedPathForLifecycle(root.uuid, targetPath) != null) {
+            return true
+        }
+        val rootPath = File(root.physicalRootPath).toPath().toAbsolutePath().normalize()
+        val candidatePath = rootPath.resolve(targetPath.trimStart('/')).normalize()
+        return candidatePath.startsWith(rootPath) && Files.exists(candidatePath, NOFOLLOW_LINKS)
     }
 
     private suspend fun scheduleLibraryIndexingIfNeeded(
@@ -249,41 +323,95 @@ class DesktopExternalDocumentTargets(
                 segment == "." || segment == ".." || WorkspaceInternalPaths.isReservedName(segment)
             }
 
-    private fun normalizeLibraryDocumentName(raw: String): String? {
-        val name = raw.trim()
-        if (
-            name.isEmpty() ||
-            name == "." ||
-            name == ".." ||
-            name.length > 255 ||
-            name.any { it.isISOControl() } ||
-            '/' in name ||
-            '\\' in name ||
-            WorkspaceInternalPaths.isReservedName(name)
-        ) return null
-        val stem = name.substringBeforeLast('.').uppercase()
-        if (stem in WINDOWS_RESERVED || RESERVED_DEVICE.matches(stem)) return null
-        return name
-    }
-
-    private fun collisionDocumentName(original: String, index: Int): String {
-        if (index == 0) return original
-        val dot = original.lastIndexOf('.').takeIf { it > 0 }
-        val base = if (dot == null) original else original.substring(0, dot)
-        val extension = if (dot == null) "" else original.substring(dot)
-        return "$base ($index)$extension"
-    }
-
     private fun childMaterializedPath(parentPath: String, name: String): String =
         if (parentPath == "/") "/$name" else "${parentPath.trimEnd('/')}/$name"
 
-    private companion object {
+    private class ExternalDocumentVerificationException(message: String) : IOException(message)
+
+    internal companion object {
         const val GLOBAL_KNOWLEDGE_SESSION_ID = "__infinity_rag_workspace__"
         const val SYSTEM_AGENT_ID = "__system__"
         const val MAX_LIBRARY_DOCUMENT_BYTES = 100L * 1024L * 1024L
         const val MAX_NAME_ATTEMPTS = 10_000
+        const val MAX_FILENAME_UTF8_BYTES = 255
+        const val STREAM_BUFFER_BYTES = 64 * 1024
         val WINDOWS_RESERVED = setOf("CON", "PRN", "AUX", "NUL")
         val RESERVED_DEVICE = Regex("(?:COM|LPT)[1-9]")
+
+        internal fun normalizeLibraryDocumentName(raw: String): String? {
+            val name = raw.trim()
+            if (
+                name.isEmpty() ||
+                name == "." ||
+                name == ".." ||
+                name.length > MAX_FILENAME_UTF8_BYTES ||
+                name.toByteArray(Charsets.UTF_8).size > MAX_FILENAME_UTF8_BYTES ||
+                name.any { it.isISOControl() } ||
+                '/' in name ||
+                '\\' in name ||
+                WorkspaceInternalPaths.isReservedName(name) ||
+                isWindowsReservedName(name)
+            ) return null
+            return name
+        }
+
+        internal fun collisionDocumentName(original: String, index: Int): String {
+            if (index <= 0) return original
+            val suffix = " ($index)"
+            val suffixBytes = suffix.toByteArray(Charsets.UTF_8).size
+            val dot = original.lastIndexOf('.').takeIf { it > 0 }
+            val base = if (dot == null) original else original.substring(0, dot)
+            val extension = if (dot == null) "" else original.substring(dot)
+            val extensionBytes = extension.toByteArray(Charsets.UTF_8).size
+
+            val baseBudget = MAX_FILENAME_UTF8_BYTES - suffixBytes - extensionBytes
+            if (baseBudget > 0) {
+                val truncatedBase = truncateUtf8(base, baseBudget).trimEnd()
+                if (truncatedBase.isNotEmpty()) {
+                    val candidate = "$truncatedBase$suffix$extension"
+                    if (normalizeLibraryDocumentName(candidate) != null) return candidate
+                }
+            }
+
+            // 极端超长扩展名导致主干预算不足或结果非法时，以整名按字节安全截断并保留序号后缀。
+            val fallbackBudget = MAX_FILENAME_UTF8_BYTES - suffixBytes
+            if (fallbackBudget > 0) {
+                val truncatedFull = truncateUtf8(original, fallbackBudget).trimEnd()
+                if (truncatedFull.isNotEmpty()) {
+                    val fallback = "$truncatedFull$suffix"
+                    if (normalizeLibraryDocumentName(fallback) != null) return fallback
+                }
+            }
+            return "document$suffix"
+        }
+
+        private fun isWindowsReservedName(name: String): Boolean {
+            val primaryStem = name.substringBefore('.').trimEnd(' ').uppercase()
+            val lastStem = name.substringBeforeLast('.').trimEnd('.', ' ').uppercase()
+            return primaryStem in WINDOWS_RESERVED ||
+                RESERVED_DEVICE.matches(primaryStem) ||
+                lastStem in WINDOWS_RESERVED ||
+                RESERVED_DEVICE.matches(lastStem)
+        }
+
+        private fun truncateUtf8(text: String, maxBytes: Int): String {
+            if (maxBytes <= 0 || text.isEmpty()) return ""
+            var usedBytes = 0
+            var offset = 0
+            while (offset < text.length) {
+                val codePoint = text.codePointAt(offset)
+                val utf8Bytes = when {
+                    codePoint <= 0x7F -> 1
+                    codePoint <= 0x7FF -> 2
+                    codePoint <= 0xFFFF -> 3
+                    else -> 4
+                }
+                if (usedBytes + utf8Bytes > maxBytes) break
+                usedBytes += utf8Bytes
+                offset += Character.charCount(codePoint)
+            }
+            return text.substring(0, offset)
+        }
     }
 }
 
