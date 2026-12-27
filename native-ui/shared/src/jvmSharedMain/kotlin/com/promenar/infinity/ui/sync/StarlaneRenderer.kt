@@ -1,6 +1,7 @@
 package com.promenar.infinity.ui.sync
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.lerp
@@ -55,6 +56,21 @@ internal class StarlaneRenderer {
     private val sine = FloatArray(18) { sin(1.67f * offsets[it]) }
     private val cosine = FloatArray(18) { cos(1.67f * offsets[it]) }
 
+    private val arcs = FloatArray(224) { sin(PI.toFloat() * ((it + .5f) / 224f)) }
+    private val envelopes = FloatArray(224) { arcs[it].pow(.69f) }
+    private val widths = FloatArray(18) { 12 * offsets[it] }
+
+    // 同一时刻父层重绘时直接复用最近一次上传，保持实时传输与聚焦变化即时响应。
+    private var previous: ImageBitmap? = null
+    private var lastTime = Float.NaN
+    private var lastDensity = 0f
+    private var lastEnabled = false
+    private var lastMotion = false
+    private var lastPoses = emptyList<DevicePose>()
+    private var lastPeers = emptyList<ConstellationPeer>()
+    private var lastWeights = emptyList<Float>()
+    private var lastConnections = emptyList<Float>()
+
     fun draw(
         canvas: DrawScope, poses: List<DevicePose>, peers: List<ConstellationPeer>,
         enabled: Boolean, weights: List<Float>, connections: List<Float>, time: Float, motion: Boolean,
@@ -65,6 +81,14 @@ internal class StarlaneRenderer {
         if (!this@StarlaneRenderer::raster.isInitialized || raster.width != w || raster.height != h) {
             raster = StarlaneRaster(w, h)
             surface = StarlaneSurface(w, h)
+        }
+        val frame = previous
+        if (frame != null && time == lastTime && density == lastDensity && w == frame.width && h == frame.height &&
+            enabled == lastEnabled && motion == lastMotion && poses == lastPoses && peers == lastPeers &&
+            connections == lastConnections && weights == lastWeights
+        ) {
+            drawImage(frame)
+            return@with
         }
         raster.clear(StarlaneInk.space.toArgb())
         val a = time * TAU / 6
@@ -101,7 +125,17 @@ internal class StarlaneRenderer {
             val tint = lerp(StarlaneInk.idle, StarlaneInk.devices[i], online)
             hull(p, a, gain, tint)
         }
-        drawImage(surface.upload(raster.pixels))
+        val image = surface.upload(raster.pixels)
+        previous = image
+        lastDensity = density
+        lastTime = time
+        lastEnabled = enabled
+        lastMotion = motion
+        lastPoses = poses
+        lastPeers = peers
+        lastWeights = weights
+        lastConnections = connections
+        drawImage(image)
     }
 
     private fun DrawScope.hull(p: DevicePose, a: Float, gain: Float, tint: Color) {
@@ -159,8 +193,8 @@ internal class StarlaneRenderer {
             for (i in 0 until 224) {
                 val u = (i + .5f) / 224f
                 val f = if (side > 0) u else 1 - u
-                val arc = sin(PI.toFloat() * u)
-                val envelope = arc.pow(.69f)
+                val arc = arcs[i]
+                val envelope = envelopes[i]
                 val phi = TAU * f + .48f * sin(a + 4 * f) + .33f * sin(2 * a + side) + .4f * side
                 val c = cos(phi)
                 val s = sin(phi)
@@ -172,7 +206,7 @@ internal class StarlaneRenderer {
                 spine[3 * i + 2] = envelope * unit
                 for (j in offsets.indices) {
                     val wave = side * .195f * (s * cosine[j] + c * sine[j])
-                    val width = .35f * offsets[j] + .05f * sin(12 * offsets[j] + a + 2.9f * f)
+                    val width = .35f * offsets[j] + .05f * sin(widths[j] + a + 2.9f * f)
                     val offset = unit * (envelope * (wave + width) + .15f * offsets[j] * (1 - envelope))
                     val jitter = noise[(i * 18 + j) % noise.size] * length / 220
                     strands.set(i * 18 + j, x + nx * offset + jitter, y + ny * offset)
