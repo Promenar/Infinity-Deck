@@ -55,12 +55,44 @@ class RepositoryShotGenerationStore(
         val projectId = ProductionSourceRef.parse(task.request.sourceRef)?.productionId ?: ProductionAssetSourceRef.parse(task.request.sourceRef)?.productionId ?: return false
         val session = activeSession(projectId) ?: return false
         if (session != task.request.sessionId) return false
+        // 已落入快照的已完成任务直接幂等放行，跳过磁盘探测与重复事务（例如跨设备同步后本地无原始视频文件）。
+        byId(projectId)?.let { cached ->
+            if (isProductionTaskAlreadyRegistered(cached, task)) return true
+        }
         val snapshot = repository.get(session)?.takeIf { it.production.id == projectId } ?: return false
+        if (isProductionTaskAlreadyRegistered(snapshot.production, task)) return true
         val specs = if (task.request.productionContext != null) task.outputPaths.associateWith { probe(session, it) } else emptyMap()
         val changed = registerProductionTask(snapshot.production, task, System.currentTimeMillis(), specs) ?: return false
         if (changed == snapshot.production) return true
         repository.applyForProduction(session, projectId, snapshot.revision, ProductionUserAction.RegisterGeneratedTask(task, specs))
         return true
+    }
+}
+
+/** 检查已完成任务的全部产物是否均已登记到项目快照中，用于幂等快速短路。 */
+internal fun isProductionTaskAlreadyRegistered(production: Production, task: MediaTask): Boolean {
+    if (task.state != MediaTaskState.COMPLETED || task.outputPaths.isEmpty()) return false
+    val distinctOutputs = task.outputPaths.distinct()
+    val assetRef = ProductionAssetSourceRef.parse(task.request.sourceRef)
+    if (assetRef != null) {
+        if (assetRef.productionId != production.id) return false
+        val asset = production.assets.firstOrNull { it.id == assetRef.assetId } ?: return false
+        if (task.request.productionContext?.assetId != asset.id || asset.kind != AssetKind.SOUND) return false
+        return distinctOutputs.all { path -> asset.versions.any { it.taskId == task.id && it.path == path } }
+    }
+    if (task.request.productionContext?.chainId != null) return false
+    val shotRef = ProductionSourceRef.parse(task.request.sourceRef)?.takeIf { it.productionId == production.id } ?: return false
+    val targetShot = production.seasons
+        .asSequence()
+        .flatMap { it.episodes.asSequence() }
+        .filter { it.id == shotRef.episodeId }
+        .flatMap { it.scenes.asSequence() }
+        .flatMap { it.shots.asSequence() }
+        .firstOrNull { it.code == shotRef.shotCode } ?: return false
+    return if (shotRef.dialogueIndex != null) {
+        distinctOutputs.all { path -> targetShot.audio.any { it.taskId == task.id && it.path == path } }
+    } else {
+        distinctOutputs.all { path -> targetShot.takes.any { it.taskId == task.id && it.path == path } }
     }
 }
 
@@ -75,12 +107,18 @@ internal fun registerShotTask(production: Production, task: MediaTask, now: Long
     if (task.request.productionContext?.chainId != null) return null
     if (task.state != MediaTaskState.COMPLETED || task.outputPaths.isEmpty()) return null
     val ref = ProductionSourceRef.parse(task.request.sourceRef)?.takeIf { it.productionId == production.id } ?: return null
-    if (production.seasons.flatMap { it.episodes }.filter { it.id == ref.episodeId }.flatMap { it.scenes }.flatMap { it.shots }.none { it.code == ref.shotCode }) return null
-    if (ProductionRules.generationRejection(production, ref.episodeId, ref.shotCode) != null) return null
+    val targetShot = production.seasons.flatMap { it.episodes }.filter { it.id == ref.episodeId }.flatMap { it.scenes }.flatMap { it.shots }.firstOrNull { it.code == ref.shotCode } ?: return null
     if (task.outputPaths.any { !it.startsWith("${task.request.outputDir}/") }) return null
     task.outputPaths.forEach(ProductionManifestCodec::validatePath)
-    val targetShot = production.seasons.flatMap { it.episodes }.first { it.id == ref.episodeId }.scenes.flatMap { it.shots }.first { it.code == ref.shotCode }
-    if (ref.dialogueIndex == null && targetShot.takes.size + task.outputPaths.distinct().count { path -> targetShot.takes.none { it.taskId == task.id && it.path == path } } > 30) return null
+    val distinctOutputs = task.outputPaths.distinct()
+    val alreadyRegistered = if (ref.dialogueIndex != null) {
+        distinctOutputs.all { path -> targetShot.audio.any { it.taskId == task.id && it.path == path } }
+    } else {
+        distinctOutputs.all { path -> targetShot.takes.any { it.taskId == task.id && it.path == path } }
+    }
+    if (alreadyRegistered) return production
+    if (ProductionRules.generationRejection(production, ref.episodeId, ref.shotCode) != null) return null
+    if (ref.dialogueIndex == null && targetShot.takes.size + distinctOutputs.count { path -> targetShot.takes.none { it.taskId == task.id && it.path == path } } > 30) return null
     val request = task.request
     val snapshot = TakePlanSnapshot(request.channelId, request.mode.toShotMode(), request.inputs.map { input ->
         ShotInput(when (input.role) {
@@ -180,18 +218,32 @@ class ShotTaskCompletionRegistrar(
         try {
             // 启动后执行一次初始对账，覆盖断线重启恢复、未登记终态任务与历史终态文件审计。
             runReconcileSafely(lastReconciledTasks, latestTasks)
+            var previousPending = _pending.value
+            var consecutivePendingOnlyRetries = 0
             while (isActive) {
                 val snapshot = latestTasks.get() ?: lastReconciledTasks.get().orEmpty()
-                if (shouldContinuePolling(snapshot)) {
-                    // 有活跃制作任务、待重试 pending 项或进行中衔接链时按固定节拍推进；期间队列变化可提前唤醒。
-                    withTimeoutOrNull(pollIntervalMs) {
+                val wokenByEvent = if (shouldContinuePolling(snapshot)) {
+                    val waitMs = nextPollDelayMs(snapshot, consecutivePendingOnlyRetries)
+                    // 有活跃制作任务、待重试 pending 项或进行中衔接链时按节拍推进；仅剩持续不变的历史 pending 项时指数退避。
+                    withTimeoutOrNull(waitMs) {
                         triggers.receive()
-                    }
+                    } != null
                 } else {
                     // 队列空闲且无待处理项：挂起等待下一次相关制作任务变更或外部唤醒。
                     triggers.receive()
+                    true
                 }
                 runReconcileSafely(lastReconciledTasks, latestTasks)
+                val currentPending = _pending.value
+                val afterSnapshot = latestTasks.get() ?: lastReconciledTasks.get().orEmpty()
+                val hasActiveWork = hasPendingWork() ||
+                    afterSnapshot.any { isProductionTask(it) && it.state in ACTIVE_TASK_STATES }
+                consecutivePendingOnlyRetries = if (wokenByEvent || hasActiveWork || currentPending.isEmpty() || currentPending != previousPending) {
+                    0
+                } else {
+                    (consecutivePendingOnlyRetries + 1).coerceAtMost(MAX_PENDING_BACKOFF_RETRIES)
+                }
+                previousPending = currentPending
             }
         } finally {
             collector.cancel()
@@ -246,7 +298,20 @@ class ShotTaskCompletionRegistrar(
             hasPendingWork() ||
             tasks.any { isRegistrableCompletedTask(it) || (isProductionTask(it) && it.state in ACTIVE_TASK_STATES) }
 
+    private fun nextPollDelayMs(tasks: List<MediaTask>, consecutivePendingOnlyRetries: Int): Long {
+        val hasActiveWork = hasPendingWork() ||
+            tasks.any { isProductionTask(it) && it.state in ACTIVE_TASK_STATES }
+        if (hasActiveWork || consecutivePendingOnlyRetries < PENDING_BACKOFF_THRESHOLD) {
+            return pollIntervalMs
+        }
+        val shift = (consecutivePendingOnlyRetries - PENDING_BACKOFF_THRESHOLD + 1).coerceAtMost(8)
+        return (pollIntervalMs * (1L shl shift)).coerceAtMost(MAX_PENDING_BACKOFF_MS)
+    }
+
     private companion object {
+        const val PENDING_BACKOFF_THRESHOLD = 3
+        const val MAX_PENDING_BACKOFF_RETRIES = 16
+        const val MAX_PENDING_BACKOFF_MS = 300_000L
         val ACTIVE_TASK_STATES = setOf(
             MediaTaskState.AWAITING_APPROVAL,
             MediaTaskState.QUEUED,

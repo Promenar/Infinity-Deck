@@ -28,6 +28,7 @@ import com.promenar.infinity.data.story.storage.LorebookEntity
 import com.promenar.infinity.data.story.storage.PlayerPersonaEntity
 import com.promenar.infinity.data.story.storage.StoryRoomEntity
 import com.promenar.infinity.data.story.storage.StorySceneAssetEntity
+import com.promenar.infinity.utils.InfinityLogger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -98,6 +99,7 @@ internal class TheaterHubViewModel(
     private val dailyAgents = MutableStateFlow<List<AgentEntity>>(emptyList())
     private val pendingImport = MutableStateFlow<PendingCharacterImport?>(null)
     private val busy = MutableStateFlow(false)
+    private val deletingRooms = mutableSetOf<String>()
 
     private val baseData = combine(
         snapshotService.observeRoomsOverview(),
@@ -419,10 +421,28 @@ internal class TheaterHubViewModel(
         runCatching { roomManager.canDeleteBoundStudioSession(sessionId) }.getOrDefault(false)
     }
 
-    fun deleteRoom(sessionId: String, deleteStudioSession: Boolean = false, onDeleted: () -> Unit = {}) {
+    fun deleteRoom(
+        sessionId: String, deleteStudioSession: Boolean = false, onError: (String) -> Unit, onDeleted: () -> Unit = {},
+    ) {
+        if (!deletingRooms.add(sessionId)) return
         viewModelScope.launch {
-            withContext(Dispatchers.IO) { runCatching { roomManager.deleteRoom(sessionId, deleteStudioSession = deleteStudioSession) } }
-            onDeleted()
+            val failure = try {
+                withContext(Dispatchers.IO) { roomManager.deleteRoom(sessionId, deleteStudioSession = deleteStudioSession) }
+                null
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Throwable) {
+                InfinityLogger.logError("theater:$sessionId:deleteStudioSession=$deleteStudioSession", failure)
+                InfinityLogger.diagnostic("write_failed", mapOf(
+                    "sessionId" to sessionId,
+                    "reason" to "theater.deleteStudioSession.$deleteStudioSession",
+                    "cause" to failure.javaClass.simpleName,
+                ))
+                failure
+            } finally {
+                deletingRooms.remove(sessionId)
+            }
+            if (failure == null) onDeleted() else onError("删除房间失败，请重试")
         }
     }
 

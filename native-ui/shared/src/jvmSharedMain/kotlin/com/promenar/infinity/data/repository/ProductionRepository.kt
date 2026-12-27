@@ -22,9 +22,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -55,7 +58,9 @@ class ProductionRepository(
     private val reads = java.util.Collections.synchronizedMap(object : LinkedHashMap<String, Long>(16, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Long>?): Boolean = size > 512
     })
-    private fun state(id: String, value: ManifestSync) { states.value = states.value + (id to value) }
+    private fun state(id: String, value: ManifestSync) {
+        states.update { cur -> if (cur[id] == value) cur else cur + (id to value) }
+    }
     private fun entity(snapshot: ProductionSnapshot, prior: ProductionEntity? = null): ProductionEntity = ProductionEntity(
         snapshot.production.id, snapshot.production.title, snapshot.production.rootPath, snapshot.revision,
         json.encodeToString(snapshot.production), prior?.manifestSha256, prior?.manifestError,
@@ -69,9 +74,15 @@ class ProductionRepository(
 
     override fun observe(sessionId: String): Flow<ProductionSnapshot?> = flow {
         get(sessionId)
-        emitAll(combine(dao.observeForSession(sessionId), states) { row, statuses ->
-            row?.let { snapshot(it, statuses[it.id] ?: it.manifestError?.let { reason -> ManifestSync.WriteFailed(reason) } ?: ManifestSync.Pending) }
-        })
+        emitAll(
+            combine(dao.observeForSession(sessionId), states) { row, statuses ->
+                row?.let {
+                    it to (statuses[it.id] ?: it.manifestError?.let { reason -> ManifestSync.WriteFailed(reason) } ?: ManifestSync.Pending)
+                }
+            }.distinctUntilChanged().map { pair ->
+                pair?.let { (row, sync) -> snapshot(row, sync) }
+            },
+        )
     }.flowOn(Dispatchers.IO)
     override fun observeEverBound(sessionId: String): Flow<Boolean> = dao.observeEverBound(sessionId).flowOn(Dispatchers.IO)
 
@@ -650,13 +661,13 @@ class ProductionRepository(
         if (updatedId != null) enqueue(updatedId)
     }
 
-    /** 持 sharedMutex，以事务中的当前行合并清单字段，保留并发提交的业务快照。 */
-    private suspend fun record(work: ManifestWork, result: ManifestResult): ProductionSnapshot = database.runInDatabaseTransaction {
-        val current = dao.get(work.row.id) ?: return@runInDatabaseTransaction snapshot(work.row)
+    /** 持 sharedMutex，以当前行合并清单字段并保留并发提交的业务快照；行未变化时跳过无谓写事务。 */
+    private suspend fun record(work: ManifestWork, result: ManifestResult): ProductionSnapshot {
+        val current = dao.get(work.row.id) ?: return snapshot(work.row)
         val bound = dao.getForSession(work.sessionId)
         if (bound?.id != current.id || current.rootPath != work.row.rootPath) {
             if (dao.activeSession(current.id) != null) enqueue(current.id)
-            return@runInDatabaseTransaction snapshot(current)
+            return snapshot(current)
         }
         externalObservations.remove(work.sessionId to current.id)
         val updated = when (val sync = result.sync) {
@@ -664,14 +675,36 @@ class ProductionRepository(
             is ManifestSync.WriteFailed -> current.copy(manifestError = sync.reason)
             else -> current
         }
-        if (updated != current) dao.update(updated)
-        val stale = current.revision != work.row.revision
+        val persisted = if (updated != current) {
+            database.runInDatabaseTransaction {
+                val latest = dao.get(work.row.id) ?: return@runInDatabaseTransaction null
+                val latestBound = dao.getForSession(work.sessionId)
+                if (latestBound?.id != latest.id || latest.rootPath != work.row.rootPath) {
+                    return@runInDatabaseTransaction latest to false
+                }
+                val next = when (val sync = result.sync) {
+                    ManifestSync.InSync -> latest.copy(manifestSha256 = result.hash, manifestError = null)
+                    is ManifestSync.WriteFailed -> latest.copy(manifestError = sync.reason)
+                    else -> latest
+                }
+                if (next != latest) dao.update(next)
+                next to true
+            }
+        } else {
+            current to true
+        } ?: return snapshot(work.row)
+        val (finalRow, stillBound) = persisted
+        if (!stillBound) {
+            if (dao.activeSession(finalRow.id) != null) enqueue(finalRow.id)
+            return snapshot(finalRow)
+        }
+        val stale = finalRow.revision != work.row.revision
         val sync = if (stale) ManifestSync.Pending else result.sync
         if (sync is ManifestSync.ExternalChange && result.externalHash != null) {
-            externalObservations[work.sessionId to current.id] = ExternalObservation(result.externalHash, current.revision)
+            externalObservations[work.sessionId to finalRow.id] = ExternalObservation(result.externalHash, finalRow.revision)
         }
-        state(current.id, sync)
-        if (stale || result.retry) enqueue(current.id, markPending = sync !is ManifestSync.WriteFailed)
-        snapshot(updated, sync)
+        state(finalRow.id, sync)
+        if (stale || result.retry) enqueue(finalRow.id, markPending = sync !is ManifestSync.WriteFailed)
+        return snapshot(finalRow, sync)
     }
 }

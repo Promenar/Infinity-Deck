@@ -51,6 +51,7 @@ import java.awt.Container
 import java.awt.Desktop
 import java.awt.Dimension
 import java.awt.EventQueue
+import java.awt.Frame
 import java.awt.Taskbar
 import java.awt.desktop.AppReopenedEvent
 import java.awt.desktop.AppReopenedListener
@@ -621,6 +622,10 @@ private fun FrameWindowScope.DesktopWindowContent(
     var sidebarBounds by remember { mutableStateOf(Rect.Zero) }
     var dragRegionsSpec by remember { mutableStateOf("") }
     var chromeReady by remember { mutableStateOf(false) }
+    var windowIconified by remember(window) {
+        mutableStateOf((window.extendedState and Frame.ICONIFIED) != 0)
+    }
+    val effectiveWindowVisible = windowVisible && !windowIconified
     var materialActive by remember { mutableStateOf(false) }
     var reduceMotion by remember { mutableStateOf(MacChromeBridge.systemReduceMotion()) }
     var reduceTransparency by remember { mutableStateOf(MacChromeBridge.systemReduceTransparency()) }
@@ -662,12 +667,33 @@ private fun FrameWindowScope.DesktopWindowContent(
         }
         val listener = object : WindowAdapter() {
             override fun windowOpened(event: WindowEvent) = attachChrome()
+            override fun windowActivated(event: WindowEvent) {
+                windowIconified = (window.extendedState and Frame.ICONIFIED) != 0
+            }
+            override fun windowIconified(event: WindowEvent) {
+                windowIconified = true
+            }
+            override fun windowDeiconified(event: WindowEvent) {
+                windowIconified = false
+            }
+            override fun windowStateChanged(event: WindowEvent) {
+                windowIconified = (event.newState and Frame.ICONIFIED) != 0
+            }
         }
         window.addWindowListener(listener)
+        window.addWindowStateListener(listener)
+        windowIconified = (window.extendedState and Frame.ICONIFIED) != 0
         EventQueue.invokeLater { attachChrome() }
         onDispose {
             attached = false
             window.removeWindowListener(listener)
+            window.removeWindowStateListener(listener)
+        }
+    }
+
+    LaunchedEffect(window, windowVisible) {
+        if (windowVisible) {
+            windowIconified = (window.extendedState and Frame.ICONIFIED) != 0
         }
     }
 
@@ -787,7 +813,7 @@ private fun FrameWindowScope.DesktopWindowContent(
             uiState = uiState,
             onUiStateChange = { uiState = it },
             windowTitle = strings.title,
-            windowVisible = windowVisible,
+            windowVisible = effectiveWindowVisible,
             // 仅当原生 NSVisualEffectView 实测在线且系统未开启「降低透明度」时才放行 Compose 透明叠层，杜绝无毛玻璃透底。
             nativeSidebar = chromeReady && materialActive && !reduceTransparency,
             bypassOnboarding = bypassOnboarding,

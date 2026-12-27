@@ -71,6 +71,7 @@ import com.promenar.infinity.data.story.storage.SessionSceneAssetEntity
 import com.promenar.infinity.domain.chat.DEFAULT_HISTORY_WINDOW_SIZE
 import com.promenar.infinity.domain.chat.HISTORY_WINDOW_PAGE_STEP
 import com.promenar.infinity.domain.chat.HistoryWindowState
+import com.promenar.infinity.utils.InfinityLogger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -157,7 +158,9 @@ internal class TheaterRoomViewModel(
     private val localInputModeOverride = MutableStateFlow<StoryPlayerInputMode?>(null)
     private val narratorAutoRelayOverride = MutableStateFlow<Boolean?>(null)
     private var composerMutatedLocally = false
-    private var roomDeleted = false
+    internal var roomDeleted = false
+        private set
+    private var deletingRoom = false
     private var draftPersistJob: Job? = null
     private val dailyAgents = MutableStateFlow<List<AgentEntity>>(emptyList())
     private val timelineWindowLimit = MutableStateFlow(DEFAULT_HISTORY_WINDOW_SIZE)
@@ -2141,12 +2144,33 @@ internal class TheaterRoomViewModel(
         runCatching { roomManager.canDeleteBoundStudioSession(sessionId) }.getOrDefault(false)
     }
 
-    fun deleteRoom(deleteStudioSession: Boolean = false, onDeleted: () -> Unit) {
-        roomDeleted = true
-        draftPersistJob?.cancel()
-        draftStore.clear(sessionId)
+    fun deleteRoom(deleteStudioSession: Boolean = false, onError: (String) -> Unit, onDeleted: () -> Unit) {
+        if (roomDeleted || deletingRoom) return
+        deletingRoom = true
         viewModelScope.launch {
-            withContext(Dispatchers.IO) { runCatching { roomManager.deleteRoom(sessionId, deleteStudioSession = deleteStudioSession) } }
+            val failure = try {
+                withContext(Dispatchers.IO) { roomManager.deleteRoom(sessionId, deleteStudioSession = deleteStudioSession) }
+                null
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Throwable) {
+                InfinityLogger.logError("theater:$sessionId:deleteStudioSession=$deleteStudioSession", failure)
+                InfinityLogger.diagnostic("write_failed", mapOf(
+                    "sessionId" to sessionId,
+                    "reason" to "theater.deleteStudioSession.$deleteStudioSession",
+                    "cause" to failure.javaClass.simpleName,
+                ))
+                failure
+            } finally {
+                deletingRoom = false
+            }
+            if (failure != null) {
+                onError("删除房间失败，请重试")
+                return@launch
+            }
+            roomDeleted = true
+            draftPersistJob?.cancel()
+            draftStore.clear(sessionId)
             onDeleted()
         }
     }

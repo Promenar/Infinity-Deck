@@ -37,6 +37,7 @@ import com.promenar.infinity.data.story.state.*
 import com.promenar.infinity.data.story.relation.*
 import com.promenar.infinity.data.story.retrieval.StoryArtifactKind
 import com.promenar.infinity.data.story.storage.*
+import com.promenar.infinity.utils.InfinityLogger
 
 class StoryRoomManager(
     private val db: InfinityDatabase,
@@ -1162,7 +1163,7 @@ class StoryRoomManager(
 
     suspend fun canDeleteBoundStudioSession(roomSessionId: String): Boolean = db.runInDatabaseTransaction {
         val studio = rooms.getRoom(roomSessionId)?.let { exclusiveStudio(it) } ?: return@runInDatabaseTransaction false
-        !hasPrivateStudioWorkspace(studio) || studioWorkspaceDeletion != null
+        isStudioDatabaseOnly(db, studio) || studioWorkspaceDeletion != null
     }
 
     suspend fun deleteRoom(sessionId: String, deleteStudioSession: Boolean = false): Int = deletion.withLock {
@@ -1173,22 +1174,24 @@ class StoryRoomManager(
             val studio = if (deleteStudioSession && original.studioSessionId != null) db.runInDatabaseTransaction {
                 rooms.getRoom(sessionId)?.takeIf { it.studioSessionId == original.studioSessionId }?.let { exclusiveStudio(it) }
             } else null
-            if (studio != null && hasPrivateStudioWorkspace(studio)) {
-                val workspaceDeletion = requireNotNull(studioWorkspaceDeletion) { "画室私有工作区删除服务尚未接入" }
+            val workspaceDeletion = studioWorkspaceDeletion
+            if (studio != null && workspaceDeletion != null) {
                 workspaceDeletion.delete(studio.id) { target, operationId ->
                     deleteRoomAndStudio(sessionId, studio.id) { current ->
-                        val files = db.fileEntryDao()
-                        check(hasPrivateStudioWorkspace(current) &&
-                            files.countOtherSessionsForRoot(target.workspaceRootUuid, current.id) == 0 &&
-                            files.countOtherSessionsForPhysicalRoot(target.physicalRoot.toString(), current.id) == 0) {
-                            "画室工作区绑定已变化，请重试删除"
+                        if (target == null) {
+                            workspaceDeletion.prepareDatabaseOnly(current.id)
+                            RoomSessionDeletionTransaction(db).deleteRemoteInTransaction(current.id)
+                        } else {
+                            // 根此时已被暂存，物理路径缺失是正常状态；复查数据库认领及共享关系。
+                            check(current.workspaceRootUuid == target.workspaceRootUuid) { "画室工作区绑定已变化，请重试删除" }
+                            verifyExclusiveStudioRoot(db, target)
+                            RoomSessionDeletionTransaction(db).delete(target, checkNotNull(operationId))
+                            RemoteSessionDeletionCleanup(db).record(current.id)
                         }
-                        RoomSessionDeletionTransaction(db).delete(target, operationId)
-                        RemoteSessionDeletionCleanup(db).record(current.id)
                     }
                 }
             } else deleteRoomAndStudio(sessionId, studio?.id) { current ->
-                check(!hasPrivateStudioWorkspace(current)) { "画室已创建私有工作区，请重试删除" }
+                check(isStudioDatabaseOnly(db, current)) { "画室私有工作区删除服务尚未接入" }
                 RoomSessionDeletionTransaction(db).deleteRemoteInTransaction(current.id)
             }
         } finally {
@@ -1204,20 +1207,43 @@ class StoryRoomManager(
 
     private suspend fun deleteRoomAndStudio(
         sessionId: String, studioSessionId: String?, deleteStudio: suspend (SessionEntity) -> Unit,
-    ): Int = catalog.changePortraitReferences { removed ->
-        val room = rooms.getRoom(sessionId) ?: return@changePortraitReferences 0
-        // 用户确认后重新检查绑定、身份与共享关系，校验和数据库删除由同一写事务串行执行。
-        val studio = if (studioSessionId != null && room.studioSessionId == studioSessionId) exclusiveStudio(room) else null
-        if (studio != null) deleteStudio(studio)
-        catalog.releaseAvatar(room.playerAvatarPath)
-        rooms.getParticipants(sessionId).forEach {
-            removed += it.portraitPaths()
-            catalog.releaseAvatar(it.avatarPath)
+    ): Int {
+        var deletionApplied = false
+        return try {
+            catalog.changePortraitReferences { removed ->
+                val room = rooms.getRoom(sessionId)
+                if (room == null && studioSessionId == null) return@changePortraitReferences 0
+                checkNotNull(room) { "剧场房间已变化，请重试删除" }
+                // 在同一写事务中复查绑定，避免暂存期间出现共享关系后仍提交删除。
+                val studio = studioSessionId?.let { expected ->
+                    check(room.studioSessionId == expected) { "画室绑定已变化，请重试删除" }
+                    checkNotNull(exclusiveStudio(room)) { "画室已变化或被其他房间引用，请重试删除" }
+                }
+                catalog.releaseAvatar(room.playerAvatarPath)
+                rooms.getParticipants(sessionId).forEach {
+                    removed += it.portraitPaths()
+                    catalog.releaseAvatar(it.avatarPath)
+                }
+                val sceneDao = db.storySceneAssetDao()
+                sceneDao.listRoomScenes(sessionId).forEach { removed += it.manifest().allPaths() }
+                rooms.updateRoom(room.copy(activeHeadMessageId = null, headRevision = room.headRevision + 1, updatedAt = clock()))
+                val deleted = rooms.deleteRoom(sessionId)
+                check(deleted == 1) { "剧场房间删除目标已变化" }
+                // 先解除房间的媒体和画室引用，再删除画室；任一操作失败均回滚整个事务。
+                if (studio != null) deleteStudio(studio)
+                deletionApplied = true
+                deleted
+            }
+        } catch (failure: Exception) {
+            // 媒体回收在主事务之后运行。若提交已完成，必须继续完成根 journal 与向量屏障。
+            val committed = deletionApplied && runCatching {
+                !db.sessionDao().existsById(sessionId) &&
+                    (studioSessionId == null || !db.sessionDao().existsById(studioSessionId))
+            }.getOrDefault(false)
+            if (!committed) throw failure
+            InfinityLogger.logError("StoryRoomManager.deleteRoom.mediaCleanup:$sessionId", failure)
+            1
         }
-        val sceneDao = db.storySceneAssetDao()
-        sceneDao.listRoomScenes(sessionId).forEach { removed += it.manifest().allPaths() }
-        rooms.updateRoom(room.copy(activeHeadMessageId = null, headRevision = room.headRevision + 1, updatedAt = clock()))
-        rooms.deleteRoom(sessionId)
     }
 
     private suspend fun exclusiveStudio(room: StoryRoomEntity): SessionEntity? {
@@ -1228,13 +1254,6 @@ class StoryRoomManager(
                 it.sessionMode.equals("system", ignoreCase = true) ||
                 it.title.trim().lowercase() in setOf("全局资产工坊", "公共资产工坊", "剧场资产工坊", "theater asset workshop")
         }
-    }
-
-    private suspend fun hasPrivateStudioWorkspace(studio: SessionEntity): Boolean {
-        val root = studio.workspaceRootUuid?.takeIf(String::isNotBlank) ?: return false
-        if (studio.workspacePath.isNullOrBlank()) return false
-        val shared = db.workspaceDao().getByLocation("branch_shared", root)
-        return shared == null || db.workspaceDao().countSessionReferences(shared.id) == 0
     }
 
     private suspend fun requireRoom(id: String) = requireNotNull(rooms.getRoom(id)) { "剧场房间不存在" }

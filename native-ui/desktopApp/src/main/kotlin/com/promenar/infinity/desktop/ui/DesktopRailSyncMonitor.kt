@@ -53,6 +53,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import com.promenar.infinity.ui.sync.LocalWorkspaceVisible
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -154,6 +155,7 @@ internal fun DesktopRailSyncButton(
     val scheme = MaterialTheme.colorScheme
     val domain = MaterialTheme.infinityDomainColors
     val reduce = LocalDesktopReduceMotion.current
+    val motionActive = !reduce && LocalWorkspaceVisible.current
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     val pressed by interaction.collectIsPressedAsState()
@@ -169,7 +171,7 @@ internal fun DesktopRailSyncButton(
         animationSpec = tween(durationMillis = if (reduce) 0 else if (pressed) 60 else 150),
         label = "desktopRailSyncPressScale",
     )
-    val rotation = if (isSyncing && !reduce) {
+    val rotation = if (isSyncing && motionActive) {
         val transition = rememberInfiniteTransition(label = "desktop_rail_sync_spin")
         val value by transition.animateFloat(
             initialValue = 0f,
@@ -184,7 +186,7 @@ internal fun DesktopRailSyncButton(
     } else {
         0f
     }
-    val dotAlpha = if (isSyncing && !reduce) {
+    val dotAlpha = if (isSyncing && motionActive) {
         val transition = rememberInfiniteTransition(label = "desktop_rail_dot_pulse")
         val value by transition.animateFloat(
             initialValue = 1f,

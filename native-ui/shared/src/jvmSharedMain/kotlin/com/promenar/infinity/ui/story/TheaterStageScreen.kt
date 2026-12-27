@@ -892,7 +892,9 @@ internal fun TheaterRoomRoute(
                 )
             },
             onCanDeleteBoundStudioSession = vm::canDeleteBoundStudioSession,
-            onDeleteRoom = { deleteStudio -> vm.deleteRoom(deleteStudioSession = deleteStudio, onDeleted = onNavigateBack) },
+            onDeleteRoom = { deleteStudio ->
+                vm.deleteRoom(deleteStudioSession = deleteStudio, onError = showError, onDeleted = onNavigateBack)
+            },
             loadOrdinarySessions = host.studioActions.loadOrdinarySessions,
             resolveStudioMediaFile = host.studioActions.resolveWorkspaceMediaFile,
             onOpenStudioSession = { studioId, openProduction ->

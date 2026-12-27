@@ -1166,35 +1166,78 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
         )
     }
 
+    private suspend fun isDatabaseOnlySession(sessionId: String): Boolean =
+        database.sessionDao().getById(sessionId)?.let {
+            com.promenar.infinity.data.story.catalog.isStudioDatabaseOnly(database, it)
+        } ?: true
+
+    private suspend fun prepareDatabaseOnlySessionDeletion(sessionId: String) {
+        val rootUuid = database.sessionDao().getById(sessionId)?.workspaceRootUuid
+        val shared = rootUuid?.let { database.workspaceDao().getByLocation("branch_shared", it) }
+        if (shared != null && database.workspaceDao().countSessionReferences(shared.id) > 0) {
+            // 先持久交接保留根；删除会话不能丢弃尚未执行的索引请求。
+            workspaceIndexReconciliation.requestSharedRoot(checkNotNull(rootUuid))
+        }
+    }
+
+    private suspend fun stopSessionForDeletion(sessionId: String) {
+        generationCoordinator.cancelAndJoinSession(sessionId)
+        generationCoordinator.release(sessionId, discardTerminal = true)
+        scheduledTaskController.cancelForSession(sessionId)
+        sshRuntime.closeOwner("agent:$sessionId")
+        backgroundJobs.stopSession(sessionId)
+    }
+
+    private suspend fun closePendingSessionDeletionExecution(sessionId: String) {
+        askUserLedger.cancelForDeletion(sessionId)
+        database.toolExecutionLedgerDao().cancelOpenForSession(
+            sessionId, "会话已进入删除事务", System.currentTimeMillis(),
+        )
+    }
+
+    private suspend fun sessionDeletionVectorBarrier(
+        sessionId: String, rootUuid: String = "", fileUuids: List<String> = emptyList(),
+    ): com.promenar.infinity.data.session.SessionDeletionBarrier {
+        val lease = awaitVectorizationQueue().acquireSessionDeleteBarrier(sessionId, rootUuid, fileUuids)
+        return object : com.promenar.infinity.data.session.SessionDeletionBarrier {
+            override suspend fun awaitReady() = lease.awaitReady()
+            override suspend fun commit() = lease.commit()
+            override suspend fun abort() = lease.abort()
+        }
+    }
+
     private val storyStudioWorkspaceDeletion by lazy {
         com.promenar.infinity.data.story.catalog.StoryStudioWorkspaceDeletion(
             db = database,
             resolver = sessionDeletionTargetResolver,
             journal = sessionWorkspaceMutationJournal,
-            withStudioDeletionAccess = { studioSessionId, block ->
-                workspaceMutationRecoveryCoordinator.recoverSessionOrThrow(studioSessionId)
-                sessionExecutionGate.withSessionDeletionSequence(studioSessionId) {
-                    generationCoordinator.cancelAndJoinSession(studioSessionId)
-                    generationCoordinator.release(studioSessionId, discardTerminal = true)
-                    scheduledTaskController.cancelForSession(studioSessionId)
-                    sshRuntime.closeOwner("agent:$studioSessionId")
-                    backgroundJobs.stopSession(studioSessionId)
-                    askUserLedger.cancelForDeletion(studioSessionId)
-                    database.toolExecutionLedgerDao().cancelOpenForSession(
-                        studioSessionId,
-                        "关联剧场房间删除并同步清理画室会话",
-                        System.currentTimeMillis(),
-                    )
-                    val deleted = block()
-                    withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
-                        if (!database.sessionDao().existsById(studioSessionId)) {
-                            chatStore.removeSession(studioSessionId)
-                            cleanupDeletedSessionRuntime(studioSessionId)
-                        }
-                    }
-                    deleted
-                }
+            gate = sessionExecutionGate,
+            recoverSessionDeletion = workspaceMutationRecoveryCoordinator::recoverSessionOrThrow,
+            isDatabaseOnlySession = ::isDatabaseOnlySession,
+            prepareDatabaseOnlyDeletion = ::prepareDatabaseOnlySessionDeletion,
+            cancelAndJoinGeneration = ::stopSessionForDeletion,
+            recoverFileMutations = { target ->
+                workspaceFileMutationRecoveryCoordinator.recoverRootOrThrow(target.workspaceRootUuid)
             },
+            closePendingExecution = ::closePendingSessionDeletionExecution,
+            acquireVectorBarrier = { target ->
+                sessionDeletionVectorBarrier(target.sessionId, target.workspaceRootUuid, target.fileUuids)
+            },
+            acquireDatabaseOnlyVectorBarrier = { sessionDeletionVectorBarrier(it) },
+            afterDatabaseCommit = { target ->
+                pendingDocumentIndexCoordinator.clearCommitted(target.workspaceRootUuid, target.fileUuids)
+            },
+            cleanupSessionData = { id ->
+                check(!database.sessionDao().existsById(id)) { "画室会话仍存在" }
+                chatStore.removeSession(id)
+                database.sessionDao().getAll().filter { it.parentSessionDeleted }.forEach { row ->
+                    chatStore.updateSession(row.id) { it.copy(parentSessionId = row.parentSessionId, parentSessionDeleted = true) }
+                }
+                petMemoryStore.forget(id)
+                cleanupDeletedSessionRuntime(id)
+                com.promenar.infinity.data.session.RemoteSessionDeletionCleanup(database).complete(id)
+            },
+            resumeScheduling = { scheduledTaskController.resumeSchedulingForSession(it) },
         )
     }
 
@@ -1205,63 +1248,22 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
             gate = sessionExecutionGate,
             recoverSessionDeletion = workspaceMutationRecoveryCoordinator::recoverSessionOrThrow,
             resolveTarget = sessionDeletionTargetResolver::resolve,
-            isDatabaseOnlySession = { sessionId ->
-                val session = database.sessionDao().getById(sessionId)
-                if (session == null) {
-                    true
-                } else {
-                    val rootUuid = session.workspaceRootUuid
-                    val pathStr = session.workspacePath
-                    val sharedWorkspace = rootUuid?.let { database.workspaceDao().getByLocation("branch_shared", it) }
-                    val sharedByBranches = sharedWorkspace != null && database.workspaceDao().countSessionReferences(sharedWorkspace.id) > 0
-                    if (sharedByBranches || rootUuid.isNullOrBlank() || pathStr.isNullOrBlank()) {
-                        true
-                    } else {
-                        val path = java.io.File(pathStr)
-                        val root = database.fileEntryDao().getAnyStateByUuidForLifecycle(rootUuid, rootUuid)
-                        !path.exists() || !path.isDirectory || root == null
-                    }
-                }
-            },
+            isDatabaseOnlySession = ::isDatabaseOnlySession,
             deleteDatabaseOnly = { sessionId ->
-                val rootUuid = database.sessionDao().getById(sessionId)?.workspaceRootUuid
-                val shared = rootUuid?.let { database.workspaceDao().getByLocation("branch_shared", it) }
-                if (shared != null && database.workspaceDao().countSessionReferences(shared.id) > 0) {
-                    // 先持久交接保留根；删除会话不能丢弃尚未执行的索引请求。
-                    workspaceIndexReconciliation.requestSharedRoot(checkNotNull(rootUuid))
+                transaction.deleteWithoutWorkspace(sessionId) {
+                    check(isDatabaseOnlySession(sessionId)) { "会话已建立私有工作区，请重试删除" }
+                    prepareDatabaseOnlySessionDeletion(sessionId)
                 }
-                transaction.deleteWithoutWorkspace(sessionId)
             },
-            cancelAndJoinGeneration = { sessionId ->
-                generationCoordinator.cancelAndJoinSession(sessionId)
-                generationCoordinator.release(sessionId, discardTerminal = true)
-                scheduledTaskController.cancelForSession(sessionId)
-                sshRuntime.closeOwner("agent:$sessionId")
-                backgroundJobs.stopSession(sessionId)
-            },
+            cancelAndJoinGeneration = ::stopSessionForDeletion,
             recoverFileMutations = { target ->
                 workspaceFileMutationRecoveryCoordinator.recoverRootOrThrow(target.workspaceRootUuid)
             },
-            closePendingExecution = { sessionId ->
-                askUserLedger.cancelForDeletion(sessionId)
-                database.toolExecutionLedgerDao().cancelOpenForSession(
-                    sessionId,
-                    "会话已进入删除事务",
-                    System.currentTimeMillis(),
-                )
-            },
+            closePendingExecution = ::closePendingSessionDeletionExecution,
             acquireVectorBarrier = { target ->
-                val lease = awaitVectorizationQueue().acquireSessionDeleteBarrier(
-                    target.sessionId,
-                    target.workspaceRootUuid,
-                    target.fileUuids,
-                )
-                object : com.promenar.infinity.data.session.SessionDeletionBarrier {
-                    override suspend fun awaitReady() = lease.awaitReady()
-                    override suspend fun commit() = lease.commit()
-                    override suspend fun abort() = lease.abort()
-                }
+                sessionDeletionVectorBarrier(target.sessionId, target.workspaceRootUuid, target.fileUuids)
             },
+            acquireDatabaseOnlyVectorBarrier = { sessionDeletionVectorBarrier(it) },
             journal = journal,
             deleteDatabase = transaction::delete,
             deleteDatabaseKeepingFiles = { target, operationId, retained ->

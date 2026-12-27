@@ -29,6 +29,13 @@ internal class RemoteSessionDeletionCleanup(private val database: InfinityDataba
         }
     }
 
+    /** 正常路径下本机收尾全部完成后核销对应回执，避免残留 pending 记录触发重复清理。 */
+    suspend fun complete(sessionId: String) {
+        for (receipt in operations.pending().filter { it.type == TYPE && it.sessionId == sessionId }) {
+            operations.finish(receipt.id)
+        }
+    }
+
     private companion object {
         const val TYPE = "remote_session_cleanup"
     }

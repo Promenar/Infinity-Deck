@@ -24,6 +24,7 @@ import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.promenar.infinity.ui.sync.LocalWorkspaceVisible
 import com.promenar.infinity.ui.theme.InfinityPureWhite
 
 /**
@@ -186,9 +187,16 @@ internal class MotionClock {
     var delta = 0f
 }
 
+/** 判定动效时钟是否应跟踪生命周期并申请帧；离屏保活或显式暂停时直接停帧。 */
+internal fun shouldTrackMotionClock(
+    running: Boolean,
+    workspaceVisible: Boolean,
+    motionPaused: Boolean,
+): Boolean = running && workspaceVisible && !motionPaused
+
 /**
- * 逐帧推进的动效时钟；[running] 为 false、[LocalMotionPaused] 为 true 或宿主生命周期未处于 [Lifecycle.State.RESUMED]
- * 时停在当前时刻且不申请帧；回到前台或解除遮挡后重置帧间隔基准，无缝续接不跳变。
+ * 逐帧推进的动效时钟；[running] 为 false、[LocalWorkspaceVisible] 为 false、[LocalMotionPaused] 为 true
+ * 或宿主生命周期未处于 [Lifecycle.State.RESUMED] 时停在当前时刻且不申请帧；回到前台或解除遮挡后重置帧间隔基准，无缝续接不跳变。
  * [speed] 可整体放慢或加快（设置页预览用 1）；[minFrameIntervalNanos] > 0 时按目标帧间隔节流，兼顾无线充电底座发热控制。
  */
 @Composable
@@ -199,9 +207,10 @@ internal fun rememberMotionClock(
 ): MotionClock {
     val clock = remember { MotionClock() }
     if (LocalInspectionMode.current) return clock
+    val workspaceVisible = LocalWorkspaceVisible.current
     val paused = LocalMotionPaused.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val shouldTrack = running && !paused
+    val shouldTrack = shouldTrackMotionClock(running, workspaceVisible, paused)
     var resumed by remember(lifecycle, shouldTrack) {
         mutableStateOf(shouldTrack && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
     }

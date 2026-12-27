@@ -11,6 +11,8 @@ import com.promenar.infinity.data.session.RoomSessionDeletionTargetResolver
 import com.promenar.infinity.data.session.RoomSessionDeletionTransaction
 import com.promenar.infinity.data.session.RoomSessionWorkspaceMutationJournal
 import com.promenar.infinity.data.session.SessionDeletionResult
+import com.promenar.infinity.data.story.catalog.StoryParticipantDraft
+import com.promenar.infinity.data.story.catalog.StoryRoomDraft
 import com.promenar.infinity.data.workspace.SessionWorkspace
 import com.promenar.infinity.domain.session.SessionFileRetentionMode
 import com.promenar.infinity.infra.util.Sha256Utils
@@ -65,6 +67,33 @@ class DesktopSessionDeletionIntegrationTest {
             assertEquals(SessionDeletionResult.Deleted, graph.chatService.deleteSession("empty"))
             assertNull(graph.chatService.activeSessionId.value)
             assertEquals(SessionDeletionResult.AlreadyDeleted, graph.sessionManager.deleteSession("empty"))
+        }
+    }
+
+    @Test
+    fun `剧场联动删除私有画室原子回滚并在重试时完成工作区与运行态清理`() = runBlocking<Unit> {
+        DesktopAppGraph.createEphemeral(paths).use { graph ->
+            val directory = seedPrivateRoot(graph, "studio")
+            directory.resolve("image.png").writeText("画室媒体")
+            val room = graph.storyRoomManager.createRoom(StoryRoomDraft("剧场", listOf(StoryParticipantDraft("演员"))))
+            graph.storyCatalogRepository.bindStudioSession(room.sessionId, "studio")
+            val db = graph.database
+            db.executeBoundSql("""CREATE TRIGGER reject_studio_delete BEFORE DELETE ON sessions
+                WHEN OLD.id = 'studio' BEGIN SELECT RAISE(ABORT, 'test studio delete rollback'); END""")
+            assertTrue(runCatching { graph.storyRoomManager.deleteRoom(room.sessionId, true) }.isFailure)
+            assertTrue(directory.resolve("image.png").exists())
+            assertEquals("studio", db.storyRoomDao().getRoom(room.sessionId)?.studioSessionId)
+            assertTrue(db.sessionDao().existsById("studio"))
+            assertTrue(db.workspaceMutationDao().getUnfinished().isEmpty())
+            assertTrue(graph.wave2S2.store.getSession("studio") != null)
+            db.executeBoundSql("DROP TRIGGER reject_studio_delete")
+
+            assertEquals(1, graph.storyRoomManager.deleteRoom(room.sessionId, true))
+            assertFalse(directory.exists())
+            assertNull(db.storyRoomDao().getRoom(room.sessionId))
+            assertNull(db.sessionDao().getById("studio"))
+            assertNull(graph.wave2S2.store.getSession("studio"))
+            assertTrue(db.workspaceMutationDao().getUnfinished().isEmpty())
         }
     }
 

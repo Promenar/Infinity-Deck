@@ -544,6 +544,10 @@ abstract class GenerateDesktopBuildInfo : DefaultTask() {
     @get:PathSensitive(PathSensitivity.NONE)
     abstract val appBuildFile: RegularFileProperty
 
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val desktopBuildFile: RegularFileProperty
+
     @get:Input
     abstract val gitCommitShort: Property<String>
 
@@ -555,16 +559,17 @@ abstract class GenerateDesktopBuildInfo : DefaultTask() {
 
     @TaskAction
     fun generate() {
-        val content = appBuildFile.get().asFile.readText(Charsets.UTF_8)
-        val versionCode = Regex("""versionCode\s*=\s*(\d+)""").find(content)?.groupValues?.get(1)?.toIntOrNull()
+        val appContent = appBuildFile.get().asFile.readText(Charsets.UTF_8)
+        val versionCode = Regex("""versionCode\s*=\s*(\d+)""").find(appContent)?.groupValues?.get(1)?.toIntOrNull()
             ?: error("无法解析 versionCode")
-        val versionName = Regex("""versionName\s*=\s*"([^"]+)"""").find(content)?.groupValues?.get(1)
-            ?: error("无法解析 versionName")
+        val desktopContent = desktopBuildFile.get().asFile.readText(Charsets.UTF_8)
+        val versionName = Regex("""(?m)^\s*packageVersion\s*=\s*"([^"]+)"""").find(desktopContent)?.groupValues?.get(1)
+            ?: error("无法解析桌面端 packageVersion")
         fun quote(value: String): String = "\"${value.replace("\\", "\\\\").replace("\"", "\\\"").replace("$", "\\$")}\""
         val source = buildString {
             appendLine("package com.promenar.infinity.distribution")
             appendLine()
-            appendLine("// 由 Gradle 从 app/build.gradle.kts 自动生成，确保桌面端版本号与发布主线始终单源一致。")
+            appendLine("// 由 Gradle 自动生成：VERSION_CODE 取自 app/build.gradle.kts，VERSION_NAME 取自 desktopApp/build.gradle.kts 的 packageVersion。")
             appendLine("internal object DesktopGeneratedBuildInfo {")
             appendLine("    const val VERSION_CODE: Int = $versionCode")
             appendLine("    const val VERSION_NAME: String = ${quote(versionName)}")
@@ -615,8 +620,9 @@ val buildConfigShim = tasks.register<GenerateBuildConfigShim>("generateBuildConf
 
 val desktopBuildInfo = tasks.register<GenerateDesktopBuildInfo>("generateDesktopBuildInfo") {
     group = "build setup"
-    description = "从 app/build.gradle.kts 生成桌面端版本与构建元信息，消除手动维护漂移。"
+    description = "从 app/build.gradle.kts（versionCode）与 desktopApp/build.gradle.kts（packageVersion）生成桌面端版本与构建元信息。"
     appBuildFile.set(androidRoot.file("app/build.gradle.kts"))
+    desktopBuildFile.set(androidRoot.file("desktopApp/build.gradle.kts"))
     gitCommitShort.set(gitCommit)
     githubOAuthClientId.set(oauthClientId)
     outputDirectory.set(layout.buildDirectory.dir("generated/sources/desktopBuildInfo"))

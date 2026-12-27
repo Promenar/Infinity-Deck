@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.promenar.infinity.data.chat.queue.PanelMessageOrigin
@@ -69,17 +70,27 @@ fun rememberProductionPanelServices(
     chatBridge: ProductionChatBridge? = null,
     host: ProductionPanelRuntimeHost? = null,
 ): ProductionPanelServices {
+    val currentBridge by rememberUpdatedState(chatBridge)
+    val hasBridge = chatBridge != null
     val sendPanelMessage: (suspend (String, PanelMessageOrigin) -> ProductionChatSendOutcome)? =
-        if (chatBridge != null) {
-            { text, origin -> chatBridge.sendPanelMessage(sessionId, text, origin) }
-        } else {
-            null
+        remember(sessionId, hasBridge) {
+            if (hasBridge) {
+                { text, origin ->
+                    currentBridge?.sendPanelMessage(sessionId, text, origin) ?: ProductionChatSendOutcome.UNAVAILABLE
+                }
+            } else {
+                null
+            }
         }
     val sendSessionPrompt: (suspend (String) -> ProductionChatSendOutcome)? =
-        if (chatBridge != null) {
-            { text -> chatBridge.sendSessionPrompt(sessionId, text) }
-        } else {
-            null
+        remember(sessionId, hasBridge) {
+            if (hasBridge) {
+                { text ->
+                    currentBridge?.sendSessionPrompt(sessionId, text) ?: ProductionChatSendOutcome.UNAVAILABLE
+                }
+            } else {
+                null
+            }
         }
     return rememberProductionPanelServicesInternal(
         sessionId = sessionId,
@@ -100,17 +111,31 @@ fun rememberProductionPanelServices(
     sendSessionPrompt: (suspend (String) -> com.promenar.infinity.ui.chat.PanelSendResult)? = null,
     host: ProductionPanelRuntimeHost? = null,
 ): ProductionPanelServices {
+    val currentSendPanelMessage by rememberUpdatedState(sendPanelMessage)
+    val currentSendSessionPrompt by rememberUpdatedState(sendSessionPrompt)
+    val hasSendPanelMessage = sendPanelMessage != null
+    val hasSendSessionPrompt = sendSessionPrompt != null
     val adaptedSendPanelMessage: (suspend (String, PanelMessageOrigin) -> ProductionChatSendOutcome)? =
-        if (sendPanelMessage != null) {
-            { text, origin -> sendPanelMessage(text, origin).toProductionChatSendOutcome() }
-        } else {
-            null
+        remember(hasSendPanelMessage) {
+            if (hasSendPanelMessage) {
+                { text, origin ->
+                    currentSendPanelMessage?.invoke(text, origin)?.toProductionChatSendOutcome()
+                        ?: ProductionChatSendOutcome.UNAVAILABLE
+                }
+            } else {
+                null
+            }
         }
     val adaptedSendSessionPrompt: (suspend (String) -> ProductionChatSendOutcome)? =
-        if (sendSessionPrompt != null) {
-            { text -> sendSessionPrompt(text).toProductionChatSendOutcome() }
-        } else {
-            null
+        remember(hasSendSessionPrompt) {
+            if (hasSendSessionPrompt) {
+                { text ->
+                    currentSendSessionPrompt?.invoke(text)?.toProductionChatSendOutcome()
+                        ?: ProductionChatSendOutcome.UNAVAILABLE
+                }
+            } else {
+                null
+            }
         }
     return rememberProductionPanelServicesInternal(
         sessionId = sessionId,

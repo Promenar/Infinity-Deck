@@ -57,6 +57,8 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.promenar.infinity.ui.common.motion.LocalMotionPaused
+import com.promenar.infinity.ui.sync.LocalWorkspaceVisible
 import com.promenar.infinity.ui.theme.InfinityMonospace
 import com.promenar.infinity.ui.theme.forInput
 import com.promenar.infinity.ui.theme.LocalDesktopReduceMotion
@@ -80,11 +82,13 @@ fun DesktopTerminalCanvas(
     var focused by remember(controller) { mutableStateOf(false) }
     var input by remember(controller) { mutableStateOf(TextFieldValue()) }
     val reduceMotion = LocalDesktopReduceMotion.current
+    val workspaceVisible = LocalWorkspaceVisible.current
+    val motionPaused = LocalMotionPaused.current
     var blink by remember(controller) { mutableStateOf(true) }
     LaunchedEffect(controller) { focus.requestFocus() }
-    LaunchedEffect(focused, alive, reduceMotion, revision) {
+    LaunchedEffect(focused, alive, reduceMotion, workspaceVisible, motionPaused, revision) {
         blink = true
-        while (focused && alive && !reduceMotion) {
+        while (focused && alive && !reduceMotion && workspaceVisible && !motionPaused) {
             delay(530)
             blink = !blink
         }

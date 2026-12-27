@@ -214,4 +214,82 @@ class ShotTaskCompletionTest {
         job.cancel()
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test fun `长期无法登记的孤儿完成任务指数退避而不是每两秒空转`() = runTest {
+        val orphanedTask = task().copy(id = "orphan-task")
+        val queue = PlanningQueue().also { it.tasks.value = listOf(orphanedTask) }
+        val store = object : ShotGenerationStore {
+            override suspend fun load(sessionId: String): ProductionSnapshot? = null
+            override suspend fun production(id: String): Production? = null
+            override suspend fun recompile(sessionId: String, revision: Long, episodeId: String, shotCode: String, prompt: String) = Unit
+            override suspend fun register(task: MediaTask): Boolean = false
+        }
+        val progressCalls = AtomicInteger()
+        val registrar = ShotTaskCompletionRegistrar(
+            queue = queue,
+            store = store,
+            reconcileProgress = { progressCalls.incrementAndGet() },
+            pollIntervalMs = 2_000L,
+        )
+        val job = registrar.start(this)
+        runCurrent()
+        assertEquals(setOf("orphan-task"), registrar.pending.value)
+        assertEquals(1, progressCalls.get())
+
+        // 连续 120 秒持续无变化时，退避后总唤醒次数远低于无退避的 61 次（<= 10 次）。
+        advanceTimeBy(120_000)
+        runCurrent()
+        assertTrue("孤儿任务退避后唤醒次数过高: ${progressCalls.get()}", progressCalls.get() <= 10)
+        job.cancel()
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test fun `退避期间收到外部唤醒信号立即触发对账并重置退避`() = runTest {
+        val orphanedTask = task().copy(id = "orphan-wake")
+        val queue = PlanningQueue().also { it.tasks.value = listOf(orphanedTask) }
+        val wake = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+        val store = object : ShotGenerationStore {
+            override suspend fun load(sessionId: String): ProductionSnapshot? = null
+            override suspend fun production(id: String): Production? = null
+            override suspend fun recompile(sessionId: String, revision: Long, episodeId: String, shotCode: String, prompt: String) = Unit
+            override suspend fun register(task: MediaTask): Boolean = false
+        }
+        val progressCalls = AtomicInteger()
+        val registrar = ShotTaskCompletionRegistrar(
+            queue = queue,
+            store = store,
+            reconcileProgress = { progressCalls.incrementAndGet() },
+            pollIntervalMs = 2_000L,
+            wakeSignals = wake,
+        )
+        val job = registrar.start(this)
+        runCurrent()
+        // 推进至已进入深度退避区间。
+        advanceTimeBy(60_000)
+        runCurrent()
+        val beforeWake = progressCalls.get()
+
+        // 发出外部唤醒信号后必须立即触发一次对账，并在 2 秒内按基准节拍再次重试（证明退避已重置）。
+        wake.tryEmit(Unit)
+        runCurrent()
+        assertEquals(beforeWake + 1, progressCalls.get())
+        advanceTimeBy(2_000)
+        runCurrent()
+        assertEquals(beforeWake + 2, progressCalls.get())
+        job.cancel()
+    }
+
+    @Test fun `已登记任务即使后续场解锁仍保持幂等成功`() {
+        val completed = task()
+        val registered = registerShotTask(production, completed, 3)!!
+        val unlockedAfterRegister = registered.copy(
+            seasons = registered.seasons.map { season ->
+                season.copy(episodes = season.episodes.map { ep ->
+                    ep.copy(scenes = ep.scenes.map { sc -> sc.copy(storyboardLocked = false) })
+                })
+            },
+        )
+        assertEquals(unlockedAfterRegister, registerShotTask(unlockedAfterRegister, completed, 4))
+    }
+
 }

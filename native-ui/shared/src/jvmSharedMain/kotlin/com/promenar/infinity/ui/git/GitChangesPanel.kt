@@ -595,20 +595,26 @@ private fun RefreshButton(refreshing: Boolean, onClick: () -> Unit) {
 
 @Composable
 private fun HeaderTitles(title: String, subtitle: String, identifier: Boolean) {
-    // 路径类标题停在末尾，露出文件名；超出宽度时单行横滑。
-    InfinityHeaderTitle(
-        text = title,
-        style = InfinityTypography.titleMedium,
-        color = MaterialTheme.colorScheme.onSurface,
-        alignEnd = identifier,
-    )
-    Text(
-        text = subtitle,
-        style = InfinityTypography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-    )
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(InfinitySpacing.RowTwoLineGap),
+    ) {
+        // 路径类标题停在末尾，露出文件名；超出宽度时单行横滑。
+        InfinityHeaderTitle(
+            text = title,
+            style = InfinityTypography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            alignEnd = identifier,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Text(
+            text = subtitle,
+            style = InfinityTypography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
 }
 
 /** 列表页标题：仓库名；旧检查端不输出仓库名时用“Git”。 */

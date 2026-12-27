@@ -14,6 +14,14 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.148.4-beta] - 2026-12-27
+
+- **双端真机 P1 缺陷收口与桌面版本号对齐（Android `v0.148.4-beta / 409` + macOS `1.148.5`，Room 保持 v43 零迁移）**：
+  - **剧场删房联动删除私有画室会话原子闭环与防吞错（P1-1）**：`StoryRoomManager` 与 `StoryStudioWorkspaceDeletion` 统一接入 `SessionExecutionGate` 准入排空、文件变更恢复、向量删除屏障、缺失根记录/物理目录的仅数据库回退与路径别名/解绑共享分支根校验；房间解除媒体引用、画室删除与跨端清理回执在同一次数据库事务内原子提交，正常完成清理后核销 `remote_session_cleanup` 回执；`TheaterRoomViewModel` / `TheaterHubViewModel` / `TheaterStageScreen` 移除静默吞错与失败提前退回，仅删除成功才置 `roomDeleted` 并回调返回，失败时保留房间与草稿、记录异常日志并提示重试。
+  - **检视器 Git Diff 头部叠字修复（P1-2）**：为 `GitChangesPanel.HeaderTitles` 补齐 `Column(Modifier.fillMaxWidth())` 纵向排布容器，消除 `AnimatedContent` 叠放语义导致的文件路径与「未暂存改动」及提交详情短 SHA 叠字问题，刷新 3 张对应截图基线并补齐桌面布局测试。
+  - **macOS 空载静态页停帧与后台 DB/JSON 风暴根治（P1-3）**：为 `MotionComposerPreview`、`rememberMotionClock`、`rememberComposerGlowState`（含错误红光单次消费防复播）、`CompactStepRow.stepShimmer`、`DesktopTerminalCanvas` 与 `DesktopRailSyncButton` 统一接入 `LocalWorkspaceVisible` / `LocalMotionPaused` 离屏停帧门禁，并在 `Main.kt` / `DesktopAppRoot.kt` 补齐窗口最小化（`Frame.ICONIFIED` + `WindowStateListener` / `windowActivated` 校准）全根可见性传播；在 `RepositoryShotGenerationStore.register` 增加 `byId` 已登记已完成任务幂等快速短路（避免跨端同步本地缺媒体时反复读库探测抛错），在 `ShotTaskCompletionRegistrar` 对长期不变孤儿 pending 引入指数退避并在队列/唤醒事件立即重置，`ProductionRepository` 补齐无变化跳过写事务、原子 `StateFlow.update` 与 `observe` 反序列化前去重，`ProductionPanelRuntime` 稳定化回调引用。
+  - **macOS 桌面端版本号单源对齐**：`GenerateDesktopBuildInfo` 将桌面端 `VERSION_NAME` 直接解析自 `desktopApp/build.gradle.kts` 的 `packageVersion`（`VERSION_CODE` 沿用 `app/build.gradle.kts`），使桌面端「关于 Infinity Deck」、MCP 客户端元信息与局域网同步版本号与 `Info.plist` 完全一致。
+
 ## [0.148.3-beta] - 2026-12-27
 
 - **双端一致与 macOS 桌面 ADE 收口（Android `v0.148.3-beta / 408` + macOS `1.148.4`，Room 保持 v43 零迁移）**：

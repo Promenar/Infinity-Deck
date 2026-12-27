@@ -494,6 +494,7 @@ internal fun DesktopAppRoot(
                 }
             }
 
+            ProvideDesktopWorkspaceVisibility(visible = windowVisible) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -864,6 +865,7 @@ internal fun DesktopAppRoot(
 
                     RealtimePairingDialogHost(graph.realtimeSyncCoordinator)
                 }
+            }
             }
         }
     }

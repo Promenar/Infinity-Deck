@@ -53,6 +53,8 @@ import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
+import com.promenar.infinity.ui.common.motion.LocalMotionPaused
+import com.promenar.infinity.ui.sync.LocalWorkspaceVisible
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.testTag
@@ -99,7 +101,7 @@ private const val StepShimmerBaseMillis = 1200f
 
 @Composable
 private fun Modifier.stepShimmer(active: Boolean, speed: (() -> Float)? = null): Modifier {
-    if (!active || rememberStreamAnimationsEnabled() != true) return this
+    if (!active || rememberStreamAnimationsEnabled() != true || !LocalWorkspaceVisible.current || LocalMotionPaused.current) return this
     if (speed != null) {
         // 速度随调用方给的倍率连续变化：逐帧累加相位，改变倍率时不会重启动画而跳变。
         var phase by remember { mutableFloatStateOf(0f) }

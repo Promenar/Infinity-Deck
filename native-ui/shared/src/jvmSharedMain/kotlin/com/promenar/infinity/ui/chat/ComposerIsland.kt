@@ -34,11 +34,13 @@ import androidx.compose.ui.unit.dp
 import com.promenar.infinity.ui.common.motion.GenerationMotion
 import com.promenar.infinity.ui.common.motion.GenerationMotionPhase
 import com.promenar.infinity.ui.common.motion.LocalGenerationMotion
+import com.promenar.infinity.ui.common.motion.LocalMotionPaused
 import com.promenar.infinity.ui.common.motion.breath
 import com.promenar.infinity.ui.common.motion.evenBlink
 import com.promenar.infinity.ui.common.motion.rememberMotionPalette
 import com.promenar.infinity.ui.common.motion.slowBlink
 import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
+import com.promenar.infinity.ui.sync.LocalWorkspaceVisible
 import com.promenar.infinity.ui.theme.ComposerGlowStyle
 import com.promenar.infinity.ui.theme.ComposerSurfaceStyle
 import com.promenar.infinity.ui.theme.InfinityObsidianGlassTint
@@ -246,25 +248,45 @@ internal fun rememberComposerGlowState(generating: Boolean, error: Boolean): Com
     val state = remember { ComposerGlowState().apply { headDegrees = 30f } }
     val motion = LocalGenerationMotion.current
     val animate = rememberAnimationsEnabled() && !LocalInspectionMode.current
-    LaunchedEffect(generating, animate) {
+    val frameActive = animate && LocalWorkspaceVisible.current && !LocalMotionPaused.current
+    LaunchedEffect(generating, frameActive) {
         val target = if (generating) 1f else 0f
-        if (animate) state.generating.animateTo(target, tween(if (generating) 400 else 600)) else state.generating.snapTo(target)
+        if (frameActive) state.generating.animateTo(target, tween(if (generating) 400 else 600)) else state.generating.snapTo(target)
     }
     val activeError = error && !generating
-    LaunchedEffect(activeError, animate) {
-        runComposerErrorGlowEffect(
-            errorLevel = state.error,
-            activeError = activeError,
-            animate = animate,
-        )
+    var errorPulseConsumed by remember { mutableStateOf(false) }
+    LaunchedEffect(activeError, frameActive) {
+        if (!activeError) {
+            errorPulseConsumed = false
+            runComposerErrorGlowEffect(
+                errorLevel = state.error,
+                activeError = false,
+                animate = frameActive,
+            )
+            return@LaunchedEffect
+        }
+        if (!frameActive) {
+            // 离屏或动效暂停时立即归零并消费本次脉冲，避免切回前台或关闭遮罩时反复重播错误泛红。
+            errorPulseConsumed = true
+            if (state.error.value != 0f) state.error.snapTo(0f)
+            return@LaunchedEffect
+        }
+        if (!errorPulseConsumed) {
+            errorPulseConsumed = true
+            runComposerErrorGlowEffect(
+                errorLevel = state.error,
+                activeError = true,
+                animate = true,
+            )
+        }
     }
-    LaunchedEffect(animate, motion) {
-        if (!animate) {
+    LaunchedEffect(frameActive, motion) {
+        if (!frameActive) {
             state.act = motion.act(0.37f)
             state.sweepLevel = sweepRateLevel(state.act)
             return@LaunchedEffect
         }
-        // 只在光效可见时逐帧推进；空闲时不申请帧。
+        // 只在光效可见且工作区位于前台未暂停时逐帧推进；空闲或离屏时不申请帧。
         snapshotFlow { state.generating.value > 0f || state.error.value > 0f }
             .distinctUntilChanged()
             .collectLatest { visible ->

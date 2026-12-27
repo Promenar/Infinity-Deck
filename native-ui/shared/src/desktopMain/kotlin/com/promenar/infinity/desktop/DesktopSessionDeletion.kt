@@ -140,28 +140,27 @@ internal class DesktopSessionDeletion(
         db = db,
         resolver = resolver,
         journal = journal,
-        withStudioDeletionAccess = { studioSessionId, block ->
-            projectRetention.recover(studioSessionId)
-            recovery.recoverSessionOrThrow(studioSessionId)
-            gate.withSessionDeletionSequence(studioSessionId) {
-                try {
-                    runtime.stopSessionForDeletion(studioSessionId)
-                    runtime.closePendingSessionExecution(studioSessionId)
-                    val deleted = block()
-                    withContext(NonCancellable + Dispatchers.IO) {
-                        if (!db.sessionDao().existsById(studioSessionId)) {
-                            runtime.refreshDeletedSession(studioSessionId)
-                            runtime.cleanupDeletedSession(studioSessionId)
-                        }
-                    }
-                    deleted
-                } finally {
-                    withContext(NonCancellable) {
-                        graph.scheduledTaskController.resumeSchedulingForSession(studioSessionId)
-                    }
-                }
-            }
+        gate = gate,
+        recoverSessionDeletion = { id ->
+            projectRetention.recover(id)
+            recovery.recoverSessionOrThrow(id)
         },
+        isDatabaseOnlySession = ::databaseOnly,
+        cancelAndJoinGeneration = { runtime.stopSessionForDeletion(it) },
+        closePendingExecution = { runtime.closePendingSessionExecution(it) },
+        acquireVectorBarrier = { target -> vectorBarrier(target.sessionId, target.workspaceRootUuid, target.fileUuids) },
+        acquireDatabaseOnlyVectorBarrier = { vectorBarrier(it) },
+        afterDatabaseCommit = { target ->
+            graph.wave3.pendingDocumentIndexCoordinator.clearCommitted(target.workspaceRootUuid, target.fileUuids)
+        },
+        cleanupSessionData = { id ->
+            check(!db.sessionDao().existsById(id)) { "画室会话仍存在" }
+            runtime.refreshDeletedSession(id)
+            runtime.cleanupDeletedSession(id)
+            RemoteSessionDeletionCleanup(db).complete(id)
+        },
+        resumeScheduling = { graph.scheduledTaskController.resumeSchedulingForSession(it) },
+        withWritableOperation = { block -> graph.wave4SysSync.withWritableOperation(block) },
     )
 
     /** 远端墓碑已提交，只停止任务并清理本机运行态。 */

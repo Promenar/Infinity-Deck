@@ -209,13 +209,18 @@ class DesktopAppShellTest {
     }
 
     @Test
-    fun `桌面端应用版本信息与 Android 模块主版本声明保持单源同步`() {
+    fun `桌面端应用版本信息与 versionCode 及桌面端 packageVersion 保持同步`() {
         val appGradle = listOf("../app/build.gradle.kts", "app/build.gradle.kts", "native-ui/app/build.gradle.kts")
             .map(Path::of)
             .first(Files::exists)
-        val content = Files.readString(appGradle)
-        val expectedCode = Regex("""versionCode\s*=\s*(\d+)""").find(content)?.groupValues?.get(1)?.toInt()
-        val expectedName = Regex("""versionName\s*=\s*"([^"]+)"""").find(content)?.groupValues?.get(1)
+        val desktopGradle = appGradle.toAbsolutePath().normalize().parent.parent.resolve("desktopApp/build.gradle.kts")
+        assertThat(Files.exists(desktopGradle)).isTrue()
+        val appContent = Files.readString(appGradle)
+        val desktopContent = Files.readString(desktopGradle)
+        val expectedCode = Regex("""versionCode\s*=\s*(\d+)""").find(appContent)?.groupValues?.get(1)?.toInt()
+        val expectedName = Regex("""(?m)^\s*packageVersion\s*=\s*"([^"]+)"""").find(desktopContent)?.groupValues?.get(1)
+        assertThat(expectedCode).isNotNull()
+        assertThat(expectedName).isNotNull()
         assertThat(com.promenar.infinity.distribution.AppBuildInfo.versionCode).isEqualTo(expectedCode)
         assertThat(com.promenar.infinity.distribution.AppBuildInfo.versionName).isEqualTo(expectedName)
     }

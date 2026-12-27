@@ -45,7 +45,9 @@ import com.promenar.infinity.resources.motion_preview_placeholder
 import com.promenar.infinity.ui.common.GenerationDots
 import com.promenar.infinity.ui.common.motion.GenerationMotionPhase
 import com.promenar.infinity.ui.common.motion.LocalGenerationMotion
+import com.promenar.infinity.ui.common.motion.LocalMotionPaused
 import com.promenar.infinity.ui.common.motion.MotionPalette
+import com.promenar.infinity.ui.sync.LocalWorkspaceVisible
 import com.promenar.infinity.ui.common.motion.breath
 import com.promenar.infinity.ui.common.motion.clamp01
 import com.promenar.infinity.ui.common.motion.evenBlink
@@ -68,9 +70,19 @@ import org.jetbrains.compose.resources.stringResource
 private const val STATIC_PREVIEW_TIME_SECONDS = 0.65f
 private val PREVIEW_CORNER_RADIUS = 24.dp
 
+/** 判定桌面端浮岛流光预览是否应申请动画帧；仅在前台可见、未暂停且允许动效时运行，杜绝后台保活空转。 */
+internal fun shouldRunMotionComposerPreview(
+    generating: Boolean,
+    animationsEnabled: Boolean,
+    reduceMotion: Boolean,
+    workspaceVisible: Boolean,
+    motionPaused: Boolean,
+): Boolean = generating && animationsEnabled && !reduceMotion && workspaceVisible && !motionPaused
+
 /**
  * 桌面端浮岛样式预览：纯跨端 Compose 实现，为 6 种流光样式提供实时动画与独立视觉特征，
- * 响应 `rememberAnimationsEnabled()` / `LocalDesktopReduceMotion`，并在毛玻璃材质下反映光效浸润开关。
+ * 响应 `rememberAnimationsEnabled()` / `LocalDesktopReduceMotion` / `LocalWorkspaceVisible` / `LocalMotionPaused`，
+ * 并在毛玻璃材质下反映光效浸润开关。
  */
 @Composable
 internal actual fun MotionComposerPreview(
@@ -82,7 +94,13 @@ internal actual fun MotionComposerPreview(
         composer = style,
         runDockScope = showRunDockScope && LocalInfinityMotionStyles.current.runDockScope,
     )
-    val animationsEnabled = rememberAnimationsEnabled() && !LocalDesktopReduceMotion.current
+    val shouldAnimate = shouldRunMotionComposerPreview(
+        generating = generating,
+        animationsEnabled = rememberAnimationsEnabled(),
+        reduceMotion = LocalDesktopReduceMotion.current,
+        workspaceVisible = LocalWorkspaceVisible.current,
+        motionPaused = LocalMotionPaused.current,
+    )
     val palette = rememberMotionPalette()
     val scheme = MaterialTheme.colorScheme
     val frosted = styles.surface == ComposerSurfaceStyle.FROSTED
@@ -90,11 +108,11 @@ internal actual fun MotionComposerPreview(
     val phase = LocalGenerationMotion.current.displayed ?: GenerationMotionPhase.STREAM
     val accent = palette.phaseAccent(phase)
 
-    var timeSeconds by remember(style, generating, animationsEnabled) {
+    var timeSeconds by remember(style, generating, shouldAnimate) {
         mutableFloatStateOf(STATIC_PREVIEW_TIME_SECONDS)
     }
-    LaunchedEffect(style, generating, animationsEnabled) {
-        if (!generating || !animationsEnabled) {
+    LaunchedEffect(style, shouldAnimate) {
+        if (!shouldAnimate) {
             timeSeconds = STATIC_PREVIEW_TIME_SECONDS
             return@LaunchedEffect
         }
