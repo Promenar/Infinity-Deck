@@ -14,9 +14,11 @@ Android & macOS 同源共享 · 局域网实时同步 · 多步智能体 · 多�
 
 ---
 
-> 当前源码版本：`v0.148.4-beta`（Android `409` · macOS `1.148.5`；最新公开发行版：`v0.139.0-beta`）。完整更新明细见 [更新日志](CHANGELOG.md)，Apple Silicon 源码构建方式见 [开发构建指南](docs/guide/development.md#macos-桌面构建)。
+> 当前源码版本：`v0.149.0-beta`（Android `410` · macOS `1.149.0`；最新公开发行版：`v0.139.0-beta`）。完整更新明细见 [更新日志](CHANGELOG.md)，Apple Silicon 源码构建方式见 [开发构建指南](docs/guide/development.md#macos-桌面构建)。
 
 ## 核心能力
+
+- **主题风格** · 在「设置 → 外观」一键切换经典与云银，手机和桌面各自记住选择，明暗模式和强调色独立可调。
 
 Infinity Deck 把模型调度、真实执行环境、多模态创作与个人知识库放进同一套跨端工作台：手机单手随手记与听写，折叠屏展开或回到 Mac 桌面无缝进入三栏工作台继续把复杂任务做完。
 

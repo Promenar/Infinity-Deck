@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import com.google.common.truth.Truth.assertThat
 import com.promenar.infinity.ui.theme.ChatStreamScrollMode
 import com.promenar.infinity.ui.theme.InfinityColorSource
+import com.promenar.infinity.ui.theme.InfinityAppearance
 import com.promenar.infinity.ui.theme.InfinityThemeMode
 import com.promenar.infinity.ui.theme.InfinityThemePreferences
 import com.promenar.infinity.ui.theme.OledScreensaverBrightness
@@ -107,6 +108,20 @@ class ThemeViewModelTest {
         val newStore = createStore()
         val newViewModel = ThemeViewModel(newStore, dynamicColorAvailable = true)
         assertThat(newViewModel.uiState.value.preferences.mode).isEqualTo(InfinityThemeMode.LIGHT)
+    }
+
+    @Test
+    fun `切换风格立即生效且切回经典不修改自选色与主题模式`() = runTest {
+        val viewModel = ThemeViewModel(createStore(), dynamicColorAvailable = true)
+        viewModel.setThemeMode(InfinityThemeMode.LIGHT)
+        viewModel.setColorSource(InfinityColorSource.DYNAMIC)
+        val original = viewModel.uiState.value.preferences
+        viewModel.setAppearance(InfinityAppearance.SILVER)
+        assertThat(viewModel.uiState.value.preferences).isEqualTo(original.copy(appearance = InfinityAppearance.SILVER))
+        assertThat(createStore().state.value.appearance).isEqualTo(InfinityAppearance.SILVER)
+        viewModel.setAppearance(InfinityAppearance.CLASSIC)
+        assertThat(viewModel.uiState.value.preferences).isEqualTo(original)
+        assertThat(createStore().state.value).isEqualTo(original)
     }
 
     @Test

@@ -71,13 +71,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.promenar.infinity.ui.theme.LocalDeckSurfaces
 import com.promenar.infinity.platform.LocalPlatformCapabilities
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.shared_btn_retry
 import com.promenar.infinity.ui.theme.InfinityIndication
 import com.promenar.infinity.ui.theme.InfinityMonospace
 import com.promenar.infinity.ui.theme.InfinityMotion
-import com.promenar.infinity.ui.theme.InfinityObsidianSolidContainer
 import com.promenar.infinity.ui.theme.InfinityPureWhite
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.InfinityTypography
@@ -607,7 +607,7 @@ fun InfinityInlineFailureStrip(
             ) {
                 Surface(
                     shape = InfinityShapeTokens.Small,
-                    color = if (dark) InfinityObsidianSolidContainer else scheme.surfaceContainerLowest,
+                    color = if (dark) LocalDeckSurfaces.current.solidContainer else scheme.surfaceContainerLowest,
                     contentColor = scheme.onSurfaceVariant,
                     border = BorderStroke(0.5.dp, scheme.outlineVariant.copy(alpha = if (dark) 0.34f else 0.45f)),
                     modifier = Modifier

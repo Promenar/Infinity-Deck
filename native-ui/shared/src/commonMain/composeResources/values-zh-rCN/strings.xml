@@ -1060,6 +1060,9 @@
     <!-- ThemeScreen -->
     <string name="theme_title">外观</string>
     <string name="theme_desc">自定义应用的外观与风格。</string>
+    <string name="theme_appearance">主题风格</string>
+    <string name="theme_appearance_classic">经典</string>
+    <string name="theme_appearance_silver">云银</string>
     <string name="theme_mode">主题模式</string>
     <string name="theme_accent_color">强调色</string>
     <string name="theme_preview">预览</string>

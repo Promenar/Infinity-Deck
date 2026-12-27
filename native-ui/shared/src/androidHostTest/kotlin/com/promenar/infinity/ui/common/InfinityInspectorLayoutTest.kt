@@ -105,9 +105,9 @@ class InfinityInspectorLayoutTest {
         assertThat(attachmentMenu).contains("infinityMenuColors()")
         assertThat(attachmentMenu).contains("obsidianTopGlint(")
         assertThat(attachmentMenu).doesNotContain("surfaceContainerHigh")
-        assertThat(statsCard).contains("InfinityObsidianDialogContainer")
-        assertThat(statsCard).contains("InfinityObsidianDialogChip")
-        assertThat(jobLogDialog).contains("InfinityObsidianDialogContainer")
+        assertThat(statsCard).contains("LocalDeckSurfaces.current.dialogContainer")
+        assertThat(statsCard).contains("LocalDeckSurfaces.current.dialogChip")
+        assertThat(jobLogDialog).contains("LocalDeckSurfaces.current.dialogContainer")
 
         val rawAlertDialogs = mutableListOf<String>()
         val rawModalSheets = mutableListOf<String>()

@@ -18,6 +18,7 @@ import com.promenar.infinity.ui.chat.ChatScreenState
 import com.promenar.infinity.ui.chat.ChatUiState
 import com.promenar.infinity.ui.chat.LocalChatNavigationIcon
 import com.promenar.infinity.ui.common.InfinityAdaptivePaneHost
+import com.promenar.infinity.ui.theme.InfinityAppearance
 import com.promenar.infinity.ui.theme.InfinityColorSource
 import com.promenar.infinity.ui.theme.InfinityTheme
 import com.promenar.infinity.ui.theme.InfinityThemeMode
@@ -59,12 +60,19 @@ private fun message(id: String, role: MessageRole, content: String) =
     Message(id = id, role = role, content = content, createdAt = NOW)
 
 @Composable
-private fun HubThreePanePreview(expanded: Boolean, dark: Boolean, drawer: Boolean = false) {
+private fun HubThreePanePreview(
+    expanded: Boolean,
+    dark: Boolean,
+    drawer: Boolean = false,
+    appearance: InfinityAppearance = InfinityAppearance.CLASSIC,
+) {
     val selected = "s-layout"
     InfinityTheme(
         preferences = InfinityThemePreferences(
             mode = if (dark) InfinityThemeMode.DARK else InfinityThemeMode.LIGHT,
             colorSource = InfinityColorSource.INFINITY,
+            appearance = appearance,
+            pureBlack = appearance == InfinityAppearance.CLASSIC,
         ),
     ) {
         val railWidth = HubNavigationRailWidth
@@ -148,3 +156,31 @@ fun hubThreePaneExpandedPreview() = HubThreePanePreview(expanded = true, dark = 
 @Preview(name = "首页三列 展开窄列表 浅中814", widthDp = INNER_WIDTH_DP, heightDp = INNER_HEIGHT_DP, locale = "zh-rCN")
 @Composable
 fun hubThreePaneDrawerPreview() = HubThreePanePreview(expanded = true, dark = false, drawer = true)
+
+@PreviewTest
+@Preview(name = "云银内屏 暗夜", widthDp = INNER_WIDTH_DP, heightDp = INNER_HEIGHT_DP, locale = "zh-rCN")
+@Composable
+fun hubSilverNightPreview() = HubThreePanePreview(expanded = false, dark = true, appearance = InfinityAppearance.SILVER)
+
+@PreviewTest
+@Preview(name = "云银内屏 浅色", widthDp = INNER_WIDTH_DP, heightDp = INNER_HEIGHT_DP, locale = "zh-rCN")
+@Composable
+fun hubSilverDayPreview() = HubThreePanePreview(expanded = false, dark = false, appearance = InfinityAppearance.SILVER)
+
+@PreviewTest
+@Preview(name = "云银手机 浅色", widthDp = 390, heightDp = 844, locale = "zh-rCN")
+@Composable
+fun hubSilverPhonePreview() {
+    InfinityTheme(preferences = InfinityThemePreferences(mode = InfinityThemeMode.LIGHT, appearance = InfinityAppearance.SILVER)) {
+        AdaptiveNavigationSurface(expanded = false, selectedTab = AppTab.CHAT, onTabSelected = {}) {
+            AgentHubScreenContent(
+                state = AgentHubScreenState(
+                    displayAgents = listOf(coder, architect, writer),
+                    sessionsByAgent = sessions,
+                    sessionActivity = activity,
+                ),
+                actions = AgentHubScreenActions(),
+            )
+        }
+    }
+}

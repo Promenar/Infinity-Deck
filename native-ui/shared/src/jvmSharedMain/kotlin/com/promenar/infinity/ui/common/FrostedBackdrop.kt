@@ -42,11 +42,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.promenar.infinity.ui.theme.ClassicSurfaces
+import com.promenar.infinity.ui.theme.DeckSurfaces
+import com.promenar.infinity.ui.theme.LocalDeckSurfaces
 import com.promenar.infinity.ui.common.motion.createFrostedRenderEffect
 import com.promenar.infinity.ui.theme.ComposerSurfaceStyle
-import com.promenar.infinity.ui.theme.InfinityObsidianGlassTint
-import com.promenar.infinity.ui.theme.InfinityObsidianSolidChip
-import com.promenar.infinity.ui.theme.InfinityObsidianSolidContainer
 import com.promenar.infinity.ui.theme.InfinityPureWhite
 import com.promenar.infinity.ui.theme.LocalInfinityMotionStyles
 import com.promenar.infinity.ui.theme.infinityDomainColors
@@ -193,8 +193,8 @@ enum class FrostedChromeRole {
 
 /**
  * 界面外框与顶栏的表面材质规格：
- * 在毛玻璃材质下提供熏黑（[InfinityObsidianGlassTint]）或冷白（[InfinityPureWhite]）半透遮罩、外描边、顶缘内高光与内嵌半透芯片；
- * 在环境光省电档下同步降级为熏黑实底（[InfinityObsidianSolidContainer]、芯片 [InfinityObsidianSolidChip]）。
+ * 在毛玻璃材质下提供熏黑（[DeckSurfaces.glassTint]）或冷白（[InfinityPureWhite]）半透遮罩、外描边、顶缘内高光与内嵌半透芯片；
+ * 在环境光省电档下同步降级为熏黑实底（[DeckSurfaces.solidContainer]、芯片 [DeckSurfaces.solidChip]）。
  */
 @Immutable
 data class FrostedChromeMaterial(
@@ -217,6 +217,7 @@ internal fun resolveFrostedChromeMaterial(
     scheme: ColorScheme,
     dark: Boolean,
     surface: ComposerSurfaceStyle,
+    surfaces: DeckSurfaces = ClassicSurfaces,
 ): FrostedChromeMaterial {
     fun hairline(color: Color, alpha: Float, width: Dp = 1.dp) = BorderStroke(width, color.copy(alpha = alpha))
 
@@ -224,11 +225,11 @@ internal fun resolveFrostedChromeMaterial(
         // 固定分栏底面无动态内容，无论毛玻璃或环境光档均走零模糊熏黑实底，视觉与浮岛和扩大抽屉无缝衔接且零模糊开销。
         return if (dark) {
             FrostedChromeMaterial(
-                container = InfinityObsidianSolidContainer,
+                container = surfaces.solidContainer,
                 frostedTint = null,
                 border = hairline(InfinityPureWhite, 0.12f),
                 topHighlight = InfinityPureWhite.copy(alpha = 0.14f),
-                innerCard = InfinityObsidianSolidChip,
+                innerCard = surfaces.solidChip,
                 innerCardBorder = hairline(InfinityPureWhite, 0.08f, 0.5.dp),
                 edgeDivider = InfinityPureWhite.copy(alpha = 0.10f),
                 isFrosted = false,
@@ -253,7 +254,7 @@ internal fun resolveFrostedChromeMaterial(
             FrostedChromeRole.TOP_BAR -> if (dark) {
                 FrostedChromeMaterial(
                     container = Color.Transparent,
-                    frostedTint = InfinityObsidianGlassTint.copy(alpha = 0.76f),
+                    frostedTint = surfaces.glassTint.copy(alpha = 0.76f),
                     border = null,
                     topHighlight = null,
                     innerCard = InfinityPureWhite.copy(alpha = 0.07f),
@@ -264,7 +265,7 @@ internal fun resolveFrostedChromeMaterial(
             } else {
                 FrostedChromeMaterial(
                     container = Color.Transparent,
-                    frostedTint = InfinityPureWhite.copy(alpha = 0.78f),
+                    frostedTint = surfaces.lightGlassTint.copy(alpha = 0.78f),
                     border = null,
                     topHighlight = null,
                     innerCard = scheme.onSurface.copy(alpha = 0.05f),
@@ -277,7 +278,7 @@ internal fun resolveFrostedChromeMaterial(
             FrostedChromeRole.FLOATING_INSPECTOR -> if (dark) {
                 FrostedChromeMaterial(
                     container = Color.Transparent,
-                    frostedTint = InfinityObsidianGlassTint.copy(alpha = 0.78f),
+                    frostedTint = surfaces.glassTint.copy(alpha = 0.78f),
                     border = hairline(InfinityPureWhite, 0.12f),
                     topHighlight = InfinityPureWhite.copy(alpha = 0.14f),
                     innerCard = InfinityPureWhite.copy(alpha = 0.07f),
@@ -288,7 +289,7 @@ internal fun resolveFrostedChromeMaterial(
             } else {
                 FrostedChromeMaterial(
                     container = Color.Transparent,
-                    frostedTint = InfinityPureWhite.copy(alpha = 0.78f),
+                    frostedTint = surfaces.lightGlassTint.copy(alpha = 0.78f),
                     border = hairline(scheme.outlineVariant, 0.45f),
                     topHighlight = InfinityPureWhite.copy(alpha = 0.92f),
                     innerCard = scheme.onSurface.copy(alpha = 0.05f),
@@ -301,7 +302,7 @@ internal fun resolveFrostedChromeMaterial(
             FrostedChromeRole.FLOATING_STRIP -> if (dark) {
                 FrostedChromeMaterial(
                     container = Color.Transparent,
-                    frostedTint = InfinityObsidianGlassTint.copy(alpha = 0.78f),
+                    frostedTint = surfaces.glassTint.copy(alpha = 0.78f),
                     border = hairline(InfinityPureWhite, 0.12f),
                     topHighlight = InfinityPureWhite.copy(alpha = 0.14f),
                     innerCard = InfinityPureWhite.copy(alpha = 0.06f),
@@ -312,7 +313,7 @@ internal fun resolveFrostedChromeMaterial(
             } else {
                 FrostedChromeMaterial(
                     container = Color.Transparent,
-                    frostedTint = InfinityPureWhite.copy(alpha = 0.78f),
+                    frostedTint = surfaces.lightGlassTint.copy(alpha = 0.78f),
                     border = hairline(scheme.outlineVariant, 0.45f),
                     topHighlight = InfinityPureWhite.copy(alpha = 0.92f),
                     innerCard = scheme.onSurface.copy(alpha = 0.05f),
@@ -325,7 +326,7 @@ internal fun resolveFrostedChromeMaterial(
             FrostedChromeRole.FLOATING_DRAWER -> if (dark) {
                 FrostedChromeMaterial(
                     container = Color.Transparent,
-                    frostedTint = InfinityObsidianGlassTint.copy(alpha = 0.82f),
+                    frostedTint = surfaces.glassTint.copy(alpha = 0.82f),
                     border = hairline(InfinityPureWhite, 0.12f),
                     topHighlight = InfinityPureWhite.copy(alpha = 0.10f),
                     innerCard = InfinityPureWhite.copy(alpha = 0.08f),
@@ -336,7 +337,7 @@ internal fun resolveFrostedChromeMaterial(
             } else {
                 FrostedChromeMaterial(
                     container = Color.Transparent,
-                    frostedTint = InfinityPureWhite.copy(alpha = 0.82f),
+                    frostedTint = surfaces.lightGlassTint.copy(alpha = 0.82f),
                     border = hairline(scheme.outlineVariant, 0.45f),
                     topHighlight = InfinityPureWhite.copy(alpha = 0.92f),
                     innerCard = scheme.onSurface.copy(alpha = 0.06f),
@@ -349,7 +350,7 @@ internal fun resolveFrostedChromeMaterial(
             FrostedChromeRole.PORTRAIT_DRAWER -> if (dark) {
                 FrostedChromeMaterial(
                     container = Color.Transparent,
-                    frostedTint = InfinityObsidianGlassTint.copy(alpha = 0.84f),
+                    frostedTint = surfaces.glassTint.copy(alpha = 0.84f),
                     border = hairline(InfinityPureWhite, 0.12f),
                     topHighlight = InfinityPureWhite.copy(alpha = 0.15f),
                     innerCard = InfinityPureWhite.copy(alpha = 0.07f),
@@ -360,7 +361,7 @@ internal fun resolveFrostedChromeMaterial(
             } else {
                 FrostedChromeMaterial(
                     container = Color.Transparent,
-                    frostedTint = InfinityPureWhite.copy(alpha = 0.84f),
+                    frostedTint = surfaces.lightGlassTint.copy(alpha = 0.84f),
                     border = hairline(scheme.outlineVariant, 0.48f),
                     topHighlight = InfinityPureWhite.copy(alpha = 0.92f),
                     innerCard = scheme.onSurface.copy(alpha = 0.05f),
@@ -375,11 +376,11 @@ internal fun resolveFrostedChromeMaterial(
     val isHeader = role == FrostedChromeRole.TOP_BAR
     return if (dark) {
         FrostedChromeMaterial(
-            container = InfinityObsidianSolidContainer,
+            container = surfaces.solidContainer,
             frostedTint = null,
             border = if (isHeader) null else hairline(InfinityPureWhite, 0.13f),
             topHighlight = if (isHeader) null else InfinityPureWhite.copy(alpha = 0.14f),
-            innerCard = InfinityObsidianSolidChip,
+            innerCard = surfaces.solidChip,
             innerCardBorder = hairline(InfinityPureWhite, 0.08f, 0.5.dp),
             edgeDivider = InfinityPureWhite.copy(alpha = 0.12f),
             isFrosted = false,
@@ -400,6 +401,7 @@ internal fun resolveFrostedChromeMaterial(
 
 @Composable
 fun rememberFrostedChromeMaterial(role: FrostedChromeRole): FrostedChromeMaterial = resolveFrostedChromeMaterial(
+    surfaces = LocalDeckSurfaces.current,
     role = role,
     scheme = MaterialTheme.colorScheme,
     dark = MaterialTheme.infinityDomainColors.isDark,

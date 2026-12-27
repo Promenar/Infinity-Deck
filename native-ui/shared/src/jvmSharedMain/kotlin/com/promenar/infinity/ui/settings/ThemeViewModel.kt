@@ -16,6 +16,7 @@ import com.promenar.infinity.ui.theme.EmptyChatStyle
 import com.promenar.infinity.ui.theme.GenerationIndicatorStyle
 import com.promenar.infinity.ui.theme.InfinityColorSource
 import com.promenar.infinity.ui.theme.InfinitySchemeStyle
+import com.promenar.infinity.ui.theme.InfinityAppearance
 import com.promenar.infinity.ui.theme.InfinityThemeMode
 import com.promenar.infinity.ui.theme.InfinityThemePreferences
 import com.promenar.infinity.ui.theme.OledScreensaverBrightness
@@ -52,6 +53,8 @@ class ThemeViewModel(
             _uiState.value = _uiState.value.copy(preferences = prefs)
         }.launchIn(viewModelScope)
     }
+
+    fun setAppearance(appearance: InfinityAppearance) = store.setAppearance(appearance)
 
     fun setThemeMode(mode: InfinityThemeMode) {
         store.setMode(mode)

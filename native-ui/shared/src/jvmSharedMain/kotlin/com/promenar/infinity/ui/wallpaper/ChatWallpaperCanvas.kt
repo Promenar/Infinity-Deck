@@ -27,10 +27,10 @@ import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
 import coil3.request.crossfade
+import com.promenar.infinity.ui.theme.LocalDeckSurfaces
 import com.promenar.infinity.data.wallpaper.WallpaperAssetStore
 import com.promenar.infinity.platform.platformBlurEffect
 import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
-import com.promenar.infinity.ui.theme.InfinityObsidianGlassTint
 import com.promenar.infinity.ui.theme.InfinityWallpaperAbyssEnd
 import com.promenar.infinity.ui.theme.InfinityWallpaperAbyssMid
 import com.promenar.infinity.ui.theme.InfinityWallpaperAbyssStart
@@ -163,7 +163,7 @@ fun ChatWallpaperLayer(
         }
 
         if (applyScrim && dim > 0f) {
-            val scrimColor = if (dark) InfinityObsidianGlassTint.copy(alpha = dim)
+            val scrimColor = if (dark) LocalDeckSurfaces.current.glassTint.copy(alpha = dim)
             else InfinityWallpaperLightScrim.copy(alpha = dim)
             Box(Modifier.fillMaxSize().background(scrimColor))
         }

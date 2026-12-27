@@ -23,13 +23,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.promenar.infinity.ui.theme.LocalDeckSurfaces
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.interactive_async_badge
 import com.promenar.infinity.resources.interactive_async_badge_idle
 import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
-import com.promenar.infinity.ui.theme.InfinityObsidianDialogChip
-import com.promenar.infinity.ui.theme.InfinityObsidianDialogContainer
-import com.promenar.infinity.ui.theme.InfinityObsidianSolidContainer
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.InfinityTypography
 import org.jetbrains.compose.resources.stringResource
@@ -44,15 +42,15 @@ internal fun isChatDarkSurface(): Boolean = MaterialTheme.colorScheme.background
 
 @Composable
 internal fun chatCardContainerColor(): Color =
-    if (isChatDarkSurface()) InfinityObsidianDialogContainer else MaterialTheme.colorScheme.surfaceContainerLow
+    if (isChatDarkSurface()) LocalDeckSurfaces.current.dialogContainer else MaterialTheme.colorScheme.surfaceContainerLow
 
 @Composable
 internal fun chatCardWellColor(): Color =
-    if (isChatDarkSurface()) InfinityObsidianSolidContainer else MaterialTheme.colorScheme.surfaceContainerLowest
+    if (isChatDarkSurface()) LocalDeckSurfaces.current.solidContainer else MaterialTheme.colorScheme.surfaceContainerLowest
 
 @Composable
 internal fun chatCardChipColor(): Color =
-    if (isChatDarkSurface()) InfinityObsidianDialogChip else MaterialTheme.colorScheme.surfaceContainerHigh
+    if (isChatDarkSurface()) LocalDeckSurfaces.current.dialogChip else MaterialTheme.colorScheme.surfaceContainerHigh
 
 @Composable
 internal fun chatCardBorderColor(darkAlpha: Float = 0.55f, lightAlpha: Float = 0.6f): Color =

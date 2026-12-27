@@ -70,11 +70,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.promenar.infinity.ui.theme.LocalDeckSurfaces
 import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import com.promenar.infinity.ui.theme.ComposerSurfaceStyle
 import com.promenar.infinity.ui.theme.InfinityMotion
-import com.promenar.infinity.ui.theme.InfinityObsidianGlassTint
-import com.promenar.infinity.ui.theme.InfinityObsidianSolidContainer
 import com.promenar.infinity.ui.theme.InfinityPureWhite
 import com.promenar.infinity.ui.theme.LocalInfinityMotionStyles
 import com.promenar.infinity.ui.theme.infinityDomainColors
@@ -521,12 +520,12 @@ private fun InfinityNoticeCapsule(
     }
 
     val useRealBlur = frosted && !inspectionMode && backdrop != null
-    val frostedTint = if (dark) InfinityObsidianGlassTint.copy(alpha = 0.88f) else InfinityPureWhite.copy(alpha = 0.90f)
+    val frostedTint = if (dark) LocalDeckSurfaces.current.glassTint.copy(alpha = 0.88f) else InfinityPureWhite.copy(alpha = 0.90f)
     val containerColor = when {
         useRealBlur -> Color.Transparent
-        dark && frosted && inspectionMode -> InfinityObsidianGlassTint
-        dark && frosted -> InfinityObsidianGlassTint.copy(alpha = 0.94f)
-        dark -> InfinityObsidianSolidContainer
+        dark && frosted && inspectionMode -> LocalDeckSurfaces.current.glassTint
+        dark && frosted -> LocalDeckSurfaces.current.glassTint.copy(alpha = 0.94f)
+        dark -> LocalDeckSurfaces.current.solidContainer
         frosted && inspectionMode -> InfinityPureWhite
         frosted -> InfinityPureWhite.copy(alpha = 0.96f)
         else -> scheme.surfaceContainerLowest

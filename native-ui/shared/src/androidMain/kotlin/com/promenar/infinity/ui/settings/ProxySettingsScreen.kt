@@ -97,6 +97,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.promenar.infinity.ui.theme.LocalDeckSurfaces
 import com.promenar.infinity.R
 import com.promenar.infinity.data.proxy.BuiltInProxyPhase
 import com.promenar.infinity.data.proxy.BuiltInProxyState
@@ -137,7 +138,6 @@ import com.promenar.infinity.ui.production.ProductionStatusChip
 import com.promenar.infinity.ui.production.ProductionTone
 import com.promenar.infinity.ui.theme.InfinityMonospace
 import com.promenar.infinity.ui.theme.InfinityMotion
-import com.promenar.infinity.ui.theme.InfinityObsidianDialogChip
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.forInput
 import com.promenar.infinity.ui.theme.infinityDomainColors
@@ -991,7 +991,7 @@ private fun ProxyNodeRow(
     val moveUpLabel = stringResource(R.string.proxy_node_move_up_cd)
     val moveDownLabel = stringResource(R.string.proxy_node_move_down_cd)
     val dragHandleLabel = stringResource(R.string.proxy_node_drag_handle_cd)
-    val dragBg = if (domain.isDark) InfinityObsidianDialogChip else scheme.surfaceContainerHighest
+    val dragBg = if (domain.isDark) LocalDeckSurfaces.current.dialogChip else scheme.surfaceContainerHighest
     val rowShape = InfinityShapeTokens.Field
     val canUp = index > 0
     val canDown = index < totalCount - 1

@@ -20,7 +20,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.material3.SheetState
 import androidx.compose.ui.graphics.Color
-import com.promenar.infinity.ui.theme.InfinityObsidianSolidContainer
+import com.promenar.infinity.ui.theme.LocalDeckSurfaces
 import com.promenar.infinity.ui.theme.InfinityPureBlack
 import com.promenar.infinity.ui.theme.InfinityPureWhite
 import androidx.compose.foundation.background
@@ -105,7 +105,7 @@ internal fun infinitySheetContainerColor(): Color {
     val dark = scheme.surface.luminance() < 0.5f
     val obsidian = LocalInfinitySurfaceMood.current == InfinitySurfaceMood.Obsidian
     return when {
-        dark && obsidian -> InfinityObsidianSolidContainer
+        dark && obsidian -> LocalDeckSurfaces.current.solidContainer
         dark -> scheme.surfaceContainer
         else -> scheme.surfaceContainerLowest
     }

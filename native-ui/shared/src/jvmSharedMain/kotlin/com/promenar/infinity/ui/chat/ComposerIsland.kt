@@ -31,6 +31,9 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.promenar.infinity.ui.theme.ClassicSurfaces
+import com.promenar.infinity.ui.theme.DeckSurfaces
+import com.promenar.infinity.ui.theme.LocalDeckSurfaces
 import com.promenar.infinity.ui.common.motion.GenerationMotion
 import com.promenar.infinity.ui.common.motion.GenerationMotionPhase
 import com.promenar.infinity.ui.common.motion.LocalGenerationMotion
@@ -43,9 +46,6 @@ import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import com.promenar.infinity.ui.sync.LocalWorkspaceVisible
 import com.promenar.infinity.ui.theme.ComposerGlowStyle
 import com.promenar.infinity.ui.theme.ComposerSurfaceStyle
-import com.promenar.infinity.ui.theme.InfinityObsidianGlassTint
-import com.promenar.infinity.ui.theme.InfinityObsidianSolidChip
-import com.promenar.infinity.ui.theme.InfinityObsidianSolidContainer
 import com.promenar.infinity.ui.theme.InfinityPureWhite
 import com.promenar.infinity.ui.theme.LocalInfinityMotionStyles
 import com.promenar.infinity.ui.theme.infinityDomainColors
@@ -85,6 +85,7 @@ internal fun resolveComposerIslandMaterial(
     dark: Boolean,
     surface: ComposerSurfaceStyle,
     layered: Boolean,
+    surfaces: DeckSurfaces = ClassicSurfaces,
 ): ComposerIslandMaterial {
     fun rim(color: Color, alpha: Float) = BorderStroke(1.dp, color.copy(alpha = alpha))
     if (surface == ComposerSurfaceStyle.FROSTED) {
@@ -94,7 +95,7 @@ internal fun resolveComposerIslandMaterial(
                 border = rim(InfinityPureWhite, 0.12f),
                 topHighlight = InfinityPureWhite.copy(alpha = 0.14f),
                 chip = InfinityPureWhite.copy(alpha = 0.06f),
-                frostedTint = InfinityObsidianGlassTint.copy(alpha = 0.78f),
+                frostedTint = surfaces.glassTint.copy(alpha = 0.78f),
             )
         } else {
             ComposerIslandMaterial(
@@ -102,7 +103,7 @@ internal fun resolveComposerIslandMaterial(
                 border = rim(scheme.outlineVariant, 0.45f),
                 topHighlight = InfinityPureWhite.copy(alpha = 0.92f),
                 chip = scheme.onSurface.copy(alpha = 0.05f),
-                frostedTint = InfinityPureWhite.copy(alpha = 0.78f),
+                frostedTint = surfaces.lightGlassTint.copy(alpha = 0.78f),
             )
         }
     }
@@ -125,10 +126,10 @@ internal fun resolveComposerIslandMaterial(
     }
     return if (dark) {
         ComposerIslandMaterial(
-            container = InfinityObsidianSolidContainer,
+            container = surfaces.solidContainer,
             border = rim(InfinityPureWhite, 0.13f),
             topHighlight = InfinityPureWhite.copy(alpha = 0.14f),
-            chip = InfinityObsidianSolidChip,
+            chip = surfaces.solidChip,
         )
     } else {
         ComposerIslandMaterial(
@@ -142,6 +143,7 @@ internal fun resolveComposerIslandMaterial(
 
 @Composable
 internal fun composerIslandMaterial(): ComposerIslandMaterial = resolveComposerIslandMaterial(
+    surfaces = LocalDeckSurfaces.current,
     scheme = MaterialTheme.colorScheme,
     dark = MaterialTheme.infinityDomainColors.isDark,
     surface = LocalInfinityMotionStyles.current.surface,

@@ -28,6 +28,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
+import com.promenar.infinity.ui.theme.LocalDeckSurfaces
 import com.promenar.infinity.data.local.db.entity.WorkspaceEntity
 import com.promenar.infinity.data.workspace.WorkspaceDeleteSummary
 import com.promenar.infinity.domain.files.FileLocation
@@ -67,7 +68,6 @@ import com.promenar.infinity.ui.files.FileNameDialog
 import com.promenar.infinity.ui.files.formatFileSize
 import com.promenar.infinity.ui.files.locationQuickDetailsRows
 import com.promenar.infinity.ui.theme.InfinityMonospace
-import com.promenar.infinity.ui.theme.InfinityObsidianDialogChip
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -478,7 +478,7 @@ internal fun LibraryLocationActionDialogHost(actions: LibraryLocationActions) {
 internal fun LocationPathChip(path: String) {
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     Surface(
-        color = if (dark) InfinityObsidianDialogChip else MaterialTheme.colorScheme.surfaceContainerHighest,
+        color = if (dark) LocalDeckSurfaces.current.dialogChip else MaterialTheme.colorScheme.surfaceContainerHighest,
         shape = InfinityShapeTokens.Medium,
         modifier = Modifier.fillMaxWidth(),
     ) {

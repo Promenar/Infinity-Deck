@@ -1,6 +1,7 @@
 package com.promenar.infinity.ui.chat
 
 import androidx.compose.foundation.shape.RoundedCornerShape
+import com.promenar.infinity.ui.theme.LocalDeckSurfaces
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.chat_action_branch
 import com.promenar.infinity.resources.chat_action_cancel_read_aloud
@@ -291,7 +292,6 @@ import com.promenar.infinity.ui.common.status.UiStatusNotice
 import com.promenar.infinity.ui.renderer.ImageLightbox
 import com.promenar.infinity.ui.common.InfinityInlineFailureStrip
 import com.promenar.infinity.ui.common.InfinityStripActionButton
-import com.promenar.infinity.ui.theme.InfinityObsidianDialogContainer
 import com.promenar.infinity.ui.theme.InfinityPureWhite
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.InfinityTypography
@@ -954,7 +954,7 @@ fun PipelineBubble(
     if (useReadingCard) {
         Surface(
             shape = InfinityShapeTokens.ListGroup,
-            color = if (darkSurface) InfinityObsidianDialogContainer.copy(alpha = 0.78f)
+            color = if (darkSurface) LocalDeckSurfaces.current.dialogContainer.copy(alpha = 0.78f)
             else InfinityPureWhite.copy(alpha = 0.82f),
             border = BorderStroke(
                 0.6.dp,

@@ -85,6 +85,7 @@ import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
 import coil3.request.crossfade
+import com.promenar.infinity.ui.theme.LocalDeckSurfaces
 import com.promenar.infinity.data.wallpaper.ImportedWallpaperEntry
 import com.promenar.infinity.data.wallpaper.WallpaperAssetStore
 import com.promenar.infinity.data.wallpaper.WallpaperImportResult
@@ -156,8 +157,6 @@ import com.promenar.infinity.ui.common.horizontalFadingEdges
 import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import com.promenar.infinity.ui.theme.InfinityColorSource
 import com.promenar.infinity.ui.theme.InfinityMonospace
-import com.promenar.infinity.ui.theme.InfinityObsidianDialogContainer
-import com.promenar.infinity.ui.theme.InfinityObsidianGlassTint
 import com.promenar.infinity.ui.theme.InfinityPureWhite
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.LocalDesktopReduceMotion
@@ -561,7 +560,7 @@ private fun WallpaperInteractivePreviewStage(
 ) {
     val scheme = MaterialTheme.colorScheme
     val isCustomPhoto = config.source is WallpaperSource.Image
-    val stageBg = if (dark) InfinityObsidianDialogContainer else scheme.surfaceContainerLow
+    val stageBg = if (dark) LocalDeckSurfaces.current.dialogContainer else scheme.surfaceContainerLow
     val frameBorder = if (dark) InfinityPureWhite.copy(alpha = 0.16f) else scheme.outlineVariant.copy(alpha = 0.65f)
     val dimPercent = (config.clampedDimFraction * 100f).roundToInt()
 
@@ -815,7 +814,7 @@ private fun WallpaperMiniChatOverlay(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(
-                    if (dark) InfinityObsidianGlassTint.copy(alpha = 0.72f)
+                    if (dark) LocalDeckSurfaces.current.glassTint.copy(alpha = 0.72f)
                     else InfinityPureWhite.copy(alpha = 0.78f),
                 )
                 .padding(horizontal = 8.dp, vertical = 6.dp),
@@ -883,7 +882,7 @@ private fun WallpaperMiniChatOverlay(
             if (config.effectiveAssistantCard) {
                 Surface(
                     shape = InfinityShapeTokens.Medium,
-                    color = if (dark) InfinityObsidianDialogContainer.copy(alpha = 0.78f)
+                    color = if (dark) LocalDeckSurfaces.current.dialogContainer.copy(alpha = 0.78f)
                     else InfinityPureWhite.copy(alpha = 0.84f),
                     border = BorderStroke(
                         0.5.dp,
@@ -911,7 +910,7 @@ private fun WallpaperMiniChatOverlay(
         Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)) {
             Surface(
                 shape = CircleShape,
-                color = if (dark) InfinityObsidianGlassTint.copy(alpha = 0.76f)
+                color = if (dark) LocalDeckSurfaces.current.glassTint.copy(alpha = 0.76f)
                 else InfinityPureWhite.copy(alpha = 0.84f),
                 border = BorderStroke(0.6.dp, frameBorder),
                 modifier = Modifier.fillMaxWidth().height(26.dp),
@@ -1244,7 +1243,7 @@ private fun WallpaperGalleryTile(
                 if (onDeleteClick != null) {
                     Surface(
                         shape = CircleShape,
-                        color = InfinityObsidianDialogContainer.copy(alpha = 0.86f),
+                        color = LocalDeckSurfaces.current.dialogContainer.copy(alpha = 0.86f),
                         border = BorderStroke(0.6.dp, InfinityPureWhite.copy(alpha = 0.24f)),
                         modifier = Modifier
                             .align(Alignment.TopEnd)

@@ -53,6 +53,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.promenar.infinity.ui.theme.LocalDeckSurfaces
 import com.promenar.infinity.data.story.catalog.StoryRoomConfig
 import com.promenar.infinity.data.story.catalog.StoryRoomScenario
 import com.promenar.infinity.data.story.orchestration.StoryBackgroundStageState
@@ -73,7 +74,6 @@ import com.promenar.infinity.ui.common.InfinityTextField
 import com.promenar.infinity.ui.common.horizontalFadingEdges
 import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import com.promenar.infinity.ui.theme.InfinityMotion
-import com.promenar.infinity.ui.theme.InfinityObsidianGlassTint
 import com.promenar.infinity.ui.theme.InfinityPureWhite
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.infinityDomainColors
@@ -582,7 +582,7 @@ internal fun TheaterQuickChoicesStrip(
             Surface(
                 shape = RoundedCornerShape(16.dp),
                 color = if (palette.isDark) {
-                    InfinityObsidianGlassTint.copy(alpha = 0.80f)
+                    LocalDeckSurfaces.current.glassTint.copy(alpha = 0.80f)
                 } else {
                     InfinityPureWhite.copy(alpha = 0.84f)
                 },

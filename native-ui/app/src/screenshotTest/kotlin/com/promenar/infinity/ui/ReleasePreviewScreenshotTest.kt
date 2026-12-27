@@ -138,6 +138,7 @@ import com.promenar.infinity.ui.settings.PROVIDER_PRESETS
 import com.promenar.infinity.ui.settings.ProviderFormActions
 import com.promenar.infinity.ui.settings.ProviderFormContent
 import com.promenar.infinity.ui.settings.ProviderFormUiState
+import com.promenar.infinity.ui.theme.InfinityAppearance
 import com.promenar.infinity.ui.theme.InfinityColorSource
 import com.promenar.infinity.ui.theme.InfinityThemeMode
 import com.promenar.infinity.ui.theme.InfinityThemePreferences
@@ -1355,22 +1356,26 @@ fun themeSettingsEnglishLightLargeTextReleasePreview() {
     ThemeSettingsReleasePreview(dark = false)
 }
 
+@PreviewTest
+@Preview(name = "云银外观 浅色", widthDp = 390, heightDp = 844, locale = "zh-rCN")
 @Composable
-private fun ThemeSettingsReleasePreview(dark: Boolean) {
-    InfinityTheme(
-        preferences = InfinityThemePreferences(
-            mode = if (dark) InfinityThemeMode.DARK else InfinityThemeMode.LIGHT,
-            colorSource = InfinityColorSource.INFINITY,
-        ),
-    ) {
+fun themeSettingsSilverDayPreview() = ThemeSettingsReleasePreview(false, InfinityAppearance.SILVER)
+
+@PreviewTest
+@Preview(name = "云银外观 纯黑", widthDp = 360, heightDp = 800, locale = "zh-rCN")
+@Composable
+fun themeSettingsSilverBlackPreview() = ThemeSettingsReleasePreview(true, InfinityAppearance.SILVER)
+
+@Composable
+private fun ThemeSettingsReleasePreview(dark: Boolean, appearance: InfinityAppearance = InfinityAppearance.CLASSIC) {
+    val preferences = InfinityThemePreferences(
+        mode = if (dark) InfinityThemeMode.DARK else InfinityThemeMode.LIGHT,
+        colorSource = InfinityColorSource.INFINITY,
+        appearance = appearance,
+    )
+    InfinityTheme(preferences = preferences) {
         ThemeScreenContent(
-            state = ThemeUiState(
-                preferences = InfinityThemePreferences(
-                    mode = if (dark) InfinityThemeMode.DARK else InfinityThemeMode.LIGHT,
-                    colorSource = InfinityColorSource.INFINITY,
-                ),
-                dynamicColorAvailable = true,
-            ),
+            state = ThemeUiState(preferences = preferences, dynamicColorAvailable = true),
             onModeSelect = {},
             onColorSourceSelect = {},
             onNavigateBack = {},

@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.chat.components
 
+import com.promenar.infinity.ui.theme.LocalDeckSurfaces
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.agent_duration_hm
 import com.promenar.infinity.resources.agent_duration_ms
@@ -104,7 +105,6 @@ import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.common.InfinityVerticalScrollbar
 import com.promenar.infinity.ui.common.obsidianTopGlint
 import com.promenar.infinity.ui.theme.InfinityMonospace
-import com.promenar.infinity.ui.theme.InfinityObsidianDialogContainer
 import com.promenar.infinity.ui.theme.InfinityPureWhite
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.InfinityShapes
@@ -185,7 +185,7 @@ fun BackgroundJobLogDialog(
                     InfinityShapes.extraLarge,
                 )
                 .testTag(TAG_JOB_LOG_DIALOG),
-            color = if (dark) InfinityObsidianDialogContainer else MaterialTheme.colorScheme.surfaceContainerLowest,
+            color = if (dark) LocalDeckSurfaces.current.dialogContainer else MaterialTheme.colorScheme.surfaceContainerLowest,
             contentColor = MaterialTheme.colorScheme.onSurface,
             shape = InfinityShapes.extraLarge,
         ) {

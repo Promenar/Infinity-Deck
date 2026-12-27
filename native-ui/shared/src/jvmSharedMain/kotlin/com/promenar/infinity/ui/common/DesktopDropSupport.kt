@@ -44,11 +44,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.promenar.infinity.ui.theme.LocalDeckSurfaces
 import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import com.promenar.infinity.ui.theme.InfinityMotion
-import com.promenar.infinity.ui.theme.InfinityObsidianDialogChip
-import com.promenar.infinity.ui.theme.InfinityObsidianDialogContainer
-import com.promenar.infinity.ui.theme.InfinityObsidianGlassTint
 import com.promenar.infinity.ui.theme.InfinityPureWhite
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import java.io.File
@@ -213,10 +211,10 @@ fun DesktopDropOverlay(
         val domainColors = MaterialTheme.infinityDomainColors
         val scheme = MaterialTheme.colorScheme
         val isDark = domainColors.isDark
-        val scrimColor = if (isDark) InfinityObsidianGlassTint.copy(alpha = 0.78f) else InfinityPureWhite.copy(alpha = 0.80f)
+        val scrimColor = if (isDark) LocalDeckSurfaces.current.glassTint.copy(alpha = 0.78f) else InfinityPureWhite.copy(alpha = 0.80f)
         val dashedAccent = scheme.primary.copy(alpha = if (isDark) 0.50f else 0.52f)
         val radialGlow = scheme.primary.copy(alpha = if (isDark) 0.14f else 0.10f)
-        val cardSurface = if (isDark) InfinityObsidianDialogContainer else scheme.surfaceContainerLowest
+        val cardSurface = if (isDark) LocalDeckSurfaces.current.dialogContainer else scheme.surfaceContainerLowest
         val cardBorder = if (isDark) InfinityPureWhite.copy(alpha = 0.16f) else scheme.outlineVariant.copy(alpha = 0.65f)
         val topGlint = if (isDark) InfinityPureWhite.copy(alpha = 0.14f) else InfinityPureWhite.copy(alpha = 0.92f)
 
@@ -315,7 +313,7 @@ fun DesktopDropOverlay(
                                     val pillBg = if (pill.accent) {
                                         scheme.primary.copy(alpha = 0.14f)
                                     } else if (isDark) {
-                                        InfinityObsidianDialogChip
+                                        LocalDeckSurfaces.current.dialogChip
                                     } else {
                                         scheme.surfaceContainerLow
                                     }

@@ -104,6 +104,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import com.promenar.infinity.ui.theme.LocalDeckSurfaces
 import com.promenar.infinity.data.agent.PresetAgents
 import com.promenar.infinity.data.local.db.entity.AgentEntity
 import com.promenar.infinity.data.story.catalog.StoryRoomStudioConfig
@@ -276,7 +277,6 @@ import com.promenar.infinity.ui.media.FullscreenVideoDialog
 import com.promenar.infinity.ui.media.rememberMediaPlayerSession
 import com.promenar.infinity.ui.renderer.ImageLightboxGallery
 import com.promenar.infinity.ui.renderer.ImageLightboxPage
-import com.promenar.infinity.ui.theme.InfinityObsidianDialogContainer
 import com.promenar.infinity.ui.theme.InfinityPureBlack
 import com.promenar.infinity.ui.theme.InfinityPureWhite
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
@@ -946,7 +946,7 @@ private fun StageGeneratingSkeletonCard(
             .fillMaxWidth()
             .aspectRatio(aspectRatio),
         shape = InfinityShapeTokens.Large,
-        color = if (dark) InfinityObsidianDialogContainer else scheme.surfaceContainerHigh,
+        color = if (dark) LocalDeckSurfaces.current.dialogContainer else scheme.surfaceContainerHigh,
         border = BorderStroke(0.75.dp, scheme.primary.copy(alpha = 0.24f)),
     ) {
         Box(modifier = Modifier.fillMaxSize()) {

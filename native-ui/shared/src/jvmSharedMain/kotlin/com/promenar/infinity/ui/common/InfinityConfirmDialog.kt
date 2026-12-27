@@ -42,13 +42,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.promenar.infinity.ui.theme.LocalDeckSurfaces
 import com.promenar.infinity.platform.LocalPlatformCapabilities
 import com.promenar.infinity.platform.PlatformDialogWindowEffect
 import com.promenar.infinity.platform.platformConfirmDialogProperties
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.common_btn_cancel
 import com.promenar.infinity.ui.theme.InfinityMotion
-import com.promenar.infinity.ui.theme.InfinityObsidianDialogContainer
 import com.promenar.infinity.ui.theme.InfinityPureWhite
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.InfinityShapes
@@ -174,7 +174,7 @@ internal fun InfinityConfirmDialogCard(
     val accent = if (isDestructive) scheme.error else scheme.primary
     val badge = icon ?: Icons.Rounded.WarningAmber.takeIf { isDestructive }
     val cardColor = when {
-        dark && obsidian -> InfinityObsidianDialogContainer.copy(alpha = 0.96f)
+        dark && obsidian -> LocalDeckSurfaces.current.dialogContainer.copy(alpha = 0.96f)
         dark -> scheme.surfaceContainerHigh.copy(alpha = DIALOG_CARD_ALPHA)
         else -> scheme.surfaceContainerLowest
     }

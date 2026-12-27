@@ -75,6 +75,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.promenar.infinity.ui.theme.LocalDeckSurfaces
 import com.promenar.infinity.data.story.catalog.StoryMood
 import com.promenar.infinity.data.story.catalog.StoryPortraitManifest
 import com.promenar.infinity.data.story.context.StoryDiceLogItem
@@ -98,7 +99,6 @@ import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import com.promenar.infinity.ui.theme.InfinityDarkDomainColors
 import com.promenar.infinity.ui.theme.InfinityMonospace
 import com.promenar.infinity.ui.theme.InfinityMotion
-import com.promenar.infinity.ui.theme.InfinityObsidianSolidContainer
 import com.promenar.infinity.ui.theme.InfinityPureBlack
 import com.promenar.infinity.ui.theme.InfinityPureWhite
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
@@ -1691,7 +1691,7 @@ private fun TheaterPortraitOverrideSlotTile(
                 .fillMaxWidth()
                 .aspectRatio(0.76f)
                 .clip(shape)
-                .background(if (filled) InfinityObsidianSolidContainer else palette.chip)
+                .background(if (filled) LocalDeckSurfaces.current.solidContainer else palette.chip)
                 .border(
                     width = if (filled) 1.dp else 0.65.dp,
                     color = if (filled) domain.warning.copy(alpha = 0.65f) else palette.hairline,

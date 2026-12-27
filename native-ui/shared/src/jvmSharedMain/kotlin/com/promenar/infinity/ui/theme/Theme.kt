@@ -80,6 +80,71 @@ private fun dynamicDomainColors(colorScheme: ColorScheme, dark: Boolean): Infini
     isDark = dark,
 )
 
+/** 会话、侧栏和浮层共用的深色材质。亮色容器继续使用色板自身的表面层级。 */
+@androidx.compose.runtime.Immutable
+internal data class DeckSurfaces(
+    val glassTint: Color = InfinityObsidianGlassTint,
+    val solidContainer: Color = InfinityObsidianSolidContainer,
+    val solidChip: Color = InfinityObsidianSolidChip,
+    val dialogContainer: Color = InfinityObsidianDialogContainer,
+    val dialogChip: Color = InfinityObsidianDialogChip,
+    val menuContainer: Color = InfinityObsidianMenuContainer,
+    val menuSelected: Color = InfinityObsidianMenuSelected,
+    val lightGlassTint: Color = InfinityPureWhite,
+)
+
+internal val ClassicSurfaces = DeckSurfaces()
+internal val SilverSurfaces = DeckSurfaces(
+    glassTint = Color(0xFF08111F),
+    solidContainer = Color(0xFF0C131F),
+    solidChip = Color(0xFF152030),
+    dialogContainer = Color(0xFF111B29),
+    dialogChip = Color(0xFF192539),
+    menuContainer = Color(0xFF152030),
+    menuSelected = Color(0xFF24374F),
+    lightGlassTint = Color(0xFFF5F9FF),
+)
+internal val LocalDeckSurfaces = staticCompositionLocalOf { ClassicSurfaces }
+
+internal val MaterialTheme.isSilver: Boolean
+    @Composable
+    @ReadOnlyComposable
+    get() = LocalInfinityThemePreferences.current?.appearance == InfinityAppearance.SILVER
+
+/** 先生成用户选定的色对，只在默认冰蓝下采用原型的强调色。纯黑覆盖始终最后应用。 */
+internal fun ColorScheme.withAppearance(preferences: InfinityThemePreferences?, dark: Boolean): ColorScheme {
+    if (preferences?.appearance != InfinityAppearance.SILVER) return this
+    val standard = preferences.colorSource == InfinityColorSource.INFINITY &&
+        preferences.primaryColor == InfinityDefaultPrimaryColor &&
+        preferences.schemeStyle == InfinitySchemeStyle.TONAL_SPOT
+    val ink = if (dark) Color(0xFFE9F1FD) else Color(0xFF16243A)
+    val accent = if (!standard) primary else if (dark) Color(0xFF9ECCFF) else Color(0xFF265EB9)
+    return copy(
+        primary = accent,
+        surfaceTint = accent,
+        onPrimary = if (!standard) onPrimary else if (dark) Color(0xFF0D2D50) else Color.White,
+        primaryContainer = if (!standard) primaryContainer else if (dark) Color(0xFF1D385D) else Color(0xFFDCEBFF),
+        onPrimaryContainer = if (!standard) onPrimaryContainer else if (dark) Color(0xFFCFE6FF) else Color(0xFF103469),
+        secondaryContainer = if (!standard) secondaryContainer else if (dark) Color(0xFF1B3352) else Color(0xFFDDEBFF),
+        onSecondaryContainer = if (!standard) onSecondaryContainer else if (dark) Color(0xFFB8D9FF) else Color(0xFF184B96),
+        background = if (dark) Color(0xFF080E17) else Color(0xFFEFF4FB),
+        onBackground = ink,
+        surface = if (dark) Color(0xFF0C131F) else Color(0xFFFAFCFF),
+        onSurface = ink,
+        surfaceVariant = if (dark) Color(0xFF202F44) else Color(0xFFE5EEFB),
+        onSurfaceVariant = if (dark) Color(0xFFA1B2C8) else Color(0xFF52647C),
+        surfaceDim = if (dark) Color(0xFF080E17) else Color(0xFFD9E3F0),
+        surfaceBright = if (dark) Color(0xFF2C3D54) else Color.White,
+        surfaceContainerLowest = if (dark) Color(0xFF0A111C) else Color.White,
+        surfaceContainerLow = if (dark) Color(0xFF111B29) else Color.White,
+        surfaceContainer = if (dark) Color(0xFF152030) else Color(0xFFF9FBFF),
+        surfaceContainerHigh = if (dark) Color(0xFF192539) else Color(0xFFEDF3FC),
+        surfaceContainerHighest = if (dark) Color(0xFF202F44) else Color(0xFFE5EEFB),
+        outline = if (dark) Color(0xFF8395AE) else Color(0xFF667990),
+        outlineVariant = if (dark) Color(0xFF34455B) else Color(0xFFC0CFE3),
+    )
+}
+
 /** 桌面端与原生窗口底色解析共用配色计算；系统动态取色不可用时统一回退冰蓝种子。 */
 fun desktopInfinityColorScheme(
     dark: Boolean,
@@ -99,7 +164,7 @@ fun desktopInfinityColorScheme(
         dark -> InfinityDarkColorScheme
         else -> InfinityLightColorScheme
     }
-    return scheme.withPureBlackSurface(dark && (preferences?.pureBlack ?: true))
+    return scheme.withAppearance(preferences, dark).withPureBlackSurface(dark && (preferences?.pureBlack ?: true))
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -158,6 +223,7 @@ fun InfinityTheme(
 
     CompositionLocalProvider(
         LocalInfinityThemePreferences provides preferences,
+        LocalDeckSurfaces provides if (preferences?.appearance == InfinityAppearance.SILVER) SilverSurfaces else ClassicSurfaces,
         LocalInfinityDomainColors provides domainColors,
         LocalInfinityMotionStyles provides (preferences?.motion ?: InfinityMotionStyles()),
         LocalChatWallpaperConfig provides (preferences?.wallpaper ?: ChatWallpaperConfig()),
@@ -211,7 +277,7 @@ private fun infinityColorScheme(
             seededColorScheme(InfinityIndigoSeed, dark, preferences.schemeStyle)
         dark -> InfinityDarkColorScheme
         else -> InfinityLightColorScheme
-    }.withPureBlackSurface(dark && preferences?.pureBlack == true)
+    }.withAppearance(preferences, dark).withPureBlackSurface(dark && preferences?.pureBlack == true)
 }
 
 /**

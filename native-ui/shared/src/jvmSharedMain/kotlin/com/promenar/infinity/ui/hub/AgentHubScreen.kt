@@ -161,7 +161,7 @@ import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.common.InfinitySegment
 import com.promenar.infinity.ui.common.InfinitySegmentedControl
 import com.promenar.infinity.ui.common.InfinitySettingsRowLayout
-import com.promenar.infinity.ui.common.InfinitySettingsSection
+import com.promenar.infinity.ui.theme.isSilver
 import com.promenar.infinity.ui.common.InfinityTabHeader
 import com.promenar.infinity.ui.common.InfinityTabHeaderCircleAction
 import com.promenar.infinity.ui.common.InfinityTextField
@@ -977,6 +977,7 @@ internal fun AgentHubScreenContent(
                                         ),
                                         title = stringResource(Res.string.hub_section_pinned),
                                         entries = sections.pinnedSessions,
+                                        pinned = true,
                                         activity = state.sessionActivity,
                                         generation = state.sessionGeneration,
                                         selectedSessionId = state.selectedSessionId,
@@ -1007,7 +1008,9 @@ internal fun AgentHubScreenContent(
                             }
                             if (sections.agents.isNotEmpty() || !searching) {
                                 item(key = "agents") {
-                                    InfinitySettingsSection(
+                                    HubDirectoryGroup(
+                                        count = sections.agents.size,
+                                        agents = true,
                                         title = stringResource(Res.string.hub_section_agents),
                                         headerStartPadding = InfinitySpacing.ScreenHorizontal,
                                         modifier = Modifier.animateItem(
@@ -1058,6 +1061,7 @@ internal fun AgentHubScreenContent(
 
 @Composable
 private fun HubSessionSection(
+    pinned: Boolean = false,
     title: String,
     entries: List<HubSessionEntry>,
     activity: Map<String, HubSessionActivity>,
@@ -1069,7 +1073,9 @@ private fun HubSessionSection(
     boundStudioSessionIds: Set<String> = emptySet(),
 ) {
     val animationsEnabled = rememberAnimationsEnabled()
-    InfinitySettingsSection(
+    HubDirectoryGroup(
+        count = entries.size,
+        pinned = pinned,
         title = title,
         headerStartPadding = InfinitySpacing.ScreenHorizontal,
         modifier = modifier,
@@ -1200,6 +1206,8 @@ internal fun HubNewChatMenu(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun SessionDirectoryLine(
+    selected: Boolean,
+    activity: HubSessionActivity?,
     title: String,
     subtitle: String?,
     horizontalPadding: Dp,
@@ -1207,6 +1215,10 @@ private fun SessionDirectoryLine(
     leadingContent: (@Composable () -> Unit)?,
     trailingContent: @Composable () -> Unit,
 ) {
+    if (MaterialTheme.isSilver) {
+        SilverSessionLine(title, subtitle, horizontalPadding, modifier, leadingContent, trailingContent, selected, activity)
+        return
+    }
     if (com.promenar.infinity.ui.chat.LocalInspectorLayout.current == null) {
         InfinitySettingsRowLayout(
             title = title, subtitle = subtitle, singleLineTitle = true, horizontalPadding = horizontalPadding,
@@ -1275,6 +1287,8 @@ private fun HubSessionRow(
     )
     Box {
         SessionDirectoryLine(
+            selected = selected,
+            activity = activity,
             title = session.title.ifBlank { stringResource(Res.string.hub_session_untitled) },
             subtitle = subtitle,
             // 会话行固定单行：长标题横滑查看，不折成两行撑高列表。
@@ -1285,7 +1299,8 @@ private fun HubSessionRow(
                 // 内屏三列：会话列正在显示的会话与设置目录的选中项同样高亮；远端同步命中时叠极轻主色淡层（0px 高度变化）。
                 .then(
                     when {
-                        selected -> Modifier.background(chrome?.innerCard ?: MaterialTheme.colorScheme.secondaryContainer)
+                        selected && !MaterialTheme.isSilver -> Modifier.background(chrome?.innerCard ?: MaterialTheme.colorScheme.secondaryContainer)
+                        selected -> Modifier
                         remoteTintColor.alpha > 0f -> Modifier.background(remoteTintColor)
                         else -> Modifier
                     },
@@ -1474,14 +1489,16 @@ private fun HubAgentRow(
                     },
                     contentAlignment = Alignment.Center,
                 ) {
-                    AgentAvatar(
-                        icon = agent.icon,
-                        color = agent.color,
-                        seed = agent.id,
-                        name = entry.item.title,
-                        photoUri = agent.avatarPath,
-                        size = 40.dp,
-                    )
+                    HubPortrait {
+                        AgentAvatar(
+                            icon = agent.icon,
+                            color = agent.color,
+                            seed = agent.id,
+                            name = entry.item.title,
+                            photoUri = agent.avatarPath,
+                            size = 40.dp,
+                        )
+                    }
                 }
             },
             title = entry.item.title,
@@ -1719,7 +1736,7 @@ private fun HubRowLayout(
 
 /** 列表行单行文本：放不下时横向滑动并渐隐，保证各行在不同字号下严格等高。 */
 @Composable
-private fun HubRowText(
+internal fun HubRowText(
     text: String,
     style: TextStyle,
     color: Color,

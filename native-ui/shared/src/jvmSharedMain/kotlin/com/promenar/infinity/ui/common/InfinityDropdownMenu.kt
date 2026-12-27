@@ -65,14 +65,13 @@ import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
+import com.promenar.infinity.ui.theme.LocalDeckSurfaces
 import com.promenar.infinity.ui.theme.LocalInfinityPressCorner
 import com.promenar.infinity.ui.theme.indicationCornerRadius
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import androidx.compose.ui.window.PopupProperties
 import com.promenar.infinity.ui.theme.InfinityMotion
-import com.promenar.infinity.ui.theme.InfinityObsidianMenuContainer
-import com.promenar.infinity.ui.theme.InfinityObsidianMenuSelected
 import com.promenar.infinity.ui.theme.InfinityPureWhite
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.InfinityTypography
@@ -408,7 +407,7 @@ fun InfinityDropdownMenu(
     }
 }
 
-/** 菜单底色、描边、高光、选中芯片与阴影色；深色收敛至黑曜石 L3（[InfinityObsidianMenuContainer]），浅色保持冷白容器。 */
+/** 菜单底色、描边、高光、选中芯片与阴影色；深色收敛至黑曜石 L3（菜单层），浅色保持冷白容器。 */
 @Immutable
 internal data class InfinityMenuColors(
     val container: Color,
@@ -425,11 +424,11 @@ internal fun infinityMenuColors(): InfinityMenuColors {
     val obsidian = LocalInfinitySurfaceMood.current == InfinitySurfaceMood.Obsidian
     return when {
         dark && obsidian -> InfinityMenuColors(
-            container = InfinityObsidianMenuContainer,
+            container = LocalDeckSurfaces.current.menuContainer,
             edge = InfinityPureWhite.copy(alpha = 0.14f),
             highlight = InfinityPureWhite.copy(alpha = 0.16f),
             shadow = scheme.scrim,
-            selectedContainer = InfinityObsidianMenuSelected,
+            selectedContainer = LocalDeckSurfaces.current.menuSelected,
         )
         dark -> InfinityMenuColors(
             container = scheme.surfaceContainerHighest,

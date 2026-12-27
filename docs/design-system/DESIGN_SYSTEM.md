@@ -128,6 +128,10 @@ Infinity Deck 的视觉定位是 **「黑曜石光学工作台（Obsidian Optica
 
 源码真相源：[Color.kt](../../native-ui/shared/src/jvmSharedMain/kotlin/com/promenar/infinity/ui/theme/Color.kt)、[SeededColorScheme.kt](../../native-ui/shared/src/jvmSharedMain/kotlin/com/promenar/infinity/ui/theme/SeededColorScheme.kt)、[tokens.json](tokens.json)。
 
+### 外观风格与配色顺序
+
+经典与云银共用组件和业务状态。风格按设备记忆，默认经典。云银以冷银与墨蓝表达精密仪器的金属边缘，列表按整组绘制细边与浅影，浮层复用原有模糊层。色板先解析明暗与取色，再应用风格，最后按需将深色背景和基础表面覆为纯黑。默认柔和冰蓝使用云银的配套强调色，其他种子、配色算法与系统动态取色保留原始前景和背景色对。聊天、剧场、菜单与面板使用 `LocalDeckSurfaces` 解析材质，网络信号、身份色和媒体内容保持独立语义。
+
 ### 4.1 主色种子与三档生成算法
 
 - **默认主色**：冰蓝 `InfinityIceBlueSeed`（`#3D9BE9`），在 `TONAL_SPOT` 深色模式下产出通透低眩光的 `#9FD3FF` 级冰蓝强调色，在浅色模式下满足白字 WCAG AA 对比度。

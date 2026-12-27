@@ -43,9 +43,8 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.promenar.infinity.ui.theme.LocalDeckSurfaces
 import com.promenar.infinity.ui.theme.InfinityMotion
-import com.promenar.infinity.ui.theme.InfinityObsidianDialogChip
-import com.promenar.infinity.ui.theme.InfinityObsidianSolidContainer
 import com.promenar.infinity.ui.theme.InfinityPureWhite
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.forInput
@@ -99,15 +98,15 @@ internal fun resolveInfinityTextFieldSpec(
     val topFill = when {
         dark && frosted && focused -> accent.copy(alpha = 0.12f)
         dark && frosted -> InfinityPureWhite.copy(alpha = 0.06f)
-        dark && obsidian && focused -> lerp(InfinityObsidianSolidContainer, accent, 0.08f)
-        dark && obsidian -> InfinityObsidianSolidContainer
+        dark && obsidian && focused -> lerp(LocalDeckSurfaces.current.solidContainer, accent, 0.08f)
+        dark && obsidian -> LocalDeckSurfaces.current.solidContainer
         dark -> scheme.surfaceContainerLow
         focused -> lerp(scheme.surfaceContainerLowest, accent, 0.04f)
         else -> scheme.surfaceContainerLow
     }
     val bottomFill = when {
         dark && frosted -> InfinityPureWhite.copy(alpha = 0.035f)
-        dark && obsidian -> InfinityObsidianDialogChip
+        dark && obsidian -> LocalDeckSurfaces.current.dialogChip
         dark -> scheme.surfaceContainerLow
         else -> scheme.surfaceContainerLowest
     }

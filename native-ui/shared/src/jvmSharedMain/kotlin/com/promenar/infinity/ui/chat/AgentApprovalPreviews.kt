@@ -26,6 +26,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.promenar.infinity.ui.theme.LocalDeckSurfaces
 import com.promenar.infinity.domain.jobs.BackgroundJobExitAction
 import com.promenar.infinity.domain.jobs.SftpTransferDirection
 import com.promenar.infinity.domain.schedule.ScheduleCalculation
@@ -90,7 +91,6 @@ import com.promenar.infinity.ui.production.ProductionStatusChip
 import com.promenar.infinity.ui.production.ProductionTone
 import com.promenar.infinity.ui.testing.UiTags
 import com.promenar.infinity.ui.theme.InfinityMonospace
-import com.promenar.infinity.ui.theme.InfinityObsidianDialogChip
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.breakableIdentifier
 import com.promenar.infinity.ui.theme.infinityDomainColors
@@ -318,7 +318,7 @@ internal fun RemoteMountApprovalBlock(preview: RemoteMountApprovalPreview) {
     ) {
         Surface(
             shape = InfinityShapeTokens.Field,
-            color = if (dark) InfinityObsidianDialogChip else scheme.surfaceContainerHigh,
+            color = if (dark) LocalDeckSurfaces.current.dialogChip else scheme.surfaceContainerHigh,
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(

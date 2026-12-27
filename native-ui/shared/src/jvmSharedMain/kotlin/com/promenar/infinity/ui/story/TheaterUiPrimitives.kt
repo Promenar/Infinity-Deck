@@ -57,6 +57,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import com.promenar.infinity.ui.theme.isSilver
+import com.promenar.infinity.ui.theme.LocalDeckSurfaces
 import com.promenar.infinity.data.model.ModelInfo
 import com.promenar.infinity.data.model.catalog.SupportState
 import com.promenar.infinity.data.model.effectiveMediaSettings
@@ -78,10 +80,6 @@ import com.promenar.infinity.ui.common.toModelSelectionUiModel
 import com.promenar.infinity.ui.common.parseAgentColor
 import com.promenar.infinity.ui.theme.InfinityAvatarInitialInk
 import com.promenar.infinity.ui.theme.InfinityKgEntityDark
-import com.promenar.infinity.ui.theme.InfinityObsidianDialogContainer
-import com.promenar.infinity.ui.theme.InfinityObsidianMenuSelected
-import com.promenar.infinity.ui.theme.InfinityObsidianSolidChip
-import com.promenar.infinity.ui.theme.InfinityObsidianSolidContainer
 import com.promenar.infinity.ui.theme.InfinityPureBlack
 import com.promenar.infinity.ui.theme.InfinityPureWhite
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
@@ -139,11 +137,11 @@ internal fun rememberTheaterObsidianPalette(): TheaterObsidianPalette {
     return if (isDark) {
         TheaterObsidianPalette(
             isDark = true,
-            canvas = InfinityPureBlack,
-            chrome = InfinityObsidianSolidContainer,
-            card = InfinityObsidianDialogContainer,
-            chip = InfinityObsidianSolidChip,
-            selectedBubble = InfinityObsidianMenuSelected,
+            canvas = if (MaterialTheme.isSilver) scheme.background else InfinityPureBlack,
+            chrome = LocalDeckSurfaces.current.solidContainer,
+            card = LocalDeckSurfaces.current.dialogContainer,
+            chip = LocalDeckSurfaces.current.solidChip,
+            selectedBubble = LocalDeckSurfaces.current.menuSelected,
             hairline = InfinityPureWhite.copy(alpha = 0.11f),
             topGlint = InfinityPureWhite.copy(alpha = 0.14f),
         )
@@ -191,8 +189,8 @@ internal fun TheaterActorAvatar(
     modifier: Modifier = Modifier,
 ) {
     val accent = theaterActorAccent(seed, avatarColor, isGm)
-    val topColor = lerp(InfinityObsidianSolidContainer, accent, 0.78f)
-    val bottomColor = lerp(InfinityObsidianSolidContainer, accent, 0.44f)
+    val topColor = lerp(LocalDeckSurfaces.current.solidContainer, accent, 0.78f)
+    val bottomColor = lerp(LocalDeckSurfaces.current.solidContainer, accent, 0.44f)
     val borderMod = when {
         highlighted -> Modifier.border(2.dp, MaterialTheme.colorScheme.primary, CircleShape)
         cutoutRingColor != null -> Modifier.border(cutoutRingWidth, cutoutRingColor, CircleShape)

@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.story
 
+import com.promenar.infinity.ui.theme.LocalDeckSurfaces
 import com.promenar.infinity.ui.chat.rememberMergedProviderModels
 
 import androidx.compose.animation.AnimatedContent
@@ -177,7 +178,6 @@ import com.promenar.infinity.ui.common.infinitySecondaryClick
 import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import com.promenar.infinity.ui.common.rememberInfinityMenuTouch
 import com.promenar.infinity.ui.theme.InfinityMotion
-import com.promenar.infinity.ui.theme.InfinityObsidianMenuContainer
 import com.promenar.infinity.ui.theme.InfinityPureWhite
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.infinityDomainColors
@@ -1287,7 +1287,7 @@ private fun TheaterRoomRow(
         label = "theater_room_more_swap",
     )
     val timePillBg = if (isDark) {
-        InfinityObsidianMenuContainer.copy(alpha = 0.72f)
+        LocalDeckSurfaces.current.menuContainer.copy(alpha = 0.72f)
     } else {
         scheme.surfaceContainerLowest.copy(alpha = 0.82f)
     }

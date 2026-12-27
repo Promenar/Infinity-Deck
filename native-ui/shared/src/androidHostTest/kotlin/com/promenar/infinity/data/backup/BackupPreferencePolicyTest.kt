@@ -7,6 +7,16 @@ import org.junit.Test
 
 class BackupPreferencePolicyTest {
     @Test
+    fun `主题风格仅保存在本机，明暗与色源保持原同步策略`() {
+        val key = com.promenar.infinity.ui.theme.ThemePreferenceStore.APPEARANCE_KEY
+        assertThat(BackupPreferencePolicy.isAllowed("settings", key)).isFalse()
+        assertThat(allowedPreference("settings", key)).isFalse()
+        assertThat(allowedPreference("settings", "theme_mode")).isTrue()
+        assertThat(allowedPreference("settings", "theme_color_source")).isTrue()
+    }
+
+
+    @Test
     fun `对话滚动偏好可备份和实时同步且类型与持久化一致`() {
         val types = mapOf(
             "chat_turn_top_anchor" to PreferenceValueType.BOOLEAN,

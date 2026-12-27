@@ -34,8 +34,8 @@ class MobileSearchRestraintContractTest {
         assertThat(quickFinder).doesNotContain("ModalBottomSheet")
         assertThat(quickFinder).contains("route == NavDestinations.CHAT_HERO || route == NavDestinations.MAIN_TAB_SCAFFOLD")
         assertThat(quickFinder).contains("NavDestinations.chatHero(chosen.id)")
-        assertThat(quickFinder).contains("InfinityObsidianDialogContainer")
-        assertThat(quickFinder).contains("InfinityObsidianSolidContainer")
+        assertThat(quickFinder).contains("LocalDeckSurfaces.current.dialogContainer")
+        assertThat(quickFinder).contains("LocalDeckSurfaces.current.solidContainer")
     }
 
     @Test

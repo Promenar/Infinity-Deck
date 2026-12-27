@@ -30,8 +30,8 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.promenar.infinity.ui.theme.LocalDeckSurfaces
 import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
-import com.promenar.infinity.ui.theme.InfinityObsidianSolidChip
 import com.promenar.infinity.ui.theme.InfinityPureWhite
 import com.promenar.infinity.ui.theme.infinityDomainColors
 
@@ -54,7 +54,7 @@ fun InfinityLinearProgressIndicator(
     val scheme = MaterialTheme.colorScheme
     val dark = MaterialTheme.infinityDomainColors.isDark
     val resolvedTrack = if (trackColor == Color.Unspecified) {
-        if (dark) InfinityObsidianSolidChip else scheme.surfaceContainerHigh
+        if (dark) LocalDeckSurfaces.current.solidChip else scheme.surfaceContainerHigh
     } else {
         trackColor
     }
@@ -102,7 +102,7 @@ fun InfinityLinearProgressIndicator(
     val scheme = MaterialTheme.colorScheme
     val dark = MaterialTheme.infinityDomainColors.isDark
     val resolvedTrack = if (trackColor == Color.Unspecified) {
-        if (dark) InfinityObsidianSolidChip else scheme.surfaceContainerHigh
+        if (dark) LocalDeckSurfaces.current.solidChip else scheme.surfaceContainerHigh
     } else {
         trackColor
     }

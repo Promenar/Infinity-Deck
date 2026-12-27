@@ -69,7 +69,11 @@ class BettboxGroupedSurfacesContractTest {
     fun `智能体页面按设置页的分组面组织`() {
         val agentHub = source("hub/AgentHubScreen.kt")
 
-        assertThat(agentHub).contains("InfinitySettingsSection(")
+        assertThat(agentHub).contains("HubDirectoryGroup(")
+        val appearance = source("hub/HubAppearance.kt")
+        assertThat(appearance).contains("ThemedListGroup(")
+        assertThat(appearance).contains("SettingsSectionHeader(")
+        assertThat(source("common/BettboxListGroup.kt")).contains("ThemedListGroup(")
         assertThat(agentHub).contains("headerStartPadding = InfinitySpacing.ScreenHorizontal")
     }
 

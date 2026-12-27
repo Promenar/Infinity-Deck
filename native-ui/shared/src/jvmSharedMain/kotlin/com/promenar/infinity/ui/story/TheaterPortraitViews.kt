@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.story
 
+import com.promenar.infinity.ui.theme.LocalDeckSurfaces
 import com.promenar.infinity.ui.common.fullscreenBodyInsets
 import com.promenar.infinity.ui.common.FullscreenHeader
 import com.promenar.infinity.ui.common.InfinityFullscreenDialog
@@ -102,8 +103,6 @@ import com.promenar.infinity.ui.common.horizontalFadingEdges
 import com.promenar.infinity.ui.common.infinityMenuHost
 import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import com.promenar.infinity.ui.theme.InfinityDarkDomainColors
-import com.promenar.infinity.ui.theme.InfinityObsidianDialogContainer
-import com.promenar.infinity.ui.theme.InfinityObsidianSolidContainer
 import com.promenar.infinity.ui.theme.InfinityPureBlack
 import com.promenar.infinity.ui.theme.InfinityPureWhite
 import java.io.File
@@ -671,7 +670,7 @@ internal fun TheaterAmbientPortraitBackdrop(
     val activeMoodKey = moodKey?.takeIf { it != StoryMood.NEUTRAL.key }
     val moodLabel = if (activeMoodKey != null) stringResource(storyMoodLabelRes(activeMoodKey)) else null
     val pillBg = if (palette.isDark) {
-        InfinityObsidianDialogContainer.copy(alpha = 0.76f)
+        LocalDeckSurfaces.current.dialogContainer.copy(alpha = 0.76f)
     } else {
         scheme.surfaceContainerLowest.copy(alpha = 0.86f)
     }
@@ -1203,7 +1202,7 @@ internal fun TheaterPortraitLightbox(
                         modifier = Modifier
                             .fillMaxSize()
                             .clip(frameShape)
-                            .background(InfinityObsidianSolidContainer)
+                            .background(LocalDeckSurfaces.current.solidContainer)
                             .border(1.dp, InfinityPureWhite.copy(alpha = 0.14f), frameShape),
                     ) {
                         TheaterPortraitMediaSurface(

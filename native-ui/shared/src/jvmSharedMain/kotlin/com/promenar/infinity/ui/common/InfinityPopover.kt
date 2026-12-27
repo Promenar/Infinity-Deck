@@ -46,8 +46,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
+import com.promenar.infinity.ui.theme.LocalDeckSurfaces
 import com.promenar.infinity.ui.theme.InfinityMotion
-import com.promenar.infinity.ui.theme.InfinityObsidianDialogContainer
 import com.promenar.infinity.ui.theme.InfinityPureWhite
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import kotlin.math.roundToInt
@@ -293,7 +293,7 @@ fun InfinityPopover(
                     Surface(
                         shape = PopoverShape,
                         color = when {
-                            dark && obsidian -> InfinityObsidianDialogContainer
+                            dark && obsidian -> LocalDeckSurfaces.current.dialogContainer
                             dark -> scheme.surfaceContainer
                             else -> scheme.surfaceContainerLowest
                         },

@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.chat
 
+import com.promenar.infinity.ui.theme.LocalDeckSurfaces
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.chat_approval_high_risk_target_warning
 import com.promenar.infinity.resources.linux_output_empty
@@ -167,9 +168,6 @@ import com.promenar.infinity.ui.common.InfinityPageLayout
 import com.promenar.infinity.ui.common.InfinitySettingsSection
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.InfinityTypography
-import com.promenar.infinity.ui.theme.InfinityObsidianDialogChip
-import com.promenar.infinity.ui.theme.InfinityObsidianDialogContainer
-import com.promenar.infinity.ui.theme.InfinityObsidianSolidContainer
 import com.promenar.infinity.ui.theme.InfinityPureWhite
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import com.promenar.infinity.ui.common.obsidianTopGlint
@@ -569,7 +567,7 @@ internal fun SubagentApprovalContent(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(
-                    if (dark) InfinityObsidianDialogChip else MaterialTheme.colorScheme.surfaceContainerHigh,
+                    if (dark) LocalDeckSurfaces.current.dialogChip else MaterialTheme.colorScheme.surfaceContainerHigh,
                     InfinityShapeTokens.Medium,
                 )
                 .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -648,7 +646,7 @@ internal fun SubagentApprovalGroup(
             .fillMaxWidth()
             .padding(vertical = InfinitySpacing.Small)
             .background(
-                if (dark) InfinityObsidianSolidContainer else MaterialTheme.colorScheme.surfaceContainer,
+                if (dark) LocalDeckSurfaces.current.solidContainer else MaterialTheme.colorScheme.surfaceContainer,
                 groupShape,
             )
             .then(
@@ -707,7 +705,7 @@ private fun SubagentApprovalCard(request: SubagentApproval, onResolve: (String, 
     val dark = MaterialTheme.infinityDomainColors.isDark
     Surface(
         shape = InfinityShapeTokens.Large,
-        color = if (dark) InfinityObsidianDialogContainer else MaterialTheme.colorScheme.surfaceContainerLowest,
+        color = if (dark) LocalDeckSurfaces.current.dialogContainer else MaterialTheme.colorScheme.surfaceContainerLowest,
         contentColor = MaterialTheme.colorScheme.onSurface,
         border = BorderStroke(
             1.dp,

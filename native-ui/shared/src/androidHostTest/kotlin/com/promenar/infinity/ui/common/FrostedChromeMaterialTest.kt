@@ -9,12 +9,27 @@ import com.promenar.infinity.ui.theme.InfinityObsidianGlassTint
 import com.promenar.infinity.ui.theme.InfinityObsidianSolidChip
 import com.promenar.infinity.ui.theme.InfinityObsidianSolidContainer
 import com.promenar.infinity.ui.theme.InfinityPureWhite
+import com.promenar.infinity.ui.theme.SilverSurfaces
 import org.junit.Test
 
 class FrostedChromeMaterialTest {
 
     private val darkScheme = darkColorScheme()
     private val lightScheme = lightColorScheme()
+
+    @Test
+    fun `云银保留各档透明度并区分实底和玻璃`() {
+        val top = FrostedChromeRole.TOP_BAR
+        val classic = resolveFrostedChromeMaterial(top, darkScheme, true, ComposerSurfaceStyle.FROSTED)
+        val silver = resolveFrostedChromeMaterial(top, darkScheme, true, ComposerSurfaceStyle.FROSTED, SilverSurfaces)
+        assertThat(silver.frostedTint!!.alpha).isEqualTo(classic.frostedTint!!.alpha)
+        assertThat(silver.frostedTint!!.copy(alpha = 1f)).isEqualTo(SilverSurfaces.glassTint)
+        val solid = resolveFrostedChromeMaterial(
+            FrostedChromeRole.DOCKED_INSPECTOR, darkScheme, true, ComposerSurfaceStyle.FROSTED, SilverSurfaces,
+        )
+        assertThat(solid.container).isEqualTo(SilverSurfaces.solidContainer)
+        assertThat(solid.isFrosted).isFalse()
+    }
 
     @Test
     fun `深色熏黑毛玻璃实时角色与浮岛材质基准及透明阶梯对齐`() {

@@ -64,6 +64,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.promenar.infinity.ui.theme.LocalDeckSurfaces
 import com.promenar.infinity.data.story.catalog.StoryPlayerInputMode
 import com.promenar.infinity.data.story.catalog.profile
 import com.promenar.infinity.data.story.orchestration.MAX_SYNC_SEGMENTS
@@ -90,7 +91,6 @@ import com.promenar.infinity.ui.common.infinityContextClickable
 import com.promenar.infinity.ui.common.infinityMenuTouch
 import com.promenar.infinity.ui.common.rememberInfinityMenuTouch
 import com.promenar.infinity.ui.theme.InfinityIndication
-import com.promenar.infinity.ui.theme.InfinityObsidianGlassTint
 import com.promenar.infinity.ui.theme.InfinityPureWhite
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.InfinityTypography
@@ -267,7 +267,7 @@ internal fun TheaterSyncQueueTray(
     val dark = MaterialTheme.infinityDomainColors.isDark
     val haptics = LocalInfinityHaptics.current
     val trayFill = if (dark) {
-        InfinityObsidianGlassTint.copy(alpha = 0.94f)
+        LocalDeckSurfaces.current.glassTint.copy(alpha = 0.94f)
     } else {
         InfinityPureWhite.copy(alpha = 0.96f)
     }

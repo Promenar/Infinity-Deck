@@ -45,9 +45,8 @@ import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import coil3.size.Size
+import com.promenar.infinity.ui.theme.LocalDeckSurfaces
 import com.promenar.infinity.data.story.orchestration.StoryRoomBackdropItem
-import com.promenar.infinity.ui.theme.InfinityObsidianDialogChip
-import com.promenar.infinity.ui.theme.InfinityObsidianSolidContainer
 import com.promenar.infinity.ui.theme.InfinityPureBlack
 import com.promenar.infinity.ui.theme.InfinityPureWhite
 import java.io.File
@@ -230,7 +229,7 @@ internal fun TheaterStackedAvatarStrip(
                     .size(avatarSize)
                     .clip(CircleShape)
                     .background(
-                        if (isDark) InfinityObsidianDialogChip else scheme.surfaceContainerHigh,
+                        if (isDark) LocalDeckSurfaces.current.dialogChip else scheme.surfaceContainerHigh,
                     )
                     .border(
                         width = ringWidth,
@@ -318,7 +317,7 @@ internal fun TheaterFixedWidthAvatarColumn(
                                         .size(22.dp)
                                         .clip(CircleShape)
                                         .background(
-                                            if (isDark) InfinityObsidianDialogChip else scheme.surfaceContainerHigh,
+                                            if (isDark) LocalDeckSurfaces.current.dialogChip else scheme.surfaceContainerHigh,
                                         )
                                         .border(
                                             width = 1.dp,
@@ -363,6 +362,7 @@ internal fun TheaterRoomCinemaBackdrop(
     cardBase: Color,
     modifier: Modifier = Modifier,
 ) {
+    val seamSurface = LocalDeckSurfaces.current.solidContainer
     val shown = remember(media) { media.take(4) }
     val upperFaceAlignment = remember { BiasAlignment(horizontalBias = 0f, verticalBias = -0.58f) }
     val platformContext = LocalPlatformContext.current
@@ -496,7 +496,7 @@ internal fun TheaterRoomCinemaBackdrop(
                     val w = size.width
                     val h = size.height
                     val halfSlant = h * THEATER_HUB_COLLAGE_SLANT_RATIO * 0.5f
-                    val seamCore = if (isDark) InfinityObsidianSolidContainer.copy(alpha = 0.88f) else cardBase.copy(alpha = 0.94f)
+                    val seamCore = if (isDark) seamSurface.copy(alpha = 0.88f) else cardBase.copy(alpha = 0.94f)
                     val seamHighlight = if (isDark) InfinityPureWhite.copy(alpha = 0.18f) else InfinityPureBlack.copy(alpha = 0.08f)
                     for (i in 1 until shown.size) {
                         val boundaryX = w * i / shown.size.toFloat()

@@ -1,6 +1,7 @@
 package com.promenar.infinity.ui.chat
 
 
+import com.promenar.infinity.ui.theme.LocalDeckSurfaces
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.agent_config_approve_once
 import com.promenar.infinity.resources.agent_config_title_generic
@@ -185,8 +186,6 @@ import com.promenar.infinity.ui.common.MarkdownText
 import com.promenar.infinity.ui.common.obsidianTopGlint
 import com.promenar.infinity.ui.testing.UiTags
 import com.promenar.infinity.ui.theme.InfinityElevation
-import com.promenar.infinity.ui.theme.InfinityObsidianDialogChip
-import com.promenar.infinity.ui.theme.InfinityObsidianDialogContainer
 import com.promenar.infinity.ui.theme.InfinityPureWhite
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.InfinityTypography
@@ -915,10 +914,10 @@ internal fun ApprovalKindBand(
         else -> scheme.onSurfaceVariant
     }
     val band = when {
-        hostEscalation && dark -> escalationAmber.copy(alpha = 0.16f).compositeOver(InfinityObsidianDialogContainer)
+        hostEscalation && dark -> escalationAmber.copy(alpha = 0.16f).compositeOver(LocalDeckSurfaces.current.dialogContainer)
         hostEscalation -> escalationAmber.copy(alpha = 0.12f).compositeOver(scheme.surfaceContainerLow)
-        dark && backend != null -> scheme.primary.copy(alpha = 0.12f).compositeOver(InfinityObsidianDialogContainer)
-        dark -> InfinityObsidianDialogChip
+        dark && backend != null -> scheme.primary.copy(alpha = 0.12f).compositeOver(LocalDeckSurfaces.current.dialogContainer)
+        dark -> LocalDeckSurfaces.current.dialogChip
         backend != null -> scheme.primary.copy(alpha = 0.10f).compositeOver(scheme.surfaceContainerLow)
         else -> scheme.surfaceContainerHigh
     }
@@ -1267,7 +1266,7 @@ internal fun ApprovalTextBlock(text: String, initiallyExpanded: Boolean = false,
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = InfinityShapeTokens.Chip,
-        color = if (dark) InfinityObsidianDialogChip else MaterialTheme.colorScheme.surfaceContainerHigh,
+        color = if (dark) LocalDeckSurfaces.current.dialogChip else MaterialTheme.colorScheme.surfaceContainerHigh,
         border = BorderStroke(
             0.5.dp,
             if (dark) InfinityPureWhite.copy(alpha = 0.08f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
@@ -1355,7 +1354,7 @@ fun ApprovalCard(
             .animateContentSize()
             .testTag(UiTags.CHAT_APPROVAL_CARD),
         shape = InfinityShapeTokens.ListGroup,
-        color = if (dark) InfinityObsidianDialogContainer else MaterialTheme.colorScheme.surfaceContainerLowest,
+        color = if (dark) LocalDeckSurfaces.current.dialogContainer else MaterialTheme.colorScheme.surfaceContainerLowest,
         contentColor = MaterialTheme.colorScheme.onSurface,
         border = BorderStroke(
             1.dp,
@@ -1466,7 +1465,7 @@ private fun ApprovalQueuedCallsSection(
     Surface(
         modifier = Modifier.fillMaxWidth().testTag(UiTags.CHAT_APPROVAL_QUEUE_SECTION),
         shape = InfinityShapeTokens.Field,
-        color = if (dark) InfinityObsidianDialogChip else MaterialTheme.colorScheme.surfaceContainer,
+        color = if (dark) LocalDeckSurfaces.current.dialogChip else MaterialTheme.colorScheme.surfaceContainer,
         border = BorderStroke(
             1.dp,
             if (dark) InfinityPureWhite.copy(alpha = 0.08f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),

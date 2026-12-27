@@ -17,6 +17,7 @@ class ThemePreferenceStore(
 ) {
     companion object {
         const val MODE_KEY = "theme_mode"
+        const val APPEARANCE_KEY = "theme_appearance"
         const val COLOR_SOURCE_KEY = "theme_color_source"
         const val PRIMARY_COLOR_KEY = "theme_primary_color"
         const val PURE_BLACK_KEY = "theme_pure_black"
@@ -64,6 +65,7 @@ class ThemePreferenceStore(
         internal const val PREFERENCES_NAME = "infinity_settings"
         private val THEME_KEYS = setOf(
             MODE_KEY,
+            APPEARANCE_KEY,
             COLOR_SOURCE_KEY,
             PRIMARY_COLOR_KEY,
             PURE_BLACK_KEY,
@@ -131,6 +133,11 @@ class ThemePreferenceStore(
         if (key == null || key in THEME_KEYS) {
             _state.value = readPreferences()
         }
+    }
+
+    fun setAppearance(appearance: InfinityAppearance) {
+        _state.value = _state.value.copy(appearance = appearance)
+        preferences.edit().putString(APPEARANCE_KEY, appearance.name.lowercase()).apply()
     }
 
     fun setMode(mode: InfinityThemeMode) {
@@ -368,6 +375,7 @@ class ThemePreferenceStore(
     private fun readPreferences(): InfinityThemePreferences {
         val snapshot = preferences.all()
         return InfinityThemePreferences(
+            appearance = InfinityAppearance.fromPreferenceValue(snapshot[APPEARANCE_KEY] as? String),
             mode = InfinityThemeMode.fromPreferenceValue(snapshot.preference(MODE_KEY)),
             colorSource = InfinityColorSource.fromPreferenceValue(snapshot.preference(COLOR_SOURCE_KEY)),
             // 缺键才回退冰蓝；选过内置淡紫的写的是 BUILT_IN_PRIMARY_COLOR。

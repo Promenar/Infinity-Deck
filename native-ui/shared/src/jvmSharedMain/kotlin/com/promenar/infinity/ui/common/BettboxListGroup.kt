@@ -7,15 +7,18 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.contentColorFor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.promenar.infinity.platform.LocalPlatformCapabilities
 import com.promenar.infinity.ui.theme.InfinityIndication
+import com.promenar.infinity.ui.theme.isSilver
 import com.promenar.infinity.ui.theme.LocalInfinityPressCorner
 
 /**
@@ -29,19 +32,34 @@ fun BettboxListGroup(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    ThemedListGroup(modifier = modifier, content = content)
+}
+
+/** 内容保持在同一组合位置，切换表面时保留焦点、展开状态与分段滑块的位置。 */
+@Composable
+internal fun ThemedListGroup(
+    modifier: Modifier,
+    emphasized: Boolean = false,
+    flat: Boolean = false,
+    content: @Composable ColumnScope.() -> Unit,
+) {
     val isDesktop = LocalPlatformCapabilities.current.isDesktop
     val shape = if (isDesktop) RoundedCornerShape(14.dp) else RoundedCornerShape(20.dp)
     val chrome = LocalFrostedChromeMaterial.current
+    val silver = MaterialTheme.isSilver
+    val base = chrome?.innerCard ?: MaterialTheme.colorScheme.surfaceContainerLow
+    val skin = if (silver && !flat) Modifier.silverGroupSurface(shape, emphasized) else Modifier
     val defaultBorder = if (isDesktop) {
         BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f))
     } else {
         null
     }
     Surface(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().then(skin),
         shape = shape,
-        color = chrome?.innerCard ?: MaterialTheme.colorScheme.surfaceContainerLow,
-        border = chrome?.innerCardBorder ?: defaultBorder,
+        color = if (silver) Color.Transparent else base,
+        contentColor = contentColorFor(base),
+        border = if (silver) null else chrome?.innerCardBorder ?: defaultBorder,
     ) {
         // 组内行等高：有一行带副标题，其余单行项也取双行高。
         ProvideGroupedPress { ProvideUniformRowHeight { Column(content = content) } }
@@ -66,6 +84,7 @@ fun ProvideGroupedPress(content: @Composable () -> Unit) {
 fun Modifier.bettboxListGroup(): Modifier {
     val isDesktop = LocalPlatformCapabilities.current.isDesktop
     val shape = if (isDesktop) RoundedCornerShape(14.dp) else RoundedCornerShape(20.dp)
+    if (MaterialTheme.isSilver) return silverGroupSurface(shape)
     val cardColor = LocalFrostedChromeMaterial.current?.innerCard ?: MaterialTheme.colorScheme.surfaceContainerLow
     return this
         .clip(shape)

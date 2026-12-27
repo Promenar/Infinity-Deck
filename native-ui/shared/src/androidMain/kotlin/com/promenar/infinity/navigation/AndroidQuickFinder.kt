@@ -84,6 +84,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.currentBackStackEntryAsState
+import com.promenar.infinity.ui.theme.LocalDeckSurfaces
 import com.promenar.infinity.InfinityApplication
 import com.promenar.infinity.data.local.db.THEATER_SENTINEL_AGENT_ID
 import com.promenar.infinity.data.local.db.THEATER_SESSION_MODE
@@ -102,8 +103,6 @@ import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import com.promenar.infinity.ui.common.nextCommandIndex
 import com.promenar.infinity.ui.common.searchCommands
 import com.promenar.infinity.ui.theme.InfinityMotion
-import com.promenar.infinity.ui.theme.InfinityObsidianDialogContainer
-import com.promenar.infinity.ui.theme.InfinityObsidianSolidContainer
 import com.promenar.infinity.ui.theme.InfinityPureBlack
 import com.promenar.infinity.ui.theme.InfinityPureWhite
 import com.promenar.infinity.ui.theme.InfinitySpacing
@@ -332,7 +331,7 @@ private fun QuickFinderOverlayHost(
                         .padding(top = 48.dp, start = 24.dp, end = 24.dp, bottom = 24.dp),
                     contentAlignment = Alignment.TopCenter,
                 ) {
-                    val cardColor = if (dark) InfinityObsidianDialogContainer else scheme.surfaceContainerLowest
+                    val cardColor = if (dark) LocalDeckSurfaces.current.dialogContainer else scheme.surfaceContainerLowest
                     val cardBorder = if (dark) InfinityPureWhite.copy(alpha = 0.14f) else scheme.outlineVariant.copy(alpha = 0.65f)
                     val topGlint = if (dark) InfinityPureWhite.copy(alpha = 0.16f) else Color.Transparent
                     Surface(
@@ -405,7 +404,7 @@ private fun QuickFinderOverlayHost(
                 }
             } else {
                 // 窄屏外接键盘 Ctrl+K：顶部锚定全幅黑曜石搜索视图（零上滑面板、零拖拽把手）
-                val panelBg = if (dark) InfinityObsidianSolidContainer else scheme.background
+                val panelBg = if (dark) LocalDeckSurfaces.current.solidContainer else scheme.background
                 Column(
                     modifier = Modifier
                         .fillMaxSize()

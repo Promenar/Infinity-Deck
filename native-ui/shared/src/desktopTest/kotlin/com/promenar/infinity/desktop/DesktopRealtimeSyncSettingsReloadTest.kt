@@ -26,6 +26,7 @@ import com.promenar.infinity.recording.RecordingHotword
 import com.promenar.infinity.recording.RecordingHotwordPolicy
 import com.promenar.infinity.ui.settings.SearchConfigViewModel
 import com.promenar.infinity.ui.settings.UserProfileSettingsViewModel
+import com.promenar.infinity.ui.theme.InfinityAppearance
 import com.promenar.infinity.ui.theme.InfinityThemeMode
 import com.promenar.infinity.ui.theme.ThemePreferenceStore
 import java.io.File
@@ -89,6 +90,7 @@ class DesktopRealtimeSyncSettingsReloadTest {
             graph.settingsRemoteSyncBridge.changes("settings"),
         )
         try {
+            theme.setAppearance(InfinityAppearance.SILVER)
             val registry = graph.realtimeSyncCoordinator.registry
             val peer = DeviceId("a".repeat(64))
             val trust = RoomPeerTrustStore(graph.database, RealtimeIdentityManager(graph.secretStore), { 100L }) { true }
@@ -147,6 +149,7 @@ class DesktopRealtimeSyncSettingsReloadTest {
                 assertEquals("远端用户", profile.userName.first { it == "远端用户" })
                 assertEquals("en", graph.platformServices.localeController.languageTag.first { it == "en" })
                 assertEquals(InfinityThemeMode.DARK, theme.state.first { it.mode == InfinityThemeMode.DARK }.mode)
+                assertEquals(InfinityAppearance.SILVER, theme.state.value.appearance)
                 assertTrue(search.uiState.first { it.searchEngine == "tavily" && it.hasTavilyApiKey }.hasTavilyApiKey)
             }
         } finally {

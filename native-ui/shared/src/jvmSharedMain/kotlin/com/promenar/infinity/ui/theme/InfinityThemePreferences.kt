@@ -1,5 +1,16 @@
 package com.promenar.infinity.ui.theme
 
+/** 外观风格独立于明暗模式和强调色，每台设备可单独选择。 */
+enum class InfinityAppearance {
+    CLASSIC,
+    SILVER;
+
+    companion object {
+        internal fun fromPreferenceValue(value: String?): InfinityAppearance =
+            entries.firstOrNull { it.name.equals(value, ignoreCase = true) } ?: CLASSIC
+    }
+}
+
 enum class InfinityThemeMode {
     SYSTEM,
     LIGHT,
@@ -159,6 +170,7 @@ data class InfinityThemePreferences(
     val chatStreamScrollMode: ChatStreamScrollMode = ChatStreamScrollMode.STAY_AT_TURN_START,
     /** Android 手机端前台 OLED 待机屏保配置。 */
     val oledScreensaver: OledScreensaverPreferences = OledScreensaverPreferences(),
+    val appearance: InfinityAppearance = InfinityAppearance.CLASSIC,
 ) {
     fun resolveStreamScrollMode(toolsEnabled: Boolean): ChatStreamScrollMode =
         if (toolsEnabled) agentStreamScrollMode else chatStreamScrollMode

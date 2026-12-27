@@ -67,6 +67,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.promenar.infinity.ui.theme.LocalDeckSurfaces
 import com.promenar.infinity.data.wallpaper.WallpaperAssetStore
 import com.promenar.infinity.platform.LocalPlatformCapabilities
 import com.promenar.infinity.resources.Res
@@ -112,6 +113,9 @@ import com.promenar.infinity.resources.settings_batch1_text_scale_value
 import com.promenar.infinity.resources.settings_theme_dark
 import com.promenar.infinity.resources.settings_theme_light
 import com.promenar.infinity.resources.settings_theme_system
+import com.promenar.infinity.resources.theme_appearance
+import com.promenar.infinity.resources.theme_appearance_classic
+import com.promenar.infinity.resources.theme_appearance_silver
 import com.promenar.infinity.resources.theme_accent_color
 import com.promenar.infinity.resources.theme_custom_color
 import com.promenar.infinity.resources.theme_dark_mode
@@ -165,12 +169,12 @@ import com.promenar.infinity.ui.theme.InfinityColorSource
 import com.promenar.infinity.ui.theme.InfinityDarkColorScheme
 import com.promenar.infinity.ui.theme.InfinityLightColorScheme
 import com.promenar.infinity.ui.theme.InfinityMotion
-import com.promenar.infinity.ui.theme.InfinityObsidianDialogContainer
 import com.promenar.infinity.ui.theme.InfinityPresetColors
 import com.promenar.infinity.ui.theme.InfinityPureWhite
 import com.promenar.infinity.ui.theme.InfinitySchemeStyle
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.InfinitySpacing
+import com.promenar.infinity.ui.theme.InfinityAppearance
 import com.promenar.infinity.ui.theme.InfinityThemeMode
 import com.promenar.infinity.ui.theme.OledScreensaverBrightness
 import com.promenar.infinity.ui.theme.OledScreensaverPreferences
@@ -205,6 +209,7 @@ fun ThemeScreen(
         ThemeScreenContent(
             state = state,
             onModeSelect = viewModel::setThemeMode,
+            onAppearanceSelect = viewModel::setAppearance,
             onColorSourceSelect = viewModel::setColorSource,
             onNavigateBack = onNavigateBack,
             onOpenWallpaper = onOpenWallpaper,
@@ -274,6 +279,7 @@ fun ThemeScreenContent(
     onScopeDigitsChange: (Boolean) -> Unit = {},
     onComposerSurfaceSelect: (ComposerSurfaceStyle) -> Unit = {},
     onGlassLightInfiltrationChange: (Boolean) -> Unit = {},
+    onAppearanceSelect: (InfinityAppearance) -> Unit = {},
 ) {
     val capabilities = LocalPlatformCapabilities.current
     val showDynamicColorOption = !capabilities.isDesktop || capabilities.supportsSystemDynamicColor
@@ -289,6 +295,7 @@ fun ThemeScreenContent(
         LazyColumn(modifier = Modifier.fillMaxWidth(), contentPadding = contentPadding) {
             item("mode") {
                 InfinitySettingsSection(title = stringResource(Res.string.settings_batch1_display_style)) {
+                    ThemeAppearanceSelector(preferences.appearance, onAppearanceSelect)
                     ThemeModeSelector(
                         selectedMode = preferences.mode,
                         onModeSelect = onModeSelect,
@@ -722,6 +729,25 @@ private fun ThemeDropdownSettingRow(
 }
 
 @Composable
+private fun ThemeAppearanceSelector(
+    selected: InfinityAppearance,
+    onSelect: (InfinityAppearance) -> Unit,
+) {
+    val label = stringResource(Res.string.theme_appearance)
+    InfinitySegmentedControl(
+        segments = listOf(
+            InfinitySegment(InfinityAppearance.CLASSIC, stringResource(Res.string.theme_appearance_classic), tag = "theme_appearance_classic"),
+            InfinitySegment(InfinityAppearance.SILVER, stringResource(Res.string.theme_appearance_silver), tag = "theme_appearance_silver"),
+        ),
+        selected = selected,
+        onSelect = onSelect,
+        fillWidth = true,
+        contentPadding = PaddingValues(horizontal = InfinitySpacing.RowHorizontal, vertical = 10.dp),
+        modifier = Modifier.testTag("theme_appearance_selector").semantics { contentDescription = label },
+    )
+}
+
+@Composable
 private fun ThemeModeSelector(
     selectedMode: InfinityThemeMode,
     onModeSelect: (InfinityThemeMode) -> Unit,
@@ -793,7 +819,7 @@ private fun ThemeWallpaperEntryRow(
                     color = if (dark) InfinityPureWhite.copy(alpha = 0.16f) else scheme.outlineVariant.copy(alpha = 0.65f),
                     shape = InfinityShapeTokens.Chip,
                 )
-                .background(if (dark) InfinityObsidianDialogContainer else scheme.surfaceContainerHigh),
+                .background(if (dark) LocalDeckSurfaces.current.dialogContainer else scheme.surfaceContainerHigh),
             contentAlignment = Alignment.Center,
         ) {
             if (config.isActive) {

@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.chat
 
+import com.promenar.infinity.ui.theme.LocalDeckSurfaces
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.cache_hit_rate
 import com.promenar.infinity.resources.cache_not_reported
@@ -101,8 +102,6 @@ import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.common.formatCacheHitRate
 import com.promenar.infinity.ui.common.obsidianTopGlint
 import com.promenar.infinity.ui.theme.InfinityElevation
-import com.promenar.infinity.ui.theme.InfinityObsidianDialogChip
-import com.promenar.infinity.ui.theme.InfinityObsidianDialogContainer
 import com.promenar.infinity.ui.theme.InfinityPureWhite
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.InfinityTypography
@@ -234,7 +233,7 @@ internal fun GenerationStatsCard(
             )
             .testTag(GENERATION_STATS_CARD_TAG),
         shape = CardShape,
-        color = if (dark) InfinityObsidianDialogContainer else colors.surfaceContainerLowest,
+        color = if (dark) LocalDeckSurfaces.current.dialogContainer else colors.surfaceContainerLowest,
         contentColor = colors.onSurface,
         border = BorderStroke(
             1.dp,
@@ -387,7 +386,7 @@ private fun StatsTile(
     Column(
         modifier = modifier
             .clip(TileShape)
-            .background(if (dark) InfinityObsidianDialogChip else colors.surfaceContainerHigh)
+            .background(if (dark) LocalDeckSurfaces.current.dialogChip else colors.surfaceContainerHigh)
             .padding(horizontal = 10.dp, vertical = InfinitySpacing.Small)
             .clearAndSetSemantics { contentDescription = description },
         verticalArrangement = Arrangement.spacedBy(2.dp),

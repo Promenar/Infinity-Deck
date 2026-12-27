@@ -1059,6 +1059,9 @@
     <!-- ThemeScreen -->
     <string name="theme_title">Appearance</string>
     <string name="theme_desc">Customize the look and feel of your app.</string>
+    <string name="theme_appearance">Theme style</string>
+    <string name="theme_appearance_classic">Classic</string>
+    <string name="theme_appearance_silver">Cloud Silver</string>
     <string name="theme_mode">Theme Mode</string>
     <string name="theme_accent_color">Accent Color</string>
     <string name="theme_preview">Preview</string>
