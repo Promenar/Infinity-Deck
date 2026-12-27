@@ -11,9 +11,12 @@ import com.promenar.infinity.data.canvas.CanvasStore
 import com.promenar.infinity.data.canvas.FileCanvasStore
 import com.promenar.infinity.data.chat.queue.ComposerQueueStore
 import com.promenar.infinity.data.chat.queue.FileComposerQueueStore
+import com.promenar.infinity.data.document.ComposerDocumentInbox
 import com.promenar.infinity.data.document.DesktopDocumentReader
 import com.promenar.infinity.data.export.DefaultSessionExporter
 import com.promenar.infinity.data.export.DesktopExportSnapshotRenderer
+import com.promenar.infinity.data.generation.ContextUsageEstimate
+import com.promenar.infinity.data.generation.DraftDocumentBudget
 import com.promenar.infinity.data.git.DefaultGitStatusCache
 import com.promenar.infinity.data.git.DesktopGitInspection
 import com.promenar.infinity.data.git.GitChangesService
@@ -21,6 +24,7 @@ import com.promenar.infinity.data.git.GitInspector
 import com.promenar.infinity.data.git.SessionGitWorkspaceLocator
 import com.promenar.infinity.data.git.remote.SecretGitCredentialStore
 import com.promenar.infinity.data.keychain.DefaultKeychainRepository
+import com.promenar.infinity.data.keychain.KeychainProvider
 import com.promenar.infinity.data.local.db.DesktopDatabaseFactory
 import com.promenar.infinity.data.local.db.DesktopDatabaseHandle
 import com.promenar.infinity.data.local.db.InfinityDatabase
@@ -38,6 +42,7 @@ import com.promenar.infinity.data.local.inference.SlotState
 import com.promenar.infinity.data.local.inference.SlotType
 import com.promenar.infinity.data.local.inference.createDesktopLocalInferenceEngine
 import com.promenar.infinity.data.manager.ProviderManager
+import com.promenar.infinity.data.model.MessageDocumentAttachment
 import com.promenar.infinity.data.model.ModelInfo
 import com.promenar.infinity.data.model.catalog.ModelCatalogRuntime
 import com.promenar.infinity.data.model.catalog.findRecommendationByFilename
@@ -54,6 +59,7 @@ import com.promenar.infinity.data.production.RepositoryProductionWorkStore
 import com.promenar.infinity.data.production.ReviewMessageStrings
 import com.promenar.infinity.data.production.RoomProductionReviewDeliveryStore
 import com.promenar.infinity.data.production.WorkspaceChainMediaOps
+import com.promenar.infinity.data.production.loadReviewMessageStrings
 import com.promenar.infinity.data.production.loadShotPlanningMessages
 import com.promenar.infinity.data.rag.DocumentReferenceExtractor
 import com.promenar.infinity.data.rag.FileIndexEvent
@@ -64,14 +70,22 @@ import com.promenar.infinity.data.remote.protocol.LlmProtocol
 import com.promenar.infinity.data.remote.protocol.LocalProtocol
 import com.promenar.infinity.data.remote.provider.LlmProvider
 import com.promenar.infinity.data.repository.AgentRepository
-import com.promenar.infinity.data.repository.AskUserLedgerRepository
 import com.promenar.infinity.data.repository.FileOperationRepository
+import com.promenar.infinity.data.repository.IndexedWorkspaceNode
 import com.promenar.infinity.data.repository.MessageRepository
 import com.promenar.infinity.data.repository.ParameterSchemeRepository
 import com.promenar.infinity.data.repository.PersistentFileIdentity
 import com.promenar.infinity.data.repository.ProductionRepository
 import com.promenar.infinity.data.repository.SessionRepository
 import com.promenar.infinity.data.repository.StateBoardRepository
+import com.promenar.infinity.data.repository.WorkspaceMutationCoordinator
+import com.promenar.infinity.data.repository.WorkspaceReconcilePlanner
+import com.promenar.infinity.data.repository.WorkspaceScanKind
+import com.promenar.infinity.data.repository.WorkspaceScanNode
+import com.promenar.infinity.data.repository.WorkspaceTreeSnapshot
+import com.promenar.infinity.data.repository.isGitInternalWorkspacePath
+import com.promenar.infinity.data.repository.isIndexableWorkspaceName
+import com.promenar.infinity.data.repository.isReservedWorkspaceName
 import com.promenar.infinity.data.security.SecretId
 import com.promenar.infinity.data.security.SecretStore
 import com.promenar.infinity.data.session.BranchSessionUseCase
@@ -84,6 +98,8 @@ import com.promenar.infinity.data.story.catalog.StoryCatalogRepository
 import com.promenar.infinity.data.story.catalog.StoryPortraitStore
 import com.promenar.infinity.data.story.catalog.StoryRoomManager
 import com.promenar.infinity.data.story.orchestration.StoryLlmGateway
+import com.promenar.infinity.data.story.orchestration.StoryOrchestratorLiveState
+import com.promenar.infinity.data.story.orchestration.StoryOrchestratorPhase
 import com.promenar.infinity.data.story.orchestration.StoryRoomSnapshotService
 import com.promenar.infinity.data.story.orchestration.StoryRunStore
 import com.promenar.infinity.data.sync.realtime.SyncDomain
@@ -92,6 +108,7 @@ import com.promenar.infinity.data.sync.realtime.domain.LocalWorkspaceBindingStor
 import com.promenar.infinity.data.sync.transport.DesktopSyncLanProvider
 import com.promenar.infinity.data.workspace.DesktopWorkspaceAccess
 import com.promenar.infinity.data.workspace.DesktopWorkspaceFiles
+import com.promenar.infinity.data.workspace.DirectoryWorkspaceBusyChecks
 import com.promenar.infinity.data.workspace.LegacyForeignWorkspaceCleanup
 import com.promenar.infinity.data.workspace.SessionWorkspace
 import com.promenar.infinity.data.workspace.SessionWorkspaceResolver
@@ -125,14 +142,23 @@ import com.promenar.infinity.recording.listRecordingLocalModelOptions
 import com.promenar.infinity.recording.resolveRecordingCloudRoute
 import com.promenar.infinity.recording.resolveRecordingLocalTarget
 import com.promenar.infinity.recording.resolveRecordingQuickCloudModelLabel
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.branch_worktree_failed
 import com.promenar.infinity.utils.InfinityLogger
 import io.ktor.client.HttpClient
 import java.io.File
 import java.net.URI
+import java.net.URLConnection
 import java.nio.file.AccessDeniedException
 import java.nio.file.Files
+import java.nio.file.LinkOption
 import java.nio.file.NoSuchFileException
+import java.nio.file.NotDirectoryException
+import java.nio.file.Path
+import java.nio.file.attribute.BasicFileAttributes
+import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
@@ -148,14 +174,18 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
+import org.jetbrains.compose.resources.getString
 
 data class DesktopCredentialSummary(
     val id: String,
@@ -186,10 +216,23 @@ class DesktopAppGraph private constructor(
     private val syncRestoreLease = AtomicReference<RecordingMaintenanceLease?>(null)
     internal val database: InfinityDatabase = databaseHandle.database
     internal val sshHostStore = RoomSshHostStore(database.sshHostDao(), secretStore, database.keychainDao())
-    internal val keychainRepository = DefaultKeychainRepository(
-        database.keychainDao(), database.sshHostDao(), sshHostStore, secretStore,
-        SecretGitCredentialStore(secretStore), flowOf(emptyList()),
-    )
+    internal val keychainRepository: DefaultKeychainRepository by lazy {
+        val providerFlow = flow {
+            val manager = providerManager
+            emitAll(combine(manager.providers, manager.unsupportedProviders) { supported, unsupported ->
+                supported.map { KeychainProvider(it.id, it.name, it.hasApiKey, it.hasVertexCredentials) } +
+                    unsupported.map { KeychainProvider(it.id, it.name, it.hasApiKey, it.hasVertexCredentials) }
+            })
+        }
+        DefaultKeychainRepository(
+            database.keychainDao(),
+            database.sshHostDao(),
+            sshHostStore,
+            secretStore,
+            SecretGitCredentialStore(secretStore),
+            providerFlow,
+        )
+    }
     internal val storyPortraitStore = StoryPortraitStore(paths.portraitsDir)
     internal val storyCatalogRepository = StoryCatalogRepository(
         database, paths.portraitsDir.resolve("avatars"), storyPortraitStore,
@@ -268,7 +311,7 @@ class DesktopAppGraph private constructor(
     private fun currentLocalMainSlot(): SlotState? =
         if (localInferenceEngineLazy.isInitialized()) localInferenceEngine.mainSlot.value else null
 
-    private fun currentVisibleLocalModels(): List<ModelInfo> {
+    internal fun currentVisibleLocalModels(): List<ModelInfo> {
         if (!isLocalModelsEnabled()) return emptyList()
         return LocalSessionModelBridge.visibleLocalModels(
             storedModels = localModelStorage.listModelsSnapshot(),
@@ -293,7 +336,23 @@ class DesktopAppGraph private constructor(
         localEngine = { if (isLocalModelsEnabled()) localInferenceEngine else null },
         localModels = ::currentVisibleLocalModels,
     )
-    private val sessionExecutionGate = SessionExecutionGate()
+    internal val sessionExecutionGate: SessionExecutionGate = SessionExecutionGate()
+    val composerDocumentInbox: ComposerDocumentInbox = ComposerDocumentInbox()
+    internal val directoryWorkspaceBusyChecks = DirectoryWorkspaceBusyChecks()
+
+    fun registerDirectoryWorkspaceBusyCheck(check: (String) -> Boolean): AutoCloseable =
+        directoryWorkspaceBusyChecks.register(check)
+
+    suspend fun estimateContextUsage(sessionId: String): ContextUsageEstimate =
+        wave2S2.estimateContextUsage(sessionId)
+
+    suspend fun estimateDraftDocumentBudget(
+        sessionId: String,
+        text: String,
+        documents: List<MessageDocumentAttachment>,
+    ): DraftDocumentBudget =
+        wave2S2.estimateDraftDocumentBudget(sessionId, text, documents)
+
     val chatService = DesktopChatService(
         database, paths, settingsStore, llmRouter, seatbeltExecutor, sessionExecutionGate, ::deleteSessionRecoverably,
     )
@@ -362,8 +421,16 @@ class DesktopAppGraph private constructor(
     val workspaceBrowser = DesktopWorkspaceBrowser(platformAssets)
     val documentReader = DesktopDocumentReader()
     val productionRepository = ProductionRepository(database, s2WorkspaceFiles)
-    val sessionExporter = DefaultSessionExporter(paths.cachesDir, platformAssets, DesktopExportSnapshotRenderer,
-        messageRepository, sessionRepository, s2WorkspaceFiles, agentName = { agentRepository.getById(it)?.name })
+    val sessionExporter = DefaultSessionExporter(
+        paths.cachesDir,
+        platformAssets,
+        DesktopExportSnapshotRenderer,
+        messageRepository,
+        sessionRepository,
+        s2WorkspaceFiles,
+        agentName = { agentRepository.getById(it)?.name },
+        modelName = { id -> currentProviderModelsWithLocal().firstOrNull { it.id == id }?.name },
+    )
 
     private val gitDirectory = paths.cachesDir.resolve("git-inspect")
     private val gitRunner = DesktopGitInspection(seatbeltExecutor, gitDirectory)
@@ -400,12 +467,22 @@ class DesktopAppGraph private constructor(
     }
     @Volatile private var productionRuntime: ProductionMediaRuntime? = null
     private var mediaQueue: MediaGenerationModule? = null
+    private val _installedProductionMediaRuntime = MutableStateFlow<ProductionMediaRuntime?>(null)
+    val installedProductionMediaRuntime: StateFlow<ProductionMediaRuntime?> = _installedProductionMediaRuntime.asStateFlow()
 
-    internal fun installedProductionMediaRuntime(): ProductionMediaRuntime = checkNotNull(productionRuntime)
+    internal fun updateInstalledProductionMediaRuntime(runtime: ProductionMediaRuntime?) {
+        _installedProductionMediaRuntime.value = runtime
+    }
+
+    internal fun requireInstalledProductionMediaRuntime(): ProductionMediaRuntime =
+        checkNotNull(productionRuntime ?: _installedProductionMediaRuntime.value)
 
     suspend fun productionMediaRuntime(): ProductionMediaRuntime = mediaLock.withLock {
         check(!closed.get()) { "桌面应用图已关闭" }
-        productionRuntime?.let { return@withLock it }
+        productionRuntime?.let {
+            if (_installedProductionMediaRuntime.value !== it) updateInstalledProductionMediaRuntime(it)
+            return@withLock it
+        }
         val queueMessages = loadMediaQueueMessages()
         ProductionMediaRuntime(
             database, providerManager, s2WorkspaceFiles, productionRepository, s2WorkspaceFiles, s2WorkspaceFiles,
@@ -419,6 +496,7 @@ class DesktopAppGraph private constructor(
         ).also { runtime ->
             runtime.install()
             productionRuntime = runtime
+            updateInstalledProductionMediaRuntime(runtime)
         }
     }
 
@@ -446,9 +524,13 @@ class DesktopAppGraph private constructor(
             repository = RoomProductionReviewDeliveryStore(database, productionRepository),
             tasks = { withContext(Dispatchers.IO) { RoomMediaTaskStore(database).all().map { it.task } } },
             strings = object : ReviewMessageStrings {
-                override fun text(key: String, vararg args: Any): String =
-                    productionReviewStrings?.text(key, *args)
-                        ?: if (args.isEmpty()) key else "$key: ${args.joinToString(", ")}"
+                override fun text(key: String, vararg args: Any): String {
+                    val resolved = productionReviewStrings
+                        ?: runCatching { runBlocking { loadReviewMessageStrings() } }.getOrNull()?.also {
+                            productionReviewStrings = it
+                        }
+                    return resolved?.text(key, *args) ?: formatFallbackProductionReviewString(key, *args)
+                }
             },
             queue = composerQueueStore,
             sessionExists = { database.sessionDao().existsById(it) },
@@ -524,23 +606,51 @@ class DesktopAppGraph private constructor(
     val contextCompactionService get() = wave2S2.contextCompactionService
     val agentNetworkAccess get() = wave2S2.agentNetworkAccess
     val builtinExecService get() = wave2S2.builtinExecService
+    private val _activeTheaterLiveState = MutableStateFlow<Map<String, StoryOrchestratorLiveState>>(emptyMap())
+    internal val activeTheaterLiveState: StateFlow<Map<String, StoryOrchestratorLiveState>> =
+        _activeTheaterLiveState.asStateFlow()
+
+    internal fun registerTheaterLiveState(
+        hostId: String,
+        state: StateFlow<StoryOrchestratorLiveState>,
+    ): AutoCloseable {
+        fun publish(live: StoryOrchestratorLiveState) {
+            _activeTheaterLiveState.update { current ->
+                val active = live.phase != StoryOrchestratorPhase.IDLE && !live.activeRunId.isNullOrBlank()
+                if (active) current + (hostId to live) else current - hostId
+            }
+        }
+        publish(state.value)
+        val job = workspaceServicesScope.launch {
+            state.collect(::publish)
+        }
+        return AutoCloseable {
+            job.cancel()
+            _activeTheaterLiveState.update { it - hostId }
+        }
+    }
+
     internal val s2BranchPlans = BranchPlanLedger(database, sessionExecutionGate)
     val branchSessionService by lazy { BranchSessionService(
         database = database,
         plans = s2BranchPlans,
-        questions = AskUserLedgerRepository(database, sessionExecutionGate),
+        questions = wave2S2.questions,
         scope = branchScope,
         coordinator = wave2S2.generationCoordinator,
         store = wave2S2.store,
         messages = wave2S2.messageBridge,
-        load = sessionRepository::getById,
+        load = wave2S2::loadGenerationSession,
         ensurePrivateRoot = { wave2S2.ensurePrivateRoot(it) },
         worktrees = wave2S2.worktrees,
         mailbox = wave2S2.mailbox,
         gate = sessionExecutionGate,
         track = {},
-        worktreeFailedText = { it },
+        worktreeFailedText = { detail ->
+            runCatching { runBlocking { getString(Res.string.branch_worktree_failed, detail) } }
+                .getOrDefault("工作目录准备失败：$detail")
+        },
         subagentTitle = { parentId, runId -> wave2S2.subagentLauncher.read(parentId, runId).description },
+        reconcileSharedSource = { rootUuid, _ -> reconcileSharedWorkspaceRoot(rootUuid) },
         historyBranches = BranchSessionUseCase(database),
         activateSession = chatService::selectSession,
     ) }
@@ -707,8 +817,12 @@ class DesktopAppGraph private constructor(
         generationRuntime = DesktopWave2S2Runtime(this, sessionExecutionGate, providerRouter, workspaceHttp)
         generationRuntime.recoverAfterOpening()
         sessionDeletion.resumeAfterStartup()
+        if (productionReviewStrings == null) {
+            productionReviewStrings = runCatching { loadReviewMessageStrings() }.getOrNull()
+        }
         productionReviewDispatcher.reconcileAll()
         generationRuntime.recoverSubagents()
+        branchSessionService.recover()
         wave4SysSync.startSchedules()
         realtimeSyncCoordinator.registry.attachSettingsRemoteSyncBridge(settingsRemoteSyncBridge)
         realtimeSyncCoordinator.attachRecordingSync(
@@ -809,7 +923,7 @@ class DesktopAppGraph private constructor(
         }
     }
 
-    private fun recordingLibraryBackend() = object : RecordingLibraryBackend {
+    internal fun recordingLibraryBackend() = object : RecordingLibraryBackend {
         private suspend fun root(): FileEntry {
             backupRuntime.state.first { it == BackupStartupState.Ready }
             return ensureLibraryRoot()
@@ -837,6 +951,192 @@ class DesktopAppGraph private constructor(
         }
 
         override suspend fun confirm(id: String) = indexedWorkspace.confirmCreatedEntry(root().uuid, id)
+
+        override suspend fun remove(id: String) = indexedWorkspace.permanentDelete(root().uuid, id)
+    }
+
+    private suspend fun reconcileSharedWorkspaceRoot(rootUuid: String) = withContext(Dispatchers.IO) {
+        sessionExecutionGate.withWorkspaceAdmission(rootUuid) {
+            val dao = database.fileEntryDao()
+            val root = dao.getActiveByUuid(rootUuid, rootUuid)?.takeIf {
+                it.isDirectory && it.parentUuid == null && it.materializedPath == "/"
+            } ?: return@withWorkspaceAdmission
+            val rootPath = File(root.physicalRootPath).toPath()
+            WorkspaceMutationCoordinator.withIndexedMutation(rootPath, root.hash) {
+                wave4SysSync.requireWritable()
+                val after = scanDesktopWorkspaceTree(rootPath)
+                val existing = dao.getSubtree(rootUuid, "/", false).filter { it.uuid != rootUuid }
+                val existingByUuid = existing.associateBy { it.uuid }
+                val indexed = existing.map {
+                    IndexedWorkspaceNode(it.uuid, it.parentUuid, it.materializedPath, it.isDirectory, it.sizeBytes, it.hash)
+                }
+                val canonicalRoot = rootPath.toFile().canonicalFile.toPath()
+                val plan = WorkspaceReconcilePlanner.plan(indexed, before = null, after = after) { virtualPath ->
+                    runCatching {
+                        val candidate = canonicalRoot.resolve(virtualPath.trimStart('/'))
+                        if (!candidate.normalize().startsWith(canonicalRoot)) return@runCatching null
+                        var cursor = canonicalRoot
+                        for (segment in virtualPath.trim('/').split('/').filter(String::isNotEmpty)) {
+                            cursor = cursor.resolve(segment)
+                            if (Files.isSymbolicLink(cursor)) return@runCatching null
+                        }
+                        val attrs = Files.readAttributes(cursor, BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
+                        if (!attrs.isRegularFile) return@runCatching null
+                        Sha256Utils.hashFile(cursor.toFile())
+                    }.getOrNull()
+                }
+                if (plan.isEmpty) return@withIndexedMutation
+                val now = System.currentTimeMillis()
+                val deletedIds = plan.deletes.map { it.uuid }
+                if (deletedIds.isNotEmpty()) {
+                    wave3.deleteWorkspaceEntries(rootUuid, deletedIds)
+                }
+                val pathToUuid = mutableMapOf("/" to rootUuid)
+                val moveTargets = plan.moves.associate { it.uuid to it.to }
+                existing.filter { it.uuid !in deletedIds }.forEach { entry ->
+                    pathToUuid[moveTargets[entry.uuid] ?: entry.materializedPath] = entry.uuid
+                }
+                val insertUuids = plan.inserts.associate { it.path to UUID.randomUUID().toString() }
+                pathToUuid.putAll(insertUuids)
+                val inserts = plan.inserts.map { item ->
+                    val parentPath = item.path.substringBeforeLast('/').ifEmpty { "/" }
+                    val name = item.path.substringAfterLast('/')
+                    val uuid = insertUuids.getValue(item.path)
+                    FileEntry(
+                        uuid = uuid,
+                        workspaceRootUuid = rootUuid,
+                        parentUuid = pathToUuid[parentPath] ?: rootUuid,
+                        name = name,
+                        hash = if (item.isDirectory) {
+                            runCatching {
+                                PersistentFileIdentity.read(rootPath.resolve(item.path.trimStart('/')))
+                            }.getOrDefault("")
+                        } else item.hash,
+                        mimeType = if (item.isDirectory) null else URLConnection.guessContentTypeFromName(name) ?: "application/octet-stream",
+                        sizeBytes = item.sizeBytes,
+                        isDirectory = item.isDirectory,
+                        physicalRootPath = root.physicalRootPath,
+                        materializedPath = item.path,
+                        createdAt = now,
+                        updatedAt = now,
+                    )
+                }
+                val updatesByUuid = plan.updates.associateBy { it.uuid }
+                val updatedIds = (updatesByUuid.keys + moveTargets.keys).distinct()
+                val updates = updatedIds.mapNotNull { id ->
+                    val old = existingByUuid[id] ?: return@mapNotNull null
+                    val newPath = moveTargets[id] ?: old.materializedPath
+                    val parentPath = newPath.substringBeforeLast('/').ifEmpty { "/" }
+                    val update = updatesByUuid[id]
+                    old.copy(
+                        parentUuid = pathToUuid[parentPath] ?: rootUuid,
+                        name = newPath.substringAfterLast('/'),
+                        materializedPath = newPath,
+                        sizeBytes = update?.sizeBytes ?: old.sizeBytes,
+                        hash = update?.hash ?: old.hash,
+                        updatedAt = now,
+                        vectorizedAt = if (update != null) null else old.vectorizedAt,
+                        kgExtractedAt = if (update != null) null else old.kgExtractedAt,
+                    )
+                }
+                if (inserts.isNotEmpty() || updates.isNotEmpty()) {
+                    dao.commitCommandReconcile(inserts, updates)
+                }
+                (inserts + updates).filter { !it.isDirectory && !isGitInternalWorkspacePath(it.materializedPath) }.forEach { entry ->
+                    indexEvents.publish(FileIndexEvent.Changed(rootUuid, entry.uuid, entry.hash, entry.updatedAt.coerceAtLeast(1)))
+                }
+            }
+        }
+    }
+
+    private fun scanDesktopWorkspaceTree(root: Path): WorkspaceTreeSnapshot {
+        val attributes = Files.readAttributes(root, BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
+        if (attributes.isSymbolicLink || !attributes.isDirectory) {
+            throw SecurityException("工作区根目录身份无效")
+        }
+        val nodes = LinkedHashMap<String, WorkspaceScanNode>()
+        val reserved = LinkedHashMap<String, WorkspaceScanNode>()
+        fun walk(dir: Path, prefix: String, inReserved: Boolean) {
+            val children = try {
+                Files.newDirectoryStream(dir).use { stream -> stream.sortedBy { it.fileName.toString() } }
+            } catch (_: NoSuchFileException) {
+                return
+            } catch (_: NotDirectoryException) {
+                return
+            }
+            for (child in children) {
+                val text = child.fileName.toString()
+                val path = "$prefix/$text"
+                val childAttrs = try {
+                    Files.readAttributes(child, BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
+                } catch (_: NoSuchFileException) {
+                    continue
+                }
+                val isReserved = inReserved || isReservedWorkspaceName(text)
+                val kind = when {
+                    !isIndexableWorkspaceName(text) -> WorkspaceScanKind.UNSUPPORTED
+                    childAttrs.isSymbolicLink || childAttrs.isOther -> WorkspaceScanKind.UNSUPPORTED
+                    childAttrs.isDirectory -> WorkspaceScanKind.DIRECTORY
+                    childAttrs.isRegularFile -> WorkspaceScanKind.FILE
+                    else -> WorkspaceScanKind.UNSUPPORTED
+                }
+                val node = WorkspaceScanNode(
+                    kind = kind,
+                    sizeBytes = if (kind == WorkspaceScanKind.FILE) childAttrs.size() else 0L,
+                    modifiedNanos = childAttrs.lastModifiedTime().to(TimeUnit.NANOSECONDS),
+                    fileKey = childAttrs.fileKey()?.toString(),
+                )
+                (if (isReserved) reserved else nodes)[path] = node
+                if (kind == WorkspaceScanKind.DIRECTORY) walk(child, path, isReserved)
+            }
+        }
+        walk(root, "", inReserved = false)
+        return WorkspaceTreeSnapshot(nodes, reserved)
+    }
+
+    private fun formatFallbackProductionReviewString(key: String, vararg args: Any): String {
+        val template = when (key) {
+            "intro" -> "制作面板审阅意见已提交，请按以下反馈推进："
+            "title" -> "第 %1\$s 轮审阅"
+            "approve" -> "已通过"
+            "reject" -> "未通过"
+            "suggest" -> "修改建议"
+            "open" -> "待处理事项"
+            "overflow" -> "另有其他未展示事项（共 %1\$s 项）"
+            "episode" -> "第%1\$s集 %2\$s"
+            "shot" -> "%1\$s 镜头 %2\$s %3\$s"
+            "take" -> "%1\$s 候选 #%2\$s"
+            "asset" -> "资产 %1\$s v%2\$s"
+            "asset_look" -> "资产 %1\$s 造型 %2\$s"
+            "asset_views" -> "资产 %1\$s 多视图"
+            "script" -> "%1\$s 剧本"
+            "scene" -> "%1\$s 场次 %2\$s %3\$s"
+            "cut" -> "%1\$s 剪辑 #%2\$s"
+            "change" -> "%1\$s 变更请求（%2\$s）"
+            "failed" -> "任务 %1\$s（%2\$s）失败：%3\$s"
+            "canceled" -> "任务 %1\$s（%2\$s）已取消"
+            "rejected" -> "%1\$s 尚未通过"
+            "cost" -> "%1\$s 已累计生成 %2\$s 次"
+            "project" -> "项目 %1\$s"
+            "field_title" -> "标题"
+            "field_size" -> "景别"
+            "field_durationSeconds" -> "时长"
+            "field_camera" -> "机位"
+            "field_cameraMovement" -> "运镜"
+            "field_visual" -> "画面"
+            "field_performance" -> "表演"
+            "field_dialogue" -> "台词"
+            "field_sound" -> "声音"
+            "field_transition" -> "转场"
+            "field_continuity" -> "连戏"
+            "field_appearances" -> "出场"
+            "field_locationAssetId" -> "场景资产"
+            "field_propAssetIds" -> "道具资产"
+            else -> return if (args.isEmpty()) key else "$key: ${args.joinToString(", ")}"
+        }
+        return if (args.isEmpty()) template else runCatching {
+            String.format(Locale.getDefault(), template, *args)
+        }.getOrElse { "$template (${args.joinToString(", ")})" }
     }
 
     private suspend fun beforeRestore() {
@@ -852,7 +1152,14 @@ class DesktopAppGraph private constructor(
     }
 
     private suspend fun checkTheaterIdleForRestore() {
-        check(theaterService.rooms.value.none { it.isGenerating } && database.storyRoomDao().getActiveRuns().isEmpty()) {
+        val hasActiveLiveTheater = activeTheaterLiveState.value.values.any {
+            it.phase != StoryOrchestratorPhase.IDLE && !it.activeRunId.isNullOrBlank()
+        } || theaterService.orchestrator.liveState.value.let {
+            it.phase != StoryOrchestratorPhase.IDLE && !it.activeRunId.isNullOrBlank()
+        }
+        check(!hasActiveLiveTheater &&
+            theaterService.rooms.value.none { it.isGenerating } &&
+            database.storyRoomDao().getActiveRuns().isEmpty()) {
             "请先结束剧场运行，再恢复应用数据"
         }
     }
@@ -955,11 +1262,14 @@ class DesktopAppGraph private constructor(
                 {
                     backupRestoreLease.set(null)
                     syncRestoreLease.set(null)
+                    _activeTheaterLiveState.value = emptyMap()
                 },
                 { workspaceBrowser.shutdown() },
                 {
                     mediaLock.withLock {
                         closeDesktopResources({ productionRuntime?.shutdown() }, { mediaQueue?.shutdown() })
+                        productionRuntime = null
+                        updateInstalledProductionMediaRuntime(null)
                     }
                 },
                 { productionRepository.shutdown() },

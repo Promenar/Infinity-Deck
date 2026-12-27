@@ -32,15 +32,27 @@ import androidx.compose.ui.text.intl.Locale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import com.promenar.infinity.data.files.LocationKey
+import com.promenar.infinity.data.files.parseLocationId
+import com.promenar.infinity.data.storage.ExternalMountPaths
+import com.promenar.infinity.data.workspace.DesktopWorkspaceAccess
+import com.promenar.infinity.data.workspace.SessionWorkspace
 import com.promenar.infinity.desktop.DesktopAppGraph
 import com.promenar.infinity.domain.files.FileItem
+import com.promenar.infinity.domain.files.FileRef
 import com.promenar.infinity.ui.canvas.CanvasSessionAccess
 import com.promenar.infinity.ui.common.InfinityNoticeSeverity
 import com.promenar.infinity.ui.common.LocalInfinityNoticeController
 import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
+import com.promenar.infinity.ui.library.DesktopLibraryRuntime
+import com.promenar.infinity.ui.library.LocalDesktopLibraryRuntime
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import java.io.File
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 
 @Composable
 internal fun deckLabel(zh: String, en: String) = if (Locale.current.language == "zh") zh else en
@@ -50,7 +62,10 @@ val LocalConversationForeground = compositionLocalOf { true }
 
 @Composable
 internal fun DesktopConversationHost(graph: DesktopAppGraph, sessionId: String, content: @Composable () -> Unit) {
-    val extras = remember(graph, sessionId) { DesktopConversationTools(graph, sessionId) }
+    val libraryRuntime = LocalDesktopLibraryRuntime.current?.takeIf { it.graph === graph }
+    val extras = remember(graph, sessionId, libraryRuntime) {
+        DesktopConversationTools(graph, sessionId, libraryRuntime)
+    }
     val focused = LocalWindowInfo.current.isWindowFocused
     LaunchedEffect(focused, extras) { if (!focused) extras.cancelDrag() }
     Box(Modifier.fillMaxSize().onPreviewKeyEvent {
@@ -65,8 +80,9 @@ internal fun DesktopConversationHost(graph: DesktopAppGraph, sessionId: String, 
 private class DesktopConversationTools(
     private val graph: DesktopAppGraph,
     private val sessionId: String,
+    private val libraryRuntime: DesktopLibraryRuntime? = null,
 ) : ConversationExtras {
-    private val services = DesktopSessionFileManagerServices(graph, sessionId)
+    private val fallbackServices = DesktopSessionFileManagerServices(graph, sessionId)
     private var receiver: Any? = null
     private var target: LayoutCoordinates? = null
     private var dragging by mutableStateOf<FileItem?>(null)
@@ -102,8 +118,8 @@ private class DesktopConversationTools(
         LaunchedEffect(item, binding) {
             if (item == null || receiver !== binding) return@LaunchedEffect
             val resolved = try {
-                services.resolveDraftFile(item.ref)
-            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                resolveDesktopDraftFile(graph, sessionId, item.ref, libraryRuntime, fallbackServices)
+            } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) { null }
             if (receiver !== binding || pending !== item) return@LaunchedEffect
@@ -220,3 +236,68 @@ private class DesktopConversationTools(
 }
 
 private fun Offset.intOffset() = IntOffset(x.roundToInt(), y.roundToInt())
+
+/**
+ * 将会话资源管理器拖入输入框的 [FileRef] 复核为当前会话可达的本地文件与主工作区根。
+ * 同时兼容同源 [DesktopLibraryRuntime] 的位置标识（`workspace:`、`session:`、`external:`）
+ * 与孤立回退模式 [DesktopSessionFileManagerServices] 的位置标识（`desktop-*`）。
+ */
+internal suspend fun resolveDesktopDraftFile(
+    graph: DesktopAppGraph,
+    sessionId: String,
+    ref: FileRef,
+    libraryRuntime: DesktopLibraryRuntime? = null,
+    fallbackServices: DesktopSessionFileManagerServices = DesktopSessionFileManagerServices(graph, sessionId),
+): Pair<File, File?>? = withContext(Dispatchers.IO) {
+    val session = graph.database.sessionDao().getById(sessionId) ?: return@withContext null
+    val resolvedWorkspace = graph.resolveS2Workspace(sessionId)
+    val primaryDirectory = resolvedWorkspace as? SessionWorkspace.Directory
+    val privateRoot = if (resolvedWorkspace == SessionWorkspace.Private || session.workspaceRootUuid != null) {
+        try {
+            File(graph.ensurePrivateRoot(sessionId).physicalRootPath)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
+    } else null
+    val primaryWorkspaceRoot = when (resolvedWorkspace) {
+        is SessionWorkspace.Directory -> resolvedWorkspace.root
+        SessionWorkspace.Private -> privateRoot
+        is SessionWorkspace.Unavailable -> null
+    }
+
+    val targetRoot: File? = when (val key = parseLocationId(ref.locationId)) {
+        is LocationKey.Workspace -> primaryDirectory?.takeIf { it.workspace.id == key.id }?.root
+        is LocationKey.Session -> privateRoot?.takeIf { key.id == sessionId }
+        is LocationKey.External -> {
+            val mounts = libraryRuntime?.externalFolderManager?.observeMounts(sessionId)?.first()
+                ?: graph.wave2S2.visibleMounts(sessionId)
+            val mount = mounts.singleOrNull { it.id == key.id && it.unavailableReason == null }
+            when (mount?.sourceType) {
+                "real_path" -> runCatching { DesktopWorkspaceAccess.root(mount.sourceId) }.getOrNull()
+                ExternalMountPaths.WORKSPACE_SOURCE ->
+                    (graph.sessionWorkspaceResolver.resolveWorkspace(mount.sourceId) as? SessionWorkspace.Directory)?.root
+                ExternalMountPaths.KNOWLEDGE_BASE_SOURCE, ExternalMountPaths.KNOWLEDGE_BASE_RW_SOURCE -> {
+                    val allowed = try {
+                        graph.wave2S2.mounts.knowledgeBackend(sessionId, mount, ref.path, writing = false)
+                        true
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        false
+                    }
+                    if (allowed) {
+                        graph.indexedWorkspace.getByUuid(mount.sourceId, mount.sourceId)?.physicalRootPath?.let(::File)
+                    } else {
+                        null
+                    }
+                }
+                else -> null
+            }
+        }
+        null -> return@withContext fallbackServices.resolveDraftFile(ref)
+        else -> null
+    }
+    targetRoot?.let { root -> draftFileInRoot(root, ref.path)?.let { it to primaryWorkspaceRoot } }
+}

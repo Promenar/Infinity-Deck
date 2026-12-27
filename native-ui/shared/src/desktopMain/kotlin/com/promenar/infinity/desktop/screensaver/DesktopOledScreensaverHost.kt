@@ -467,7 +467,8 @@ private fun rememberDesktopLiveOledScreensaverStatus(graph: DesktopAppGraph): Ol
     val askUserLedger = remember(graph) { AskUserLedgerRepository(graph.database) }
     val askUserPending by remember(askUserLedger) { askUserLedger.observeAllPending() }
         .collectAsState(initial = emptyList())
-    val theaterLive by graph.theaterService.orchestrator.liveState.collectAsState()
+    val hostTheaterLiveStates by graph.activeTheaterLiveState.collectAsState()
+    val serviceTheaterLive by graph.theaterService.orchestrator.liveState.collectAsState()
     val chatState by graph.wave2S2.store.state.collectAsState()
 
     val primaryRunningSessionId = remember(generations) {
@@ -537,9 +538,15 @@ private fun rememberDesktopLiveOledScreensaverStatus(graph: DesktopAppGraph): Ol
     val activeSubagentCount = remember(subagentRuns) {
         subagentRuns.count { it.status.isActive }
     }
-    val theaterActive = theaterLive.phase != StoryOrchestratorPhase.IDLE && !theaterLive.activeRunId.isNullOrBlank()
-    val theaterTitle = if (theaterActive) theaterLive.activeRoomTitle else null
-    val theaterSpeaker = if (theaterActive) theaterLive.activeSpeakerName else null
+    val activeTheaterLive = remember(hostTheaterLiveStates, serviceTheaterLive) {
+        hostTheaterLiveStates.values.firstOrNull {
+            it.phase != StoryOrchestratorPhase.IDLE && !it.activeRunId.isNullOrBlank()
+        } ?: serviceTheaterLive.takeIf {
+            it.phase != StoryOrchestratorPhase.IDLE && !it.activeRunId.isNullOrBlank()
+        }
+    }
+    val theaterTitle = activeTheaterLive?.activeRoomTitle
+    val theaterSpeaker = activeTheaterLive?.activeSpeakerName
 
     return remember(
         generations,

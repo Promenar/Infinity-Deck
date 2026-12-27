@@ -118,9 +118,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
 import com.promenar.infinity.ui.hub.HubDirectoryHeader
@@ -682,8 +680,7 @@ fun resolveSafeDesktopDownloadFile(
 private class DesktopProductionPanelRuntimeHost(
     private val graph: DesktopAppGraph,
 ) : ProductionPanelRuntimeHost {
-    private val _installed = MutableStateFlow<ProductionMediaRuntime?>(null)
-    override val installedRuntime: StateFlow<ProductionMediaRuntime?> = _installed.asStateFlow()
+    override val installedRuntime: StateFlow<ProductionMediaRuntime?> = graph.installedProductionMediaRuntime
 
     override val providers: ProviderManager get() = graph.providerManager
     override val comfyRepository: ComfyRepository get() = graph.comfyModule.repository
@@ -693,9 +690,9 @@ private class DesktopProductionPanelRuntimeHost(
     override val fileAudit: ProductionFileAudit get() = graph.productionFileAudit
     override val reviewDispatcher: ProductionReviewDispatcher get() = graph.productionReviewDispatcher
 
-    override val shotGenerationPlanner get() = _installed.value?.planner
-    override val mediaGenerationQueue get() = _installed.value?.queue
-    override val mediaChannelRegistry get() = _installed.value?.registry
+    override val shotGenerationPlanner get() = installedRuntime.value?.planner
+    override val mediaGenerationQueue get() = installedRuntime.value?.queue
+    override val mediaChannelRegistry get() = installedRuntime.value?.registry
 
     override val previsStore: ProductionPrevisStore by lazy {
         val workspaceFiles = DefaultProductionWorkspaceFiles(
@@ -719,9 +716,9 @@ private class DesktopProductionPanelRuntimeHost(
                 // 保持回退文案，不阻塞主线程与面板初始化。
             }
         }
-        if (_installed.value != null) return
+        if (installedRuntime.value != null) return
         try {
-            _installed.value = graph.productionMediaRuntime()
+            graph.productionMediaRuntime()
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {

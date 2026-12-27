@@ -151,7 +151,7 @@ class DesktopWave2S2Test {
     @Test
     fun `桌面保存原始附件后私有引用可绑定并按媒体路径打开`() = runBlocking {
         DesktopAppGraph.createEphemeral(paths()).use { graph ->
-            seedSession(graph, SessionRunMode.LINUX)
+            seedSession(graph, SessionRunMode.LINUX, title = "桌面算术测试")
             val session = graph.wave2S2.prepareSession("s2-session")
             val bytes = byteArrayOf(0, 0, 0, 20) + "ftypisom".encodeToByteArray() +
                 byteArrayOf(0, 0, 0, 0) + "mp41".encodeToByteArray()
@@ -232,7 +232,7 @@ class DesktopWave2S2Test {
             graph.platformServices.preferences.open("infinity_settings").edit(commit = true) {
                 putInt("model_info_arithmetic_context", 128_000)
             }
-            seedSession(graph, SessionRunMode.LINUX)
+            seedSession(graph, SessionRunMode.LINUX, title = "桌面算术测试")
             graph.wave2S2.prepareSession(sessionId)
             expectedWorkspace = graph.wave2S2.workingDirectory(sessionId).canonicalPath
             graph.messageManager.addMessage(sessionId, Message(
@@ -467,9 +467,13 @@ class DesktopWave2S2Test {
         DesktopAppGraph.createEphemeral(paths).use { assertTrue(it.skillRegistry.getAllSkills().isNotEmpty()) }
     }
 
-    private suspend fun seedSession(graph: DesktopAppGraph, runMode: SessionRunMode = SessionRunMode.BUILTIN) {
+    private suspend fun seedSession(
+        graph: DesktopAppGraph,
+        runMode: SessionRunMode = SessionRunMode.BUILTIN,
+        title: String = "新对话",
+    ) {
         graph.agentRepository.create(Agent("s2-agent", "S2"))
-        graph.sessionRepository.create(Session("s2-session", "s2-agent", modelId = "arithmetic", runMode = runMode))
+        graph.sessionRepository.create(Session("s2-session", "s2-agent", title = title, modelId = "arithmetic", runMode = runMode))
     }
 
     private fun paths() = DesktopAppPaths.fromBaseDir(temporary.toRealPath().toFile())

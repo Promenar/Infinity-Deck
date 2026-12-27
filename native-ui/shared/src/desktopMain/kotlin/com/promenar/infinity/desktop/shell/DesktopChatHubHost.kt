@@ -41,6 +41,8 @@ import com.promenar.infinity.navigation.NavDestinations
 import com.promenar.infinity.navigation.SharedSubagentViewerArguments
 import com.promenar.infinity.navigation.composablePage
 import com.promenar.infinity.platform.MimeTypes
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.delete_session_worktree_failed
 import com.promenar.infinity.ui.MainTabsState
 import com.promenar.infinity.ui.avatar.AvatarCropFiles
 import com.promenar.infinity.ui.avatar.avatarFileFromImageUri
@@ -51,8 +53,10 @@ import com.promenar.infinity.ui.chat.LocalToolLiveOutput
 import com.promenar.infinity.ui.chat.SessionSettingsNavigation
 import com.promenar.infinity.ui.chat.SubagentViewerScreen
 import com.promenar.infinity.ui.chat.components.LocalRagOpenLibraryDocument
+import com.promenar.infinity.ui.chat.rememberDesktopLocalInferenceEnabled
 import com.promenar.infinity.ui.chat.resolveModelDisplayNames
 import com.promenar.infinity.ui.chat.sessionSkillsSummary
+import com.promenar.infinity.ui.common.InfinityNoticeSeverity
 import com.promenar.infinity.ui.common.LocalInfinityNoticeController
 import com.promenar.infinity.ui.hub.AgentEditScreen
 import com.promenar.infinity.ui.hub.AgentEditViewModel
@@ -79,9 +83,11 @@ import java.nio.file.Files
 import java.nio.file.LinkOption
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.jetbrains.compose.resources.getString
 
 private sealed interface DesktopChatOverlayPage {
     data object Hub : DesktopChatOverlayPage
@@ -277,6 +283,16 @@ fun DesktopChatHubHost(
             }
         }
     }
+    val removeBranchWorktreeAction: suspend (String) -> Unit = remember(graph) {
+        { sid ->
+            graph.branchSessionService.removeWorktree(sid).onFailure { failure ->
+                noticeController?.show(
+                    severity = InfinityNoticeSeverity.WARNING,
+                    message = getString(Res.string.delete_session_worktree_failed, failure.message.orEmpty()),
+                )
+            }
+        }
+    }
     val paneGraph: NavGraphBuilder.(HubPaneNavigator) -> Unit = remember(
         graph,
         chatRuntimeOverrides,
@@ -389,6 +405,7 @@ fun DesktopChatHubHost(
                         onOpenLinuxEnvironment = {},
                         threePane = threePaneHost,
                         defaultModelId = defaultModelId,
+                        onRemoveBranchWorktree = removeBranchWorktreeAction,
                         coordinatedDeletion = true,
                         loadWorkspaceSummary = loadWorkspaceSummary,
                         loadWorktreeBranch = loadWorktreeBranch,
@@ -512,7 +529,11 @@ private fun DesktopAgentEditHost(
     val agentSkillsViewModel: AgentSkillsViewModel = viewModel(
         key = "desktop-agent-edit-skills-$graphKey",
         factory = remember(skillStore, graph) {
-            AgentSkillsViewModel.factory(store = skillStore, catalog = graph.skillCatalog)
+            AgentSkillsViewModel.factory(
+                store = skillStore,
+                catalog = graph.skillCatalog,
+                remoteChanges = graph.settingsRemoteSyncBridge.changes("settings/skills"),
+            )
         },
     )
     val skillCatalogViewModel: SkillCatalogViewModel = viewModel(
@@ -656,6 +677,20 @@ private fun DesktopSubagentViewerHost(
         runStore.observe(sessionId, stepId).onEach { loaded = true }
     }.collectAsState(initial = initial)
     val providerModels by graph.providerManager.providerModels.collectAsState()
+    val localModelsEnabled = rememberDesktopLocalInferenceEnabled(graph)
+    val localOverrides by graph.localModelOverrideStore.overrides.collectAsStateWithLifecycle()
+    val localStorageVersion by graph.localModelStorage.changeVersion.collectAsStateWithLifecycle()
+    val resolvedModels by produceState(
+        initialValue = providerModels,
+        graph,
+        providerModels,
+        localModelsEnabled,
+        localOverrides,
+        localStorageVersion,
+    ) {
+        value = withContext(Dispatchers.IO) { graph.currentProviderModelsWithLocal() }
+    }
+    val scope = rememberCoroutineScope()
 
     CompositionLocalProvider(LocalToolLiveOutput provides graph.wave2S2.live) {
         SubagentViewerScreen(
@@ -663,10 +698,16 @@ private fun DesktopSubagentViewerHost(
             loading = !loaded,
             index = index,
             modelName = { modelId ->
-                resolveModelDisplayNames(modelId, emptyList(), providerModels)[modelId] ?: modelId
+                resolveModelDisplayNames(modelId, emptyList(), resolvedModels)[modelId] ?: modelId
             },
             onBack = onBack,
-            onStop = null,
+            onStop = { run ->
+                scope.launch {
+                    withContext(NonCancellable) {
+                        graph.wave2S2.subagentLauncher.stop(sessionId, run.id)
+                    }
+                }
+            },
         )
     }
 }

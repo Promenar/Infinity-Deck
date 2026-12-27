@@ -276,8 +276,16 @@ class DesktopPlatformServicesTest {
                 } finally {
                     bytes.fill(0)
                 }
-                // 后台录音库同步会异步填充 pendingDocumentHash，断言持久化的录音核心字段完整回读。
-                assertEquals(recording, it.recordingStore.restore().single().copy(pendingDocumentHash = null))
+                // 后台录音库同步会异步写入资料库文档关联与哈希字段，断言持久化的录音核心字段完整回读。
+                assertEquals(
+                    recording,
+                    it.recordingStore.restore().single().copy(
+                        documentId = null,
+                        documentHash = null,
+                        pendingDocumentHash = null,
+                        libraryDocumentSnapshotHash = null,
+                    ),
+                )
             }
         } finally {
             secrets.close()

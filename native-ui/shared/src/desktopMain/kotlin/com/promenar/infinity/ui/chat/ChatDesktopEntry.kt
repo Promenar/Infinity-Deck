@@ -8,9 +8,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import com.promenar.infinity.data.document.ComposerDocumentInbox
-import com.promenar.infinity.data.exec.ToolLiveOutputStore
-import com.promenar.infinity.data.generation.GenerationInteractionStore
 import com.promenar.infinity.data.local.db.entity.WorkspaceEntity
 import com.promenar.infinity.data.mediagen.cloud.GeminiMediaGenerationBackend
 import com.promenar.infinity.data.mediagen.cloud.KtorCloudMediaHttp
@@ -18,7 +15,6 @@ import com.promenar.infinity.data.mediagen.cloud.ProviderCloudMediaModelSource
 import com.promenar.infinity.data.mediagen.cloud.WorkspaceCloudMediaInputSource
 import com.promenar.infinity.data.mediagen.cloud.WorkspaceCloudMediaOutputStore
 import com.promenar.infinity.data.repository.TaskRepository
-import com.promenar.infinity.data.subagent.SubagentApprovalBroker
 import com.promenar.infinity.data.workspace.CreateFolderResult
 import com.promenar.infinity.data.workspace.FolderNameError
 import com.promenar.infinity.data.workspace.SessionWorkspace
@@ -28,11 +24,14 @@ import com.promenar.infinity.desktop.DesktopAppGraph
 import com.promenar.infinity.distribution.AppBuildInfo
 import com.promenar.infinity.desktop.shell.rememberDesktopThemePreferenceStore
 import com.promenar.infinity.platform.LocalPlatformUiActions
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.delete_session_worktree_failed
 import com.promenar.infinity.ui.browser.DefaultDesktopAgentBrowserHost
 import com.promenar.infinity.ui.browser.LocalAgentBrowserHost
 import com.promenar.infinity.ui.chat.command.DesktopSlashCommandDeps
 import com.promenar.infinity.ui.chat.command.LocalDesktopSlashCommandDeps
 import com.promenar.infinity.ui.chat.export.LocalDesktopSessionExporter
+import com.promenar.infinity.ui.common.InfinityNoticeSeverity
 import com.promenar.infinity.ui.common.LocalInfinityNoticeController
 import com.promenar.infinity.ui.git.GitPanelViewModel
 import com.promenar.infinity.ui.git.LocalGitPanelViewModelFactory
@@ -52,6 +51,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.jetbrains.compose.resources.getString
 
 /**
  * macOS 桌面端核心会话主屏与输入框浮岛总装入口：
@@ -132,7 +132,7 @@ fun DesktopChatRoute(
         { sid: String ->
             AgentReachViewModel.factory(
                 resolveWorkspace = { graph.resolveS2Workspace(sid) },
-                mounts = flowOf(emptyList()),
+                mounts = graph.wave2S2.mounts.observeMounts(sid),
                 sshHostCount = graph.sshHostStore.observeHosts().map { it.size },
                 network = graph.agentNetworkAccess.snapshot,
                 pythonAvailable = { true },
@@ -142,8 +142,6 @@ fun DesktopChatRoute(
             )
         }
     }
-    val fallbackSubagentApprovals = remember { SubagentApprovalBroker() }
-    val fallbackDocumentInbox = remember { ComposerDocumentInbox() }
 
     val latestUiActions by rememberUpdatedState(uiActions)
 
@@ -161,7 +159,7 @@ fun DesktopChatRoute(
             viewModelFactory = viewModelFactory,
             taskRepository = taskRepository,
             copyToClipboard = { text -> latestUiActions.copyToClipboard(text) },
-            composerDocumentInbox = runtimeOverrides.composerDocumentInbox ?: fallbackDocumentInbox,
+            composerDocumentInbox = runtimeOverrides.composerDocumentInbox ?: graph.composerDocumentInbox,
             startupIssuesFlow = kotlinx.coroutines.flow.MutableStateFlow(emptyList()),
             startupIssuesSheetSlot = null,
             resolveSessionWorkspace = { sid -> graph.resolveS2Workspace(sid) },
@@ -204,12 +202,43 @@ fun DesktopChatRoute(
                         ?.worktreeBranch
                 }
             },
+            removeBranchWorktree = { sid ->
+                graph.branchSessionService.removeWorktree(sid).onFailure { failure ->
+                    latestNotice?.show(
+                        severity = InfinityNoticeSeverity.WARNING,
+                        message = getString(Res.string.delete_session_worktree_failed, failure.message.orEmpty()),
+                    )
+                }
+            },
             coordinatedWorktreeDeletion = true,
             backgroundKeepAliveAvailable = true,
             exactAlarmAvailable = false,
             rememberExactAlarmState = { ChatExactAlarmState(granted = true, onGrant = null) },
             rememberRunModeState = { null },
             rememberNotificationPermission = { null },
+            rememberImagePicker = { onPicked ->
+                val latestPicked by rememberUpdatedState(onPicked)
+                remember(scope) {
+                    {
+                        scope.launch {
+                            val picked = withContext(Dispatchers.IO) {
+                                latestUiActions.pickFiles(
+                                    mimeTypes = listOf("image/*"),
+                                    allowMultiple = true,
+                                )
+                            }
+                            if (picked.isNotEmpty()) {
+                                val uris = picked.map { file ->
+                                    (resolveDesktopChatFile(file.pathOrUri)?.let(::fileToPlatformChatUri)
+                                        ?: parsePlatformChatUri(file.pathOrUri)).toString()
+                                }
+                                latestPicked(uris)
+                            }
+                        }
+                        Unit
+                    }
+                }
+            },
             rememberDocumentPicker = { onPicked ->
                 val latestPicked by rememberUpdatedState(onPicked)
                 remember(scope) {

@@ -58,9 +58,12 @@ import com.promenar.infinity.ui.chat.ChatPage
 import com.promenar.infinity.ui.chat.LocalDesktopReadAloudCacheDir
 import com.promenar.infinity.ui.chat.LocalInspectorStripLiftStore
 import com.promenar.infinity.ui.theme.ThemePreferenceStore
+import com.promenar.infinity.utils.InfinityLogger
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.HttpTimeout
 import java.io.File
+import java.util.UUID
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -284,9 +287,21 @@ internal class DesktopTheaterRuntimeHost(
         scope = scope,
     )
 
+    private val hostId = UUID.randomUUID().toString()
+    private val liveStateRegistration = graph.registerTheaterLiveState(hostId, orchestrator.liveState)
+
     init {
         scope.coroutineContext[Job]?.invokeOnCompletion {
             if (ownedEmbeddingHttp.isInitialized()) ownedEmbeddingHttp.value.close()
+        }
+        scope.launch {
+            try {
+                orchestrator.recoverInterruptedRuns()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                InfinityLogger.logError("DesktopTheaterRunRecovery", failure)
+            }
         }
         scope.launch {
             merge(
@@ -345,6 +360,7 @@ internal class DesktopTheaterRuntimeHost(
     )
 
     override fun close() {
+        liveStateRegistration.close()
         scope.cancel()
     }
 }

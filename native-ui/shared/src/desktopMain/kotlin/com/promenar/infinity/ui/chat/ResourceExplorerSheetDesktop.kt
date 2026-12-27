@@ -29,6 +29,8 @@ import com.promenar.infinity.infra.util.Sha256Utils
 import com.promenar.infinity.platform.MimeTypes
 import com.promenar.infinity.ui.chat.components.ResourceExplorerViewModel
 import com.promenar.infinity.ui.chat.components.ResourceExplorerWorkspaceAccess
+import com.promenar.infinity.ui.library.DesktopLibraryRuntime
+import com.promenar.infinity.ui.library.LocalDesktopLibraryRuntime
 import java.io.File
 import java.security.MessageDigest
 import java.util.zip.ZipFile
@@ -68,8 +70,26 @@ internal actual fun rememberPlatformResourceExplorerViewModel(sessionId: String)
 
 @Composable
 internal actual fun rememberPlatformResourceExplorerServices(sessionId: String): ResourceExplorerPlatformServices {
+    val sharedRuntime = LocalDesktopLibraryRuntime.current
     val graph = LocalDesktopResourceExplorerGraph.current
-    return remember(graph, sessionId) {
+    return remember(sharedRuntime, graph, sessionId) {
+        resolveDesktopResourceExplorerServices(sharedRuntime, graph, sessionId)
+    }
+}
+
+/** 优先复用全局注入的同源 [DesktopLibraryRuntime] 服务，孤立预览或旧单测回退会话局部文件服务。 */
+internal fun resolveDesktopResourceExplorerServices(
+    sharedRuntime: DesktopLibraryRuntime?,
+    graph: DesktopAppGraph?,
+    sessionId: String,
+): ResourceExplorerPlatformServices {
+    val runtime = sharedRuntime?.takeIf { graph == null || it.graph === graph }
+    return if (runtime != null) {
+        ResourceExplorerPlatformServices(
+            fileManagerServices = runtime.fileManagerServices,
+            externalFolderManager = runtime.externalFolderManager,
+        )
+    } else {
         ResourceExplorerPlatformServices(
             fileManagerServices = DesktopSessionFileManagerServices(graph, sessionId),
             externalFolderManager = null,

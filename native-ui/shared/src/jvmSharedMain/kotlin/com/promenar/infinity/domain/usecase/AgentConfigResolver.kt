@@ -27,7 +27,7 @@ class AgentConfigResolver(
     fun resolve(agent: Agent?): ResolvedConfig {
         return ResolvedConfig(
             systemPrompt = agent?.systemPrompt ?: "",
-            modelId = agent?.modelId ?: globalPrefs.getString("default_model", "") ?: "",
+            modelId = agent?.modelId?.takeIf(String::isNotBlank) ?: globalPrefs.getString("default_model", "") ?: "",
             inferenceDefaults = agent?.inferenceDefaults() ?: InferenceParams(),
             ragConfig = null,
             retrievalConfig = null,

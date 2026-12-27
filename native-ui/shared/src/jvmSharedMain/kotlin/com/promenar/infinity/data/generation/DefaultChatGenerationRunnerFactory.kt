@@ -81,6 +81,9 @@ internal class DefaultChatGenerationRunnerFactory(
     private val builtinUserSkillsPathProvider: (() -> String?)? = null,
     private val runtimeHostIdentity: (() -> RuntimeHostIdentity?)? = null,
     private val prepareLocalContext: (suspend (String) -> Int)? = null,
+    private val fallbackModelId: () -> String? = {
+        runCatching { com.promenar.infinity.data.manager.ProviderManager.getInstance().getMainConfiguredModelId() }.getOrNull()
+    },
 ) : GenerationRunnerFactory {
     override fun create(request: GenerationRequest, taskId: String): GenerationRunner =
         ChatGenerationRunner(createRuntime(request.sessionId, taskId),
@@ -137,6 +140,7 @@ internal class DefaultChatGenerationRunnerFactory(
             builtinUserSkillsPathProvider = builtinUserSkillsPathProvider,
             runtimeHostIdentity = runtimeHostIdentity,
             prepareLocalContext = prepareLocalContext,
+            fallbackModelId = fallbackModelId,
             askUserLedger = askUserLedger,
             secretInputLedger = secretInputLedger,
             subagentCompletions = subagentCompletions,

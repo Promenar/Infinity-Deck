@@ -10,23 +10,14 @@ import com.promenar.infinity.data.document.DesktopRawAttachmentReader
 import com.promenar.infinity.data.document.DocumentReadRejectReason
 import com.promenar.infinity.data.document.DocumentReadResult
 import com.promenar.infinity.data.exec.ToolLiveOutputStore
-import com.promenar.infinity.data.generation.ApproximateTokenEstimator
 import com.promenar.infinity.data.generation.ContextUsageEstimate
-import com.promenar.infinity.data.generation.DraftBudgetContext
 import com.promenar.infinity.data.generation.DraftDocumentBudget
-import com.promenar.infinity.data.generation.DraftDocumentBudgetEvaluator
 import com.promenar.infinity.data.generation.GenerationInteractionStore
 import com.promenar.infinity.data.generation.GenerationPresentationStore
-import com.promenar.infinity.data.generation.PromptWindow
 import com.promenar.infinity.data.git.remote.SecretGitCredentialStore
 import com.promenar.infinity.data.library.ask.RoomKnowledgeCitationRepository
 import com.promenar.infinity.data.media.annotation.ImageAnnotationStore
 import com.promenar.infinity.data.model.MessageDocumentAttachment
-import com.promenar.infinity.data.model.MessageRole
-import com.promenar.infinity.data.model.Session
-import com.promenar.infinity.data.model.contentForModel
-import com.promenar.infinity.data.remote.protocol.PromptRequest
-import com.promenar.infinity.data.remote.protocol.ProtocolMessage
 import com.promenar.infinity.data.remote.protocol.ProtocolType
 import com.promenar.infinity.data.remote.provider.LlmProvider
 import com.promenar.infinity.data.repository.AskUserLedgerRepository
@@ -41,8 +32,10 @@ import com.promenar.infinity.data.subagent.SubagentApprovalBroker
 import com.promenar.infinity.data.subagent.SubagentControls
 import com.promenar.infinity.data.subagent.SubagentRunStore
 import com.promenar.infinity.desktop.DesktopAppGraph
+import com.promenar.infinity.distribution.AppBuildInfo
 import com.promenar.infinity.domain.generation.GenerationCoordinator
 import com.promenar.infinity.domain.generation.GenerationTaskSnapshot
+import com.promenar.infinity.domain.mediagen.MediaGenerationQueue
 import com.promenar.infinity.domain.secret.SecretInputCoordinator
 import com.promenar.infinity.domain.secret.SecretOutputController
 import com.promenar.infinity.domain.usecase.AgentConfigResolver
@@ -53,15 +46,13 @@ import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.chat_branch_title
 import com.promenar.infinity.ui.browser.AgentBrowserHost
 import java.io.File
-import java.io.InputStream
 import java.net.URI
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.getString
 
@@ -141,75 +132,8 @@ private object DesktopChatStringResolver : ChatViewModelStringResolver {
     }
 }
 
-private suspend fun estimateDesktopContextUsage(
-    graph: DesktopAppGraph,
-    configResolver: AgentConfigResolver,
-    sessionId: String,
-): ContextUsageEstimate = withContext(Dispatchers.Default) {
-    val session = graph.wave2S2.store.getSession(sessionId) ?: graph.sessionRepository.getById(sessionId)
-    if (session == null) return@withContext ContextUsageEstimate(0, 0, 0, 0, 0, 128_000)
-    val agent = session.agentId.takeIf { it.isNotBlank() }?.let { graph.agentRepository.getById(it) }
-    val resolved = configResolver.resolve(agent)
-    val systemTokens = ApproximateTokenEstimator.estimate(
-        listOfNotNull(resolved.systemPrompt, session.customPrompt).joinToString("\n\n"),
-    )
-    val summaryTokens = ApproximateTokenEstimator.estimate(session.summary.orEmpty())
-    val conversationTokens = session.messages.sumOf { msg ->
-        ApproximateTokenEstimator.estimate(msg.contentForModel())
-    }
-    val modelContext = graph.currentProviderModelsWithLocal()
-        .firstOrNull { it.id == session.modelId }
-        ?.contextLength
-        ?.takeIf { it > 0 }
-        ?: 128_000
-    ContextUsageEstimate(
-        systemTokens = systemTokens,
-        summaryTokens = summaryTokens,
-        conversationTokens = conversationTokens,
-        ragTokens = 0,
-        foldedToolResults = 0,
-        modelContextTokens = modelContext,
-    )
-}
-
-private suspend fun estimateDesktopDraftBudget(
-    graph: DesktopAppGraph,
-    sessionId: String,
-    draftText: String,
-    documents: List<MessageDocumentAttachment>,
-): DraftDocumentBudget = withContext(Dispatchers.Default) {
-    val session = graph.wave2S2.store.getSession(sessionId) ?: graph.sessionRepository.getById(sessionId)
-        ?: return@withContext DraftDocumentBudgetEvaluator.evaluate(
-            Session(id = sessionId, agentId = "", title = ""),
-            DraftBudgetContext("", PromptRequest(model = "", messages = emptyList()), PromptWindow(null, 0)),
-            draftText,
-            documents,
-        )
-    val modelId = session.modelId.orEmpty()
-    val modelContext = graph.currentProviderModelsWithLocal()
-        .firstOrNull { it.id == modelId }
-        ?.contextLength
-        ?.takeIf { it > 0 }
-    val historyMessages = session.messages.map { msg ->
-        val role = when (msg.role) {
-            MessageRole.USER -> "user"
-            MessageRole.ASSISTANT -> "assistant"
-            MessageRole.SYSTEM -> "system"
-            MessageRole.TOOL -> "tool"
-        }
-        ProtocolMessage(role = role, content = msg.contentForModel())
-    }
-    DraftDocumentBudgetEvaluator.evaluate(
-        session = session,
-        model = DraftBudgetContext(
-            modelId = modelId,
-            prompt = PromptRequest(model = modelId, messages = historyMessages),
-            window = PromptWindow(modelContext, 0),
-        ),
-        draftText = draftText,
-        documents = documents,
-    )
-}
+internal fun desktopProductionMediaQueueFlow(graph: DesktopAppGraph): Flow<MediaGenerationQueue?> =
+    graph.installedProductionMediaRuntime.map { it?.queue }
 
 /**
  * 为桌面端组装直连 [DesktopAppGraph] 真实后端服务的 [ChatViewModel] 工厂。
@@ -243,15 +167,16 @@ internal fun createDesktopChatViewModel(
         provider = { graph.providerManager },
         jobs = { graph.backgroundJobManager },
         vault = vault,
-        githubLoginAvailable = true,
+        githubLoginAvailable = AppBuildInfo.githubOAuthClientId.isNotBlank(),
     )
-    val secretInput = overrides.secretInputCoordinator ?: SecretInputLedgerRepository(graph.database, destinations)
+    val secretInput = overrides.secretInputCoordinator
+        ?: SecretInputLedgerRepository(graph.database, destinations, graph.sessionExecutionGate)
     val secretOutput = overrides.secretOutputController ?: DefaultSecretOutputController(vault, destinations)
     val timedGrants = overrides.timedApprovalGrants ?: wave2.grants
     val presentationStore = overrides.presentationStore ?: wave2.presentations
     val documentSaver = graph.wave2S2.documentWorkspaceSaver
     val citationRepo = RoomKnowledgeCitationRepository(graph.database)
-    val askUserLedger = AskUserLedgerRepository(graph.database)
+    val askUserLedger = AskUserLedgerRepository(graph.database, graph.sessionExecutionGate)
     val taskRepository = TaskRepository(graph.database.taskNodeDao(), graph.database)
 
     val host = ChatViewModelHost(
@@ -270,7 +195,7 @@ internal fun createDesktopChatViewModel(
         askUserLedger = askUserLedger,
         stateBoardRepository = graph.stateBoardRepository,
         productionRepository = graph.productionRepository,
-        productionMediaQueueFlow = flowOf(null),
+        productionMediaQueueFlow = desktopProductionMediaQueueFlow(graph),
         sessionGraphPort = { wave3.sessionGraphPort },
         parameterSchemeRepository = { graph.parameterSchemeRepository },
         database = { graph.database },
@@ -288,7 +213,7 @@ internal fun createDesktopChatViewModel(
             val root = graph.ensurePrivateRoot(sessionId)
             root.uuid to root.physicalRootPath
         },
-        registerDirectoryBusyCheck = { null },
+        registerDirectoryBusyCheck = graph::registerDirectoryWorkspaceBusyCheck,
         onSelectSessionInteraction = { sessionId ->
             overrides.onSelectSessionInteraction?.invoke(sessionId) ?: wave2.interactions.selectSession(sessionId)
         },
@@ -326,10 +251,8 @@ internal fun createDesktopChatViewModel(
         documentWorkspaceSaver = documentSaver,
         rawAttachmentReader = DesktopRawAttachmentReader(),
         contextCompactionService = graph.contextCompactionService,
-        contextUsageEstimator = overrides.contextUsageEstimator
-            ?: { sessionId -> estimateDesktopContextUsage(graph, configResolver, sessionId) },
-        draftDocumentBudgetEstimator = overrides.draftDocumentBudgetEstimator
-            ?: { id, text, docs -> estimateDesktopDraftBudget(graph, id, text, docs) },
+        contextUsageEstimator = overrides.contextUsageEstimator ?: graph::estimateContextUsage,
+        draftDocumentBudgetEstimator = overrides.draftDocumentBudgetEstimator ?: graph::estimateDraftDocumentBudget,
         secretInputCoordinator = secretInput,
         secretOutputController = secretOutput,
         sshOwnerCloser = overrides.sshOwnerCloser ?: wave2.ssh::closeOwner,

@@ -243,6 +243,7 @@ internal class DefaultChatGenerationRuntime(
     private val builtinUserSkillsPathProvider: (() -> String?)? = null,
     private val runtimeHostIdentity: (() -> RuntimeHostIdentity?)? = null,
     private val prepareLocalContext: (suspend (String) -> Int)? = null,
+    private val fallbackModelId: () -> String? = { runCatching { ProviderManager.getInstance().getMainConfiguredModelId() }.getOrNull() },
 ) : ChatGenerationRuntime {
     private var interactionMode = com.promenar.infinity.domain.generation.GenerationInteractionMode.INTERACTIVE
     private val compactionTurnState = ContextCompactionTurnState()
@@ -582,7 +583,7 @@ internal class DefaultChatGenerationRuntime(
         val config = configResolver.resolve(agent)
         val model = session.modelId?.takeIf(String::isNotBlank)
             ?: config.modelId.takeIf(String::isNotBlank)
-            ?: ProviderManager.getInstance().getMainConfiguredModelId().orEmpty()
+            ?: fallbackModelId().orEmpty()
         val lastUser = session.messages.lastOrNull { it.role == MessageRole.USER }
         val request = GenerationRequest(
             sessionId = sessionId,
@@ -850,7 +851,7 @@ internal class DefaultChatGenerationRuntime(
         )
         val model = savedConfiguration?.modelId ?: session.modelId?.takeIf(String::isNotBlank)
             ?: agentConfig.modelId.takeIf(String::isNotBlank)
-            ?: ProviderManager.getInstance().getMainConfiguredModelId().orEmpty()
+            ?: fallbackModelId().orEmpty()
         val effectiveRagOptions = session.ragOptions ?: RagOptions()
         val isBuiltinTurn = usesBuiltinPromptPaths(session.runMode)
         val turnBuiltinWorkspacePath = if (isBuiltinTurn) resolveBuiltinWorkspacePath(request.sessionId) else null

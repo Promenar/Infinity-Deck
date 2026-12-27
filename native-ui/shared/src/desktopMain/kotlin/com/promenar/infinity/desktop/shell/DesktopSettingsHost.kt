@@ -27,6 +27,7 @@ import androidx.navigation.NavType
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import androidx.savedstate.read
+import com.promenar.infinity.data.files.isSystemSession
 import com.promenar.infinity.data.generation.BuiltinToolPreferences
 import com.promenar.infinity.data.generation.UnlimitedAutomationConsent
 import com.promenar.infinity.data.local.db.entity.McpServerEntity
@@ -84,6 +85,14 @@ import com.promenar.infinity.resources.local_models_desktop_settings_off
 import com.promenar.infinity.resources.local_models_desktop_settings_ready
 import com.promenar.infinity.resources.skill_agent_task
 import com.promenar.infinity.resources.skill_agent_task_desc
+import com.promenar.infinity.resources.skill_browser_click
+import com.promenar.infinity.resources.skill_browser_click_desc
+import com.promenar.infinity.resources.skill_browser_open
+import com.promenar.infinity.resources.skill_browser_open_desc
+import com.promenar.infinity.resources.skill_browser_snapshot
+import com.promenar.infinity.resources.skill_browser_snapshot_desc
+import com.promenar.infinity.resources.skill_browser_type
+import com.promenar.infinity.resources.skill_browser_type_desc
 import com.promenar.infinity.resources.skill_calculator
 import com.promenar.infinity.resources.skill_calculator_desc
 import com.promenar.infinity.resources.skill_create_directory
@@ -426,27 +435,25 @@ fun DesktopSettingsHost(
     val handleExportDiagnostics: () -> Unit = remember(graph, uiActions, noticeController, scope) {
         {
             scope.launch {
-                val target = withContext(Dispatchers.IO) {
-                    uiActions.saveFile("infinity-deck-diagnostics.ndjson", "application/x-ndjson")
-                } ?: return@launch
-                val exportedPath = withContext(Dispatchers.IO) {
-                    runCatching {
-                        val destFile = resolveDesktopLocalTargetFile(target) ?: return@runCatching null
-                        val sessions = graph.database.sessionDao().getAll()
-                        val latestId = sessions.firstOrNull()?.id.orEmpty()
-                        val content = if (latestId.isNotEmpty()) {
-                            graph.platformServices.diagnosticsExporter.exportNdjson(latestId).orEmpty()
-                        } else {
-                            ""
-                        }
-                        writeDesktopTextAtomically(destFile, content)
-                        destFile.absolutePath
-                    }.getOrNull()
+                when (
+                    val result = exportLatestDesktopDiagnostics(graph) {
+                        uiActions.saveFile("infinity-deck-diagnostics.ndjson", "application/x-ndjson")
+                    }
+                ) {
+                    DesktopDiagnosticsExportResult.NoSession -> noticeController?.show(
+                        severity = InfinityNoticeSeverity.INFO,
+                        message = "暂无可导出的会话诊断日志",
+                    )
+                    DesktopDiagnosticsExportResult.Cancelled -> Unit
+                    is DesktopDiagnosticsExportResult.Exported -> noticeController?.show(
+                        severity = InfinityNoticeSeverity.SUCCESS,
+                        message = "诊断日志已导出至 ${result.path}",
+                    )
+                    DesktopDiagnosticsExportResult.Failed -> noticeController?.show(
+                        severity = InfinityNoticeSeverity.ERROR,
+                        message = "诊断日志导出失败",
+                    )
                 }
-                noticeController?.show(
-                    severity = if (exportedPath != null) InfinityNoticeSeverity.SUCCESS else InfinityNoticeSeverity.ERROR,
-                    message = if (exportedPath != null) "诊断日志已导出至 $exportedPath" else "诊断日志导出失败",
-                )
             }
         }
     }
@@ -1418,7 +1425,7 @@ internal class DesktopAgentRuntimeSettingsViewModel(
     }
 
     companion object {
-        private val DESKTOP_BUILTIN_TOOL_SPECS: List<Triple<String, StringResource, StringResource>> = listOf(
+        internal val DESKTOP_BUILTIN_TOOL_SPECS: List<Triple<String, StringResource, StringResource>> = listOf(
             Triple("web_search", Res.string.skill_web_search, Res.string.skill_web_search_desc),
             Triple("view_media", Res.string.skill_view_media, Res.string.skill_view_media_desc),
             Triple("ask_user", Res.string.ask_user_tool_name, Res.string.ask_user_tool_description),
@@ -1444,6 +1451,10 @@ internal class DesktopAgentRuntimeSettingsViewModel(
             Triple("python_exec", Res.string.skill_python_exec, Res.string.skill_python_exec_desc),
             Triple("python_sandbox", Res.string.skill_python_sandbox, Res.string.skill_python_sandbox_desc),
             Triple("media_fetch", Res.string.skill_media_fetch, Res.string.skill_media_fetch_desc),
+            Triple("browser_open", Res.string.skill_browser_open, Res.string.skill_browser_open_desc),
+            Triple("browser_snapshot", Res.string.skill_browser_snapshot, Res.string.skill_browser_snapshot_desc),
+            Triple("browser_click", Res.string.skill_browser_click, Res.string.skill_browser_click_desc),
+            Triple("browser_type", Res.string.skill_browser_type, Res.string.skill_browser_type_desc),
             Triple("state_define", Res.string.state_tool_define, Res.string.state_tool_define_desc),
             Triple("state_update", Res.string.state_tool_update, Res.string.state_tool_update_desc),
             Triple("state_get", Res.string.state_tool_get, Res.string.state_tool_get_desc),
@@ -1476,6 +1487,51 @@ internal class DesktopAgentRuntimeSettingsViewModel(
         fun factory(graph: DesktopAppGraph): ViewModelProvider.Factory = viewModelFactory {
             initializer { DesktopAgentRuntimeSettingsViewModel(graph) }
         }
+    }
+}
+
+/** 桌面端导出诊断日志的执行结果，用于区分无会话、用户取消、成功落盘与异常失败。 */
+internal sealed interface DesktopDiagnosticsExportResult {
+    data object NoSession : DesktopDiagnosticsExportResult
+    data object Cancelled : DesktopDiagnosticsExportResult
+    data class Exported(val path: String) : DesktopDiagnosticsExportResult
+    data object Failed : DesktopDiagnosticsExportResult
+}
+
+/** 按 `updatedAt` 降序选出最新的用户会话（排除 `__system__` 资料库等内部系统会话）。 */
+internal suspend fun selectLatestDiagnosticsSessionId(graph: DesktopAppGraph): String? =
+    graph.database.sessionDao().getAll()
+        .asSequence()
+        .filterNot(::isSystemSession)
+        .sortedByDescending { it.updatedAt }
+        .firstOrNull()
+        ?.id
+
+/** 导出最近活跃会话的脱敏诊断日志；无可用会话时不弹保存框、不写出空文件。 */
+internal suspend fun exportLatestDesktopDiagnostics(
+    graph: DesktopAppGraph,
+    chooseTarget: suspend () -> String?,
+): DesktopDiagnosticsExportResult {
+    val latestId = withContext(Dispatchers.IO) {
+        runCatching { selectLatestDiagnosticsSessionId(graph) }
+    }.getOrElse { return DesktopDiagnosticsExportResult.Failed }
+        ?: return DesktopDiagnosticsExportResult.NoSession
+    val content = withContext(Dispatchers.IO) {
+        runCatching { graph.platformServices.diagnosticsExporter.exportNdjson(latestId) }.getOrNull()
+    }?.takeIf { it.isNotBlank() } ?: return DesktopDiagnosticsExportResult.Failed
+    val target = withContext(Dispatchers.IO) { chooseTarget() }
+        ?: return DesktopDiagnosticsExportResult.Cancelled
+    val exportedPath = withContext(Dispatchers.IO) {
+        runCatching {
+            val destFile = resolveDesktopLocalTargetFile(target) ?: return@runCatching null
+            writeDesktopTextAtomically(destFile, content)
+            destFile.absolutePath
+        }.getOrNull()
+    }
+    return if (exportedPath != null) {
+        DesktopDiagnosticsExportResult.Exported(exportedPath)
+    } else {
+        DesktopDiagnosticsExportResult.Failed
     }
 }
 

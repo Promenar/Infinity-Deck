@@ -40,7 +40,6 @@ import com.promenar.infinity.data.rag.KgModelLimits
 import com.promenar.infinity.data.rag.KgRequestClient
 import com.promenar.infinity.data.rag.PreferencesKgUsageStore
 import com.promenar.infinity.data.remote.protocol.ProtocolFactory
-import com.promenar.infinity.data.session.SessionExecutionGate
 import com.promenar.infinity.data.ssh.SftpChunkDirective
 import com.promenar.infinity.data.ssh.SftpMountTransport
 import com.promenar.infinity.data.ssh.SftpRuntimeMountTransport
@@ -61,8 +60,11 @@ import com.promenar.infinity.data.workspace.SessionWorkspace
 import com.promenar.infinity.data.workspace.WorkspaceLibrary
 import com.promenar.infinity.desktop.DesktopAppGraph
 import com.promenar.infinity.desktop.DesktopMountSnapshots
+import com.promenar.infinity.distribution.AppBuildInfo
 import com.promenar.infinity.domain.files.FileOpCode
 import com.promenar.infinity.domain.files.FileOpException
+import com.promenar.infinity.domain.repository.IFileOperationRepository
+import com.promenar.infinity.domain.repository.WriteResult
 import com.promenar.infinity.domain.storage.ExternalFolderBackend
 import com.promenar.infinity.domain.storage.ExternalFolderEntry
 import com.promenar.infinity.domain.storage.ExternalFolderException
@@ -83,6 +85,8 @@ import com.promenar.infinity.domain.storage.SftpRemoteMountSpec
 import com.promenar.infinity.domain.storage.SftpRemoteProbeResult
 import com.promenar.infinity.domain.usecase.RagConfigPersistence
 import com.promenar.infinity.infra.util.Sha256Utils
+import com.promenar.infinity.recording.LOCAL_RECORDING_MIME
+import com.promenar.infinity.recording.hasRecordingSessions
 import com.promenar.infinity.utils.InfinityLogger
 import java.io.File
 import java.io.IOException
@@ -110,6 +114,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -119,6 +124,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -214,7 +220,18 @@ class DesktopLibraryRuntime(
                 agents.mapNotNull { it.defaultWorkspaceId }
             },
             resolveSessionDirectory = { id ->
-                graph.database.sessionDao().getById(id)?.workspacePath?.let(::File)
+                val session = graph.database.sessionDao().getById(id)
+                if (session == null) {
+                    null
+                } else {
+                    val path = session.workspacePath?.takeIf(String::isNotBlank)
+                        ?: session.workspaceRootUuid?.let { rootUuid ->
+                            graph.database.fileEntryDao().getActiveByUuid(rootUuid, rootUuid)?.physicalRootPath
+                        }
+                    val directory = path?.let(::File)
+                        ?: graph.paths.workspacesDir.resolve(Sha256Utils.hash(id))
+                    directory.absoluteFile.parentFile?.canonicalFile?.resolve(directory.name)
+                }
             },
             userSkillsPath = { skillsRoot.path },
             includeLinuxExecutionPaths = false,
@@ -224,8 +241,12 @@ class DesktopLibraryRuntime(
             },
         )
         val backends = DesktopLibraryFileBackends(graph, internalMounts, skillsRoot)
-        val guard = FileMutationGuard(SessionExecutionGate()) { sessionId ->
-            graph.wave2S2.generationCoordinator.isSessionBusy(sessionId)
+        val guard = FileMutationGuard(graph.sessionExecutionGate) { sessionId ->
+            graph.wave2S2.generationCoordinator.isSessionBusy(sessionId) ||
+                graph.chatService.sessions.value.any { it.id == sessionId && it.isGenerating } ||
+                graph.wave2S2.store.getSession(sessionId)?.approvalRequest != null ||
+                graph.database.sessionDao().getById(sessionId)?.approvalRequest != null ||
+                graph.directoryWorkspaceBusyChecks.isBusy(sessionId)
         }
         val operations = DefaultFileOperations(
             platform = DesktopLibraryFileManagerPlatform(graph.paths.cachesDir),
@@ -239,7 +260,9 @@ class DesktopLibraryRuntime(
             database = graph.database,
             liveTasks = { graph.wave3.vectorizationQueue.state.value.queue },
             onFilesDeleted = { ids ->
-                runCatching { graph.recordingRuntime.controller.deleteForDocuments(ids) }
+                if (hasRecordingSessions(graph.platformPaths.recordingsDir.canonicalFile, ids)) {
+                    runCatching { graph.recordingRuntime.controller.deleteForDocuments(ids) }
+                }
             },
             remotePreviewCache = remotePreviewCache,
             remoteHostIdentity = internalMounts::hostIdentityFor,
@@ -253,7 +276,7 @@ class DesktopLibraryRuntime(
                     dir != null && dir.isDirectory && (dir.list()?.isNotEmpty() == true)
                 }
             },
-            roomWrites = graph.fileOperationRepository,
+            roomWrites = createLibraryRoomWrites(),
         )
         val pins = DefaultPinnedFolderStore(
             persistence = PreferencesPinPersistence(graph.preferences.open("infinity_settings")),
@@ -270,6 +293,69 @@ class DesktopLibraryRuntime(
             remoteInvalidations = remoteInvalidations,
         )
     }
+
+    /** 解析资料库录音文档对应的本机原始音频文件（校验规范 UUID、录音会话存在性与非符号链接常规文件）。 */
+    internal fun recordingAudioFile(documentId: String): File? {
+        if (!isValidRecordingUuid(documentId)) return null
+        if (!hasRecordingSessions(graph.platformPaths.recordingsDir.canonicalFile, listOf(documentId))) return null
+        val file = graph.recordingRuntime.recordingStore.audio(documentId)
+        val parent = file.parentFile ?: return null
+        return file.takeIf {
+            runCatching { DesktopWorkspaceAccess.root(parent.path) }.isSuccess &&
+                Files.isRegularFile(it.toPath(), NOFOLLOW_LINKS)
+        }
+    }
+
+    /** 资料库编辑保存录音整理稿后同步回写桌面录音控制器，保持整理稿、标题与哈希一致。 */
+    internal suspend fun onRecordingDocumentSaved(
+        documentId: String,
+        content: String,
+        newHash: String,
+    ) {
+        if (!isValidRecordingUuid(documentId)) return
+        if (!hasRecordingSessions(graph.platformPaths.recordingsDir.canonicalFile, listOf(documentId))) return
+        graph.recordingRuntime.controller.syncFromLibraryDocument(documentId, content, newHash)
+    }
+
+    private fun createLibraryRoomWrites(): IFileOperationRepository =
+        object : IFileOperationRepository by graph.fileOperationRepository {
+            override suspend fun writeFileAtomicExact(
+                workspaceRootUuid: String,
+                uuid: String,
+                newContent: String,
+                sessionId: String,
+                expectedHash: String,
+            ): WriteResult {
+                val libraryRootUuid = runCatching { graph.ensureLibraryRoot().uuid }.getOrNull()
+                val isRecording = workspaceRootUuid == libraryRootUuid &&
+                    graph.indexedWorkspace.getByUuid(workspaceRootUuid, uuid)
+                        ?.let { !it.isDirectory && it.mimeType == LOCAL_RECORDING_MIME } == true
+                suspend fun performWrite(): WriteResult {
+                    val result = graph.fileOperationRepository.writeFileAtomicExact(
+                        workspaceRootUuid = workspaceRootUuid,
+                        uuid = uuid,
+                        newContent = newContent,
+                        sessionId = sessionId,
+                        expectedHash = expectedHash,
+                    )
+                    if (result is WriteResult.Success && isRecording) {
+                        onRecordingDocumentSaved(uuid, newContent, result.newHash)
+                    }
+                    return result
+                }
+                return if (isRecording) {
+                    com.promenar.infinity.recording.recordingLibraryDocumentLock(uuid).withLock {
+                        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { performWrite() }
+                    }
+                } else {
+                    performWrite()
+                }
+            }
+        }
+
+    private fun isValidRecordingUuid(id: String): Boolean =
+        runCatching { UUID.fromString(id).toString() == id }.getOrDefault(false)
 }
 
 internal val LocalDesktopLibraryRuntime = staticCompositionLocalOf<DesktopLibraryRuntime?> { null }
@@ -465,6 +551,7 @@ private class DesktopLibraryKgActionsHost(
                 provider.serviceAccountJson,
                 provider.projectId,
                 provider.location,
+                localEngine = if (AppBuildInfo.localInferenceAvailable) graph.localInferenceEngine else null,
                 useBuiltInProxy = provider.useBuiltInProxy,
                 providerId = route.providerId,
             )

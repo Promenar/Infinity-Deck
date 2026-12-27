@@ -14,6 +14,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- **macOS 桌面端全量同源能力对齐（`macOS 1.148.3`，Room 保持 v43 零迁移）**：
+  - **上下文占用环与草稿预算切换真实共享引擎**：移除桌面端简陋估算器，在 `DesktopWave2S2Runtime` 暴露只读无写副作用的 `estimateContextUsage` / `estimateDraftDocumentBudget`（经 `peekBuiltinWorkspacePath` 与注入 `fallbackModelId` 避免桌面未初始化 `ProviderManager.getInstance()` 异常，同步修复 `AgentConfigResolver` 空串智能体模型继承全局默认模型），使桌面上下文面板完整呈现系统提示/工具定义/对话分色构成条、折叠明细、折叠工具回执提示与 `contextUsageBaseline` 基线校准。
+  - **生成运行时、工具链与核心图全面补齐**：`DesktopWave2S2Runtime` 补接 `ToolAllowlistStore`（桌面「始终允许」白名单生效）、`ContextCompactionPipeline(contextFolds)`、`ProductionFileAudit`、`AgentConfigService` + `AgentsReadTool`/`AgentsWriteTool` 审批目标、`GitInvalidatingGenerationRunner`、`branchSessionService.afterTools`、`PostProcessor` 自动标题生成、`ContextBuilder.productionTasks`、手动压缩 `presentations.begin/finish`、子代理重试上限与本地化文案及默认 `ragOptions` 兜底；`DesktopAppGraph` 补齐 `keychainRepository` 实时提供商凭据流、`recordingLibraryBackend().remove`、`branchSessionService.recover()`、`reconcileSharedSource`、导出器 `modelName`、`installedProductionMediaRuntime` 全局共享与真实 `activeTheaterLiveState` 供 OLED 护屏与恢复锁共同监听。
+  - **资料库、资源管理器、外部文档与聊天/设置宿主对齐**：会话资源管理器复合同源 `DesktopLibraryRuntime`（共享主应用 `sessionExecutionGate` 与 `directoryWorkspaceBusyChecks`、录音整理稿回写加 `recordingLibraryDocumentLock` + `NonCancellable`、知识图谱补传 `localEngine`）；外部文档查看器「保存到资料库」直入真实 Room 索引资料库并触发索引；聊天页补齐桌面图片选择器、共享 `composerDocumentInbox`、真实外部挂载流、删除分支工作树回调、真实 `GitHubLoginSheet` 设备码登录（`OkHttpClient` 绑定 ViewModel 生命周期防重开线程池失效）、子代理详情页停止按钮与本地模型名解析、以及内置工具设置列表补全 4 项浏览器工具与按 `updatedAt` 降序导出最新会话诊断日志。
+
 ## [0.148.2-beta] - 2026-12-27
 
 - **双端真实场景端到端缺陷全量修复（Android `v0.148.2-beta / 407` + macOS `1.148.2`，Room 保持 v43 零迁移）**：
