@@ -273,15 +273,16 @@ class StoryCatalogDomainApplier : DomainApplier {
                 row = row.withValue("studioSessionId", JsonNull)
             }
             val existing = spec.table.read(db, id)
-            val active = existing?.get("activeHeadMessageId").textValue()
             val candidate = row["activeHeadMessageId"].textValue()
-            row = when {
-                active != null && db.messagePresent(id, active) -> row
-                    .withValue("activeHeadMessageId", JsonPrimitive(active))
+            val acceptHead = roomHeadAtLeastAsNew(row, existing) &&
+                (candidate == null || db.committedMessagePresent(id, candidate))
+            if (!acceptHead) {
+                row = row.withValue("activeHeadMessageId", existing?.get("activeHeadMessageId") ?: JsonNull)
                     .withValue("headRevision", existing?.get("headRevision") ?: JsonPrimitive(0))
-                candidate != null && db.messagePresent(id, candidate) -> row
-                else -> row.withValue("activeHeadMessageId", JsonNull)
-                    .withValue("headRevision", existing?.get("headRevision") ?: JsonPrimitive(0))
+            }
+            // 保留较新的本机时间戳，避免晚到的旧目录影响同修订号的头指针选择。
+            if (existing != null && existing["updatedAt"].integerValue() > row["updatedAt"].integerValue()) {
+                row = row.withValue("updatedAt", existing.getValue("updatedAt"))
             }
         }
         spec.table.upsert(db, row)
@@ -295,6 +296,33 @@ class StoryCatalogDomainApplier : DomainApplier {
         return MergeResult.MERGED
     }
 
+}
+
+internal fun roomHeadAtLeastAsNew(candidate: JsonObject, current: JsonObject?): Boolean {
+    val revision = candidate["headRevision"]?.integerValue() ?: 0L
+    val currentRevision = current?.get("headRevision")?.integerValue() ?: 0L
+    return revision > currentRevision || revision == currentRevision &&
+        candidate["updatedAt"].integerValue() >= (current?.get("updatedAt")?.integerValue() ?: 0L)
+}
+
+private suspend fun InfinityDatabase.storedRoomHead(room: String) =
+    realtimeSyncDao().record(SyncLane.DATA.code, SyncDomain.STORY_CATALOG.code, "room:$room", "body")
+
+/** 房间记录可先于其活动消息到达。同步记录保留完整权威头，消息落地后补齐业务投影。 */
+internal suspend fun InfinityDatabase.applyStoredRoomHead(room: String, arrivedMessage: String) {
+    val record = storedRoomHead(room) ?: return
+    val target = parseSyncJson(record.payload).objectValue()
+    if (target["activeHeadMessageId"].textValue() != arrivedMessage ||
+        !committedMessagePresent(room, arrivedMessage)) return
+    val current = storyRoomDao().getRoom(room) ?: return
+    val revision = target["headRevision"]?.integerValue() ?: 0L
+    val updatedAt = target["updatedAt"].integerValue()
+    if (revision < current.headRevision || revision == current.headRevision && updatedAt < current.updatedAt) return
+    if (current.activeHeadMessageId == arrivedMessage && current.headRevision == revision) return
+    executeBoundSql(
+        "UPDATE story_rooms SET active_head_message_id = ?, head_revision = ?, updated_at = MAX(updated_at, ?) WHERE session_id = ?",
+        arrayOf(arrivedMessage, revision, updatedAt, room),
+    )
 }
 
 internal suspend fun InfinityDatabase.roomPresent(room: String) = exists("SELECT 1 FROM story_rooms WHERE session_id = ?", room)
@@ -454,12 +482,29 @@ class StoryTurnDomainApplier : DomainApplier {
             artifactTable.upsert(db, artifact, immutable = !mutable)
             db.restoreArtifactSources(artifact, value.room, value.id)
         }
+        db.applyStoredRoomHead(value.room, value.id)
         if (previous == null) {
-            db.executeBoundSql(
-                """UPDATE story_rooms SET active_head_message_id = ?, head_revision = head_revision + 1
-                   WHERE session_id = ? AND (active_head_message_id IS NULL OR active_head_message_id = ?)""",
-                arrayOf(value.id, value.room, value.parent),
-            )
+            val roomRecord = db.storedRoomHead(value.room)
+            val authority = roomRecord?.let { parseSyncJson(it.payload).objectValue() }
+            val authoritativeHead = authority?.get("activeHeadMessageId").textValue()
+            val hasAuthority = authoritativeHead != null || (authority?.get("headRevision")?.integerValue() ?: 0L) > 0L
+            val current = checkNotNull(db.storyRoomDao().getRoom(value.room))
+            val awaitingHead = authoritativeHead != null &&
+                (authority?.get("headRevision")?.integerValue() ?: 0L) >= current.headRevision &&
+                !db.committedMessagePresent(value.room, authoritativeHead) &&
+                !db.hasSyncTombstone(SyncDomain.MESSAGE, value.room, authoritativeHead)
+            // 旧端可只发回合包。显式回溯后，仅推进新鲜且承接当前头的提交，旧支历史仍完整入库。
+            val followsAuthority = !hasAuthority || roomRecord != null &&
+                mutation.version > roomRecord.mutation(SyncDomain.STORY_CATALOG, SyncLane.DATA).version &&
+                value.message["createdAt"].integerValue() >= current.updatedAt
+            if (!awaitingHead && followsAuthority) {
+                db.executeBoundSql(
+                    """UPDATE story_rooms SET active_head_message_id = ?, head_revision = head_revision + 1
+                       WHERE session_id = ? AND ((active_head_message_id IS NULL AND ? IS NULL)
+                           OR active_head_message_id = ?)""",
+                    arrayOf(value.id, value.room, value.parent, value.parent),
+                )
+            }
         }
         return MergeResult.MERGED
     }

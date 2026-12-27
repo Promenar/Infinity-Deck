@@ -15,6 +15,7 @@ import com.promenar.infinity.data.story.state.StoryStateTarget
 import com.promenar.infinity.data.story.state.StoryStateViewer
 import com.promenar.infinity.data.story.state.StoryVisibility
 import com.promenar.infinity.data.story.state.storyPlayerStateCard
+import com.promenar.infinity.data.story.storage.SessionParticipantEntity
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -189,4 +190,117 @@ class TheaterStateBoardUiMappingTest {
         assertThat(nextQuickFieldVisibility(npcTarget, StoryStateFieldVisibility.GM_ONLY))
             .isEqualTo(StoryStateFieldVisibility.ACTOR_PLAYER)
     }
+
+    @Test
+    fun `分支或章节回溯后未来角色和已退场角色不会残留到状态面板卡片与筛选标签`() {
+        val moriId = "actor-mori"
+        val kaelId = "actor-kael-future"
+        val retiredId = "actor-retired"
+        val archivedEmptyId = "actor-archived-empty"
+        val archivedWithDataId = "actor-archived-data"
+        val gmId = "actor-gm"
+
+        val envelope = StoryStateBoardEnvelope(
+            shared = StoryBoardPartition(
+                board = StateBoard("世界公开", listOf(StateField("depth", "深度", "number", JsonPrimitive(3200)))),
+            ),
+            cards = listOf(
+                storyPlayerStateCard(StateBoard("主角状态", listOf(StateField("o2", "氧气", "number", JsonPrimitive(92))))),
+                StoryActorStateCard(moriId, moriId, board = StateBoard("Mori", emptyList())),
+                StoryActorStateCard(kaelId, kaelId, board = StateBoard("Dr-Kael", emptyList())),
+                StoryActorStateCard(retiredId, retiredId, board = StateBoard("已移除角色", listOf(StateField("hp", "生命", "number", JsonPrimitive(10))))),
+                StoryActorStateCard(archivedEmptyId, archivedEmptyId, board = StateBoard("空归档角色", emptyList())),
+                StoryActorStateCard(
+                    archivedWithDataId,
+                    archivedWithDataId,
+                    board = StateBoard("带数据归档角色", listOf(StateField("clue", "线索", "text", JsonPrimitive("密信")))),
+                ),
+                StoryActorStateCard(gmId, gmId, board = StateBoard("主持人", emptyList())),
+            ),
+        )
+        val projected = StoryStateBoardProjector.projectForViewer(envelope, StoryStateViewer.DIRECTOR)
+
+        // 1) 传入原始参与者（含 notYetJoinedOnBranch 与 retired）：自动剔除未来分支角色 Dr-Kael、已移除角色与空归档/空主持人卡
+        val rawParticipants = listOf(
+            participant(gmId, "主持人", kind = "GM"),
+            participant(moriId, "Mori"),
+            participant(kaelId, "Dr-Kael", snapshotJson = """{"notYetJoinedOnBranch":true}"""),
+            participant(retiredId, "已移除角色", snapshotJson = """{"retired":true}"""),
+            participant(archivedEmptyId, "空归档角色", snapshotJson = """{"archived":true}"""),
+            participant(archivedWithDataId, "带数据归档角色", snapshotJson = """{"archived":true}"""),
+        )
+        val visibleFromRaw = visibleBranchActorStateCards(projected.cards, rawParticipants)
+        assertThat(visibleFromRaw.map { it.ownerId }).containsExactly(moriId, archivedWithDataId).inOrder()
+
+        // 2) 传入检视器已过滤后的 activeCast（Dr-Kael 已不在参与者列表，但 stateBoard.cards 仍带其残留卡）：同样彻底过滤
+        val activeCast = listOf(
+            participant(gmId, "主持人", kind = "GM"),
+            participant(moriId, "Mori"),
+            participant(archivedEmptyId, "空归档角色", snapshotJson = """{"archived":true}"""),
+            participant(archivedWithDataId, "带数据归档角色", snapshotJson = """{"archived":true}"""),
+        )
+        val visibleFromActiveCast = visibleBranchActorStateCards(projected.cards, activeCast)
+        assertThat(visibleFromActiveCast.map { it.ownerId }).containsExactly(moriId, archivedWithDataId).inOrder()
+
+        // 3) 微规则字段收集同步与当前分支可见角色对齐，不泄露未来/已退场角色字段
+        val ruleOptions = collectRuleFieldOptions(
+            stateBoard = projected,
+            participants = rawParticipants,
+            sharedTitle = "世界公开",
+            playerCardTitle = "主角状态",
+            isDirectorView = true,
+        )
+        assertThat(ruleOptions.map { it.ownerId }).containsExactly(null, STORY_PLAYER_OWNER_ID, archivedWithDataId).inOrder()
+    }
+
+    @Test
+    fun `选中被回溯隐藏的角色筛选标签后立即回落至全部`() {
+        val moriId = "actor-mori"
+        val kaelId = "actor-kael-future"
+        val envelope = StoryStateBoardEnvelope(
+            cards = listOf(
+                storyPlayerStateCard(StateBoard("主角状态", emptyList())),
+                StoryActorStateCard(moriId, moriId, board = StateBoard("Mori", emptyList())),
+                StoryActorStateCard(kaelId, kaelId, board = StateBoard("Dr-Kael", emptyList())),
+            ),
+        )
+        val projected = StoryStateBoardProjector.projectForViewer(envelope, StoryStateViewer.PLAYER)
+        val afterRollbackCast = listOf(
+            participant(moriId, "Mori"),
+            participant(kaelId, "Dr-Kael", snapshotJson = """{"notYetJoinedOnBranch":true}"""),
+        )
+        val visibleActors = visibleBranchActorStateCards(projected.cards, afterRollbackCast)
+        assertThat(visibleActors.map { it.ownerId }).containsExactly(moriId)
+
+        // 先前停留在 Dr-Kael 标签上，读档回溯后立即回落至 ALL
+        assertThat(resolveStateBoardFilter(kaelId, hasPlayerCard = true, visibleActorCards = visibleActors))
+            .isEqualTo("ALL")
+        // 仍可见的常规标签保持不变
+        assertThat(resolveStateBoardFilter(moriId, hasPlayerCard = true, visibleActorCards = visibleActors))
+            .isEqualTo(moriId)
+        assertThat(resolveStateBoardFilter("SCENE", hasPlayerCard = true, visibleActorCards = visibleActors))
+            .isEqualTo("SCENE")
+        assertThat(resolveStateBoardFilter(STORY_PLAYER_CARD_ID, hasPlayerCard = true, visibleActorCards = visibleActors))
+            .isEqualTo(STORY_PLAYER_CARD_ID)
+        // 无主角卡（导演模式）时主角卡筛选同样回落至 ALL
+        assertThat(resolveStateBoardFilter(STORY_PLAYER_CARD_ID, hasPlayerCard = false, visibleActorCards = visibleActors))
+            .isEqualTo("ALL")
+    }
+
+    private fun participant(
+        id: String,
+        name: String,
+        kind: String = "CHARACTER",
+        snapshotJson: String = "{}",
+    ) = SessionParticipantEntity(
+        id = id,
+        sessionId = "room-1",
+        kind = kind,
+        displayName = name,
+        presence = "PRESENT",
+        characterSnapshotJson = snapshotJson,
+        sortIndex = 1,
+        createdAt = 1L,
+        updatedAt = 1L,
+    )
 }

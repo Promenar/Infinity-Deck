@@ -49,7 +49,7 @@ private val absolutePath = Regex("^(?:/|\\\\|[A-Za-z]:[/\\\\]|file:)", RegexOpti
 internal fun checkEmbeddedPaths(value: JsonElement) {
     when (value) {
         is JsonObject -> value.forEach { (key, item) ->
-            if (localPathField.matches(key) || key in setOf("path", "avatarPath", "avatar_path")) {
+            if (localPathField.matches(key) || key in setOf("path", "fromPath", "avatarPath", "avatar_path")) {
                 val path = item.textValue()
                 require(path == null || !absolutePath.containsMatchIn(path)) { "同步载荷包含本机绝对路径" }
             }
@@ -58,6 +58,63 @@ internal fun checkEmbeddedPaths(value: JsonElement) {
         is JsonArray -> value.forEach(::checkEmbeddedPaths)
         else -> Unit
     }
+}
+
+private val messagePathFields = listOf("files", "legacyAttachments", "userImages", "images", "citations", "executionSteps", "toolResults")
+private val portableVirtualRoots = listOf("/home/session/", "/media/", "/session/", "/workspace/", "/mnt/")
+
+/** 同步投影保留工具正文与调用锚点，只转换已知虚拟路径并移除无法携带的本机路径元数据。 */
+internal fun projectMessagePaths(row: JsonObject): JsonObject {
+    fun project(value: JsonElement, field: String? = null): JsonElement? {
+        return when (value) {
+            is JsonArray -> JsonArray(value.mapNotNull { item ->
+                project(item) ?: if (field == "userImageReferences") JsonNull else null
+            })
+            is JsonObject -> {
+                val result = linkedMapOf<String, JsonElement>()
+                for ((key, item) in value) {
+                    if (localPathField.matches(key) || key in setOf("path", "fromPath", "avatarPath", "avatar_path")) {
+                        val path = (item as? JsonPrimitive)?.takeIf { it.isString }?.content
+                        if (item != JsonNull && path == null) {
+                            if (key == "path") return null
+                            continue
+                        }
+                        if (path != null && absolutePath.containsMatchIn(path)) {
+                            val relative = path.removePrefix("/")
+                            if (key in setOf("path", "fromPath") && portableVirtualRoots.any { path.startsWith(it) } &&
+                                portablePath(relative) && relative.none(Char::isISOControl)) {
+                                result[key] = JsonPrimitive(relative)
+                            } else if (key == "path") {
+                                // 必填路径无法映射时舍弃该条引用，外层工具步骤/消息仍可复制。
+                                return null
+                            }
+                            continue
+                        }
+                    }
+                    val projected = project(item, key)
+                    if (projected != null) {
+                        result[key] = projected
+                    }
+                }
+                JsonObject(result)
+            }
+            else -> value
+        }
+    }
+    return JsonObject(row.mapValues { (key, value) ->
+        if (key !in messagePathFields) value else {
+            val raw = value.textValue()
+            val parsed = raw?.let { runCatching { syncJson.parseToJsonElement(it) }.getOrNull() }
+            if (parsed == null) value else {
+                val projected = project(parsed)
+                when {
+                    projected == null -> JsonNull
+                    projected == parsed -> value
+                    else -> JsonPrimitive(projected.toString())
+                }
+            }
+        }
+    })
 }
 
 class SessionDomainApplier : DomainApplier {
@@ -203,6 +260,12 @@ internal suspend fun InfinityDatabase.sessionPresent(id: String) = exists("SELEC
 internal suspend fun InfinityDatabase.messagePresent(session: String, id: String) =
     exists("SELECT 1 FROM messages WHERE session_id = ? AND id = ?", session, id)
 
+internal suspend fun InfinityDatabase.committedMessagePresent(session: String, id: String): Boolean =
+    exists(
+        "SELECT 1 FROM messages WHERE session_id = ? AND id = ? AND (status IS NULL OR status NOT IN ('pending', 'streaming', 'generating'))",
+        session, id,
+    )
+
 internal val messageTable = SyncTable("messages", listOf("id"), fields("""
     id:s session_id:s role:s content:s model_id:s? status:s? reasoning:s? thought_signature:s?
     images:s? tokens:s? citations:s? rag_references:s? kg_paths:s? rag_metadata:s?
@@ -226,7 +289,7 @@ internal fun normalizeMessage(obj: JsonObject, sessionId: String, messageId: Str
     row["role"].requiredText()
     row["content"].requiredText()
     row["createdAt"].integerValue()
-    for (key in listOf("files", "legacyAttachments", "userImages", "images", "citations", "executionSteps", "toolResults")) {
+    for (key in messagePathFields) {
         row[key].textValue()?.let { runCatching { syncJson.parseToJsonElement(it) }.getOrNull()?.let(::checkEmbeddedPaths) }
     }
     return row
@@ -241,7 +304,7 @@ internal suspend fun InfinityDatabase.missingMessageDependency(row: JsonObject, 
         return recordDependency(SyncDomain.STORY_CATALOG, "participant:$participant", "body")
     }
     val parent = row["parentMessageId"].textValue()
-    if (parent != null && !messagePresent(sessionId, parent)) {
+    if (parent != null && !committedMessagePresent(sessionId, parent)) {
         require(!exists("SELECT 1 FROM messages WHERE id = ?", parent)) { "消息父节点归属不同会话" }
         return recordDependency(if (storyParent) SyncDomain.STORY_TURN else SyncDomain.MESSAGE,
             sessionId, if (storyParent) "commit:$parent" else parent)
@@ -349,6 +412,7 @@ class MessageDomainApplier : DomainApplier {
                     .reconcileInTransaction(setOf(mutation.entityId), preferredResultMessageId = mutation.recordKey)
             }
         }
+        if (deletedAt == null) db.applyStoredRoomHead(mutation.entityId, mutation.recordKey)
         db.retargetDependencies(
             recordDependency(SyncDomain.STORY_TURN, mutation.entityId, "commit:${mutation.recordKey}"),
             messageDependency(mutation.entityId, mutation.recordKey),
@@ -477,7 +541,7 @@ class ToolLedgerDomainApplier : DomainApplier {
             return MergeResult.IDEMPOTENT_NOOP
         }
         if (!db.sessionPresent(session)) return db.awaitDependency(mutation, sessionDependency(session))
-        if (!db.messagePresent(session, assistant)) return db.awaitDependency(mutation, messageDependency(session, assistant))
+        if (!db.committedMessagePresent(session, assistant)) return db.awaitDependency(mutation, messageDependency(session, assistant))
         ledgerTable.upsert(db, ledgerBody(obj))
         if (status in reconciledLedgerStatuses) {
             val storedTime = sessionTable.read(db, session)?.get("updatedAt")?.integerValue()

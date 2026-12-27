@@ -308,11 +308,20 @@ class TheaterStudioBridgeRuntimeTest : StoryTestRoom() {
 
     @Test
     fun dispatchStageMediaWithReplaceActiveSceneAutoPromotesSceneAtAnchor() = runBlocking {
+        assertAutoPromotesScene("media/2026-12-24/rainy_pier.png", linux = false)
+        assertAutoPromotesScene("/media/2026-12-24/rainy_pier.png", linux = false)
+        assertAutoPromotesScene("/home/session/media/2026-12-24/rainy_pier.png", linux = true)
+    }
+
+    private suspend fun assertAutoPromotesScene(outputPath: String, linux: Boolean) {
         val storyRoom = room(cast = listOf(actor("沈清辞")))
         val anchorId = requireNotNull(db.storyRoomDao().getRoom(storyRoom.sessionId)?.activeHeadMessageId)
         val studioId = bridge.createAndBindStudioSession(storyRoom.sessionId, agentId = null)
 
-        val outputPath = "media/2026-12-24/rainy_pier.png"
+        if (linux) {
+            workspace.linuxSessions += studioId
+            db.sessionDao().updateRunMode(studioId, "LINUX", clockMs++)
+        }
         workspace.seed(studioId, outputPath, TINY_PNG)
         fakeCoordinator.onStart = { req, taskId ->
             db.messageDao().insert(
@@ -328,7 +337,7 @@ class TheaterStudioBridgeRuntimeTest : StoryTestRoom() {
                             toolName = "generate_image",
                             media = listOf(
                                 MediaRef(
-                                    path = "/$outputPath",
+                                    path = outputPath,
                                     mimeType = "image/png",
                                     kind = MediaKind.IMAGE,
                                     sizeBytes = TINY_PNG.size.toLong(),
@@ -358,7 +367,28 @@ class TheaterStudioBridgeRuntimeTest : StoryTestRoom() {
         val finished = awaitArtifactStatus(storyRoom.sessionId, initial.id, StoryStageMediaStatus.COMPLETED)
         assertThat(finished.replaceActiveScene).isTrue()
         assertThat(finished.purpose).isEqualTo(StoryStageMediaPurpose.SCENE_BACKDROP)
-        val updatedRoom = requireNotNull(db.storyRoomDao().getRoom(storyRoom.sessionId))
+        // 媒体完成与自动换景分别落库，等待换景事务提交。
+        val updatedRoom = kotlinx.coroutines.withTimeout(5_000) {
+            var current = requireNotNull(db.storyRoomDao().getRoom(storyRoom.sessionId))
+            while (current.activeSceneBindingId == null) {
+                delay(10)
+                current = requireNotNull(db.storyRoomDao().getRoom(storyRoom.sessionId))
+            }
+            current
+        }
+        assertThat(bridge.resolveWorkspaceMediaFile(studioId, requireNotNull(finished.mediaPath))).isNotNull()
+        assertThat(bridge.resolveWorkspaceMediaFile(studioId, outputPath)).isNotNull()
+        if (linux) {
+            assertThat(finished.mediaPath).isEqualTo(outputPath)
+            val legacy = finished.copy(mediaPath = outputPath.removePrefix("/"))
+            val restored = StoryStageMediaCodec.decode(StoryStageMediaCodec.encode(legacy))
+            assertThat(restored?.mediaPath).isEqualTo(outputPath)
+            assertThat(bridge.resolveWorkspaceMediaFile(studioId, requireNotNull(legacy.mediaPath))).isNotNull()
+        } else {
+            assertThat(finished.mediaPath).isEqualTo(outputPath.removePrefix("/"))
+        }
+        val sceneEvents = db.storyArtifactDao().getArtifacts(storyRoom.sessionId, StoryArtifactKind.SCENE_CHANGE_EVENT.name)
+        assertThat(sceneEvents.map { it.anchorMessageId }).contains(anchorId)
         assertThat(updatedRoom.activeSceneBindingId).isNotNull()
         val boundScene = db.storySceneAssetDao().listRoomScenes(storyRoom.sessionId)
             .firstOrNull { it.id == updatedRoom.activeSceneBindingId }

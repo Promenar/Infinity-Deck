@@ -93,6 +93,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.promenar.infinity.data.state.StateBoardEngine
+import com.promenar.infinity.data.story.catalog.isActiveOnBranch
+import com.promenar.infinity.data.story.catalog.isArchivedOnBranch
+import com.promenar.infinity.data.story.catalog.profile
 import com.promenar.infinity.data.story.state.STORY_PLAYER_CARD_ID
 import com.promenar.infinity.data.story.state.STORY_PLAYER_OWNER_ID
 import com.promenar.infinity.data.story.state.StoryProjectedCard
@@ -337,6 +340,45 @@ internal fun formatStateFieldCompactSummary(field: StoryProjectedField): String 
     }
 }
 
+/** 当前活跃分支可见的席位集合：排除已退场移除或尚未在当前分支入场的未来角色。 */
+internal fun visibleBranchStateParticipants(
+    participants: List<SessionParticipantEntity>,
+): List<SessionParticipantEntity> = participants.filterNot { seat ->
+    val profile = seat.profile()
+    profile.retired || profile.notYetJoinedOnBranch
+}
+
+/** 过滤当前活跃分支可见的角色状态卡：与当前分支可见席位对齐，排除未入场/已退场未来角色与无字段的归档/主持人残留卡。 */
+internal fun visibleBranchActorStateCards(
+    cards: List<StoryProjectedCard>,
+    participants: List<SessionParticipantEntity>,
+): List<StoryProjectedCard> {
+    val visibleSeatsById = visibleBranchStateParticipants(participants).associateBy { it.id }
+    return cards.filter { card ->
+        if (card.ownerId == STORY_PLAYER_OWNER_ID) return@filter false
+        val seat = visibleSeatsById[card.ownerId] ?: return@filter false
+        val hasFields = card.partition.fields.isNotEmpty() || card.partition.hiddenFieldCount > 0
+        when {
+            seat.kind == "GM" -> hasFields
+            seat.isArchivedOnBranch() -> hasFields
+            else -> true
+        }
+    }
+}
+
+/** 校验当前选中的状态面板筛选 Chip：若目标角色在分支/存档回溯后不可见，则立即平滑回落至「全部」。 */
+internal fun resolveStateBoardFilter(
+    selectedFilter: String,
+    hasPlayerCard: Boolean,
+    visibleActorCards: List<StoryProjectedCard>,
+): String {
+    val valid = selectedFilter == "ALL" ||
+        selectedFilter == "SCENE" ||
+        (hasPlayerCard && selectedFilter == STORY_PLAYER_CARD_ID) ||
+        visibleActorCards.any { it.ownerId == selectedFilter }
+    return if (valid) selectedFilter else "ALL"
+}
+
 private fun formatStateNumber(v: Double): String =
     if (v % 1.0 == 0.0) v.toLong().toString() else String.format(Locale.US, "%.1f", v)
 
@@ -432,13 +474,14 @@ internal fun TheaterStateBoardTab(
 ) {
     val scheme = MaterialTheme.colorScheme
     val animationsEnabled = rememberAnimationsEnabled()
-    val participantsById = remember(participants) { participants.associateBy { it.id } }
-    val nonGmSeats = remember(participants) { participants.filter { it.kind != "GM" } }
+    val visibleParticipants = remember(participants) { visibleBranchStateParticipants(participants) }
+    val participantsById = remember(visibleParticipants) { visibleParticipants.associateBy { it.id } }
+    val nonGmSeats = remember(visibleParticipants) { visibleParticipants.filter { it.kind != "GM" && it.isActiveOnBranch() } }
     val playerCard = remember(stateBoard.cards) {
         stateBoard.cards.firstOrNull { it.ownerId == STORY_PLAYER_OWNER_ID }
     }
-    val actorCards = remember(stateBoard.cards) {
-        stateBoard.cards.filterNot { it.ownerId == STORY_PLAYER_OWNER_ID }
+    val actorCards = remember(stateBoard.cards, visibleParticipants) {
+        visibleBranchActorStateCards(stateBoard.cards, visibleParticipants)
     }
     val playerCardDefaultTitle = stringResource(Res.string.theater_state_player_card_default)
     val playerCardTitle = if (playerDisplayName.isNotBlank()) {
@@ -463,8 +506,8 @@ internal fun TheaterStateBoardTab(
     var editingRuleTarget by remember { mutableStateOf<StoryStateRule?>(null) }
     var deleteRuleConfirm by remember { mutableStateOf<StoryStateRule?>(null) }
 
-    val ruleFieldOptions = remember(stateBoard, nonGmSeats, sharedTitle, playerCardTitle, isDirectorView) {
-        collectRuleFieldOptions(stateBoard, nonGmSeats, sharedTitle, playerCardTitle, isDirectorView)
+    val ruleFieldOptions = remember(stateBoard, visibleParticipants, sharedTitle, playerCardTitle, isDirectorView) {
+        collectRuleFieldOptions(stateBoard, visibleParticipants, sharedTitle, playerCardTitle, isDirectorView)
     }
 
     val quickAdjustInventory: (StoryStateTarget, StoryProjectedField, Int, Double) -> Unit =
@@ -509,14 +552,13 @@ internal fun TheaterStateBoardTab(
         }
     }
 
-    LaunchedEffect(playerCard?.id, actorCards) {
-        val validFilters = buildSet {
-            add("ALL")
-            add("SCENE")
-            if (playerCard != null) add(STORY_PLAYER_CARD_ID)
-            actorCards.forEach { add(it.ownerId) }
-        }
-        if (selectedFilter !in validFilters) selectedFilter = "ALL"
+    val effectiveFilter = resolveStateBoardFilter(
+        selectedFilter = selectedFilter,
+        hasPlayerCard = playerCard != null,
+        visibleActorCards = actorCards,
+    )
+    LaunchedEffect(effectiveFilter) {
+        if (selectedFilter != effectiveFilter) selectedFilter = effectiveFilter
     }
 
     val dragState = remember { TheaterStateDragReorderState() }
@@ -537,6 +579,7 @@ internal fun TheaterStateBoardTab(
         if (editing) {
             TheaterStateEditModeContent(
                 stateBoard = stateBoard,
+                visibleActorCards = actorCards,
                 sharedTitle = sharedTitle,
                 playerCardTitle = playerCardTitle,
                 nonGmSeats = nonGmSeats,
@@ -658,18 +701,18 @@ internal fun TheaterStateBoardTab(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     InfinityFilterChip(
-                        selected = selectedFilter == "ALL",
+                        selected = effectiveFilter == "ALL",
                         onClick = { selectedFilter = "ALL" },
                         label = { Text(stringResource(Res.string.theater_state_filter_all), maxLines = 1, softWrap = false) },
                     )
                     InfinityFilterChip(
-                        selected = selectedFilter == "SCENE",
+                        selected = effectiveFilter == "SCENE",
                         onClick = { selectedFilter = "SCENE" },
                         label = { Text(stringResource(Res.string.theater_state_filter_scene), maxLines = 1, softWrap = false) },
                     )
                     if (playerCard != null) {
                         InfinityFilterChip(
-                            selected = selectedFilter == STORY_PLAYER_CARD_ID,
+                            selected = effectiveFilter == STORY_PLAYER_CARD_ID,
                             onClick = { selectedFilter = STORY_PLAYER_CARD_ID },
                             label = { Text(stringResource(Res.string.theater_state_filter_player), maxLines = 1, softWrap = false) },
                         )
@@ -677,19 +720,19 @@ internal fun TheaterStateBoardTab(
                     actorCards.forEach { card ->
                         val title = participantsById[card.ownerId]?.displayName ?: card.partition.title
                         InfinityFilterChip(
-                            selected = selectedFilter == card.ownerId,
+                            selected = effectiveFilter == card.ownerId,
                             onClick = { selectedFilter = card.ownerId },
                             label = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         )
                     }
                 }
 
-                val showShared = selectedFilter == "ALL" || selectedFilter == "SCENE"
-                val showPlayer = playerCard != null && (selectedFilter == "ALL" || selectedFilter == STORY_PLAYER_CARD_ID)
-                val filteredActorCards = when (selectedFilter) {
+                val showShared = effectiveFilter == "ALL" || effectiveFilter == "SCENE"
+                val showPlayer = playerCard != null && (effectiveFilter == "ALL" || effectiveFilter == STORY_PLAYER_CARD_ID)
+                val filteredActorCards = when (effectiveFilter) {
                     "ALL" -> actorCards
                     "SCENE", STORY_PLAYER_CARD_ID -> emptyList()
-                    else -> actorCards.filter { it.ownerId == selectedFilter }
+                    else -> actorCards.filter { it.ownerId == effectiveFilter }
                 }
 
                 val cardMotionModifier = if (animationsEnabled) {
@@ -786,7 +829,7 @@ internal fun TheaterStateBoardTab(
                         }
                     }
 
-                    if (selectedFilter == "ALL" && (rules.isNotEmpty() || isDirectorView)) {
+                    if (effectiveFilter == "ALL" && (rules.isNotEmpty() || isDirectorView)) {
                         item(key = "micro-rules-card") {
                             Box(modifier = Modifier.animateItem(fadeInSpec = itemFadeInSpec, placementSpec = itemPlacementSpec, fadeOutSpec = itemFadeOutSpec).then(cardMotionModifier)) {
                                 TheaterMicroRulesCard(
@@ -809,7 +852,8 @@ internal fun TheaterStateBoardTab(
 
                     val allEmpty = stateBoard.shared.fields.isEmpty() &&
                         stateBoard.shared.hiddenFieldCount == 0 &&
-                        stateBoard.cards.all { it.partition.fields.isEmpty() && it.partition.hiddenFieldCount == 0 }
+                        (playerCard == null || (playerCard.partition.fields.isEmpty() && playerCard.partition.hiddenFieldCount == 0)) &&
+                        actorCards.all { it.partition.fields.isEmpty() && it.partition.hiddenFieldCount == 0 }
                     if (allEmpty) {
                         item(key = "state-empty") {
                             Text(
@@ -1070,6 +1114,7 @@ private fun StateHeaderPillButton(
 @Composable
 private fun TheaterStateEditModeContent(
     stateBoard: StoryProjectedStateBoard,
+    visibleActorCards: List<StoryProjectedCard>,
     sharedTitle: String,
     playerCardTitle: String,
     nonGmSeats: List<SessionParticipantEntity>,
@@ -1092,9 +1137,15 @@ private fun TheaterStateEditModeContent(
     val spacingPx = with(density) { 6.dp.toPx() }
     LaunchedEffect(spacingPx) { dragState.updateSpacing(spacingPx) }
 
-    // 构建包含「世界公开 / 主角面板 / 全部非主持人角色」的完整分区列表（含空分区）
-    val cardsByOwner = remember(stateBoard.cards) { stateBoard.cards.associateBy { it.ownerId } }
-    val cardsById = remember(stateBoard.cards) { stateBoard.cards.associateBy { it.id } }
+    // 构建包含「世界公开 / 主角面板 / 当前活跃分支可见非主持人角色」的完整分区列表（含空分区）
+    val visibleCards = remember(stateBoard.cards, visibleActorCards) {
+        buildList {
+            stateBoard.cards.firstOrNull { it.ownerId == STORY_PLAYER_OWNER_ID }?.let(::add)
+            addAll(visibleActorCards)
+        }
+    }
+    val cardsByOwner = remember(visibleCards) { visibleCards.associateBy { it.ownerId } }
+    val cardsById = remember(visibleCards) { visibleCards.associateBy { it.id } }
 
     data class SectionMeta(
         val target: StoryStateTarget,
@@ -1103,7 +1154,7 @@ private fun TheaterStateEditModeContent(
         val seat: SessionParticipantEntity?,
     )
 
-    val sectionMetas = remember(stateBoard, sharedTitle, playerCardTitle, nonGmSeats, participantsById, isDirectorParticipation) {
+    val sectionMetas = remember(cardsByOwner, visibleActorCards, sharedTitle, playerCardTitle, nonGmSeats, participantsById, isDirectorParticipation) {
         buildList {
             add(SectionMeta(StoryStateTarget.Shared, sharedTitle, null, null))
             if (!isDirectorParticipation) {
@@ -1116,24 +1167,24 @@ private fun TheaterStateEditModeContent(
                 val target = StoryStateTarget.Card(existingCard?.id ?: seat.id)
                 add(SectionMeta(target, seat.displayName, seat.id, seat))
             }
-            stateBoard.cards.forEach { card ->
+            visibleActorCards.forEach { card ->
                 if (card.ownerId !in addedOwnerIds) {
                     val seat = participantsById[card.ownerId]
-                    if (seat?.kind != "GM") {
-                        add(SectionMeta(StoryStateTarget.Card(card.id), seat?.displayName ?: card.partition.title, card.ownerId, seat))
+                    if (seat != null && seat.kind != "GM") {
+                        add(SectionMeta(StoryStateTarget.Card(card.id), seat.displayName, card.ownerId, seat))
                     }
                 }
             }
         }
     }
 
-    val fieldLookup = remember(stateBoard, sectionMetas) {
+    val fieldLookup = remember(stateBoard.shared, visibleCards, sectionMetas) {
         buildMap<String, Pair<StoryProjectedField, TheaterStateFieldBucket>> {
             stateBoard.shared.fields.forEach { field ->
                 val token = "${statePartitionKey(StoryStateTarget.Shared)}::${field.id}"
                 put(token, field to classifyProjectedStateField(field, null, isDirectorView = true))
             }
-            stateBoard.cards.forEach { card ->
+            visibleCards.forEach { card ->
                 val target = StoryStateTarget.Card(card.id)
                 card.partition.fields.forEach { field ->
                     val token = "${statePartitionKey(target)}::${field.id}"

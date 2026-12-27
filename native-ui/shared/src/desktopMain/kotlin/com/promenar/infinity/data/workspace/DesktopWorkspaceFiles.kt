@@ -34,19 +34,26 @@ internal class DesktopWorkspaceFiles(
     private val caches: File,
     private val sessionDirectory: suspend (String) -> SessionWorkspace = directories::resolve,
 ) : ProductionRuntimeFiles, WorkspaceMediaResolver, WorkspaceMediaStore, CanvasWorkspaceFiles {
-    private data class Target(val root: File, val path: String, val readOnly: Boolean, val mountId: String?)
+    private data class Target(
+        val root: File,
+        val path: String,
+        val readOnly: Boolean,
+        val mountId: String?,
+        val virtualPath: String = path,
+    )
     private data class Binding(val session: String, val target: Target, val receipt: ExternalFolderEntry)
     private val sources = WeakHashMap<MediaResolution.Available, Binding>()
     private val local = MediaLocalAccess(defaultRealPathFileSystem())
 
     private suspend fun target(session: String, raw: String, mediaRead: Boolean = false): Target {
-        val path = ExternalFolderPaths.normalize(raw)
+        val candidate = if (mediaRead) stripBenignRelativePrefix(raw) else raw
+        val path = ExternalFolderPaths.normalize(candidate)
         val row = database.sessionDao().getById(session) ?: fail("NOT_FOUND", "会话不存在")
         if (mediaRead) {
             SessionPrivateWorkspacePaths.relative(path)?.let { relative ->
                 val root = row.workspaceRootUuid?.let { database.fileEntryDao().getActiveByUuid(it, it) }
                     ?: fail("UNAVAILABLE", "会话私有工作区不可用")
-                return Target(DesktopWorkspaceAccess.root(root.physicalRootPath), relative, true, root.uuid)
+                return Target(DesktopWorkspaceAccess.root(root.physicalRootPath), relative, true, root.uuid, virtualPath = path)
             }
         }
         val mountPath = ExternalMountPaths.parse(path)
@@ -60,13 +67,41 @@ internal class DesktopWorkspaceFiles(
                 ExternalMountPaths.WORKSPACE_SOURCE -> directory(directories.resolveWorkspace(mount.sourceId))
                 else -> fail("UNSUPPORTED", "桌面未提供此挂载来源")
             }
-            return Target(root, relative, mount.readOnly, mount.id)
+            return Target(root, relative, mount.readOnly, mount.id, virtualPath = path)
         }
         val resolved = sessionDirectory(session)
+        val privateRootUuid = row.workspaceRootUuid
+        if (mediaRead && resolved is SessionWorkspace.Private && row.workspacePath == null && privateRootUuid != null) {
+            val privateRoot = database.fileEntryDao().getActiveByUuid(privateRootUuid, privateRootUuid)
+                ?: fail("UNAVAILABLE", "会话私有工作区不可用")
+            val rootFile = DesktopWorkspaceAccess.root(privateRoot.physicalRootPath)
+            val resolvedPath = unwrapContainedRealPath(rootFile, path)
+            return Target(rootFile, resolvedPath, true, privateRoot.uuid)
+        }
         val root = if (resolved is SessionWorkspace.Private && row.workspacePath != null) {
             DesktopWorkspaceAccess.root(row.workspacePath)
         } else directory(resolved)
-        return Target(root, path, false, row.workspaceId)
+        val resolvedPath = if (mediaRead) unwrapContainedRealPath(root, path) else path
+        return Target(root, resolvedPath, false, row.workspaceId)
+    }
+
+    /** 媒体读取兼容 `./media/...` 相对写法；含 `..` 或中间 `.` 仍交由 [ExternalFolderPaths.normalize] 严格拦截。 */
+    private fun stripBenignRelativePrefix(raw: String): String {
+        val trimmed = raw.trim()
+        if (!trimmed.startsWith("./")) return raw
+        var stripped = trimmed
+        while (stripped.startsWith("./")) {
+            stripped = stripped.removePrefix("./")
+        }
+        return stripped.ifEmpty { raw }
+    }
+
+    /** 当桌面模型在正文中输出位于当前会话工作区根内的真实绝对路径时，折叠为工作区内虚拟路径（越界路径永不放行）。 */
+    private fun unwrapContainedRealPath(root: File, normalizedPath: String): String {
+        val rootPrefix = root.canonicalPath.trimEnd('/') + "/"
+        if (!normalizedPath.startsWith(rootPrefix)) return normalizedPath
+        val relative = normalizedPath.removePrefix(rootPrefix)
+        return if (relative.isEmpty()) normalizedPath else ExternalFolderPaths.normalize(relative)
     }
 
     private fun directory(resolved: SessionWorkspace): File = when (resolved) {
@@ -163,7 +198,7 @@ internal class DesktopWorkspaceFiles(
             val header = backend.readStream(target.path, Long.MAX_VALUE) { it.readNBytes(4096) }
             val type = MediaTypeSniffer.sniff(header, entry.name)
             val metadata = DesktopMediaMetadataReader.read(type.kind, source) { local.open(target.root, target.path) }
-            val result = MediaResolution.Available(MediaRef(ExternalFolderPaths.normalize(path), type.mimeType, type.kind,
+            val result = MediaResolution.Available(MediaRef(target.virtualPath, type.mimeType, type.kind,
                 entry.size, entry.sha256, metadata.width, metadata.height, metadata.durationMs), source)
             synchronized(sources) { sources[result] = Binding(sessionId, target, entry) }
             result

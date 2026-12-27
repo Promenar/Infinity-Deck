@@ -58,6 +58,13 @@ data class StoryCastProposalPayload(
     val boundaries: String = "",
 )
 
+internal fun StoryCastProposalPayload.sameChangeTarget(other: StoryCastProposalPayload): Boolean =
+    kind == other.kind && when (kind) {
+        StoryCastProposalKind.ADD_FROM_LIBRARY -> characterCardId == other.characterCardId
+        StoryCastProposalKind.CREATE_ROOM_ACTOR -> actorName.trim().equals(other.actorName.trim(), ignoreCase = true)
+        else -> targetParticipantId == other.targetParticipantId
+    }
+
 object StoryCastProposalCodec {
     fun encode(payload: StoryCastProposalPayload): String = storySnapshotJson.encodeToString(payload)
 

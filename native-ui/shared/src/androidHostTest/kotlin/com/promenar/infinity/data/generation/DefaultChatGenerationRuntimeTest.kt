@@ -1041,6 +1041,40 @@ class DefaultChatGenerationRuntimeTest {
         coVerify { fixture.executor.executeTools(any(), any(), any(), match { "second" in it }, any(), any()) }
     }
 
+    @Test fun `知识库不可挂载预检直接返回拒绝且合法请求继续审批`() = runTest {
+        val skills = mockk<com.promenar.infinity.data.skills.SkillCatalog> {
+            coEvery { scan(any()) } returns com.promenar.infinity.data.skills.SkillSnapshot(null, emptyList())
+        }
+        val denied = com.promenar.infinity.data.knowledge.KnowledgeAccessPreview(
+            "skills-session", "不可见", allowed = false, reason = "可见范围内没有该知识库",
+        )
+        val allowed = com.promenar.infinity.data.knowledge.KnowledgeAccessPreview(
+            "skills-session", "资料", allowed = true,
+            knowledgeBases = listOf(com.promenar.infinity.data.knowledge.KnowledgeAccessTarget("kb", "资料", 3, "knowledge", "/mnt/knowledge")),
+        )
+        val planner = mockk<com.promenar.infinity.data.knowledge.KnowledgeAccessPlanner> {
+            coEvery { preview("skills-session", "不可见") } returns denied
+            coEvery { preview("skills-session", "资料") } returns allowed
+        }
+        val ledger = mockk<com.promenar.infinity.data.repository.ToolExecutionLedger>(relaxed = true) {
+            coEvery { createToolApproval(any(), any(), any(), any(), any()) } returns com.promenar.infinity.data.repository.ToolApprovalCreation.CREATED
+        }
+        val fixture = skillsFixture(skills, toolNames = listOf("request_knowledge_access"), knowledgePlanner = planner, toolLedger = ledger)
+        assertThat(fixture.runtime.buildContext(fixture.request)).isEqualTo(GenerationPreparationOutcome.Ready)
+        val bad = GenerationToolCall("bad", "request_knowledge_access", """{"reason":"读取","knowledge_base":"不可见"}""")
+        assertThat(fixture.runtime.handleTools(fixture.request, listOf(bad))).isEqualTo(GenerationToolDecision.CONTINUE)
+        assertThat(fixture.store.getSession("skills-session")!!.approvalRequest).isNull()
+        coVerify(exactly = 0) { ledger.createToolApproval(any(), any(), any(), any(), any()) }
+        coVerify(exactly = 1) {
+            fixture.executor.rejectTools("skills-session", "assistant", match { it.single().id == "bad" },
+                "ACCESS_DENIED：可见范围内没有该知识库")
+        }
+        coVerify(exactly = 0) { fixture.executor.executeTools(any(), any(), any(), any(), any(), any(), any()) }
+        val good = GenerationToolCall("good", "request_knowledge_access", """{"reason":"读取","knowledge_base":"资料"}""")
+        assertThat(fixture.runtime.handleTools(fixture.request, listOf(good))).isEqualTo(GenerationToolDecision.WAIT_FOR_APPROVAL)
+        assertThat(fixture.store.getSession("skills-session")!!.approvalRequest!!.calls.single().toolCallId).isEqualTo("good")
+    }
+
     @Test fun `知识库读写模式请求将 mode 透传至审批预览`() = runTest {
         val skills = mockk<com.promenar.infinity.data.skills.SkillCatalog> { coEvery { scan(any()) } returns com.promenar.infinity.data.skills.SkillSnapshot(null, emptyList()) }
         val rwPreview = com.promenar.infinity.data.knowledge.KnowledgeAccessPreview(

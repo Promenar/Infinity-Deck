@@ -872,6 +872,111 @@ static CFTimeInterval gScreensaverEnteredAt = 0.0;
 static _Atomic BOOL gScreensaverActive = NO;
 static uint64_t gScreensaverSessionGen = 0;
 
+static pthread_mutex_t gScreensaverDebugMutex = PTHREAD_MUTEX_INITIALIZER;
+typedef struct {
+    BOOL active;
+    long level;
+    double x;
+    double y;
+    double w;
+    double h;
+    unsigned long blackouts;
+    BOOL hideMenu;
+    BOOL hideDock;
+} ScreensaverDebugSnapshot;
+static ScreensaverDebugSnapshot gScreensaverDebugSnapshot = { NO, 0L, 0.0, 0.0, 0.0, 0.0, 0UL, NO, NO };
+
+enum { kMaxTrackedDisplays = 32 };
+
+static inline void runOnMainAsync(dispatch_block_t block) {
+    if ([NSThread isMainThread]) {
+        block();
+    } else {
+        dispatch_async(dispatch_get_main_queue(), block);
+    }
+}
+
+// 仅在 AppKit 主线程刷新调试快照；跨线程诊断查询仅读本地互斥锁快照，绝不反向 dispatch_sync 主队列。
+static void updateScreensaverDebugSnapshotOnMain(void) {
+    BOOL active = atomic_load(&gScreensaverActive);
+    NSWindow *primary = gScreensaverPrimaryWin;
+    NSRect f = primary ? primary.frame : NSZeroRect;
+    long level = primary ? (long)primary.level : 0L;
+    unsigned long blackouts = gBlackoutWindows ? (unsigned long)gBlackoutWindows.count : 0UL;
+    NSApplicationPresentationOptions opts = NSApp ? NSApp.presentationOptions : NSApplicationPresentationDefault;
+    BOOL hideMenu = (opts & NSApplicationPresentationHideMenuBar) != 0;
+    BOOL hideDock = (opts & NSApplicationPresentationHideDock) != 0;
+
+    pthread_mutex_lock(&gScreensaverDebugMutex);
+    gScreensaverDebugSnapshot.active = active;
+    gScreensaverDebugSnapshot.level = level;
+    gScreensaverDebugSnapshot.x = f.origin.x;
+    gScreensaverDebugSnapshot.y = f.origin.y;
+    gScreensaverDebugSnapshot.w = f.size.width;
+    gScreensaverDebugSnapshot.h = f.size.height;
+    gScreensaverDebugSnapshot.blackouts = blackouts;
+    gScreensaverDebugSnapshot.hideMenu = hideMenu;
+    gScreensaverDebugSnapshot.hideDock = hideDock;
+    pthread_mutex_unlock(&gScreensaverDebugMutex);
+}
+
+// 纯 CoreGraphics 线程安全枚举活跃显示器：过滤镜像从屏并将主屏固定在索引 0，
+// 避免经 dispatch_sync(main_queue) 读 NSScreen 触发与 AWT EDT / CAccessibility 的 AB-BA 死锁。
+static uint32_t collectActiveDisplays(CGDirectDisplayID *outIds, uint32_t capacity) {
+    if (!outIds || capacity == 0) return 0;
+    CGDirectDisplayID rawIds[kMaxTrackedDisplays];
+    uint32_t maxCount = capacity < kMaxTrackedDisplays ? capacity : kMaxTrackedDisplays;
+    uint32_t rawCount = 0;
+    if (CGGetActiveDisplayList(maxCount, rawIds, &rawCount) != kCGErrorSuccess || rawCount == 0) {
+        return 0;
+    }
+    uint32_t count = 0;
+    for (uint32_t i = 0; i < rawCount; i++) {
+        if (CGDisplayMirrorsDisplay(rawIds[i]) != kCGNullDirectDisplay) {
+            continue;
+        }
+        outIds[count++] = rawIds[i];
+    }
+    if (count == 0) {
+        outIds[0] = CGMainDisplayID();
+        return 1;
+    }
+    CGDirectDisplayID mainId = CGMainDisplayID();
+    for (uint32_t i = 0; i < count; i++) {
+        if (outIds[i] == mainId) {
+            if (i != 0) {
+                CGDirectDisplayID tmp = outIds[0];
+                outIds[0] = outIds[i];
+                outIds[i] = tmp;
+            }
+            break;
+        }
+    }
+    return count;
+}
+
+static NSScreen *screenForDisplayIndex(
+    NSInteger index,
+    const CGDirectDisplayID *activeIds,
+    uint32_t activeCount,
+    NSArray<NSScreen *> *screens
+) {
+    if (!screens.count) return nil;
+    if (index >= 0 && (uint32_t)index < activeCount) {
+        CGDirectDisplayID targetDid = activeIds[index];
+        for (NSScreen *s in screens) {
+            NSNumber *num = s.deviceDescription[@"NSScreenNumber"];
+            if (num && (CGDirectDisplayID)num.unsignedIntValue == targetDid) {
+                return s;
+            }
+        }
+    }
+    if (index >= 0 && (NSUInteger)index < screens.count) {
+        return screens[(NSUInteger)index];
+    }
+    return screens[0];
+}
+
 static void removeScreensaverMonitorsAndObservers(void) {
     if (gScreensaverLocalMonitor) {
         [NSEvent removeMonitor:gScreensaverLocalMonitor];
@@ -918,6 +1023,7 @@ static void enforceScreensaverPrimaryGeometry(void) {
     } @finally {
         gEnforcingScreensaverFrame = NO;
     }
+    updateScreensaverDebugSnapshotOnMain();
 }
 
 static void exitScreensaverOverlayInternal(BOOL restorePreviousApp) {
@@ -939,6 +1045,7 @@ static void exitScreensaverOverlayInternal(BOOL restorePreviousApp) {
         [primary orderOut:nil];
     }
     atomic_store(&gScreensaverActive, NO);
+    updateScreensaverDebugSnapshotOnMain();
     NSRunningApplication *prevApp = gPrevFrontApp;
     gPrevFrontApp = nil;
     if (restorePreviousApp && prevApp && !prevApp.terminated) {
@@ -973,9 +1080,14 @@ static void applyScreensaverOverlayOnMain(
 
     NSArray<NSScreen *> *screens = NSScreen.screens;
     if (!screens.count) return;
-    NSUInteger safePrimaryIdx = (primaryDisplayIndex >= 0 && (NSUInteger)primaryDisplayIndex < screens.count)
-        ? (NSUInteger)primaryDisplayIndex : 0;
-    NSScreen *targetScreen = screens[safePrimaryIdx];
+    CGDirectDisplayID activeIds[kMaxTrackedDisplays];
+    uint32_t activeCount = collectActiveDisplays(activeIds, kMaxTrackedDisplays);
+    NSInteger safePrimaryIdx = (primaryDisplayIndex >= 0 &&
+        ((activeCount > 0 && (uint32_t)primaryDisplayIndex < activeCount) ||
+         (activeCount == 0 && (NSUInteger)primaryDisplayIndex < screens.count)))
+        ? (NSInteger)primaryDisplayIndex : 0;
+    NSScreen *targetScreen = screenForDisplayIndex(safePrimaryIdx, activeIds, activeCount, screens);
+    if (!targetScreen) return;
 
     // 若本次调用前尚未记录前一个前台应用，且当前前台应用不是本进程，记录以便唤醒时无缝切回。
     if (!gPrevFrontApp) {
@@ -1005,14 +1117,19 @@ static void applyScreensaverOverlayOnMain(
     // 所有受保护显示器（包含主目标屏自身）先铺一层不受 constrainFrameRect 约束的纯黑原生遮罩（level = 1000），
     // 彻底盖住主副屏顶部 30pt 菜单栏与刘海区域，防止 AWT 首帧或约束回弹露出顶栏。
     if (!gBlackoutWindows) gBlackoutWindows = [NSMutableArray array];
-    NSMutableOrderedSet<NSNumber *> *allProtectedIndices = [NSMutableOrderedSet orderedSetWithObject:@((NSInteger)safePrimaryIdx)];
+    NSMutableOrderedSet<NSScreen *> *protectedScreens = [NSMutableOrderedSet orderedSetWithObject:targetScreen];
     for (NSNumber *num in blackoutIndices) {
-        [allProtectedIndices addObject:num];
-    }
-    for (NSNumber *num in allProtectedIndices) {
         NSInteger idx = num.integerValue;
-        if (idx < 0 || (NSUInteger)idx >= screens.count) continue;
-        NSScreen *subScreen = screens[(NSUInteger)idx];
+        BOOL inRange = idx >= 0 &&
+            ((activeCount > 0 && (uint32_t)idx < activeCount) ||
+             (activeCount == 0 && (NSUInteger)idx < screens.count));
+        if (!inRange) continue;
+        NSScreen *subScreen = screenForDisplayIndex(idx, activeIds, activeCount, screens);
+        if (subScreen) {
+            [protectedScreens addObject:subScreen];
+        }
+    }
+    for (NSScreen *subScreen in protectedScreens) {
         InfinityBlackoutWindow *bw = [[InfinityBlackoutWindow alloc]
             initWithContentRect:subScreen.frame
                       styleMask:NSWindowStyleMaskBorderless
@@ -1053,12 +1170,14 @@ static void applyScreensaverOverlayOnMain(
     gScreensaverEnteredAt = CACurrentMediaTime();
     gScreensaverStartMouseLoc = NSEvent.mouseLocation;
     atomic_store(&gScreensaverActive, YES);
+    updateScreensaverDebugSnapshotOnMain();
 
     // AWT 在窗口显示瞬间可能补发一轮 setBounds/setLevel，延迟 90ms 与监听位置/尺寸变化时自动回正至全屏与 level=1001。
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(90 * NSEC_PER_MSEC)), dispatch_get_main_queue(), ^{
         if (expectedGen == gScreensaverSessionGen) {
             NSApp.presentationOptions = NSApplicationPresentationHideMenuBar | NSApplicationPresentationHideDock;
             enforceScreensaverPrimaryGeometry();
+            updateScreensaverDebugSnapshotOnMain();
         }
     });
 
@@ -1140,29 +1259,28 @@ JNIEXPORT jdouble JNICALL JFN(systemIdleSeconds)(JNIEnv *env, jclass cls) {
 
 JNIEXPORT jstring JNICALL JFN(listDisplays)(JNIEnv *env, jclass cls) {
     @autoreleasepool {
-        __block NSString *result = @"";
-        void (^collect)(void) = ^{
-            NSArray<NSScreen *> *screens = NSScreen.screens;
-            NSMutableString *buf = [NSMutableString string];
-            for (NSUInteger i = 0; i < screens.count; i++) {
-                NSScreen *s = screens[i];
-                NSRect f = s.frame;
-                NSNumber *num = s.deviceDescription[@"NSScreenNumber"];
-                CGDirectDisplayID did = num ? (CGDirectDisplayID)num.unsignedIntValue : kCGNullDirectDisplay;
-                BOOL isBuiltIn = (did != kCGNullDirectDisplay && CGDisplayIsBuiltin(did)) ? YES : NO;
-                BOOL isMain = (i == 0);
-                [buf appendFormat:@"%lu,%.1f,%.1f,%.1f,%.1f,%d,%d\n",
-                    (unsigned long)i, f.origin.x, f.origin.y, f.size.width, f.size.height,
-                    isMain ? 1 : 0, isBuiltIn ? 1 : 0];
-            }
-            result = buf;
-        };
-        if ([NSThread isMainThread]) {
-            collect();
-        } else {
-            dispatch_sync(dispatch_get_main_queue(), collect);
+        CGDirectDisplayID displays[kMaxTrackedDisplays];
+        uint32_t count = collectActiveDisplays(displays, kMaxTrackedDisplays);
+        if (count == 0) {
+            return (*env)->NewStringUTF(env, "");
         }
-        return (*env)->NewStringUTF(env, result.UTF8String);
+        CGDirectDisplayID mainId = CGMainDisplayID();
+        CGRect mainBounds = CGDisplayBounds(mainId);
+        double mainHeight = mainBounds.size.height;
+        NSMutableString *buf = [NSMutableString string];
+        for (uint32_t i = 0; i < count; i++) {
+            CGDirectDisplayID did = displays[i];
+            CGRect b = CGDisplayBounds(did);
+            // 将 Quartz 左上原点逻辑点转换为 AppKit 全局逻辑点（主屏左下为原点，Y 向上）。
+            double appKitX = b.origin.x;
+            double appKitY = mainHeight - (b.origin.y + b.size.height);
+            BOOL isBuiltIn = CGDisplayIsBuiltin(did) ? YES : NO;
+            BOOL isMain = (did == mainId);
+            [buf appendFormat:@"%u,%.1f,%.1f,%.1f,%.1f,%d,%d\n",
+                (unsigned int)i, appKitX, appKitY, b.size.width, b.size.height,
+                isMain ? 1 : 0, isBuiltIn ? 1 : 0];
+        }
+        return (*env)->NewStringUTF(env, buf.UTF8String);
     }
 }
 
@@ -1181,7 +1299,7 @@ JNIEXPORT void JNICALL JFN(enterScreensaverOverlay)(
             }
         }
         BOOL shouldHideCursor = (hideCursor == JNI_TRUE);
-        dispatch_async(dispatch_get_main_queue(), ^{
+        runOnMainAsync(^{
             gScreensaverSessionGen += 1;
             uint64_t gen = gScreensaverSessionGen;
             applyScreensaverOverlayOnMain(titleStr, (int)primaryDisplayIndex, blackouts, shouldHideCursor, gen, 0);
@@ -1192,7 +1310,7 @@ JNIEXPORT void JNICALL JFN(enterScreensaverOverlay)(
 JNIEXPORT void JNICALL JFN(exitScreensaverOverlay)(JNIEnv *env, jclass cls, jboolean restorePreviousApp) {
     @autoreleasepool {
         BOOL restore = (restorePreviousApp == JNI_TRUE);
-        dispatch_async(dispatch_get_main_queue(), ^{
+        runOnMainAsync(^{
             exitScreensaverOverlayInternal(restore);
         });
     }
@@ -1204,25 +1322,16 @@ JNIEXPORT jboolean JNICALL JFN(isScreensaverOverlayActive)(JNIEnv *env, jclass c
 
 JNIEXPORT jstring JNICALL JFN(screensaverOverlayDebugInfo)(JNIEnv *env, jclass cls) {
     @autoreleasepool {
-        __block NSString *info = @"";
-        void (^collect)(void) = ^{
-            BOOL active = atomic_load(&gScreensaverActive);
-            NSWindow *primary = gScreensaverPrimaryWin;
-            NSRect f = primary ? primary.frame : NSZeroRect;
-            NSInteger level = primary ? (NSInteger)primary.level : 0;
-            NSUInteger blackouts = gBlackoutWindows ? gBlackoutWindows.count : 0;
-            NSApplicationPresentationOptions opts = NSApp.presentationOptions;
-            BOOL hideMenu = (opts & NSApplicationPresentationHideMenuBar) != 0;
-            BOOL hideDock = (opts & NSApplicationPresentationHideDock) != 0;
-            info = [NSString stringWithFormat:@"active=%d level=%ld frame=%.1f,%.1f,%.1f,%.1f blackouts=%lu hideMenu=%d hideDock=%d",
-                active ? 1 : 0, (long)level, f.origin.x, f.origin.y, f.size.width, f.size.height,
-                (unsigned long)blackouts, hideMenu ? 1 : 0, hideDock ? 1 : 0];
-        };
         if ([NSThread isMainThread]) {
-            collect();
-        } else {
-            dispatch_sync(dispatch_get_main_queue(), collect);
+            updateScreensaverDebugSnapshotOnMain();
         }
+        ScreensaverDebugSnapshot snap;
+        pthread_mutex_lock(&gScreensaverDebugMutex);
+        snap = gScreensaverDebugSnapshot;
+        pthread_mutex_unlock(&gScreensaverDebugMutex);
+        NSString *info = [NSString stringWithFormat:@"active=%d level=%ld frame=%.1f,%.1f,%.1f,%.1f blackouts=%lu hideMenu=%d hideDock=%d",
+            snap.active ? 1 : 0, snap.level, snap.x, snap.y, snap.w, snap.h,
+            snap.blackouts, snap.hideMenu ? 1 : 0, snap.hideDock ? 1 : 0];
         return (*env)->NewStringUTF(env, info.UTF8String);
     }
 }

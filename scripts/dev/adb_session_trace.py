@@ -230,13 +230,34 @@ def time_label(value):
         return "时间未知"
 
 
+TEXT_FIELDS = {
+    "content": "正文",
+    "sourceIntent": "原始指令",
+    "reasoning": "思考",
+    "arguments": "入参",
+    "result": "回执",
+    "steps": "步骤",
+    "errorSummary": "错误",
+    "errorCode": "错误码",
+    "resultAssociation": "回执关联",
+    "truncatedReason": "截断原因",
+    "contextFailure": "上下文超限",
+}
+
+
+def _normalize_field_names(value):
+    if value is None:
+        return []
+    if isinstance(value, str):
+        return [item.strip() for item in value.split(",") if item.strip()]
+    if isinstance(value, dict):
+        return [str(key) for key, item in value.items() if item not in (None, "", False)]
+    if isinstance(value, (list, tuple)):
+        return [str(item) for item in value if item is not None and str(item)]
+    return [str(value)]
+
+
 def text_lines(rows):
-    fields = {
-        "content": "正文", "sourceIntent": "原始指令", "reasoning": "思考", "arguments": "入参",
-        "result": "回执", "steps": "步骤", "errorSummary": "错误",
-        "errorCode": "错误码", "resultAssociation": "回执关联",
-        "truncatedReason": "截断原因", "contextFailure": "上下文超限",
-    }
     for row in rows:
         event = row["event"]
         if event == "trace.header":
@@ -303,11 +324,15 @@ def text_lines(rows):
                    f" · 视角 {row.get('viewId') or '默认'}"
                    f" · 来源 {row.get('updatedBy') or '初始'}")
         elif event == "trace.actor_soul_profile":
-            fields = ",".join(row.get("soulFields") or [])
-            yield f"角色灵魂档案 · {row.get('participantId', '')} · {fields}"
+            soul_fields = _normalize_field_names(row.get("soulFields"))
+            suffix = f" · {','.join(soul_fields)}" if soul_fields else ""
+            yield f"角色灵魂档案 · {row.get('participantId', '')}{suffix}"
         elif event == "trace.cast_proposal":
-            fields = list(dict.fromkeys((row.get("profileChangeFields") or []) + (row.get("soulFields") or [])))
-            suffix = f" · 字段 {','.join(fields)}" if fields else ""
+            proposal_fields = list(dict.fromkeys(
+                _normalize_field_names(row.get("profileChangeFields"))
+                + _normalize_field_names(row.get("soulFields"))
+            ))
+            suffix = f" · 字段 {','.join(proposal_fields)}" if proposal_fields else ""
             yield (f"角色变动提案 · {row.get('id', '')} · {row.get('kind', '')} · {row.get('status', '')}"
                    f" · {row.get('actorName', '')}{suffix}")
         elif event == "trace.cast_archive_event":
@@ -340,7 +365,7 @@ def text_lines(rows):
                 f" · 世界结算 {settlement}"
             )
             continue
-        for key, label in fields.items():
+        for key, label in TEXT_FIELDS.items():
             value = row.get(key)
             if value is not None:
                 rendered = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)

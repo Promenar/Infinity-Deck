@@ -99,7 +99,7 @@ internal class RealtimeReplicationSession(
 
     fun activitySnapshot(): Pair<Long, Long> = outboundFramesCount.get() to inboundAppliedCount.get()
 
-    fun hasReplicationInFlight(): Boolean = pushing || applying || baselines.isNotEmpty()
+    fun hasReplicationInFlight(): Boolean = pushing || applying || baselines.isNotEmpty() || wire.hasPendingBusinessFrames()
 
     suspend fun probePeer(timeoutMs: Long = 4_000L): Boolean {
         val probe = Probe()
@@ -174,18 +174,19 @@ internal class RealtimeReplicationSession(
         }
         signal()
         try {
-            while (isCurrent(fence)) {
-                val frame = wire.read()
-                try {
+            wire.receiveFrames(
+                running = { isCurrent(fence) },
+                receiveControl = { receive(it) },
+                receiveBusiness = { frame ->
                     if (frame == WireFrame.Revoke) {
                         onRevoked()
-                        break
+                        false
+                    } else {
+                        receive(frame)
+                        true
                     }
-                    receive(frame)
-                } finally {
-                    frame.wipe()
-                }
-            }
+                },
+            )
         } finally {
             val pendingProbes = synchronized(pongWaiters) {
                 probesClosed = true

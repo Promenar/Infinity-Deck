@@ -1,8 +1,24 @@
 package com.promenar.infinity.ui.screensaver
 
 import com.promenar.infinity.desktop.nativebridge.MacChromeBridge
+import com.promenar.infinity.desktop.screensaver.DesktopOledScreensaverController
+import com.promenar.infinity.desktop.screensaver.DesktopScreensaverPlatformBridge
 import com.promenar.infinity.ui.theme.DesktopScreensaverDisplayScope
 import com.promenar.infinity.ui.theme.OledScreensaverPreferences
+import java.awt.EventQueue
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
@@ -117,5 +133,146 @@ class DesktopOledScreensaverStateTest {
         assertTrue("active=0" in debugInfo, "空闲态 debugInfo=$debugInfo")
         assertTrue("blackouts=0" in debugInfo, "空闲态不应残留黑屏遮罩：$debugInfo")
         assertTrue("hideMenu=0" in debugInfo && "hideDock=0" in debugInfo, "空闲态不应隐藏系统栏：$debugInfo")
+
+        // 从 AWT EDT 调用 listDisplays 与 screensaverOverlayDebugInfo 必须无锁即时返回（严禁触发 AppKit AB-BA 死锁）。
+        var edtDisplaysSpec: String? = null
+        var edtDebugInfo: String? = null
+        val done = CountDownLatch(1)
+        EventQueue.invokeLater {
+            try {
+                edtDisplaysSpec = MacChromeBridge.listDisplays()
+                edtDebugInfo = MacChromeBridge.screensaverOverlayDebugInfo()
+            } finally {
+                done.countDown()
+            }
+        }
+        assertTrue(done.await(3, TimeUnit.SECONDS), "从 AWT EDT 调用 listDisplays/debugInfo 超时（疑似死锁）")
+        assertTrue(parseMacDisplaysSpec(edtDisplaysSpec.orEmpty()).isNotEmpty())
+        assertTrue("active=0" in edtDebugInfo.orEmpty())
+    }
+
+    @Test
+    fun `桌面护屏异步进入与退出将全部 JNI 查询派发至 IO 调度器且绝不阻塞调用线程`() = runBlocking {
+        val ioExecutor = Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "test-screensaver-io").apply { isDaemon = true }
+        }
+        val ioDispatcher = ioExecutor.asCoroutineDispatcher()
+        try {
+            val callerThread = Thread.currentThread().name
+            val queryThreads = java.util.Collections.synchronizedList(mutableListOf<String>())
+            val exitCalls = mutableListOf<Boolean>()
+            var focusedMainCount = 0
+            val fakeIdleSeconds = AtomicReference(320.0)
+            val dismissIdleQueried = CompletableDeferred<Unit>()
+            val bridge = object : DesktopScreensaverPlatformBridge {
+                override fun listDisplaysSpec(): String {
+                    queryThreads += Thread.currentThread().name
+                    return "0,0.0,0.0,3840.0,1080.0,1,0\n1,3840.0,0.0,1512.0,982.0,0,1\n"
+                }
+
+                override fun systemIdleSeconds(): Double {
+                    queryThreads += Thread.currentThread().name
+                    dismissIdleQueried.complete(Unit)
+                    return fakeIdleSeconds.get()
+                }
+
+                override fun systemReduceMotion(): Boolean {
+                    queryThreads += Thread.currentThread().name
+                    return true
+                }
+
+                override fun enterScreensaverOverlay(
+                    windowTitle: String,
+                    primaryDisplayIndex: Int,
+                    blackoutIndicesCsv: String,
+                    hideCursor: Boolean,
+                ) = Unit
+
+                override fun exitScreensaverOverlay(restorePreviousApp: Boolean) {
+                    exitCalls += restorePreviousApp
+                }
+            }
+
+            val controller = DesktopOledScreensaverController(
+                scope = this,
+                bridge = bridge,
+                ioDispatcher = ioDispatcher,
+                onFocusMainWindow = { focusedMainCount += 1 },
+            )
+
+            // 1. 手动触发立即返回，不阻塞调用线程；调度完成后在 IO 线程拉取拓扑并激活护屏。
+            controller.requestEnter(manual = true, displayScope = DesktopScreensaverDisplayScope.ALL_DISPLAYS)
+            assertNull(controller.session.value.activePlan)
+            val active = withTimeout(5_000L) {
+                controller.session.first { it.activePlan != null }
+            }
+            assertEquals(0, active.activePlan!!.primaryDisplay.index)
+            assertEquals(listOf(1), active.activePlan!!.blackoutDisplayIndices)
+            assertTrue(active.manualTriggered)
+            assertTrue(active.reduceMotion)
+            assertTrue(queryThreads.isNotEmpty() && queryThreads.all { it.startsWith("test-screensaver-io") && it != callerThread })
+
+            // 2. 带待确认项退出：立即清空 activePlan、通知非恢复前应用并聚焦主窗，同时异步记录退出空闲秒数。
+            controller.latestStatusHasPendingApproval = true
+            controller.dismiss(fromNativeMonitor = false)
+            assertNull(controller.session.value.activePlan)
+            assertEquals(1, focusedMainCount)
+            assertEquals(listOf(false), exitCalls)
+            withTimeout(5_000L) { dismissIdleQueried.await() }
+            withTimeout(5_000L) {
+                while (controller.dismissedAtIdleSeconds != 320.0) {
+                    kotlinx.coroutines.yield()
+                }
+            }
+            assertEquals(320.0, controller.dismissedAtIdleSeconds)
+
+            // 3. 空闲秒数尚未清零前，自动轮询不得立即二次重触发；用户重新操作使空闲归零后才重新允许自动触发。
+            val prefs = OledScreensaverPreferences(enabled = true, idleTimeoutMinutes = 5)
+            assertFalse(controller.pollAutoIdleOnce(prefs))
+            assertNull(controller.session.value.activePlan)
+
+            fakeIdleSeconds.set(1.0)
+            assertFalse(controller.pollAutoIdleOnce(prefs))
+            assertEquals(-1.0, controller.dismissedAtIdleSeconds)
+
+            fakeIdleSeconds.set(305.0)
+            assertTrue(controller.pollAutoIdleOnce(prefs))
+            assertNotNull(controller.session.value.activePlan)
+            assertFalse(controller.session.value.manualTriggered)
+            assertTrue(queryThreads.all { it.startsWith("test-screensaver-io") && it != callerThread })
+        } finally {
+            ioExecutor.shutdownNow()
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `异步进入在途时若提前退出或被取消，过期查询结果不会延迟弹出护屏`() = runTest {
+        val deferredIo = StandardTestDispatcher(testScheduler)
+        val bridge = object : DesktopScreensaverPlatformBridge {
+            override fun listDisplaysSpec(): String = "0,0.0,0.0,2560.0,1440.0,1,0\n"
+            override fun systemIdleSeconds(): Double = 0.0
+            override fun systemReduceMotion(): Boolean = false
+            override fun enterScreensaverOverlay(
+                windowTitle: String,
+                primaryDisplayIndex: Int,
+                blackoutIndicesCsv: String,
+                hideCursor: Boolean,
+            ) = Unit
+
+            override fun exitScreensaverOverlay(restorePreviousApp: Boolean) = Unit
+        }
+        val controller = DesktopOledScreensaverController(
+            scope = this,
+            bridge = bridge,
+            ioDispatcher = deferredIo,
+        )
+
+        controller.requestEnter(manual = true, displayScope = DesktopScreensaverDisplayScope.PRIMARY_ONLY)
+        controller.dismiss(fromNativeMonitor = false)
+        advanceUntilIdle()
+
+        assertNull(controller.session.value.activePlan)
+        assertEquals(0, controller.session.value.sessionSeq)
     }
 }

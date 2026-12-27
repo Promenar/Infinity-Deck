@@ -314,7 +314,12 @@ internal fun collectRuleFieldOptions(
     playerCardTitle: String,
     isDirectorView: Boolean,
 ): List<TheaterRuleFieldOption> {
-    val participantsById = participants.associateBy { it.id }
+    val visibleParticipants = visibleBranchStateParticipants(participants)
+    val participantsById = visibleParticipants.associateBy { it.id }
+    val visibleCards = buildList {
+        stateBoard.cards.firstOrNull { it.ownerId == STORY_PLAYER_OWNER_ID }?.let(::add)
+        addAll(visibleBranchActorStateCards(stateBoard.cards, visibleParticipants))
+    }
     return buildList {
         stateBoard.shared.fields.forEach { field ->
             add(
@@ -328,7 +333,7 @@ internal fun collectRuleFieldOptions(
                 ),
             )
         }
-        stateBoard.cards.forEach { card ->
+        visibleCards.forEach { card ->
             val ownerLabel = if (card.ownerId == STORY_PLAYER_OWNER_ID) {
                 playerCardTitle
             } else {

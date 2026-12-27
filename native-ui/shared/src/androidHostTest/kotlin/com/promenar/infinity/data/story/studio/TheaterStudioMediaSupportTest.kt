@@ -152,12 +152,18 @@ class TheaterStudioMediaSupportTest : StoryTestRoom() {
 internal class TheaterTestWorkspace : WorkspaceMediaStore, WorkspaceMediaResolver, ProductionWorkspaceFiles {
     private val bytes = ConcurrentHashMap<Pair<String, String>, ByteArray>()
     val saves = AtomicInteger()
+    val linuxSessions = ConcurrentHashMap.newKeySet<String>()
+    private fun normalizedPath(sessionId: String, path: String): String =
+        if (sessionId in linuxSessions) {
+            com.promenar.infinity.data.workspace.LinuxSessionPaths.normalize(path, "/home/session").removePrefix("/")
+        } else path.removePrefix("/")
+
     fun seed(sessionId: String, path: String, content: ByteArray) {
-        bytes[sessionId to path.removePrefix("/")] = content
+        bytes[sessionId to normalizedPath(sessionId, path)] = content
     }
     override suspend fun productionPath(sessionId: String, path: String) = path
     override suspend fun resolve(sessionId: String, path: String): MediaResolution {
-        val normalized = path.removePrefix("/")
+        val normalized = normalizedPath(sessionId, path)
         val content = bytes[sessionId to normalized]
             ?: return MediaResolution.Unavailable(path, MediaUnavailableReason.NOT_FOUND)
         val type = MediaTypeSniffer.sniff(content, normalized)
@@ -176,10 +182,10 @@ internal class TheaterTestWorkspace : WorkspaceMediaStore, WorkspaceMediaResolve
         seed(sessionId, path, content)
         return (resolve(sessionId, path) as MediaResolution.Available).ref
     }
-    override suspend fun read(sessionId: String, path: String): ByteArray? = bytes[sessionId to path.removePrefix("/")]
+    override suspend fun read(sessionId: String, path: String): ByteArray? = bytes[sessionId to normalizedPath(sessionId, path)]
     override suspend fun write(sessionId: String, path: String, bytes: ByteArray, expectedSha256: String?) {
         synchronized(this.bytes) {
-            val key = sessionId to path.removePrefix("/")
+            val key = sessionId to normalizedPath(sessionId, path)
             check(this.bytes[key]?.let(::theaterSha256) == expectedSha256)
             this.bytes[key] = bytes
         }

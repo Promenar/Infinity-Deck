@@ -189,11 +189,11 @@ class RealtimeSyncSeeder internal constructor(
     }
 }
 
-private typealias SnapshotCheck = suspend () -> Boolean
-private data class SnapshotRecord(val key: RecordKey, val mutation: Mutation?, val check: SnapshotCheck? = null)
+internal typealias SnapshotCheck = suspend () -> Boolean
+internal data class SnapshotRecord(val key: RecordKey, val mutation: Mutation?, val check: SnapshotCheck? = null)
 
 /** Room 页以 rowid 为锚点，字段键按声明顺序输出。 */
-private class BusinessSnapshot(
+internal class BusinessSnapshot(
     private val database: InfinityDatabase,
     private val device: DeviceId,
     private val preferences: KeyValueStoreFactory,
@@ -201,6 +201,24 @@ private class BusinessSnapshot(
     private val appliers: Map<SyncDomain, DomainApplier>,
 ) {
     private val dao = database.realtimeSyncDao()
+    private val scannedMessages = hashSetOf<Pair<String, String>>()
+    private val unfinishedAtScan = hashSetOf<Pair<String, String>>()
+    var needsMessageRescan = false
+        private set
+    var parentFinishedDuringScan = false
+        private set
+
+    // 父节点必须已有同步记录，或已在本次扫描较早位置选入。只查看业务状态会遗漏跨页完结竞态。
+    private suspend fun messageAvailable(session: String, id: String): Boolean {
+        val available = (session to id) in scannedMessages ||
+            dao.record(SyncLane.DATA.code, SyncDomain.MESSAGE.code, session, id) != null
+        if (!available) {
+            needsMessageRescan = true
+            // 调用方已确认父链完整，若前页仍是流式状态，即使本轮没有其他写入也需重扫。
+            if ((session to id) in unfinishedAtScan) parentFinishedDuringScan = true
+        }
+        return available
+    }
 
     private fun record(domain: SyncDomain, entity: String, key: String, value: JsonElement, dependency: String? = null): SnapshotRecord {
         val mutation = newMutation(device, domain, entity, key, value, dependency)
@@ -364,9 +382,15 @@ private class BusinessSnapshot(
                 )) return@table listOf(dormant(SyncDomain.STORY_CATALOG, entity, "body"))
             var value = sanitizeCatalogPaths(row)
             val prior = previous(SyncDomain.STORY_CATALOG, entity, "body")?.objectValue()
-            if (spec.prefix == "room") {
-                value = value.withValue("activeHeadMessageId", prior?.get("activeHeadMessageId") ?: JsonNull)
-                    .withValue("headRevision", prior?.get("headRevision") ?: JsonPrimitive(0))
+            if (spec.prefix == "room" && prior != null) {
+                val priorHead = prior["activeHeadMessageId"].textValue()
+                // 远端头消息尚未投影时，扫描不能用暂时保留的低修订本机头覆盖权威快照。
+                if (priorHead != null && roomHeadAtLeastAsNew(prior, value) &&
+                    prior["activeHeadMessageId"] != value["activeHeadMessageId"] &&
+                    !database.hasSyncTombstone(SyncDomain.MESSAGE, id, priorHead)) {
+                    value = value.withValue("activeHeadMessageId", prior.getValue("activeHeadMessageId"))
+                        .withValue("headRevision", prior["headRevision"] ?: JsonPrimitive(0))
+                }
             }
             if (prior != null) {
                 for (field in listOf("sourcePlayerPersonaId", "characterCardId", "sourceAgentId", "sourceLorebookId")) {
@@ -387,14 +411,15 @@ private class BusinessSnapshot(
             val id = row["id"].requiredText()
             val parent = row["parentMessageId"].textValue()
             val dependency = parent?.let { messageDependency(session, it) } ?: sessionDependency(session)
-            if (row["status"].textValue() in unfinishedMessageStatuses ||
-                parent != null && !committedAncestorChain(session, parent)) {
+            val unfinished = row["status"].textValue() in unfinishedMessageStatuses
+            if (unfinished) unfinishedAtScan += session to id
+            if (unfinished || parent != null && (!committedAncestorChain(session, parent) || !messageAvailable(session, parent))) {
                 listOf(dormant(SyncDomain.MESSAGE, session, id))
             } else {
                 val prior = previous(SyncDomain.MESSAGE, session, id)?.objectValue()
-                listOf(record(SyncDomain.MESSAGE, session, id, projectedMessage(row, prior), dependency).let {
-                    if (parent == null) it else it.copy(check = { committedAncestorChain(session, parent) })
-                })
+                val captured = record(SyncDomain.MESSAGE, session, id, projectedMessage(row, prior), dependency)
+                if (captured.mutation != null) scannedMessages += session to id
+                listOf(if (parent == null) captured else captured.copy(check = { committedAncestorChain(session, parent) }))
             }
         })
         if (SyncDomain.TOOL_LEDGER in domains) add(table(ledgerTable, onRead) { row ->
@@ -412,7 +437,7 @@ private class BusinessSnapshot(
             if (foreignOwner && !advancesInteraction ||
                 priorStatus in terminalLedgerStatuses && status !in terminalLedgerStatuses ||
                 assistantWriter?.let { it != device.value } == true ||
-                !committedAncestorChain(session, assistant)) {
+                !committedAncestorChain(session, assistant) || !messageAvailable(session, assistant)) {
                 listOf(dormant(SyncDomain.TOOL_LEDGER, entity, "state"))
             } else {
                 val revision = prior?.get("requestRevision")?.integerValue() ?: 0L
@@ -478,7 +503,9 @@ private class BusinessSnapshot(
                UNION SELECT m.id, m.parent_message_id, m.status FROM messages m
                JOIN ancestors a ON m.id = a.parent_message_id WHERE m.session_id = ?
                ) SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM ancestors)
-                  OR EXISTS (SELECT 1 FROM ancestors WHERE status IN ('pending', 'streaming', 'generating'))""",
+                  OR EXISTS (SELECT 1 FROM ancestors WHERE status IN ('pending', 'streaming', 'generating'))
+                  OR EXISTS (SELECT 1 FROM ancestors a WHERE a.parent_message_id IS NOT NULL
+                      AND NOT EXISTS (SELECT 1 FROM ancestors p WHERE p.id = a.parent_message_id))""",
             session, id, session,
         )
 
@@ -486,7 +513,7 @@ private class BusinessSnapshot(
         val id = row["id"].requiredText()
         val session = row["sessionId"].requiredText()
         val key = "commit:$id"
-        if (!committedAncestorChain(session, id)) {
+        if (!committedAncestorChain(session, id) || !messageAvailable(session, id)) {
             return listOf(dormant(SyncDomain.STORY_TURN, session, key))
         }
         val turn = turnTable.read(database, id)
@@ -519,11 +546,12 @@ private class BusinessSnapshot(
     }
 
     private suspend fun projectedMessage(row: JsonObject, prior: JsonObject?): JsonObject {
+        val portable = projectMessagePaths(row)
         val sourceParticipant = prior?.get("storyParticipantId").textValue()
-        return if (row["storyParticipantId"] == JsonNull && sourceParticipant != null &&
+        return if (portable["storyParticipantId"] == JsonNull && sourceParticipant != null &&
             !database.exists("SELECT 1 FROM session_participants WHERE id = ?", sourceParticipant)) {
-            row.withValue("storyParticipantId", JsonPrimitive(sourceParticipant))
-        } else row
+            portable.withValue("storyParticipantId", JsonPrimitive(sourceParticipant))
+        } else portable
     }
 
     private suspend fun previous(domain: SyncDomain, entity: String, key: String): JsonElement? =
@@ -642,7 +670,8 @@ class RealtimeSyncLocalBridge internal constructor(
             }
             val remoteChecks = mutableListOf<SnapshotCheck>()
             val onRead: ((SnapshotCheck) -> Unit)? = if (remoteApply == null) null else { check -> remoteChecks.add(check) }
-            val pages = prepareChanges(replica, domains, onRead)
+            val snapshot = BusinessSnapshot(database, localDeviceId, preferences, secrets, registry.appliers)
+            val pages = prepareChanges(replica, domains, snapshot, onRead)
             try {
                 for ((changes, checks) in pages) {
                     for ((key, group) in changes.groupBy { it.lane to it.domain }) {
@@ -671,6 +700,9 @@ class RealtimeSyncLocalBridge internal constructor(
                         }
                     }
                 }
+                // 本轮较晚位置刚捕获的父消息，可立即补扫较早跳过的子记录。
+                val capturedMessages = pages.any { page -> page.changes.any { it.domain == SyncDomain.MESSAGE && it.deletedAtMs == null } }
+                if (snapshot.parentFinishedDuringScan || snapshot.needsMessageRescan && capturedMessages) continue
                 val ack = remoteApply?.let { apply ->
                     database.runInDatabaseTransaction {
                         validateSnapshot(replica)
@@ -692,10 +724,10 @@ class RealtimeSyncLocalBridge internal constructor(
     private suspend fun prepareChanges(
         replica: SyncReplicaStateEntity,
         domains: Set<SyncDomain>,
+        snapshot: BusinessSnapshot,
         onRead: ((SnapshotCheck) -> Unit)?,
     ): List<CapturePage> {
-        val reader = BusinessSnapshot(database, localDeviceId, preferences, secrets, registry.appliers)
-            .readPages(replica.secretsEnabled, domains, onRead)
+        val reader = snapshot.readPages(replica.secretsEnabled, domains, onRead)
         val seen = hashSetOf<RecordKey>()
         val pages = mutableListOf<CapturePage>()
         try {

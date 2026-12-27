@@ -192,6 +192,7 @@ private fun parseDesktopWorkspaceOption(raw: String): DesktopWorkspace = when (r
 
 fun main(args: Array<String>) {
     InfinityMotion.desktopProfile = true
+    DesktopImageLoader.install()
     val options = parseDesktopLaunchOptions(args)
     options.renderOutputDir?.let { outputDir ->
         System.setProperty("java.awt.headless", "true")
@@ -458,6 +459,7 @@ private val seededVerificationShots = listOf(
  */
 @OptIn(ExperimentalComposeUiApi::class)
 fun renderDesktopPrototypes(outputDir: File) {
+    DesktopImageLoader.install()
     Files.createDirectories(outputDir.toPath())
     val previousLocale = Locale.getDefault()
     val stagingDir = Files.createTempDirectory("infinity-desktop-verify-").toFile()
@@ -507,6 +509,7 @@ fun renderDesktopPrototypes(outputDir: File) {
 /** 渲染桌面端 ADE 升级新增界面（沙箱目录配置、后台保活控制、退出确认弹窗）的 Retina 2x 视觉验收帧。 */
 @OptIn(ExperimentalComposeUiApi::class)
 fun renderDesktopAdeVerificationScreens(outputDir: File) {
+    DesktopImageLoader.install()
     Files.createDirectories(outputDir.toPath())
     val previousLocale = Locale.getDefault()
     val stagingDir = Files.createTempDirectory("infinity-desktop-ade-verify-").toFile()
@@ -784,6 +787,7 @@ private fun FrameWindowScope.DesktopWindowContent(
             uiState = uiState,
             onUiStateChange = { uiState = it },
             windowTitle = strings.title,
+            windowVisible = windowVisible,
             // 仅当原生 NSVisualEffectView 实测在线且系统未开启「降低透明度」时才放行 Compose 透明叠层，杜绝无毛玻璃透底。
             nativeSidebar = chromeReady && materialActive && !reduceTransparency,
             bypassOnboarding = bypassOnboarding,

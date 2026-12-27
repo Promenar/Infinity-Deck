@@ -1577,6 +1577,17 @@ internal class DefaultChatGenerationRuntime(
             } else branchService?.invoke()?.approvalTarget(session, call.name, call.arguments) ?: if (platformToolTarget != null) platformToolTarget.invoke(session, it, call.arguments)
                 else resolveSharedSessionToolTarget(session, it, call.arguments, workspaceRepository, externalFolders, sshRuntime?.hostStore, sshRuntime?.let { runtime -> runtime::sessionHost }, builtinFiles = builtinFiles, sftpRuntime = sshRuntime) }
         }
+        // 平台适配器已将预检快照序列化为审批目标，明确拒绝的申请直接落失败回执。
+        val deniedKnowledgeCalls = calls.filter { it.name == "request_knowledge_access" }.mapNotNull { call ->
+            val preview = targets[call.id]?.let { target ->
+                runCatching {
+                    com.promenar.infinity.data.model.json.decodeFromString(
+                        com.promenar.infinity.data.knowledge.KnowledgeAccessPreview.serializer(), target,
+                    )
+                }.getOrNull()
+            }
+            if (preview?.allowed == false) call.id to (preview.reason ?: "知识库访问未获有效授权") else null
+        }.toMap()
         val mode = com.promenar.infinity.domain.model.ExecutionModeCodec.parseOrWorkspace(session.executionMode)
         val turnId = request.userMessageId ?: generationTurnId(session, assistantMessageId(request))
         knowledge?.seed(session, turnId)
@@ -1598,7 +1609,7 @@ internal class DefaultChatGenerationRuntime(
         }.associate { it.id to targets[it.id] }
         val requestedPendingIds = calls.filter { call ->
             call.id !in catastrophicBlockedIds &&
-                call.id !in invalidConfigCalls && call.id !in timedGrantTargets &&
+                call.id !in invalidConfigCalls && call.id !in deniedKnowledgeCalls && call.id !in timedGrantTargets &&
                 !(call.name == "request_knowledge_access" && knowledge?.isDenied(session.id, turnId) == true) &&
                 com.promenar.infinity.domain.tool.ToolExecutionPolicy.requiresApproval(
                     mode, call.name, preparedByName[call.name]?.singleOrNull()?.risk ?: contentStrategy.riskForTool(call.name),
@@ -1607,6 +1618,7 @@ internal class DefaultChatGenerationRuntime(
         }.mapTo(mutableSetOf()) { it.id }
         val grantTargets = emptyMap<String, String>()
         val validInvocations = calls.mapNotNull { call ->
+            if (call.id in deniedKnowledgeCalls) return@mapNotNull null
             val tool = preparedByName[call.name]?.singleOrNull() ?: return@mapNotNull null
             val resolved = ToolInvocationIdentityFactory.fromPreparedToolCall(
                 call = call,
@@ -1623,10 +1635,16 @@ internal class DefaultChatGenerationRuntime(
             .mapTo(linkedSetOf()) { it.first.id }
         if (pendingIds.isEmpty()) toolRounds++
         suspend fun executeBatch() {
+            for (call in calls.distinctBy { it.id }) {
+                val reason = deniedKnowledgeCalls[call.id] ?: continue
+                toolExecutor.rejectTools(request.sessionId, assistantMessageId(request), listOf(call), "ACCESS_DENIED：$reason")
+            }
+            val executableCalls = calls.filterNot { it.id in deniedKnowledgeCalls }
+            if (executableCalls.isEmpty()) return
             toolExecutor.executeTools(
                 request.sessionId,
                 assistantMessageId(request),
-                calls,
+                executableCalls,
                 allowedIds,
                 preparedTools,
                 expectedGrantTargets = grantTargets,

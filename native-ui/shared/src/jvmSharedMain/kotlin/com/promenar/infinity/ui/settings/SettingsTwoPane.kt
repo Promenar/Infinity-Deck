@@ -56,6 +56,30 @@ private const val SettingsTwoPaneMinHeightDp = 480
 internal fun settingsTwoPaneAvailable(widthDp: Int, heightDp: Int): Boolean =
     widthDp - NavigationRailWidthDp >= SettingsTwoPaneMinBodyWidthDp && heightDp >= SettingsTwoPaneMinHeightDp
 
+/** 宽屏设置双栏切换左列根项时对右列 `paneNav` 的决策动作。 */
+internal enum class SettingsPaneRootAction {
+    /** 目标根页已是右列当前页，无需任何导航操作。 */
+    NO_OP,
+    /** 目标根页已在右列栈底且上方有子页，弹回该根页即可。 */
+    POP_TO_ROOT,
+    /** 右列当前栈底并非目标根页（含外部预写或保活切回场景），需整栈替换为目标根页。 */
+    REPLACE_ROOT,
+}
+
+/**
+ * 基于右列真实导航栈（而非外部可预写的 `state.settingsStack`）判定根路由切换动作：
+ * 杜绝跨工作区深链切回保活设置页时误走空操作 `popBackStack` 导致右栏滞留旧页。
+ */
+internal fun resolveSettingsPaneRootAction(
+    targetRoute: String,
+    actualPaneRootRoute: String?,
+    actualCurrentRoute: String?,
+): SettingsPaneRootAction = when {
+    actualPaneRootRoute != targetRoute -> SettingsPaneRootAction.REPLACE_ROOT
+    actualCurrentRoute == targetRoute -> SettingsPaneRootAction.NO_OP
+    else -> SettingsPaneRootAction.POP_TO_ROOT
+}
+
 /**
  * 宽屏设置页：左列为设置目录（当前根页面高亮），右列为所选设置页及其下层页面，层级在右列内推进与后退。
  * 右列层级记在 [state] 中，切换标签、窗口重建后按原层级恢复；打开终端、知识图谱等整页内容时经 [onNavigateToSecondary] 交给主导航。
@@ -94,11 +118,25 @@ internal fun SettingsTwoPane(
         onDispose { paneNav.removeOnDestinationChangedListener(listener) }
     }
     val selectRoot: (String) -> Unit = { route ->
-        if (route == state.settingsStack.firstOrNull()) {
-            // 再点当前条目：回到它的根页面。
-            paneNav.popBackStack(route, inclusive = false)
-        } else {
-            paneNav.navigate(route) { popUpTo(paneNav.graph.id) { inclusive = true } }
+        val actualCurrentRoute = paneNav.currentBackStackEntry?.concreteRoute()
+        val actualRootRoute = paneEntries.firstOrNull()?.route
+            ?: actualCurrentRoute.takeIf { paneNav.previousBackStackEntry == null }
+        when (resolveSettingsPaneRootAction(route, actualRootRoute, actualCurrentRoute)) {
+            SettingsPaneRootAction.NO_OP -> {
+                if (state.settingsStack.firstOrNull() != route) {
+                    state.settingsStack = paneEntries.map { it.route }.ifEmpty { listOf(route) }
+                    state.settingsLastRoot = route
+                }
+            }
+            SettingsPaneRootAction.POP_TO_ROOT -> {
+                // 若返回栈异常未命中目标根页，立即回落到整栈导航替换，避免右栏滞留旧页。
+                if (!paneNav.popBackStack(route, inclusive = false)) {
+                    paneNav.navigate(route) { popUpTo(paneNav.graph.id) { inclusive = true } }
+                }
+            }
+            SettingsPaneRootAction.REPLACE_ROOT -> {
+                paneNav.navigate(route) { popUpTo(paneNav.graph.id) { inclusive = true } }
+            }
         }
     }
     val isPaneRoot: (NavBackStackEntry) -> Boolean = { entry -> isPaneRootEntry(paneEntries, entry.id) }

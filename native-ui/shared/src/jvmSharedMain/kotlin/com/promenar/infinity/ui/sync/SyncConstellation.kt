@@ -41,11 +41,57 @@ import androidx.lifecycle.compose.LifecycleStartEffect
 import com.promenar.infinity.data.sync.realtime.DeviceId
 import com.promenar.infinity.data.sync.realtime.RealtimeSyncStatus
 import com.promenar.infinity.resources.*
+import com.promenar.infinity.ui.common.motion.LocalMotionPaused
 import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinityStarCold
 import com.promenar.infinity.ui.theme.StarlaneInk
+import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.stringResource
+
+/**
+ * 当前工作区是否处于前台可见态：
+ * 桌面端后台保活多个主工作区时，非活跃层仅跳过布局放置仍留在组合树中；
+ * 通过该 CompositionLocal 显式通知子组件暂停帧循环，切回前台后无损续接。
+ */
+val LocalWorkspaceVisible = compositionLocalOf { true }
+
+internal const val SYNC_CONSTELLATION_AMBIENT_FRAME_MS = 33L
+internal const val SYNC_CONSTELLATION_TRANSFER_FRAME_MS = 16L
+
+@Composable
+internal fun rememberSyncConstellationClock(
+    motion: Boolean,
+    visible: Boolean,
+    started: Boolean,
+    enabled: Boolean,
+    transferring: Boolean,
+): FloatState {
+    val workspaceVisible = LocalWorkspaceVisible.current
+    val motionPaused = LocalMotionPaused.current
+    val running = motion && visible && started && enabled && workspaceVisible && !motionPaused
+    val frameIntervalMs by rememberUpdatedState(
+        if (transferring) SYNC_CONSTELLATION_TRANSFER_FRAME_MS else SYNC_CONSTELLATION_AMBIENT_FRAME_MS,
+    )
+    val clock = remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(running) {
+        if (!running) return@LaunchedEffect
+        var last = withFrameNanos { it }
+        while (true) {
+            // 帧间先挂起再按需向 FrameClock 申请下一帧，避免 120Hz 屏幕下每 VSync 空转提交空帧；
+            // 存在实时传输脉冲时自动切至 16ms 保持暖色星流丝滑，空闲态以 33ms 维持低功耗呼吸。
+            delay(frameIntervalMs)
+            withFrameNanos { now ->
+                val deltaNanos = (now - last).coerceIn(0L, 80_000_000L)
+                if (deltaNanos > 0L) {
+                    clock.floatValue = (clock.floatValue + deltaNanos * 1e-9f) % 600f
+                }
+                last = now
+            }
+        }
+    }
+    return clock
+}
 
 @Composable
 private fun LinkActivity.label(): String = stringResource(when (this) {
@@ -69,19 +115,14 @@ internal fun SyncConstellation(status: RealtimeSyncStatus) {
         started = true
         onStopOrDispose { started = false }
     }
-    val clock = remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(motion, visible, started, enabled) {
-        if (!motion || !visible || !started || !enabled) return@LaunchedEffect
-        var last = 0L
-        while (true) withFrameNanos { now ->
-            if (last == 0L) last = now
-            // 让常驻视图在高刷设备上也保持稳定的功耗，离屏恢复时延续原相位。
-            if (now - last >= 30_000_000L) {
-                clock.floatValue = (clock.floatValue + minOf(now - last, 80_000_000L) * 1e-9f) % 600f
-                last = now
-            }
-        }
-    }
+    val transferring = remember(peers) { peers.any { it.activity.send || it.activity.receive } }
+    val clock = rememberSyncConstellationClock(
+        motion = motion,
+        visible = visible,
+        started = started,
+        enabled = enabled,
+        transferring = transferring,
+    )
     val shell = RoundedCornerShape(14.dp)
     BoxWithConstraints(
         Modifier.fillMaxWidth().clip(shell).background(StarlaneInk.space)

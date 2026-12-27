@@ -521,6 +521,16 @@ class DefaultWorkspaceMediaTest {
         assertThat(File(project, "media/explicit.png").readBytes()).isEqualTo(png)
     }
 
+    @Test fun `Linux可移植媒体引用恢复会话绝对路径且不重复拼接`() = runBlocking {
+        db.sessionDao().updateRunMode("session", "LINUX", 2)
+        val saved = service.save("session", MediaPayload.Bytes(png), MediaOrigin.GENERATED)
+        assertThat(saved.path).startsWith("/home/session/media/")
+        val portable = saved.path.removePrefix("/")
+        val resolved = service.resolve("session", portable) as MediaResolution.Available
+        assertThat(resolved.ref.path).isEqualTo(saved.path)
+        assertThat(service.open(resolved).use { it.readBytes() }).isEqualTo(png)
+    }
+
     @Test fun `运行模式可替换私有目标路径呈现与反向解析`() = runBlocking {
         val project = bindDirectory()
         addMount("素材", File(directory, "assets").apply { mkdirs() }.path)

@@ -125,4 +125,27 @@ class ChatStoreConcurrencyTest {
         assertThat(loadingBeforeClear.await()).isNull()
         assertThat(store.hydratedSessionIds()).isEmpty()
     }
+
+    @Test fun `待自动启动分支登记支持单次消费、超时失效与会话清理`() {
+        val store = ChatStore()
+        // 1) 未进入会话目录的新建分支不受其他目录刷新误清，且严格单次消费
+        store.markBranchPendingAutoStart("branch-1", nowMs = 1_000L, ttlMs = 5_000L)
+        store.reconcileRemoteSummaries(listOf(Session("other", "agent")), emptySet())
+        assertThat(store.consumePendingAutoStartBranch("branch-1", nowMs = 3_000L, ttlMs = 5_000L)).isTrue()
+        assertThat(store.consumePendingAutoStartBranch("branch-1", nowMs = 3_001L, ttlMs = 5_000L)).isFalse()
+
+        // 2) 超过 TTL 自动失效
+        store.markBranchPendingAutoStart("branch-expired", nowMs = 1_000L, ttlMs = 5_000L)
+        assertThat(store.consumePendingAutoStartBranch("branch-expired", nowMs = 6_001L, ttlMs = 5_000L)).isFalse()
+
+        // 3) 删除会话或清空 store 时同步清理残留登记
+        store.upsertSession(Session("branch-removed", "agent"))
+        store.markBranchPendingAutoStart("branch-removed", nowMs = 10_000L, ttlMs = 5_000L)
+        store.removeSession("branch-removed")
+        assertThat(store.consumePendingAutoStartBranch("branch-removed", nowMs = 10_100L, ttlMs = 5_000L)).isFalse()
+
+        store.markBranchPendingAutoStart("branch-cleared", nowMs = 10_000L, ttlMs = 5_000L)
+        store.clear()
+        assertThat(store.consumePendingAutoStartBranch("branch-cleared", nowMs = 10_100L, ttlMs = 5_000L)).isFalse()
+    }
 }

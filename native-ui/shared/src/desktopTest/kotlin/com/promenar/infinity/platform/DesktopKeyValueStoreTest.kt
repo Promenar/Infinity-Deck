@@ -319,13 +319,58 @@ class DesktopKeyValueStoreTest {
         assertTrue(secondHandle.edit().putString("external_marker", "after_restore").commit())
         assertEquals("after_restore", store.getString("external_marker"))
 
-        // 绕过工厂直接对磁盘文件做原子替换，同样必须通过 fileKey/mtime/size 立即失效缓存。
+        // 绕过工厂直接对磁盘文件做原子替换，重检窗口过后必须通过 fileKey/mtime/size 失效缓存并读到最新内容。
         AtomicFileOps.writeTextAtomically(
             file,
             """{"raw_override":{"type":"string","value":"from_disk"}}""",
         )
+        Thread.sleep(TimeUnit.NANOSECONDS.toMillis(DesktopKeyValueStoreFactory.DEFAULT_STAT_RECHECK_INTERVAL_NANOS) + 30L)
         assertEquals("from_disk", store.getString("raw_override"))
         assertNull(store.getString("external_marker"))
+    }
+
+    @Test fun `高频连续读取在重检窗口内节流 stat，同进程写入即时自刷新且外部替换窗口后可见`() {
+        var nowNanos = 1_000_000_000L
+        val statCount = AtomicInteger(0)
+        val intervalNanos = TimeUnit.MILLISECONDS.toNanos(150L)
+        val factory = DesktopKeyValueStoreFactory(
+            prefsDir = directory,
+            statRecheckIntervalNanos = intervalNanos,
+            nanoTime = { nowNanos },
+            onFileStat = { statCount.incrementAndGet() },
+            writeTextAtomically = { file, text -> AtomicFileOps.writeTextAtomically(file, text) },
+        )
+        val otherFactory = DesktopKeyValueStoreFactory(
+            prefsDir = directory,
+            statRecheckIntervalNanos = intervalNanos,
+            nanoTime = { nowNanos },
+            onFileStat = { statCount.incrementAndGet() },
+            writeTextAtomically = { file, text -> AtomicFileOps.writeTextAtomically(file, text) },
+        )
+
+        val store = factory.open("throttled")
+        assertTrue(store.edit().putInt("count", 1).commit())
+        statCount.set(0)
+
+        // 重检窗口内（<150ms）连续读取 1,000 次应完全命中内存缓存，零次额外 stat。
+        repeat(1_000) {
+            assertEquals(1, store.getInt("count", -1))
+            nowNanos += TimeUnit.MICROSECONDS.toNanos(50L)
+        }
+        assertEquals(0, statCount.get())
+
+        // 跨工厂写入即时自刷新共享内存快照（零等待窗口）。
+        val second = otherFactory.open("throttled")
+        assertTrue(second.edit().putInt("count", 2).commit())
+        assertEquals(2, store.getInt("count", -1))
+
+        // 绕过工厂直接替换磁盘文件：窗口过期后触发 1 次 stat 立即失效旧缓存。
+        val file = directory.resolve("throttled.json")
+        AtomicFileOps.writeTextAtomically(file, """{"count":{"type":"int","value":99}}""")
+        statCount.set(0)
+        nowNanos += intervalNanos
+        assertEquals(99, store.getInt("count", -1))
+        assertEquals(1, statCount.get())
     }
 
     private fun readDiskInt(file: File, key: String): Int =

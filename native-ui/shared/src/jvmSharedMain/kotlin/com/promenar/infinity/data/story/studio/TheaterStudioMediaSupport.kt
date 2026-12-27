@@ -1,5 +1,6 @@
 package com.promenar.infinity.data.story.studio
 
+import com.promenar.infinity.data.workspace.LinuxSessionPaths
 import com.promenar.infinity.data.local.db.InfinityDatabase
 import com.promenar.infinity.data.model.Message
 import com.promenar.infinity.data.model.MessageRole
@@ -75,7 +76,7 @@ internal val StoryStageMediaKind.mediaKind: MediaKind
 
 private fun MediaRef.validFor(kind: MediaKind): Boolean =
     this.kind == kind && sizeBytes in 1..MAX_WORKSPACE_MEDIA_BYTES && mimeType.startsWith(if (kind == MediaKind.IMAGE) "image/" else "video/") &&
-        theaterVirtualPath(path) == path
+        theaterVirtualPath(path) == LinuxSessionPaths.restoreMediaPath(path)
 
 fun extractProducedStageMedia(messages: List<Message>, kind: StoryStageMediaKind): MediaRef? {
     val expected = kind.mediaKind

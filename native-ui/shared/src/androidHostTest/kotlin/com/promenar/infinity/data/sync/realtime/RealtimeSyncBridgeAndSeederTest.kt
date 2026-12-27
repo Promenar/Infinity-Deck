@@ -6,6 +6,8 @@ import com.promenar.infinity.data.local.db.executeBoundSql
 import com.promenar.infinity.data.local.db.entity.AgentEntity
 import com.promenar.infinity.data.local.db.entity.MessageEntity
 import com.promenar.infinity.data.local.db.entity.SessionEntity
+import com.promenar.infinity.data.local.db.entity.ToolExecutionLedgerEntity
+import com.promenar.infinity.data.local.db.entity.ToolLedgerStatus
 import com.promenar.infinity.data.local.db.entity.WorkspaceEntity
 import com.promenar.infinity.data.local.db.runInDatabaseTransaction
 import com.promenar.infinity.data.local.db.withReadSql
@@ -14,7 +16,9 @@ import com.promenar.infinity.data.security.SecretId
 import com.promenar.infinity.data.security.SecretStore
 import com.promenar.infinity.data.story.storage.StoryRoomEntity
 import com.promenar.infinity.data.story.storage.StoryTurnCommitEntity
+import com.promenar.infinity.data.sync.realtime.domain.BusinessSnapshot
 import com.promenar.infinity.data.sync.realtime.domain.LARGE_PAYLOAD_PAGE_SIZE
+import com.promenar.infinity.data.sync.realtime.domain.ToolLedgerKey
 import com.promenar.infinity.data.sync.realtime.domain.LocalWorkspaceBindingStore
 import com.promenar.infinity.data.sync.realtime.domain.LocalCaptureRequests
 import com.promenar.infinity.data.sync.realtime.domain.RealtimeSyncDomainRegistry
@@ -380,6 +384,114 @@ class RealtimeSyncBridgeAndSeederTest {
                 assertThat(left.secrets.contains(SecretCatalog.embeddingApiKey)).isFalse()
                 assertThat(left.preferences.open("infinity_provider").contains("use_built_in_proxy")).isFalse()
                 assertThat(leftBridge.captureLocalChangesOnce()).isEmpty()
+            }
+        }
+    }
+
+    @Test
+    fun `双端剧场回溯R4后续演至R10同步精确头修订`(): Unit = runBlocking {
+        DomainFixture().use { a ->
+            DomainFixture().use { b ->
+                a.ready(b.device())
+                b.ready(a.device())
+                val bridge = a.registry.localBridge(a.store, a.device())
+                val rooms = a.database.storyRoomDao()
+                rooms.createRoom(
+                    SessionEntity("room", "__theater__", createdAt = 1, updatedAt = 1),
+                    StoryRoomEntity("room", playerSnapshotJson = "{}", perspectiveMode = "PLAYER",
+                        schedulingMode = "MANUAL", createdAt = 1, updatedAt = 1),
+                )
+                suspend fun advance(number: Int, parent: String?) {
+                    val id = "R$number"
+                    val current = requireNotNull(rooms.getRoom("room"))
+                    val now = current.updatedAt + 1
+                    rooms.insertMessage(MessageEntity(id, "room", "user", id, parentMessageId = parent,
+                        storyAuthorKind = "PLAYER", createdAt = now))
+                    a.database.storyArtifactDao().insertTurnCommit(StoryTurnCommitEntity(id, "room", createdAt = now))
+                    rooms.updateRoom(current.copy(activeHeadMessageId = id, headRevision = current.headRevision + 1, updatedAt = now))
+                }
+                for (number in 1..6) advance(number, if (number == 1) null else "R${number - 1}")
+                bridge.captureLocalChangesOnce()
+                a.transferTo(b, SyncLane.DATA)
+                assertThat(b.database.storyRoomDao().getRoom("room")?.activeHeadMessageId).isEqualTo("R6")
+                assertThat(b.database.storyRoomDao().getRoom("room")?.headRevision).isEqualTo(6L)
+
+                val old = requireNotNull(rooms.getRoom("room"))
+                rooms.updateRoom(old.copy(activeHeadMessageId = "R4", headRevision = 7, updatedAt = old.updatedAt + 1))
+                bridge.captureLocalChangesOnce()
+                a.transferTo(b, SyncLane.DATA)
+                assertThat(b.database.storyRoomDao().getRoom("room")?.activeHeadMessageId).isEqualTo("R4")
+                assertThat(b.database.storyRoomDao().getRoom("room")?.headRevision).isEqualTo(7L)
+
+                // 房间快照先于新分支消息抵达，目标消息到达后才切换。
+                for (number in 7..10) advance(number, if (number == 7) "R4" else "R${number - 1}")
+                bridge.captureLocalChangesOnce()
+                a.transferTo(b, SyncLane.DATA)
+                assertThat(b.database.storyRoomDao().getRoom("room")?.activeHeadMessageId).isEqualTo("R10")
+                assertThat(b.database.storyRoomDao().getRoom("room")?.headRevision).isEqualTo(11L)
+                assertThat(b.scalar("SELECT COUNT(*) FROM story_turn_commits")).isEqualTo(10)
+                assertThat(b.scalar("SELECT COUNT(*) FROM sync_pending_mutations")).isEqualTo(0)
+                assertThat(b.registry.localBridge(b.store, b.device()).captureLocalChangesOnce()).isEmpty()
+            }
+        }
+    }
+
+    @Test
+    fun `流式父消息跨页完结时暂缓子结果和账本并消化历史孤儿`(): Unit = runBlocking {
+        DomainFixture().use { a ->
+            DomainFixture().use { b ->
+                a.ready(b.device())
+                b.ready(a.device())
+                val bridge = a.registry.localBridge(a.store, a.device())
+                val db = a.database
+                db.agentDao().insert(AgentEntity("agent", "助手", createdAt = 1))
+                db.sessionDao().insert(SessionEntity("s", "agent", runMode = "LINUX", createdAt = 1, updatedAt = 1))
+                bridge.captureLocalChangesOnce()
+                a.transferTo(b, SyncLane.DATA)
+                val steps = """[{"id":"generated","type":"tool_result","toolName":"generate_image","timestamp":2,
+                    "media":[{"path":"/home/session/media/fixture.png","mimeType":"image/png","kind":"IMAGE","sizeBytes":1},
+                    {"path":"/media/builtin.png","mimeType":"image/png","kind":"IMAGE","sizeBytes":1},
+                    {"path":"/local/fixture.png","mimeType":"image/png","kind":"IMAGE","sizeBytes":1}]}]"""
+                db.messageDao().insert(MessageEntity("ai_parent", "s", "assistant", "流式正文", status = "streaming",
+                    executionSteps = steps, createdAt = 2))
+                repeat(LARGE_PAYLOAD_PAGE_SIZE - 1) { index ->
+                    db.messageDao().insert(MessageEntity("filler_$index", "s", "user", "分页", createdAt = 3L + index))
+                }
+                val child = MessageEntity("tool_result_child", "s", "tool", "工具完成", parentMessageId = "ai_parent",
+                    toolCallId = "call", name = "calculator", createdAt = 100)
+                db.messageDao().insert(child)
+                db.toolExecutionLedgerDao().insert(ToolExecutionLedgerEntity(
+                    "s", "ai_parent", "call", "calculator", "calculator", "args", "definition", false,
+                    ToolLedgerStatus.SUCCEEDED, resultMessageId = child.id, createdAt = 2, updatedAt = 100,
+                ))
+                val snapshot = BusinessSnapshot(db, a.device(), a.preferences, a.secrets, a.registry.appliers)
+                val reader = snapshot.readPages(false, setOf(SyncDomain.MESSAGE, SyncDomain.TOOL_LEDGER))
+                assertThat(reader.next()!!.records.single { it.key.key == "ai_parent" }.mutation).isNull()
+                db.messageDao().updateStatus("ai_parent", "success")
+                val childPage = reader.next()!!
+                assertThat(childPage.records.single { it.key.key == child.id }.mutation).isNull()
+                val ledgerPage = reader.next()!!
+                assertThat(ledgerPage.records.single { it.key.entity == ToolLedgerKey.encode("s", "ai_parent", "call") }.mutation).isNull()
+                assertThat(snapshot.parentFinishedDuringScan).isTrue()
+
+                // 模拟旧版本已经孤立同步的结果：父消息补发后必须唤醒暂存项。
+                val oldChild = a.mutation(SyncDomain.MESSAGE, "s", child.id,
+                    requireNotNull(messageTable.read(db, child.id)).toString().encodeToByteArray(),
+                    dependency = RoomSyncOpLogStore.dependencyKey(SyncDomain.MESSAGE, "s", "ai_parent"))
+                a.store.commitLocal(LocalMutationBatch(SyncLane.DATA, SyncDomain.MESSAGE, listOf(oldChild)))
+                a.transferTo(b, SyncLane.DATA)
+                assertThat(b.scalar("SELECT COUNT(*) FROM sync_pending_mutations")).isEqualTo(1)
+                bridge.captureLocalChangesOnce()
+                a.transferTo(b, SyncLane.DATA)
+                val parent = requireNotNull(b.database.messageDao().getById("ai_parent"))
+                assertThat(parent.content).isEqualTo("流式正文")
+                assertThat(parent.executionSteps).contains("home/session/media/fixture.png")
+                assertThat(parent.executionSteps).contains("media/builtin.png")
+                assertThat(parent.executionSteps).doesNotContain("/local/fixture.png")
+                assertThat(db.messageDao().getById("ai_parent")?.executionSteps).isEqualTo(steps)
+                assertThat(b.database.messageDao().getById(child.id)?.parentMessageId).isEqualTo("ai_parent")
+                assertThat(b.database.toolExecutionLedgerDao().get("s", "ai_parent", "call")?.status).isEqualTo(ToolLedgerStatus.SUCCEEDED)
+                assertThat(b.scalar("SELECT COUNT(*) FROM sync_pending_mutations")).isEqualTo(0)
             }
         }
     }

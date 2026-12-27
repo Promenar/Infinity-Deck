@@ -1,5 +1,6 @@
 package com.promenar.infinity.data.story.studio
 
+import com.promenar.infinity.data.workspace.LinuxSessionPaths
 import com.promenar.infinity.data.agent.PresetAgents
 import com.promenar.infinity.data.agent.ensureTheaterAssistantAgent
 import com.promenar.infinity.data.branch.BranchMessageBridge
@@ -572,7 +573,7 @@ class TheaterStudioBridge(
                             anchorMessageId,
                             payload.copy(
                                 status = StoryStageMediaStatus.COMPLETED,
-                                mediaPath = produced.path.trimStart('/'),
+                                mediaPath = theaterStoredMediaPath(produced.path),
                                 mimeType = produced.mimeType,
                                 width = produced.width,
                                 height = produced.height,
@@ -661,7 +662,7 @@ class TheaterStudioBridge(
                 row.anchorMessageId,
                 payload.copy(
                     status = StoryStageMediaStatus.COMPLETED,
-                    mediaPath = produced.path.trimStart('/'),
+                    mediaPath = theaterStoredMediaPath(produced.path),
                     mimeType = produced.mimeType,
                     width = produced.width,
                     height = produced.height,
@@ -865,7 +866,7 @@ class TheaterStudioBridge(
                 val turnMessages = readStudioTurnMessages(studioSessionId, userMsgId)
                 val produced = extractProducedStageMedia(turnMessages, StoryStageMediaKind.IMAGE)
                 if (produced != null) {
-                    val file = resolveWorkspaceMediaFile(studioSessionId, produced.path.trimStart('/'))
+                    val file = resolveWorkspaceMediaFile(studioSessionId, produced.path)
                     if (file != null) AssetImageOutcome(file = file, mimeType = produced.mimeType)
                     else AssetImageOutcome(error = "产出的图片文件不可读")
                 } else {
@@ -1040,14 +1041,16 @@ class TheaterStudioBridge(
 
     /** 将画室工作区内的虚拟媒体路径解析为可供 UI 渲染/播放的本地文件。 */
     suspend fun resolveWorkspaceMediaFile(studioSessionId: String, virtualPath: String): File? = withContext(Dispatchers.IO) {
-        val resolution = runCatching { mediaResolver.resolve(studioSessionId, virtualPath) }.getOrNull()
+        val path = LinuxSessionPaths.restoreMediaPath(virtualPath)
+        val resolution = runCatching { mediaResolver.resolve(studioSessionId, path) }.getOrNull()
             as? MediaResolution.Available ?: return@withContext null
         when (val src = resolution.source) {
             is MediaSource.LocalFile -> src.file.takeIf(File::exists)
             else -> {
                 val cacheDir = File(stagingCacheDir, "theater_studio_media_cache").apply { mkdirs() }
-                val ext = virtualPath.substringAfterLast('.', "bin").take(8).ifBlank { "bin" }
-                val key = theaterSha256("$studioSessionId:$virtualPath:${resolution.ref.sizeBytes}".toByteArray()).take(24)
+                val fileName = path.substringAfterLast('/')
+                val ext = fileName.substringAfterLast('.', "").filter { it.isLetterOrDigit() }.take(8).ifBlank { "bin" }
+                val key = theaterSha256("$studioSessionId:$path:${resolution.ref.sizeBytes}".toByteArray()).take(24)
                 val target = File(cacheDir, "$key.$ext")
                 if (!target.exists() || target.length() != resolution.ref.sizeBytes) {
                     mediaResolver.open(resolution).use { input ->

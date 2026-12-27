@@ -4339,6 +4339,110 @@ class ChatViewModelTest {
     }
 
     @Test
+    fun `编辑历史消息新建分支并在销毁重建 ViewModel 后仍自动触发一次首轮生成`() = runTest {
+        val app = ApplicationProvider.getApplicationContext<InfinityApplication>()
+        val editedPayload = com.promenar.infinity.data.session.EditedUserMessagePayload(content = "编辑后的分支问题")
+        val editedUser = Message("branch-edited-user", MessageRole.USER, "编辑后的分支问题", createdAt = 2000)
+        seedSession(messages = multiMessageTurn())
+        advanceUntilIdle()
+        val branch = savedSessions.single().copy(id = "branch-cross-vm", messages = listOf(editedUser))
+        savedSessions.add(branch)
+        savedMessages.add(editedUser to branch.id)
+        io.mockk.coEvery { messageBranchUseCase.branch("s1", "u1", editedPayload) } returns
+            com.promenar.infinity.data.session.BranchSessionResult.Success(branch.id)
+        fakeStreamChunks = listOf(
+            StreamChunk.TextDelta("跨实例分支回复"),
+            StreamChunk.Completed(com.promenar.infinity.domain.generation.CompletionReason.END_TURN),
+        )
+
+        // 旧 NavBackStackEntry 的 VM A 执行新建分支并登记待自动启动，随后被导航 popUpTo 销毁
+        val branchResult = viewModel.branchFromMessage("u1", editedPayload)
+        assertThat(branchResult).isEqualTo(com.promenar.infinity.data.session.BranchSessionResult.Success(branch.id))
+        assertThat(protocolRequestCount).isEqualTo(0)
+        val oldVmJob = viewModel.viewModelScope.coroutineContext.job
+        ViewModelStore().also { it.put("nav-entry-a", viewModel) }.clear()
+        oldVmJob.join()
+
+        val testConfigResolver = AgentConfigResolver(app.getSharedPreferences("infinity_settings", 0))
+        val testToolResolver = com.promenar.infinity.data.generation.DefaultSessionToolResolver(
+            app.getSharedPreferences("infinity_settings", 0),
+            null,
+        )
+        val testDraftEstimator: suspend (String, String, List<MessageDocumentAttachment>) -> com.promenar.infinity.data.generation.DraftDocumentBudget = { id, text, documents ->
+            val session = app.chatStore.getSession(id)!!
+            com.promenar.infinity.data.generation.DraftDocumentBudgetEvaluator.evaluate(
+                session,
+                com.promenar.infinity.data.generation.DraftBudgetContext(
+                    session.modelId.orEmpty(),
+                    PromptRequest(model = "model", messages = emptyList()),
+                    com.promenar.infinity.data.generation.PromptWindow(128000, 256),
+                ),
+                text,
+                documents,
+            )
+        }
+        fun createNavEntryVm(): ChatViewModel = ChatViewModel(
+            application = app,
+            sessionRepository = stubSessionRepo,
+            messageRepository = stubMessageRepo,
+            agentRepository = stubAgentRepo,
+            llmProvider = fakeLlmProvider,
+            providerRequestRouter = fakeProviderRouter,
+            providerResolutionDispatcher = testDispatcher,
+            localLlmProviderFactory = { fakeLlmProvider },
+            configResolver = testConfigResolver,
+            sessionToolResolver = testToolResolver,
+            fullContextDocumentReader = documentReader,
+            branchSessionUseCase = messageBranchUseCase,
+            generationCoordinatorOverride = generationCoordinator,
+            generationPresentationStoreOverride = presentationStore,
+            composerQueueStoreOverride = queuePort,
+            panelMessageListenerOverride = panelListener,
+            panelMessageScopeOverride = generationScope,
+            composerDraftRecoveryOverride = recoveryStore,
+            notificationPermissionGateway = { notificationPermissionState },
+            stringResourceResolverOverride = { "res-$it" },
+            sessionWorkspaceRootOverride = { "test-workspace-root" to "/test/workspace" },
+            sshOwnerCloser = {},
+            sshOwnerPauser = {},
+            sshOwnerResumer = {},
+            sshCleanupDispatcher = testDispatcher,
+            contextCompactionService = compactionService,
+            contextUsageEstimator = { com.promenar.infinity.data.generation.ContextUsageEstimate(100, 0, 0, 0, 0, 128000) },
+            draftDocumentBudgetEstimator = testDraftEstimator,
+            tokenEstimateDispatcher = testDispatcher,
+            tokenEstimateDebounceMs = 0L,
+        )
+
+        // 新 NavBackStackEntry 的全新 VM B 加载新分支：准确消费登记并自动触发首轮生成
+        val vmB = createNavEntryVm()
+        val vmC = createNavEntryVm()
+        try {
+            vmB.loadSession(branch.id)
+            advanceUntilIdle()
+
+            assertThat(protocolRequestCount).isEqualTo(1)
+            assertThat(savedMessages.filter { it.second == branch.id }.map { it.first.content })
+                .containsExactly("编辑后的分支问题", "跨实例分支回复").inOrder()
+
+            // 同实例重入及第三个全新 VM C 打开同一分支均不得重复触发
+            vmB.loadSession(branch.id)
+            vmC.loadSession(branch.id)
+            advanceUntilIdle()
+            assertThat(protocolRequestCount).isEqualTo(1)
+        } finally {
+            val jobB = vmB.viewModelScope.coroutineContext.job
+            val jobC = vmC.viewModelScope.coroutineContext.job
+            ViewModelStore().also {
+                it.put("nav-entry-b", vmB)
+                it.put("nav-entry-c", vmC)
+            }.clear()
+            jobB.join()
+            jobC.join()
+        }
+    }
+
+    @Test
     fun `归档消息编辑请求旁路旧摘要且取消后原样恢复`() = runTest {
         backgroundScope.launch { viewModel.uiState.collect {} }
         val previous = Message("older", MessageRole.USER, "归档问题", isArchived = true, createdAt = 1900)

@@ -32,6 +32,12 @@ object LinuxSessionPaths {
     const val WORKSPACE_ROOT = DEFAULT_LINUX_WORKSPACE_ROOT
     const val SKILLS_ROOT = "/mnt/skills"
 
+    private val portableLinuxRoots = listOf("home/session/", "workspace/", "mnt/")
+
+    /** 同步中的便携引用及历史画室载荷可能省略会话虚拟根的首个斜杠。 */
+    internal fun restoreMediaPath(raw: String): String =
+        if (portableLinuxRoots.any { raw.startsWith(it) }) "/$raw" else raw
+
     fun normalize(raw: String, workingDirectory: String = WORKSPACE_ROOT): String {
         val cwd = normalizedWorkingDirectory(workingDirectory)
         val value = if (raw == cwd || raw.startsWith("$cwd/")) raw else raw.trim()

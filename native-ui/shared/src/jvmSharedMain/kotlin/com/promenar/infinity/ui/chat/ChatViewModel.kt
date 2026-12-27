@@ -1062,7 +1062,6 @@ class ChatViewModel(
 
     /** 隐藏旧回复所对应的生成任务；该任务结束或进入等待审批后恢复展示（成功时旧回复已被删除）。 */
     private val replacingMessagesBySession = ConcurrentHashMap<String, Pair<String, Set<String>>>()
-    private val pendingAutoStartBranchSessions = ConcurrentHashMap.newKeySet<String>()
     private val _deletionUndo = MutableStateFlow<DeletionUndo?>(null)
     /** 最近一次删除的可撤销提示；为空表示没有可撤销的删除。 */
     val deletionUndo: StateFlow<DeletionUndo?> = _deletionUndo
@@ -4444,15 +4443,21 @@ class ChatViewModel(
                 it.role == MessageRole.USER && it.isConversationMessage()
             } == true
         ) {
-            pendingAutoStartBranchSessions.add(result.sessionId)
+            store.markBranchPendingAutoStart(result.sessionId)
         }
         return result
     }
 
     private fun autoStartBranchIfPending(sessionId: String) {
-        if (_currentSessionId.value != sessionId || !pendingAutoStartBranchSessions.remove(sessionId)) return
+        if (_currentSessionId.value != sessionId || !store.consumePendingAutoStartBranch(sessionId)) return
         val last = store.getSession(sessionId)?.messages?.lastOrNull()
-        if (!_isGenerating.value && last?.role == MessageRole.USER && last.isConversationMessage()) retryLastMessage()
+        if (!_isGenerating.value &&
+            !generationCoordinator.isSessionBusy(sessionId) &&
+            last?.role == MessageRole.USER &&
+            last.isConversationMessage()
+        ) {
+            retryLastMessage()
+        }
     }
 
     /** 点击发送即清空输入框与附件，保留副本直到生成接受或回滚；持久化草稿在接受后才清除。 */

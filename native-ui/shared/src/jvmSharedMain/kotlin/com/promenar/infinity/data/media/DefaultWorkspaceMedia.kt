@@ -117,7 +117,7 @@ internal class DefaultWorkspaceMedia(
     override suspend fun resolve(sessionId: String, path: String): MediaResolution = withContext(Dispatchers.IO) {
         var normalized = path
         try {
-            normalized = normalize(sessionId, path)
+            normalized = normalize(sessionId, path, restorePortableMedia = true)
             val target = target(sessionId, normalized, writing = false)
             withContext(ExternalMountOperationBindings(target.mountIds)) {
                 val entry = mediaReadEntry(target, normalized) ?: return@withContext MediaResolution.Unavailable(normalized, MediaUnavailableReason.NOT_FOUND)
@@ -433,10 +433,11 @@ internal class DefaultWorkspaceMedia(
         return bytes.copyOf(count)
     }
 
-    private suspend fun normalize(sessionId: String, path: String): String {
+    private suspend fun normalize(sessionId: String, path: String, restorePortableMedia: Boolean = false): String {
         if (SCHEME.containsMatchIn(path.trimStart())) fail("INVALID_PATH", "媒体只接受工作区路径，不接受 URI")
         return if (targets.presenter(sessionId) == com.promenar.infinity.data.workspace.LinuxWorkspaceFilePathPresenter) {
-            com.promenar.infinity.data.workspace.LinuxSessionPaths.normalize(path, targets.linuxWorkingDirectory(sessionId))
+            val virtual = if (restorePortableMedia) com.promenar.infinity.data.workspace.LinuxSessionPaths.restoreMediaPath(path) else path
+            com.promenar.infinity.data.workspace.LinuxSessionPaths.normalize(virtual, targets.linuxWorkingDirectory(sessionId))
         } else if (builtinRealPaths) {
             targets.normalizeBuiltinMediaPath(sessionId, path)
         } else {

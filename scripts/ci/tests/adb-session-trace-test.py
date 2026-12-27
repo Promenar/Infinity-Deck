@@ -298,6 +298,92 @@ class AdbSessionTraceTest(TestCase):
         self.assertIn("NARRATOR · RATE_LIMIT · 第 2 次 · 等待 15000 ms", rendered)
         self.assertIn("恢复失败的剧场回合 · FAILED", rendered)
 
+    def test_soul_profile_and_cast_proposal_do_not_corrupt_text_fields_mapping(self):
+        rows = [
+            {"event": "trace.header", "sessionId": "room-soul", "title": "深海空间站"},
+            {
+                "event": "trace.actor_soul_profile",
+                "participantId": "actor_mori",
+                "soulFields": ["appearance", "speech_style", "boundaries"],
+            },
+            {
+                "event": "trace.actor_soul_profile",
+                "participantId": "actor_legacy_str",
+                "soulFields": "appearance, mannerisms",
+            },
+            {
+                "event": "trace.actor_soul_profile",
+                "participantId": "actor_empty",
+                "soulFields": [],
+            },
+            {
+                "event": "trace.cast_proposal",
+                "id": "prop_1",
+                "kind": "create_room_actor",
+                "status": "pending",
+                "actorName": "Dr-Kael",
+                "profileChangeFields": ["personality"],
+                "soulFields": ["appearance", "personality"],
+            },
+            {
+                "event": "trace.cast_archive_event",
+                "participantId": "actor_kael",
+                "actorName": "Dr-Kael",
+                "archived": True,
+                "updatedBy": "GM",
+            },
+            {
+                "event": "trace.turn",
+                "messageId": "m-after-soul",
+                "storyAuthorKind": "CHARACTER",
+                "createdAt": 1700000000000,
+                "content": "灵魂档案之后的剧情正文",
+                "reasoning": "内部推理摘要",
+            },
+            {
+                "event": "trace.tool_call",
+                "messageId": "m-after-soul",
+                "callId": "call_after_soul",
+                "toolName": "state_update",
+                "status": "SUCCEEDED",
+                "arguments": '{"depth":3200}',
+                "result": '{"ok":true}',
+            },
+            {"event": "trace.end", "turnCount": 1},
+        ]
+
+        code, output, err, _ = self.invoke(["timeline", "room-soul", "--format", "text"], wrapped(*rows))
+        self.assertEqual(code, 0, msg=err)
+        self.assertIn("角色灵魂档案 · actor_mori · appearance,speech_style,boundaries", output)
+        self.assertIn("角色灵魂档案 · actor_legacy_str · appearance,mannerisms", output)
+        self.assertIn("角色灵魂档案 · actor_empty", output)
+        self.assertIn("角色变动提案 · prop_1 · create_room_actor · pending · Dr-Kael · 字段 personality,appearance", output)
+        self.assertIn("角色分支归档 · actor_kael · Dr-Kael · 退场归档 · 来源 GM", output)
+        self.assertIn("  正文  灵魂档案之后的剧情正文", output)
+        self.assertIn("  思考  内部推理摘要", output)
+        self.assertIn('  入参  {"depth":3200}', output)
+        self.assertIn('  回执  {"ok":true}', output)
+
+        code_jsonl, out_jsonl, err_jsonl, _ = self.invoke(
+            ["timeline", "room-soul", "--format", "rich-jsonl"], wrapped(*rows)
+        )
+        self.assertEqual(code_jsonl, 0, msg=err_jsonl)
+        parsed = [json.loads(line) for line in out_jsonl.splitlines()]
+        self.assertEqual(
+            [row["event"] for row in parsed],
+            [
+                "trace.header",
+                "trace.actor_soul_profile",
+                "trace.actor_soul_profile",
+                "trace.actor_soul_profile",
+                "trace.cast_proposal",
+                "trace.cast_archive_event",
+                "trace.turn",
+                "trace.tool_call",
+                "trace.end",
+            ],
+        )
+
 
 if __name__ == "__main__":
     main()

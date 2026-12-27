@@ -834,7 +834,7 @@ class DefaultRealtimeSyncCoordinator(
                         link.closeQuietly()
                     }
                 } else if (!links.containsKey(id) && peers[id]?.state == PeerTrustState.ACTIVE) {
-                    reportPeer(id, "建链失败", "SYNC_CONNECT_FAILED")
+                    reportPeer(id, "建链失败", "SYNC_CONNECT_FAILED", emitRepeated = false)
                 }
                 val wait = LanAddressPolicy.reconnectDelayMillis(attempt, Random.nextDouble())
                 val immediate = withTimeoutOrNull(wait) { worker.wake.receiveCatching().isSuccess }
@@ -1286,9 +1286,10 @@ class DefaultRealtimeSyncCoordinator(
         _status.update { it.copy(syncingPeerIds = if (syncing) it.syncingPeerIds + id else it.syncingPeerIds - id) }
     }
 
-    private fun reportPeer(id: DeviceId, action: String, code: String) {
-        _status.update { it.copy(lastErrorByPeer = it.lastErrorByPeer + (id to code)) }
-        emit(action, id, error = code)
+    private fun reportPeer(id: DeviceId, action: String, code: String, emitRepeated: Boolean = true) {
+        val previous = _status.getAndUpdate { it.copy(lastErrorByPeer = it.lastErrorByPeer + (id to code)) }
+        // 离线设备仍按既有退避重连；持续相同故障只在状态变化时写入诊断窗口。
+        if (emitRepeated || previous.lastErrorByPeer[id] != code) emit(action, id, error = code)
     }
 
     private fun reportGlobal(action: String, code: String, lan: LanPath? = null) {

@@ -315,7 +315,24 @@ class ConfigurationSessionStoryDomainTest {
     """.trimIndent().encodeToByteArray(), clock, writer = owner)
 
     @Test
-    fun `剧场并发回合保留两支产物与状态板并保留本机活动分支`(): Unit = runBlocking {
+    fun `历史暂存结果的父消息已在本地时随增量自动补放`(): Unit = runBlocking {
+        DomainFixture().use { f ->
+            f.ready()
+            f.receive(f.meta("s"))
+            f.receive(f.message("s", "orphan", parent = "parent", clock = 2))
+            assertThat(f.scalar("SELECT COUNT(*) FROM sync_pending_mutations")).isEqualTo(1)
+            // 本地恢复或其他入口写入父消息，未产生相应的远端唤醒键。
+            f.database.messageDao().insert(com.promenar.infinity.data.local.db.entity.MessageEntity(
+                "parent", "s", "assistant", "父消息", createdAt = 1,
+            ))
+            f.receive(f.message("s", "unrelated", clock = 3))
+            assertThat(f.database.messageDao().getById("orphan")?.parentMessageId).isEqualTo("parent")
+            assertThat(f.scalar("SELECT COUNT(*) FROM sync_pending_mutations")).isEqualTo(0)
+        }
+    }
+
+    @Test
+    fun `剧场并发回合保留两支产物且较新房间头胜出`(): Unit = runBlocking {
         DomainFixture().use { f ->
             f.ready()
             f.receive(f.meta("room", "__theater__"))
@@ -383,16 +400,61 @@ class ConfigurationSessionStoryDomainTest {
 
             assertThat(f.database.realtimeSyncDao().storyCommits("room", "并发回合").map { it.commitId })
                 .containsExactly("左回合", "右回合")
-            assertThat(rooms.getRoom("room")?.activeHeadMessageId).isEqualTo("左回合")
-            assertThat(rooms.getRoom("room")?.headRevision).isEqualTo(advancedRevision)
+            assertThat(rooms.getRoom("room")?.activeHeadMessageId).isEqualTo("右回合")
+            assertThat(rooms.getRoom("room")?.headRevision).isEqualTo(8L)
+            // 即使旧房间快照以更晚的日志版本到达，也不得倒退活动头修订。
+            f.receive(room.copy(payload = room.payload!!.decodeToString().replace("\"updatedAt\":1",
+                "\"updatedAt\":1,\"activeHeadMessageId\":\"左回合\",\"headRevision\":2").encodeToByteArray(),
+                version = room.version.copy(lamport = 10)))
+            assertThat(rooms.getRoom("room")?.activeHeadMessageId).isEqualTo("右回合")
+            assertThat(rooms.getRoom("room")?.headRevision).isEqualTo(8L)
             assertThat(f.scalar("SELECT COUNT(*) FROM story_state_board_versions")).isEqualTo(2)
             assertThat(f.scalar("SELECT COUNT(*) FROM story_artifacts WHERE embedding IS NULL AND embedding_model_key IS NULL")).isEqualTo(2)
             assertThat(f.scalar("SELECT COUNT(*) FROM story_turn_commits WHERE run_id IS NULL")).isEqualTo(3)
             val snapshot = withTimeout(10_000) {
                 StoryRoomSnapshotService(f.database).observeRoomSnapshot("room", StoryReader.Player).filterNotNull().first()
             }
-            val left = snapshot.timeline.filterIsInstance<StoryTimelineItem.Visible>().single { it.messageId == "左回合" }
-            assertThat(left.orderedBranchMessageIds).containsExactly("左回合", "右回合")
+            val right = snapshot.timeline.filterIsInstance<StoryTimelineItem.Visible>().single { it.messageId == "右回合" }
+            assertThat(right.orderedBranchMessageIds).containsExactly("左回合", "右回合")
+
+            val lateOld = turn("旧续回合", "右回合", 1)
+            f.receive(lateOld.copy(version = lateOld.version.copy(lamport = 11, writerSeq = 11)))
+            assertThat(rooms.getRoom("room")?.activeHeadMessageId).isEqualTo("右回合")
+            f.receive(turn("新续回合", "右回合", 12))
+            assertThat(rooms.getRoom("room")?.activeHeadMessageId).isEqualTo("新续回合")
+            assertThat(rooms.getRoom("room")?.headRevision).isEqualTo(9L)
         }
+    }
+
+    @Test
+    fun `消息路径投影保留外层工具步骤并对称还原Linux虚拟根`() {
+        val row = kotlinx.serialization.json.buildJsonObject {
+            put(
+                "executionSteps",
+                kotlinx.serialization.json.JsonPrimitive(
+                    """[{"id":"step-1","toolName":"read_file","args":{"path":"/Users/alice/secret.txt"},"meta":{"path":"/workspace/docs/a.png","fromPath":"/mnt/skills/b.png"}}]""",
+                ),
+            )
+        }
+        val projected = com.promenar.infinity.data.sync.realtime.domain.projectMessagePaths(row)
+        val stepsJson = projected["executionSteps"]!!.let { (it as kotlinx.serialization.json.JsonPrimitive).content }
+        val steps = kotlinx.serialization.json.Json.parseToJsonElement(stepsJson) as kotlinx.serialization.json.JsonArray
+        assertThat(steps).hasSize(1)
+        val step = steps[0] as kotlinx.serialization.json.JsonObject
+        assertThat((step["id"] as kotlinx.serialization.json.JsonPrimitive).content).isEqualTo("step-1")
+        assertThat(step.containsKey("args")).isFalse()
+        val meta = step["meta"] as kotlinx.serialization.json.JsonObject
+        assertThat((meta["path"] as kotlinx.serialization.json.JsonPrimitive).content).isEqualTo("workspace/docs/a.png")
+        assertThat((meta["fromPath"] as kotlinx.serialization.json.JsonPrimitive).content).isEqualTo("mnt/skills/b.png")
+        com.promenar.infinity.data.sync.realtime.domain.checkEmbeddedPaths(steps)
+
+        assertThat(com.promenar.infinity.data.workspace.LinuxSessionPaths.restoreMediaPath("home/session/docs/a.png"))
+            .isEqualTo("/home/session/docs/a.png")
+        assertThat(com.promenar.infinity.data.workspace.LinuxSessionPaths.restoreMediaPath("workspace/docs/a.png"))
+            .isEqualTo("/workspace/docs/a.png")
+        assertThat(com.promenar.infinity.data.workspace.LinuxSessionPaths.restoreMediaPath("mnt/skills/b.png"))
+            .isEqualTo("/mnt/skills/b.png")
+        assertThat(com.promenar.infinity.data.workspace.LinuxSessionPaths.restoreMediaPath("media/shot.png"))
+            .isEqualTo("media/shot.png")
     }
 }

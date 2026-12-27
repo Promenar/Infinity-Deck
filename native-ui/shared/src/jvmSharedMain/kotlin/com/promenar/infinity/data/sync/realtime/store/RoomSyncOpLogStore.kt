@@ -24,6 +24,7 @@ import com.promenar.infinity.data.sync.realtime.SyncOpLogStore
 import com.promenar.infinity.data.sync.realtime.SyncWriteTx
 import com.promenar.infinity.data.sync.realtime.VerifiedBaseline
 import com.promenar.infinity.data.sync.realtime.domain.LEGACY_SESSION_ROOT_COLUMN
+import com.promenar.infinity.data.sync.realtime.domain.committedMessagePresent
 import com.promenar.infinity.data.sync.realtime.domain.isLegacyExternalWorkspace
 import com.promenar.infinity.data.sync.realtime.domain.toPortableOutbound
 import com.promenar.infinity.data.sync.realtime.domain.withoutLegacySessionRoot
@@ -228,6 +229,7 @@ class RoomSyncOpLogStore(
                 merge.wakePending(allowSecret)
                 cursor = cursor.copy(appliedSeq = entry.seq)
             }
+            if (batch.lane == SyncLane.DATA) merge.retrySatisfiedMessageDependencies(allowSecret)
             dao.putCursor(cursor.copy(remoteEpoch = batch.replicaEpoch, updatedAtMs = clockMillis()))
             merge.finish(peer, batch.lane)
             DurableAck(batch.replicaEpoch, batch.lane, cursor.appliedSeq)
@@ -251,6 +253,7 @@ class RoomSyncOpLogStore(
                 },
                 onCasRef = { ref -> if (apply) mergeCasRef(ref) },
             )
+            if (baseline.lane == SyncLane.DATA) merge.retrySatisfiedMessageDependencies(allowSecret)
             val appliedSeq = if (sameEpoch) maxOf(cursor.appliedSeq, baseline.baseSeq) else baseline.baseSeq
             dao.putCursor(cursor.copy(remoteEpoch = baseline.replicaEpoch, appliedSeq = appliedSeq, updatedAtMs = clockMillis()))
             merge.finish(peer, baseline.lane)
@@ -328,6 +331,30 @@ class RoomSyncOpLogStore(
             persistWinner(portable, if (local) PROJECTED else PENDING_PROJECTION)
             changedKeys.addLast(dependencyKey(mutation.domain, mutation.entityId, mutation.recordKey))
             return MergeResult.MERGED
+        }
+
+        /** 兼容旧端孤儿及通过其他入口已落地、但未发出依赖唤醒的父消息。每次数据应用最多扫描一次。 */
+        suspend fun retrySatisfiedMessageDependencies(allowSecret: Boolean) {
+            val keys = database.withReadSql(
+                """SELECT DISTINCT dependency_key FROM sync_pending_mutations
+                   WHERE lane = ? AND (dependency_key LIKE ? OR dependency_key LIKE ?)""",
+                arrayOf(SyncLane.DATA.code, "${SyncDomain.MESSAGE.code}:%", "${SyncDomain.STORY_TURN.code}:%"),
+            ) { rows -> buildList { while (rows.step()) add(rows.getString(0)) } }
+            for (key in keys) {
+                val parts = key.split(':', limit = 3)
+                if (parts.size != 3) continue
+                val length = parts[1].toIntOrNull() ?: continue
+                val tail = parts[2]
+                if (length !in 1 until tail.length) continue
+                val session = tail.substring(0, length)
+                val record = tail.substring(length)
+                val message = if (parts[0] == SyncDomain.STORY_TURN.code.toString()) {
+                    if (!record.startsWith("commit:")) continue
+                    record.removePrefix("commit:")
+                } else record
+                if (database.committedMessagePresent(session, message)) changedKeys.addLast(key)
+            }
+            wakePending(allowSecret)
         }
 
         suspend fun wakePending(allowSecret: Boolean) {

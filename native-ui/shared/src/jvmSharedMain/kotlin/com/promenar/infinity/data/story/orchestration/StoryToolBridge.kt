@@ -12,6 +12,7 @@ import com.promenar.infinity.data.story.access.StoryAccessPolicy
 import com.promenar.infinity.data.story.access.StoryReader
 import com.promenar.infinity.data.story.catalog.StoryCastProposalKind
 import com.promenar.infinity.data.story.catalog.StoryCastProposalPayload
+import com.promenar.infinity.data.story.catalog.sameChangeTarget
 import com.promenar.infinity.data.story.catalog.StoryCastProfileFieldChange
 import com.promenar.infinity.data.story.catalog.StoryProfilePatchMode
 import com.promenar.infinity.data.story.catalog.STORY_CAST_PROFILE_PATCH_FIELDS
@@ -769,13 +770,7 @@ class StoryToolBridge(
             buffer.unsafeSettlementOutput = true
             return rejected(StoryToolCode.PRIVATE_WORLD_TEXT)
         }
-        if (buffer.castProposals.any { existing ->
-                existing.kind == proposal.kind && when (proposal.kind) {
-                    StoryCastProposalKind.ADD_FROM_LIBRARY -> existing.characterCardId == proposal.characterCardId
-                    StoryCastProposalKind.CREATE_ROOM_ACTOR -> existing.actorName.trim().equals(proposal.actorName.trim(), ignoreCase = true)
-                    else -> existing.targetParticipantId == proposal.targetParticipantId
-                }
-            }) {
+        if (buffer.castProposals.any { it.sameChangeTarget(proposal) }) {
             invalidAt("/action", "本回合已提出相同的角色变动建议。")
         }
         buffer.castProposals += proposal

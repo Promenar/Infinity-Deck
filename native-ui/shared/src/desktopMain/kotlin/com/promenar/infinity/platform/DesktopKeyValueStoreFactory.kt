@@ -19,15 +19,42 @@ import kotlinx.serialization.json.*
 /** 桌面偏好支持同步提交，以及立即更新内存的异步写入。 */
 class DesktopKeyValueStoreFactory internal constructor(
     private val prefsDir: File,
+    private val statRecheckIntervalNanos: Long,
+    private val nanoTime: () -> Long,
+    private val onFileStat: () -> Unit,
     private val writeTextAtomically: (File, String) -> Unit,
 ) : KeyValueStoreFactory {
-    constructor(prefsDir: File) : this(prefsDir, { file, text -> AtomicFileOps.writeTextAtomically(file, text) })
+    constructor(prefsDir: File) : this(
+        prefsDir = prefsDir,
+        statRecheckIntervalNanos = DEFAULT_STAT_RECHECK_INTERVAL_NANOS,
+        nanoTime = System::nanoTime,
+        onFileStat = {},
+        writeTextAtomically = { file, text -> AtomicFileOps.writeTextAtomically(file, text) },
+    )
+
+    internal constructor(
+        prefsDir: File,
+        writeTextAtomically: (File, String) -> Unit,
+    ) : this(
+        prefsDir = prefsDir,
+        statRecheckIntervalNanos = DEFAULT_STAT_RECHECK_INTERVAL_NANOS,
+        nanoTime = System::nanoTime,
+        onFileStat = {},
+        writeTextAtomically = writeTextAtomically,
+    )
 
     private val stores = ConcurrentHashMap<String, KeyValueStore>()
     override fun open(name: String): KeyValueStore {
         require(name.isNotBlank()) { "偏好名称不能为空" }
         return stores.computeIfAbsent(name) {
-            DesktopKeyValueStore(name, prefsDir.resolve("${sanitizeName(name)}.json"), writeTextAtomically)
+            DesktopKeyValueStore(
+                name = name,
+                file = prefsDir.resolve("${sanitizeName(name)}.json"),
+                writeTextAtomically = writeTextAtomically,
+                statRecheckIntervalNanos = statRecheckIntervalNanos,
+                nanoTime = nanoTime,
+                onFileStat = onFileStat,
+            )
         }
     }
 
@@ -42,6 +69,9 @@ class DesktopKeyValueStoreFactory internal constructor(
     }
 
     companion object {
+        /** 磁盘元数据最小重检间隔：避免高频读取产生无意义密集 stat，同时保持外部变更低延迟可见。 */
+        internal val DEFAULT_STAT_RECHECK_INTERVAL_NANOS: Long = TimeUnit.MILLISECONDS.toNanos(150L)
+
         // 编码每个 UTF-8 字节，既避免路径穿越，也避免不同名称清洗后发生碰撞。
         internal fun sanitizeName(name: String): String = name.toByteArray(Charsets.UTF_8).joinToString("") {
             val byte = it.toInt() and 0xff
@@ -62,6 +92,8 @@ private data class DesktopPrefsCachedState(
     val values: Map<String, Any>,
     val generation: Long,
     val pendingStore: DesktopKeyValueStore? = null,
+    val checkedAtNanos: Long = Long.MIN_VALUE,
+    val needsDiskRevalidation: Boolean = false,
 ) {
     val dirty: Boolean get() = pendingStore != null
 }
@@ -77,6 +109,9 @@ private class DesktopKeyValueStore(
     override val name: String,
     private val file: File,
     private val writeTextAtomically: (File, String) -> Unit,
+    private val statRecheckIntervalNanos: Long,
+    private val nanoTime: () -> Long,
+    private val onFileStat: () -> Unit,
 ) : KeyValueStore {
     private val canonicalPath = file.canonicalPath
     private val pathLock = locks.computeIfAbsent(canonicalPath) { DesktopPrefsPathLock() }
@@ -104,6 +139,7 @@ private class DesktopKeyValueStore(
     override fun edit(): KeyValueEditor = Editor()
 
     private fun readFileStamp(): DesktopPrefsFileStamp? {
+        onFileStat()
         val attrs = try {
             Files.readAttributes(file.toPath(), BasicFileAttributes::class.java)
         } catch (_: NoSuchFileException) {
@@ -121,18 +157,37 @@ private class DesktopKeyValueStore(
 
     /**
      * 基于文件元数据（inode/fileKey + 修改纳秒 + 字节数）校验的内存缓存：
-     * 消除大型偏好文件（如数 MB 的模型元数据）逐键重复读盘与反序列化，同时对外部原子替换、删除与损坏零延迟失效。
+     * - 消除大型偏好文件（如数 MB 的模型元数据）逐键重复读盘与反序列化；
+     * - 通过极克制的最小重检间隔节流热路径重复 stat，同进程写入自刷新零延迟可见，外部原子替换在重检窗口后即刻失效。
      */
-    private fun readState(): Map<String, Any> {
+    private fun readState(forceStat: Boolean = false): Map<String, Any> {
         val cached = states[canonicalPath]
         if (cached?.dirty == true) return cached.values
+        val nowNanos = nanoTime()
+        if (!forceStat &&
+            cached != null &&
+            !cached.needsDiskRevalidation &&
+            statRecheckIntervalNanos > 0L &&
+            (nowNanos - cached.checkedAtNanos) in 0L until statRecheckIntervalNanos
+        ) {
+            return cached.values
+        }
         val stamp = readFileStamp()
         if (stamp == null) {
             val empty = emptyMap<String, Any>()
-            states[canonicalPath] = DesktopPrefsCachedState(null, empty, pathLock.generation)
+            states[canonicalPath] = DesktopPrefsCachedState(
+                stamp = null,
+                values = empty,
+                generation = pathLock.generation,
+                checkedAtNanos = nowNanos,
+            )
             return empty
         }
         if (cached != null && cached.stamp == stamp) {
+            states[canonicalPath] = cached.copy(
+                checkedAtNanos = nowNanos,
+                needsDiskRevalidation = false,
+            )
             return cached.values
         }
         val text = file.readText()
@@ -157,7 +212,12 @@ private class DesktopKeyValueStore(
         } catch (_: NoSuchElementException) {
             return quarantine()
         }
-        states[canonicalPath] = DesktopPrefsCachedState(stamp, parsed, pathLock.generation)
+        states[canonicalPath] = DesktopPrefsCachedState(
+            stamp = stamp,
+            values = parsed,
+            generation = pathLock.generation,
+            checkedAtNanos = nowNanos,
+        )
         return parsed
     }
 
@@ -165,7 +225,12 @@ private class DesktopKeyValueStore(
         // 保留损坏原件以供人工恢复，不把原始内容写进日志。
         Files.move(file.toPath(), file.resolveSibling("${file.name}.${UUID.randomUUID()}.corrupt").toPath())
         val empty = emptyMap<String, Any>()
-        states[canonicalPath] = DesktopPrefsCachedState(null, empty, pathLock.generation)
+        states[canonicalPath] = DesktopPrefsCachedState(
+            stamp = null,
+            values = empty,
+            generation = pathLock.generation,
+            checkedAtNanos = nanoTime(),
+        )
         return empty
     }
     private fun encode(values: Map<String, Any>): String = buildJsonObject {
@@ -244,7 +309,13 @@ private class DesktopKeyValueStore(
 
     private fun persistPending(snapshot: DesktopPrefsCachedState): DesktopPrefsCachedState? = try {
         val store = checkNotNull(snapshot.pendingStore)
-        snapshot.copy(stamp = store.persist(snapshot.values), pendingStore = null)
+        val stamp = store.persist(snapshot.values)
+        snapshot.copy(
+            stamp = stamp,
+            pendingStore = null,
+            checkedAtNanos = store.nanoTime(),
+            needsDiskRevalidation = stamp == null,
+        )
     } catch (e: IOException) {
         InfinityLogger.logError("桌面偏好异步落盘失败", e)
         null
@@ -278,7 +349,7 @@ private class DesktopKeyValueStore(
         override fun apply() {
             synchronized(lock) {
                 val before = try {
-                    readState()
+                    readState(forceStat = true)
                 } catch (e: IOException) {
                     InfinityLogger.logError("桌面偏好读取失败，本次编辑未应用", e)
                     return
@@ -289,6 +360,7 @@ private class DesktopKeyValueStore(
                     values = after,
                     generation = ++pathLock.generation,
                     pendingStore = this@DesktopKeyValueStore,
+                    checkedAtNanos = nanoTime(),
                 )
                 finishEdit(before, after)
                 scheduleWrite()
@@ -298,10 +370,16 @@ private class DesktopKeyValueStore(
         override fun commit(): Boolean = synchronized(lock) {
             try {
                 waitForActiveWrite()
-                val before = readState()
+                val before = readState(forceStat = true)
                 val after = merge(before)
                 val stamp = persist(after)
-                states[canonicalPath] = DesktopPrefsCachedState(stamp, after, ++pathLock.generation)
+                states[canonicalPath] = DesktopPrefsCachedState(
+                    stamp = stamp,
+                    values = after,
+                    generation = ++pathLock.generation,
+                    checkedAtNanos = nanoTime(),
+                    needsDiskRevalidation = stamp == null,
+                )
                 finishEdit(before, after)
                 true
             } catch (_: IOException) {

@@ -1,5 +1,6 @@
 package com.promenar.infinity.data.story.catalog
 
+import com.promenar.infinity.data.workspace.LinuxSessionPaths
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -80,7 +81,13 @@ fun StoryStageMediaPayload.withSuggestionIntent(suggestion: StoryMediaSuggestion
 object StoryStageMediaCodec {
     fun encode(payload: StoryStageMediaPayload): String = storySnapshotJson.encodeToString(payload)
     fun decode(json: String): StoryStageMediaPayload? =
-        runCatching { storySnapshotJson.decodeFromString<StoryStageMediaPayload>(json) }.getOrNull()
+        runCatching {
+            val payload = storySnapshotJson.decodeFromString<StoryStageMediaPayload>(json)
+            payload.copy(
+                mediaPath = payload.mediaPath?.let(LinuxSessionPaths::restoreMediaPath),
+                posterPath = payload.posterPath?.let(LinuxSessionPaths::restoreMediaPath),
+            )
+        }.getOrNull()
 }
 
 object StoryMediaSuggestionCodec {

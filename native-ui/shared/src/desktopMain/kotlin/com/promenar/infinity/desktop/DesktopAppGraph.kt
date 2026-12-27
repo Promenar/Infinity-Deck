@@ -927,6 +927,7 @@ class DesktopAppGraph private constructor(
     @Synchronized
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
+        DesktopImageLoader.unbindWorkspaceMediaResolver(this)
         LocalSessionModelBridge.unbindRuntime(this)
         runBlocking(Dispatchers.IO) {
             closeDesktopResources(
@@ -1054,6 +1055,7 @@ class DesktopAppGraph private constructor(
                         platformPaths, preferences, assets, sys, lan, !ephemeral, s2Router,
                     ).also {
                         graph = it
+                        DesktopImageLoader.bindWorkspaceMediaResolver(it, it.s2WorkspaceFiles)
                         it.sessionDeletion.recoverPhysical()
                         it.assemble(embeddingHttp)
                     }

@@ -311,6 +311,35 @@ class StoryCastProposalOrchestrationTest : StoryTestRoom() {
         assertEquals(StoryCastProposalKind.entries.toSet(), allProposals.values.flatten().map { it.kind }.toSet())
     }
 
+    @Test fun `同一回合不同主持锚点相同建角目标只落库一次`() = runBlocking<Unit> {
+        val room = room(cast = listOf(StoryParticipantDraft.host(), actor("甲")))
+        val id = room.sessionId
+        val ctx = context(id)
+        val runs = store
+        var lease = runs.acquire(id, "cast-dedup", "CONTINUE", null).run
+        for ((index, name) in listOf("Dr-Kael", "dr-kael", "其他角色").withIndex()) {
+            val buffer = StoryToolBuffer(StoryStateBoardEnvelope())
+            assertTrue(bridge.execute(ctx, buffer, batch(create(name))).ok)
+            val scope = access.openScope(id, StoryReader.Player, StoryReader.Gm)
+            val msg = MessageEntity("cast-dedup-$index", id, "assistant", "主持结算", createdAt = 20L + index,
+                parentMessageId = scope.activeHeadMessageId, storyAuthorKind = "GM", storyParticipantId = ctx.actor.id)
+            lease = runs.commit(lease, msg, ctx.actor, buffer, scope)
+        }
+        runs.finish(lease, "COMPLETED")
+        val retry = runs.acquire(id, "cast-dedup-retry", "CONTINUE", null).run
+        val retryBuffer = StoryToolBuffer(StoryStateBoardEnvelope())
+        assertTrue(bridge.execute(ctx, retryBuffer, batch(create("Dr-Kael"))).ok)
+        val retryScope = access.openScope(id, StoryReader.Player, StoryReader.Gm)
+        val retryAnchor = MessageEntity("cast-dedup-retry-anchor", id, "assistant", "再次结算", createdAt = 23,
+            parentMessageId = retryScope.activeHeadMessageId, storyAuthorKind = "GM", storyParticipantId = ctx.actor.id)
+        runs.finish(runs.commit(retry, retryAnchor, ctx.actor, retryBuffer, retryScope), "COMPLETED")
+        val rows = db.storyArtifactDao().getArtifacts(id, StoryArtifactKind.CAST_PROPOSAL.name)
+        val proposals = rows.map { requireNotNull(StoryCastProposalCodec.decode(it.payloadJson)) }
+        assertEquals(setOf("Dr-Kael", "其他角色"), proposals.map { it.actorName }.toSet())
+        assertEquals(2, rows.size)
+        assertEquals("cast-dedup-0", rows.single { StoryCastProposalCodec.decode(it.payloadJson)?.actorName == "Dr-Kael" }.anchorMessageId)
+    }
+
     @Test fun `确认新建角色和入库角色以及人设修改均保留正确作用域`() = runBlocking<Unit> {
         val room = room(cast = listOf(StoryParticipantDraft.host(), actor("甲")))
         val id = room.sessionId

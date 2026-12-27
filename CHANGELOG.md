@@ -14,7 +14,22 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
-- 双端跨设备同步页复用星渡的亚像素笔刷、链路几何与未变化的绘制结果，减少重复调色和低亮度光晕的混色开销，保留原有粒子密度、图形精度和收发反馈。
+## [0.148.2-beta] - 2026-12-27
+
+- **双端真实场景端到端缺陷全量修复（Android `v0.148.2-beta / 407` + macOS `1.148.2`，Room 保持 v43 零迁移）**：
+  - **macOS 原生护屏、空转功耗、媒体渲染与设置深链修复**：
+    - 全面消除 `MacChrome.m` 护屏路径的 `dispatch_sync(main_queue)` AB-BA 死锁（显示器拓扑切纯线程安全 CoreGraphics、调试快照改互斥锁保护、AppKit 变更走异步队列），并将 `DesktopOledScreensaverController` 的原生查询统一卸载至 `Dispatchers.IO`。
+    - 为 `SyncConstellation`、`EmptyChatWordmark` 与 `GenerationMotion` 接入 `LocalWorkspaceVisible` 可见性停帧门禁与 33ms/16ms 动态节流，并在 `DesktopKeyValueStoreFactory` 加入 150ms 热路径 `stat` 节流，消除桌面端后台保活空转高占用。
+    - 新增 `DesktopImageLoader` 于桌面启动及装配根生命周期注册工作区媒体解析器与 SVG 解码器，`DesktopWorkspaceFiles.resolve` 兼容 `./media/...` 并将工作区内真实路径折叠为虚拟 `MediaRef.path`，修复桌面端内联图片破图。
+    - 修复 `SettingsTwoPane` 根路由选择比对真实导航栈底并移除已保活工作区抢先覆写，确保桌面端从录音页深链进入录音设置时右侧分栏立即切换。
+  - **剧场交互、画室 LINUX 路径与对话分支修复**：
+    - 移除 `TheaterCastProposalUi` 在可滚动 `TheaterCompactOptionSheet` 内重复叠加的 `.verticalScroll()`，修复弹出选项单时的嵌套滚动崩溃；同步去重同回合重复的 `propose_cast_change` 提案，并在状态板筛选条与卡片中过滤未入场/回溯后的未来分支角色。
+    - 修复剧场画室在 LINUX 模式下向 `/home/session/media/...` 写入与解析立绘/场景图时的前导斜杠剥离与还原对称性（`LinuxSessionPaths.restoreMediaPath` 统一还原 `home/session/`、`workspace/`、`mnt/`），并清理缓存文件扩展名非法分隔符。
+    - 将编辑历史消息分叉后的自动续写队列 `pendingAutoStartBranchSessions` 上提至应用级 `ChatStore`（原子单次消费 + 60 秒过期），修复双端切换 ViewModel 实例后分叉未自动续写的问题；在 `DefaultChatGenerationRuntime` 过滤预检已拒绝的 `request_knowledge_access` 避免误入待确认队列。
+  - **局域网实时同步稳定性与诊断工具修复**：
+    - 在 `RealtimeWireProtocol.receiveFrames` 将 `Ping/Pong` 心跳与业务事务锁解耦，引入有限背压通道并在背压/撤销期间免除误判超时；离线设备重复建链失败降噪为仅状态变化写入诊断事件。
+    - 补齐剧场章节/分支回溯的权威活动头跨端同步采用（`StoryDomainApplier`），并在 `SessionDomainApplier` / `RealtimeSyncDomainRegistry` / `RoomSyncOpLogStore` 补齐父先子后捕获顺序、跨页补扫、本地父消息满足后自动重放与外层工具步骤无损路径投影（保留外层步骤并补齐 `fromPath` 校验）。
+    - 修复 `scripts/dev/adb_session_trace.py` 文本模式变量遮蔽异常；将 `StarlaneInk` 并入白名单 `Color.kt` 满足主题契约；复用星渡亚像素笔刷与链路几何降低重复绘制开销。
 
 ## [0.148.1-beta] - 2026-12-27
 

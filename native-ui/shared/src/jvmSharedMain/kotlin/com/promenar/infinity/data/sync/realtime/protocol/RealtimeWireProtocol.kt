@@ -12,8 +12,13 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 
 internal const val SYNC_CHUNK_BYTES = 64 * 1024
@@ -103,6 +108,7 @@ private fun WireFrame.carriesPayload(): Boolean = when (this) {
 /** 只接收经过双向身份校验的复制链路。一个协程读取，多个发送方共享写锁。 */
 internal class RealtimeWireProtocol(
     private val link: SyncLink,
+    private val monotonicNanos: () -> Long = System::nanoTime,
     private val onPayload: (TransferDirection) -> Unit = {},
 ) {
     init {
@@ -115,8 +121,13 @@ internal class RealtimeWireProtocol(
     private val sendBuffer = WipingOutput(link.outputStream)
     private val output = DataOutputStream(sendBuffer)
     private val writeLock = Mutex()
-    @Volatile private var lastRead = System.nanoTime()
+    @Volatile private var lastRead = monotonicNanos()
     @Volatile private var lastWrite = lastRead
+    @Volatile private var readBackpressured = false
+    @Volatile private var remoteRevoking = false
+    private val pendingBusinessFrames = AtomicInteger()
+
+    fun hasPendingBusinessFrames(): Boolean = pendingBusinessFrames.get() > 0
 
     suspend fun write(frame: WireFrame, permitted: () -> Boolean = { true }): Boolean = writeLock.withLock {
         if (!permitted()) return@withLock false
@@ -129,7 +140,7 @@ internal class RealtimeWireProtocol(
                 output.writeInt(size)
                 output.encode(frame)
                 output.flush()
-                lastWrite = System.nanoTime()
+                lastWrite = monotonicNanos()
                 if (frame.carriesPayload()) onPayload(TransferDirection.SEND)
                 true
             } finally {
@@ -151,13 +162,80 @@ internal class RealtimeWireProtocol(
                 DataInputStream(body).decode(type, body).also {
                     pending = it
                     checkSyncWire(body.remaining == 0, "复制帧包含多余字节")
-                    lastRead = System.nanoTime()
+                    lastRead = monotonicNanos()
                     if (it.carriesPayload()) onPayload(TransferDirection.RECEIVE)
                 }
             }
         } catch (failure: Throwable) {
             pending?.wipe()
             throw failure
+        }
+    }
+
+    /**
+     * 业务帧保持单一消费顺序。探活帧由读取协程即时处理，避开业务事务锁。
+     * 正常增量按流等待持久化 ACK；大量基准分片则在有限缓冲区满时施加背压。
+     */
+    suspend fun receiveFrames(
+        running: () -> Boolean,
+        receiveControl: suspend (WireFrame) -> Unit,
+        receiveBusiness: suspend (WireFrame) -> Boolean,
+    ) = coroutineScope {
+        // 每条复制流至多有一批待确认增量；限制大型增量帧的独立资源占用。
+        val deltaSlots = Semaphore(SyncLane.entries.size)
+        fun release(frame: WireFrame) {
+            frame.wipe()
+            if (frame is WireFrame.Delta) deltaSlots.release()
+            pendingBusinessFrames.decrementAndGet()
+        }
+        val frames = Channel<WireFrame>(8, onUndeliveredElement = ::release)
+        suspend fun waitForCapacity(wait: suspend () -> Unit) {
+            // 本机消费拥塞期间无法继续读取，等待容量不应计作对端失联。
+            readBackpressured = true
+            try {
+                wait()
+            } finally {
+                lastRead = monotonicNanos()
+                readBackpressured = false
+            }
+        }
+        val reader = launch {
+            try {
+                while (running()) {
+                    val frame = read()
+                    if (frame == WireFrame.Ping || frame == WireFrame.Pong) {
+                        receiveControl(frame)
+                        continue
+                    }
+                    if (frame is WireFrame.Delta && !deltaSlots.tryAcquire()) {
+                        try {
+                            waitForCapacity { deltaSlots.acquire() }
+                        } catch (failure: Throwable) {
+                            frame.wipe()
+                            throw failure
+                        }
+                    }
+                    if (frame == WireFrame.Revoke) remoteRevoking = true
+                    pendingBusinessFrames.incrementAndGet()
+                    if (frames.trySend(frame).isFailure) waitForCapacity { frames.send(frame) }
+                    // 撤销是对端最后一帧，读取协程正常收口，由业务协程按顺序完成撤销。
+                    if (frame == WireFrame.Revoke) break
+                }
+            } finally {
+                frames.close()
+            }
+        }
+        try {
+            for (frame in frames) {
+                try {
+                    if (!running() || !receiveBusiness(frame)) break
+                } finally {
+                    release(frame)
+                }
+            }
+        } finally {
+            reader.cancel()
+            frames.cancel()
         }
     }
 
@@ -171,14 +249,14 @@ internal class RealtimeWireProtocol(
     suspend fun watchdog() {
         while (true) {
             delay(1_000)
-            if (elapsedMs(lastRead) >= DEAD_LINK_TIMEOUT_MS) {
+            if (!readBackpressured && !remoteRevoking && elapsedMs(lastRead) >= DEAD_LINK_TIMEOUT_MS) {
                 link.closeQuietly()
                 throw IOException("复制链路心跳超时")
             }
         }
     }
 
-    private fun elapsedMs(since: Long) = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - since)
+    private fun elapsedMs(since: Long) = TimeUnit.NANOSECONDS.toMillis(monotonicNanos() - since)
 }
 
 internal fun WireFrame.wipe() {

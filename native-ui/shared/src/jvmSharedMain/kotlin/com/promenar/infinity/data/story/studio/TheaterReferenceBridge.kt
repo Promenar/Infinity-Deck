@@ -2,6 +2,7 @@ package com.promenar.infinity.data.story.studio
 
 import com.promenar.infinity.data.media.MediaTypeSniffer
 import com.promenar.infinity.data.story.agent.workspaceVirtualPath
+import com.promenar.infinity.data.workspace.LinuxSessionPaths
 import com.promenar.infinity.data.story.catalog.*
 import com.promenar.infinity.data.story.storage.SessionParticipantEntity
 import com.promenar.infinity.data.story.storage.SessionSceneAssetEntity
@@ -134,6 +135,9 @@ internal inline fun <T> theaterReadOrNull(block: () -> T): T? = try {
 } catch (_: Exception) {
     null
 }
+
+internal fun theaterStoredMediaPath(raw: String): String =
+    LinuxSessionPaths.restoreMediaPath(raw).let { if (it.startsWith("/media/")) it.removePrefix("/") else it }
 
 internal fun theaterVirtualPath(raw: String): String? = theaterReadOrNull { workspaceVirtualPath(raw) }
 

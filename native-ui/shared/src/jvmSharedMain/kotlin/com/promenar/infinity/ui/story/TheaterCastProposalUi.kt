@@ -7,11 +7,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Group
@@ -315,12 +314,11 @@ internal fun TheaterCastProfileDiffSheet(
             }
         },
         centeredMaxWidth = 480.dp,
+        dragGesturesEnabled = false,
     ) {
         val current = proposal ?: return@TheaterCompactOptionSheet
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState()),
+            modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             if (current.reason.isNotBlank()) {
@@ -442,12 +440,13 @@ internal fun TheaterCastProposalTweakSheet(
         title = stringResource(Res.string.theater_cast_tweak_title),
         onDismiss = onDismiss,
         centeredMaxWidth = 480.dp,
+        dragGesturesEnabled = false,
     ) {
         val current = proposal ?: return@TheaterCompactOptionSheet
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState()),
+                .imePadding(),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             InfinityTextField(
@@ -549,12 +548,11 @@ internal fun TheaterCastLibraryPreviewSheet(
         title = proposal?.let { stringResource(Res.string.theater_cast_library_preview_title, it.actorName) },
         onDismiss = onDismiss,
         centeredMaxWidth = 460.dp,
+        dragGesturesEnabled = false,
     ) {
         val current = proposal ?: return@TheaterCompactOptionSheet
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState()),
+            modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             if (card == null) {

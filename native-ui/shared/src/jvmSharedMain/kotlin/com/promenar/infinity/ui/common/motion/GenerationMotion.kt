@@ -15,6 +15,7 @@ import androidx.compose.ui.platform.LocalInspectionMode
 import com.promenar.infinity.domain.generation.GenerationPhase
 import com.promenar.infinity.domain.generation.GenerationRetry
 import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
+import com.promenar.infinity.ui.sync.LocalWorkspaceVisible
 import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.exp
@@ -547,6 +548,7 @@ internal fun rememberGenerationMotion(phase: GenerationMotionPhase?, retry: Gene
     val motion = remember(sessionKey) { GenerationMotion(GenerationMotion.Source.LIVE) }
     val tokenTracker = remember(sessionKey) { TokenMotionTracker(ProcessTokenRateCalibration.value) }
     val animate = rememberAnimationsEnabled() && !LocalInspectionMode.current
+    val workspaceVisible = LocalWorkspaceVisible.current && !LocalMotionPaused.current
     var active by remember { mutableStateOf(false) }
     SideEffect {
         tokenInput?.let { tokenTracker.update(phase != null, it, motion) }
@@ -554,8 +556,8 @@ internal fun rememberGenerationMotion(phase: GenerationMotionPhase?, retry: Gene
         tokenInput?.let { tokenTracker.finish(it, motion) }
         active = phase != null
     }
-    LaunchedEffect(motion, animate) {
-        if (!animate) return@LaunchedEffect
+    LaunchedEffect(motion, animate, workspaceVisible) {
+        if (!animate || !workspaceVisible) return@LaunchedEffect
         snapshotFlow { active }.collect { running ->
             if (!running) return@collect
             var last = -1L
@@ -575,8 +577,9 @@ internal fun rememberGenerationMotion(phase: GenerationMotionPhase?, retry: Gene
 internal fun rememberDemoGenerationMotion(): GenerationMotion {
     val motion = remember { GenerationMotion(GenerationMotion.Source.DEMO) }
     val animate = rememberAnimationsEnabled() && !LocalInspectionMode.current
-    LaunchedEffect(motion, animate) {
-        if (!animate) return@LaunchedEffect
+    val workspaceVisible = LocalWorkspaceVisible.current && !LocalMotionPaused.current
+    LaunchedEffect(motion, animate, workspaceVisible) {
+        if (!animate || !workspaceVisible) return@LaunchedEffect
         var last = -1L
         while (true) {
             withInfiniteAnimationFrameNanos { now ->

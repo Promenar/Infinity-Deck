@@ -3,6 +3,7 @@ package com.promenar.infinity.desktop.shell
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
@@ -471,6 +472,7 @@ fun DesktopSettingsHost(
 
     val activeSelectRoot = remember { arrayOfNulls<(String) -> Unit>(1) }
     val activePaneNavigator = remember { arrayOfNulls<SettingsNavigator>(1) }
+    val activeNavBranchOwner = remember { arrayOfNulls<Any>(1) }
     var pendingExternalRoute by remember { mutableStateOf<String?>(null) }
 
     val openRequestedRoute: (String) -> Boolean = remember(handleOutsideRoute) {
@@ -562,6 +564,17 @@ fun DesktopSettingsHost(
         val twoPane = maxWidth >= 700.dp && maxHeight >= 480.dp
         if (twoPane) {
             if (settingsRootValid) {
+                val twoPaneOwner = remember { Any() }
+                activeNavBranchOwner[0] = twoPaneOwner
+                DisposableEffect(twoPaneOwner) {
+                    onDispose {
+                        if (activeNavBranchOwner[0] === twoPaneOwner) {
+                            activeSelectRoot[0] = null
+                            activePaneNavigator[0] = null
+                            activeNavBranchOwner[0] = null
+                        }
+                    }
+                }
                 SettingsTwoPane(
                     state = mainTabsState,
                     onNavigateToSecondary = handleOutsideRoute,
@@ -588,8 +601,19 @@ fun DesktopSettingsHost(
             val navigator = remember(singleNav, handleOutsideRoute) {
                 SettingsNavigator(singleNav, outside = handleOutsideRoute)
             }
+            val singlePaneOwner = remember(singleNav) { Any() }
+            activeNavBranchOwner[0] = singlePaneOwner
             activeSelectRoot[0] = { route -> navigator.open(route) }
             activePaneNavigator[0] = navigator
+            DisposableEffect(singlePaneOwner) {
+                onDispose {
+                    if (activeNavBranchOwner[0] === singlePaneOwner) {
+                        activeSelectRoot[0] = null
+                        activePaneNavigator[0] = null
+                        activeNavBranchOwner[0] = null
+                    }
+                }
+            }
             InfinityPageNavHost(
                 navController = singleNav,
                 startDestination = SETTINGS_HOME_ROUTE,
@@ -620,6 +644,10 @@ fun DesktopSettingsHost(
         }
     }
 }
+
+/** 判断路由是否为桌面端双栏设置页可直接作为左列根项打开的有效设置根路由。 */
+fun isDesktopSettingsPaneRoot(route: String): Boolean =
+    route in DESKTOP_VALID_SETTINGS_ROOTS && route in SettingsPaneRoots
 
 private val DESKTOP_VALID_SETTINGS_ROOTS = setOf(
     NavDestinations.THEME_CONFIG,

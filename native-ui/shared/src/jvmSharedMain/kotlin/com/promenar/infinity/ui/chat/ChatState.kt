@@ -31,6 +31,8 @@ class ChatStore {
     private val activeLoads = mutableMapOf<String, Any>()
     private val hydratedSessionIds = ConcurrentHashMap.newKeySet<String>()
     private val localQuestionContinuations = ConcurrentHashMap<String, String>()
+    // 跨 NavBackStackEntry 共享的「新建分支待自动生成」登记表（记录单调毫秒时间戳，支持原子单次消费与超时自清理）。
+    private val pendingAutoStartBranchTimestamps = ConcurrentHashMap<String, Long>()
     private val _state = MutableStateFlow(ChatState())
     val state: StateFlow<ChatState> = _state
     private val _recentRemoteUpdatedSessionIds = MutableStateFlow<Set<String>>(emptySet())
@@ -54,6 +56,7 @@ class ChatStore {
             removed.forEach { id ->
                 activeLoads.remove(id)
                 localQuestionContinuations.remove(id)
+                pendingAutoStartBranchTimestamps.remove(id)
             }
             clearRemoteUpdatedSessions(removed)
         }
@@ -92,6 +95,7 @@ class ChatStore {
         synchronized(stateLock) {
             activeLoads.remove(sessionId)
             hydratedSessionIds.remove(sessionId)
+            pendingAutoStartBranchTimestamps.remove(sessionId)
             publish(current.copy(sessions = current.sessions.filterNot { it.id == sessionId }))
         }
     }
@@ -110,6 +114,34 @@ class ChatStore {
 
     internal fun ownsLocalQuestionContinuation(sessionId: String, assistantId: String): Boolean =
         localQuestionContinuations[sessionId] == assistantId
+
+    internal fun markBranchPendingAutoStart(
+        sessionId: String,
+        nowMs: Long = System.nanoTime() / 1_000_000L,
+        ttlMs: Long = PENDING_AUTO_START_BRANCH_TTL_MS,
+    ) {
+        pruneExpiredAutoStartBranches(nowMs, ttlMs)
+        pendingAutoStartBranchTimestamps[sessionId] = nowMs
+    }
+
+    internal fun consumePendingAutoStartBranch(
+        sessionId: String,
+        nowMs: Long = System.nanoTime() / 1_000_000L,
+        ttlMs: Long = PENDING_AUTO_START_BRANCH_TTL_MS,
+    ): Boolean {
+        val createdAt = pendingAutoStartBranchTimestamps.remove(sessionId) ?: return false
+        pruneExpiredAutoStartBranches(nowMs, ttlMs)
+        return (nowMs - createdAt) in 0L..ttlMs
+    }
+
+    private fun pruneExpiredAutoStartBranches(nowMs: Long, ttlMs: Long) {
+        if (pendingAutoStartBranchTimestamps.isEmpty()) return
+        for ((id, createdAt) in pendingAutoStartBranchTimestamps) {
+            if ((nowMs - createdAt) !in 0L..ttlMs) {
+                pendingAutoStartBranchTimestamps.remove(id, createdAt)
+            }
+        }
+    }
 
     fun getHydratedSession(id: String): Session? = synchronized(stateLock) {
         if (id in hydratedSessionIds) getSession(id) else null
@@ -278,9 +310,14 @@ class ChatStore {
             activeLoads.clear()
             hydratedSessionIds.clear()
             localQuestionContinuations.clear()
+            pendingAutoStartBranchTimestamps.clear()
             _recentRemoteUpdatedSessionIds.value = emptySet()
             publish(ChatState(), catalogChanged = true)
         }
+    }
+
+    companion object {
+        internal const val PENDING_AUTO_START_BRANCH_TTL_MS: Long = 60_000L
     }
 }
 

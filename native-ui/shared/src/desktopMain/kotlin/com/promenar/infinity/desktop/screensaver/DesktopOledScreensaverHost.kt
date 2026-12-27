@@ -8,12 +8,12 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.type
@@ -45,11 +45,13 @@ import com.promenar.infinity.ui.screensaver.parseMacDisplaysSpec
 import com.promenar.infinity.ui.screensaver.resolveDesktopScreensaverTargets
 import com.promenar.infinity.ui.screensaver.resolveOledScreensaverStatus
 import com.promenar.infinity.ui.screensaver.shouldAutoTriggerDesktopScreensaver
+import com.promenar.infinity.ui.theme.DesktopScreensaverDisplayScope
 import com.promenar.infinity.ui.theme.InfinityColorSource
 import com.promenar.infinity.ui.theme.InfinityTheme
 import com.promenar.infinity.ui.theme.InfinityThemeMode
 import com.promenar.infinity.ui.theme.InfinityThemePreferences
 import com.promenar.infinity.ui.theme.LocalDesktopReduceMotion
+import com.promenar.infinity.ui.theme.OledScreensaverPreferences
 import java.awt.Color as AwtColor
 import java.awt.EventQueue
 import java.awt.event.WindowAdapter
@@ -57,8 +59,197 @@ import java.awt.event.WindowEvent
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** 桌面护屏原生桥抽象：便于在单测中验证全部 JNI 查询与进退控制绝不在 EDT 同步阻塞。 */
+internal interface DesktopScreensaverPlatformBridge {
+    fun listDisplaysSpec(): String
+    fun systemIdleSeconds(): Double
+    fun systemReduceMotion(): Boolean
+    fun enterScreensaverOverlay(
+        windowTitle: String,
+        primaryDisplayIndex: Int,
+        blackoutIndicesCsv: String,
+        hideCursor: Boolean,
+    )
+    fun exitScreensaverOverlay(restorePreviousApp: Boolean)
+}
+
+private object MacDesktopScreensaverPlatformBridge : DesktopScreensaverPlatformBridge {
+    override fun listDisplaysSpec(): String = MacChromeBridge.listDisplays()
+    override fun systemIdleSeconds(): Double = MacChromeBridge.systemIdleSeconds()
+    override fun systemReduceMotion(): Boolean = MacChromeBridge.systemReduceMotion()
+    override fun enterScreensaverOverlay(
+        windowTitle: String,
+        primaryDisplayIndex: Int,
+        blackoutIndicesCsv: String,
+        hideCursor: Boolean,
+    ) = MacChromeBridge.enterScreensaverOverlay(windowTitle, primaryDisplayIndex, blackoutIndicesCsv, hideCursor)
+
+    override fun exitScreensaverOverlay(restorePreviousApp: Boolean) =
+        MacChromeBridge.exitScreensaverOverlay(restorePreviousApp)
+}
+
+internal data class DesktopScreensaverSessionState(
+    val activePlan: DesktopScreensaverTargetPlan? = null,
+    val manualTriggered: Boolean = false,
+    val sessionSeq: Int = 0,
+    val reduceMotion: Boolean = false,
+)
+
+/**
+ * 桌面护屏异步进退状态机：
+ * - 全部显示器拓扑、减少动态效果与系统空闲秒数查询统一挂起到 [ioDispatcher] 执行，绝不在 AWT EDT 同步调用 JNI；
+ * - 通过递增 [transitionSeq] 与可取消的 [pendingLaunchJob] 保护在途异步查询，退出或关闭总开关时立即作废未落地请求。
+ */
+internal class DesktopOledScreensaverController(
+    private val scope: CoroutineScope,
+    private val bridge: DesktopScreensaverPlatformBridge = MacDesktopScreensaverPlatformBridge,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val onFocusMainWindow: () -> Unit = {},
+) {
+    private val _session = MutableStateFlow(DesktopScreensaverSessionState())
+    val session: StateFlow<DesktopScreensaverSessionState> = _session.asStateFlow()
+
+    // 记录退出瞬间的系统空闲秒数，防止程序或通知触发退出后在空闲计时尚未清零前立刻重触发。
+    @Volatile
+    var dismissedAtIdleSeconds: Double = -1.0
+        private set
+
+    @Volatile
+    var latestStatusHasPendingApproval: Boolean = false
+
+    private var transitionSeq: Long = 0L
+    private var pendingLaunchJob: Job? = null
+
+    fun requestEnter(
+        manual: Boolean,
+        displayScope: DesktopScreensaverDisplayScope,
+    ) {
+        pendingLaunchJob?.cancel()
+        val expectedTransition = ++transitionSeq
+        pendingLaunchJob = scope.launch {
+            val (displaysSpec, reduceMotion) = withContext(ioDispatcher) {
+                val spec = runCatching { bridge.listDisplaysSpec() }.getOrDefault("")
+                val reduce = runCatching { bridge.systemReduceMotion() }.getOrDefault(false)
+                spec to reduce
+            }
+            if (transitionSeq != expectedTransition) return@launch
+            val displays = parseMacDisplaysSpec(displaysSpec)
+            val plan = resolveDesktopScreensaverTargets(
+                displays = displays,
+                scope = displayScope,
+                fallbackToPrimaryWhenNoExternal = manual,
+            ) ?: return@launch
+            if (transitionSeq != expectedTransition) return@launch
+            _session.update { current ->
+                current.copy(
+                    activePlan = plan,
+                    manualTriggered = manual,
+                    sessionSeq = current.sessionSeq + 1,
+                    reduceMotion = reduceMotion,
+                )
+            }
+        }
+    }
+
+    suspend fun pollAutoIdleOnce(prefs: OledScreensaverPreferences): Boolean {
+        if (!prefs.enabled || _session.value.activePlan != null) return false
+        val idle = withContext(ioDispatcher) {
+            runCatching { bridge.systemIdleSeconds() }.getOrDefault(0.0)
+        }
+        val dismissedIdle = dismissedAtIdleSeconds
+        if (dismissedIdle >= 0.0) {
+            if (idle < 5.0 || idle < dismissedIdle - 1.0) {
+                dismissedAtIdleSeconds = -1.0
+            }
+        }
+        if (dismissedAtIdleSeconds >= 0.0) return false
+        if (!shouldAutoTriggerDesktopScreensaver(prefs, systemIdleSeconds = idle, hasTargetDisplays = true)) {
+            return false
+        }
+        val expectedTransition = ++transitionSeq
+        val (displaysSpec, reduceMotion) = withContext(ioDispatcher) {
+            val spec = runCatching { bridge.listDisplaysSpec() }.getOrDefault("")
+            val reduce = runCatching { bridge.systemReduceMotion() }.getOrDefault(false)
+            spec to reduce
+        }
+        if (transitionSeq != expectedTransition || _session.value.activePlan != null) return false
+        val displays = parseMacDisplaysSpec(displaysSpec)
+        val plan = resolveDesktopScreensaverTargets(
+            displays = displays,
+            scope = prefs.displayScope,
+            fallbackToPrimaryWhenNoExternal = false,
+        ) ?: return false
+        if (transitionSeq != expectedTransition || _session.value.activePlan != null) return false
+        _session.update { current ->
+            current.copy(
+                activePlan = plan,
+                manualTriggered = false,
+                sessionSeq = current.sessionSeq + 1,
+                reduceMotion = reduceMotion,
+            )
+        }
+        return true
+    }
+
+    fun dismiss(fromNativeMonitor: Boolean) {
+        pendingLaunchJob?.cancel()
+        pendingLaunchJob = null
+        val dismissTransition = ++transitionSeq
+        if (_session.value.activePlan == null) return
+        val shouldFocusMain = latestStatusHasPendingApproval
+        latestStatusHasPendingApproval = false
+        // 先以非负占位值抑制立即重触发，再异步在 IO 线程采集真实空闲秒数，绝不在 EDT 同步调用 JNI。
+        dismissedAtIdleSeconds = 0.0
+        _session.update { it.copy(activePlan = null, manualTriggered = false) }
+        if (!fromNativeMonitor) {
+            runCatching {
+                bridge.exitScreensaverOverlay(restorePreviousApp = !shouldFocusMain)
+            }
+        }
+        scope.launch {
+            val idle = withContext(ioDispatcher) {
+                runCatching { bridge.systemIdleSeconds() }.getOrDefault(0.0)
+            }
+            if (transitionSeq == dismissTransition && _session.value.activePlan == null) {
+                dismissedAtIdleSeconds = if (idle < 5.0) -1.0 else idle
+            }
+        }
+        if (shouldFocusMain) {
+            onFocusMainWindow()
+        }
+    }
+
+    fun elevateNativeOverlay(plan: DesktopScreensaverTargetPlan) {
+        val blackoutCsv = plan.blackoutDisplayIndices.joinToString(",")
+        runCatching {
+            bridge.enterScreensaverOverlay(
+                windowTitle = DESKTOP_SCREENSAVER_WINDOW_TITLE,
+                primaryDisplayIndex = plan.primaryDisplay.index,
+                blackoutIndicesCsv = blackoutCsv,
+                hideCursor = true,
+            )
+        }
+    }
+
+    fun exitNativeOverlayOnDispose() {
+        runCatching {
+            bridge.exitScreensaverOverlay(restorePreviousApp = false)
+        }
+    }
+}
 
 /**
  * macOS 桌面端多屏 OLED 待机护屏宿主：
@@ -78,50 +269,28 @@ fun DesktopOledScreensaverHost(
     val themeStore = rememberDesktopThemePreferenceStore(graph)
     val themePrefs by themeStore.state.collectAsState()
     val prefs = themePrefs.oledScreensaver
+    val hostScope = rememberCoroutineScope()
+    val currentOnFocusMainWindow by rememberUpdatedState(onFocusMainWindow)
+    val controller = remember(hostScope) {
+        DesktopOledScreensaverController(
+            scope = hostScope,
+            onFocusMainWindow = { currentOnFocusMainWindow() },
+        )
+    }
+    val session by controller.session.collectAsState()
+    val activePlan = session.activePlan
+    val manualTriggered = session.manualTriggered
+    val sessionSeq = session.sessionSeq
+    val reduceMotion = session.reduceMotion
 
-    var activePlan by remember { mutableStateOf<DesktopScreensaverTargetPlan?>(null) }
-    var manualTriggered by remember { mutableStateOf(false) }
-    var sessionSeq by remember { mutableIntStateOf(0) }
     var handledManualSeq by remember { mutableIntStateOf(manualTriggerSeq) }
     var handledNativeWakeSeq by remember { mutableIntStateOf(nativeWakeSeq) }
-    // 记录退出瞬间的系统空闲秒数，防止程序或通知触发退出后在空闲计时尚未清零前立刻重触发。
-    var dismissedAtIdleSeconds by remember { mutableDoubleStateOf(-1.0) }
-    var latestStatusHasPendingApproval by remember { mutableStateOf(false) }
 
-    fun launchScreensaver(manual: Boolean) {
-        val displays = parseMacDisplaysSpec(runCatching { MacChromeBridge.listDisplays() }.getOrDefault(""))
-        val plan = resolveDesktopScreensaverTargets(
-            displays = displays,
-            scope = prefs.displayScope,
-            fallbackToPrimaryWhenNoExternal = manual,
-        ) ?: return
-        manualTriggered = manual
-        sessionSeq += 1
-        activePlan = plan
-    }
-
-    fun dismissScreensaver(fromNativeMonitor: Boolean) {
-        if (activePlan == null) return
-        val shouldFocusMain = latestStatusHasPendingApproval
-        activePlan = null
-        manualTriggered = false
-        latestStatusHasPendingApproval = false
-        dismissedAtIdleSeconds = runCatching { MacChromeBridge.systemIdleSeconds() }.getOrDefault(0.0)
-        if (!fromNativeMonitor) {
-            runCatching {
-                MacChromeBridge.exitScreensaverOverlay(restorePreviousApp = !shouldFocusMain)
-            }
-        }
-        if (shouldFocusMain) {
-            onFocusMainWindow()
-        }
-    }
-
-    // 响应菜单栏「立即护屏」与设置页「立即护屏 → 进入」手动触发。
-    LaunchedEffect(manualTriggerSeq) {
+    // 响应菜单栏「立即护屏」与设置页「立即护屏 → 进入」手动触发（异步在 IO 线程读取多屏拓扑，零 EDT 阻塞）。
+    LaunchedEffect(manualTriggerSeq, prefs.displayScope) {
         if (manualTriggerSeq > handledManualSeq) {
             handledManualSeq = manualTriggerSeq
-            launchScreensaver(manual = true)
+            controller.requestEnter(manual = true, displayScope = prefs.displayScope)
         }
     }
 
@@ -129,43 +298,22 @@ fun DesktopOledScreensaverHost(
     LaunchedEffect(nativeWakeSeq) {
         if (nativeWakeSeq > handledNativeWakeSeq) {
             handledNativeWakeSeq = nativeWakeSeq
-            dismissScreensaver(fromNativeMonitor = true)
+            controller.dismiss(fromNativeMonitor = true)
         }
     }
 
     // 设置总开关关闭时，若当前是自动触发的护屏立即退出。
     LaunchedEffect(prefs.enabled, activePlan, manualTriggered) {
         if (activePlan != null && !manualTriggered && !prefs.enabled) {
-            dismissScreensaver(fromNativeMonitor = false)
+            controller.dismiss(fromNativeMonitor = false)
         }
     }
 
-    // 无权限系统级 HID 空闲轮询：仅在用户启用待机屏保且当前未处于护屏态时以 1Hz 轻量检查。
+    // 无权限系统级 HID 空闲轮询：仅在用户启用待机屏保且当前未处于护屏态时以 1Hz 轻量检查（JNI 统一放 IO 线程）。
     LaunchedEffect(autoIdleEnabled, prefs.enabled, prefs.normalizedIdleTimeoutMinutes, prefs.displayScope, activePlan) {
         if (!autoIdleEnabled || !prefs.enabled || activePlan != null) return@LaunchedEffect
         while (true) {
-            val idle = runCatching { MacChromeBridge.systemIdleSeconds() }.getOrDefault(0.0)
-            if (dismissedAtIdleSeconds >= 0.0) {
-                if (idle < 5.0 || idle < dismissedAtIdleSeconds - 1.0) {
-                    dismissedAtIdleSeconds = -1.0
-                }
-            }
-            if (dismissedAtIdleSeconds < 0.0 &&
-                shouldAutoTriggerDesktopScreensaver(prefs, systemIdleSeconds = idle, hasTargetDisplays = true)
-            ) {
-                val displays = parseMacDisplaysSpec(runCatching { MacChromeBridge.listDisplays() }.getOrDefault(""))
-                val plan = resolveDesktopScreensaverTargets(
-                    displays = displays,
-                    scope = prefs.displayScope,
-                    fallbackToPrimaryWhenNoExternal = false,
-                )
-                if (plan != null) {
-                    manualTriggered = false
-                    sessionSeq += 1
-                    activePlan = plan
-                    break
-                }
-            }
+            if (controller.pollAutoIdleOnce(prefs)) break
             delay(1_000L)
         }
     }
@@ -179,10 +327,9 @@ fun DesktopOledScreensaverHost(
                 currentPlan.primaryDisplay.height.dp.coerceAtLeast(360.dp),
             ),
         )
-        val reduceMotion = remember { runCatching { MacChromeBridge.systemReduceMotion() }.getOrDefault(false) }
 
         Window(
-            onCloseRequest = { dismissScreensaver(fromNativeMonitor = false) },
+            onCloseRequest = { controller.dismiss(fromNativeMonitor = false) },
             title = DESKTOP_SCREENSAVER_WINDOW_TITLE,
             undecorated = true,
             transparent = false,
@@ -194,7 +341,7 @@ fun DesktopOledScreensaverHost(
             state = windowState,
             onKeyEvent = { event ->
                 if (event.type == KeyEventType.KeyDown) {
-                    dismissScreensaver(fromNativeMonitor = false)
+                    controller.dismiss(fromNativeMonitor = false)
                     true
                 } else {
                     false
@@ -206,18 +353,10 @@ fun DesktopOledScreensaverHost(
                 var elevated = false
                 window.background = AwtColor.BLACK
                 window.contentPane.background = AwtColor.BLACK
-                val blackoutCsv = currentPlan.blackoutDisplayIndices.joinToString(",")
                 fun elevateNativeOverlay() {
                     if (disposed || elevated) return
                     elevated = true
-                    runCatching {
-                        MacChromeBridge.enterScreensaverOverlay(
-                            windowTitle = DESKTOP_SCREENSAVER_WINDOW_TITLE,
-                            primaryDisplayIndex = currentPlan.primaryDisplay.index,
-                            blackoutIndicesCsv = blackoutCsv,
-                            hideCursor = true,
-                        )
-                    }
+                    controller.elevateNativeOverlay(currentPlan)
                 }
                 val openListener = object : WindowAdapter() {
                     override fun windowOpened(e: WindowEvent) = elevateNativeOverlay()
@@ -229,9 +368,7 @@ fun DesktopOledScreensaverHost(
                 onDispose {
                     disposed = true
                     window.removeWindowListener(openListener)
-                    runCatching {
-                        MacChromeBridge.exitScreensaverOverlay(restorePreviousApp = false)
-                    }
+                    controller.exitNativeOverlayOnDispose()
                 }
             }
 
@@ -254,7 +391,7 @@ fun DesktopOledScreensaverHost(
 
             val liveStatus = rememberDesktopLiveOledScreensaverStatus(graph)
             LaunchedEffect(liveStatus) {
-                latestStatusHasPendingApproval = liveStatus is OledScreensaverStatus.PendingApproval
+                controller.latestStatusHasPendingApproval = liveStatus is OledScreensaverStatus.PendingApproval
             }
             val (timeText, dateText) = rememberDesktopLiveClockTexts(graph)
 
@@ -285,7 +422,7 @@ fun DesktopOledScreensaverHost(
                             brightness = prefs.brightness,
                             status = liveStatus,
                             fadeAlpha = fadeAlpha,
-                            onWake = { dismissScreensaver(fromNativeMonitor = false) },
+                            onWake = { controller.dismiss(fromNativeMonitor = false) },
                         )
                     }
                 }

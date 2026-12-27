@@ -17,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -43,10 +44,12 @@ import androidx.compose.ui.unit.dp
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.brand_wordmark
 import com.promenar.infinity.resources.chat_empty_prompt
+import com.promenar.infinity.ui.common.motion.LocalMotionPaused
 import com.promenar.infinity.ui.common.motion.rasterizeWordmarkAlpha
 import com.promenar.infinity.ui.common.motion.rememberMotionPalette
 import com.promenar.infinity.ui.common.motion.vividAccent as motionVividAccent
 import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
+import com.promenar.infinity.ui.sync.LocalWorkspaceVisible
 import com.promenar.infinity.ui.testing.UiTags
 import com.promenar.infinity.ui.theme.EmptyChatStyle
 import com.promenar.infinity.ui.theme.LocalInfinityMotionStyles
@@ -146,6 +149,7 @@ internal fun ParticleWordmark(
     val density = LocalDensity.current.density
     val inspection = LocalInspectionMode.current
     val animate = rememberAnimationsEnabled() && !inspection
+    val running = animate && LocalWorkspaceVisible.current && !LocalMotionPaused.current
     val dark = MaterialTheme.infinityDomainColors.isDark
     val motionPalette = rememberMotionPalette()
     val secondary = MaterialTheme.colorScheme.secondary.let { if (dark) it else motionVividAccent(it) }
@@ -168,6 +172,7 @@ internal fun ParticleWordmark(
             }
         }
         var frame by remember { mutableLongStateOf(0L) }
+        var simTime by remember(particles) { mutableFloatStateOf(0f) }
         val origin = remember { floatArrayOf(0f, 0f) }
 
         LaunchedEffect(particles, centerY, animate) {
@@ -183,19 +188,18 @@ internal fun ParticleWordmark(
             val system = particles ?: return@LaunchedEffect
             if (dispersed) system.disperse(widthPx / 2f, centerY) else system.reform()
         }
-        LaunchedEffect(particles, animate) {
+        LaunchedEffect(particles, running) {
             val system = particles ?: return@LaunchedEffect
-            if (!animate) return@LaunchedEffect
+            if (!running) return@LaunchedEffect
             var last = -1L
-            var time = 0f
             while (true) {
                 withInfiniteAnimationFrameNanos { now ->
                     if (last > 0) {
-                        val delta = (now - last) / 1_000_000_000f
-                        time += delta
+                        val delta = ((now - last) / 1_000_000_000f).coerceAtMost(0.1f)
+                        simTime += delta
                         val pointerX = pointer?.let { it.root[0] - origin[0] } ?: Float.NaN
                         val pointerY = pointer?.let { it.root[1] - origin[1] } ?: Float.NaN
-                        system.step(delta, time, pointerX, pointerY)
+                        system.step(delta, simTime, pointerX, pointerY)
                     }
                     last = now
                     frame = now

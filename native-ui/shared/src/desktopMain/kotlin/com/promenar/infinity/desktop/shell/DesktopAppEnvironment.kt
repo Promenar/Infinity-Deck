@@ -83,6 +83,8 @@ import com.promenar.infinity.ui.common.LocalInfinityNoticeController
 import com.promenar.infinity.desktop.dragdrop.desktopWindowDragAndDropBridge
 import com.promenar.infinity.ui.common.LocalDesktopDropRegistry
 import com.promenar.infinity.ui.common.ProvideDesktopTextContextMenu
+import com.promenar.infinity.ui.common.motion.LocalMotionPaused
+import com.promenar.infinity.ui.sync.LocalWorkspaceVisible
 import com.promenar.infinity.ui.files.FileManagerRemoteActions
 import com.promenar.infinity.ui.files.LocalFileManagerRemoteActions
 import com.promenar.infinity.ui.git.GitPanelViewModel
@@ -266,6 +268,27 @@ fun cycleDesktopThemeMode(store: ThemePreferenceStore): InfinityThemeMode {
 fun applyDesktopThemeMode(graph: DesktopAppGraph, dark: Boolean) {
     val store = ThemePreferenceStore(graph.preferences.open(ThemePreferenceStore.PREFERENCES_NAME))
     store.setMode(if (dark) InfinityThemeMode.DARK else InfinityThemeMode.LIGHT)
+}
+
+/**
+ * 桌面保活工作区可见性桥接：
+ * 当某主工作区转入后台保活或主窗口隐藏时，同时向共享 UI 下发 [LocalWorkspaceVisible] = false 与
+ * [LocalMotionPaused] = true，确保星尘星座、空会话字标、生成动效与全部 LED 时钟彻底停帧零空转；
+ * 切回前台即刻无缝续接，不损耗任何视觉与交互表现。
+ */
+@Composable
+fun ProvideDesktopWorkspaceVisibility(
+    visible: Boolean,
+    content: @Composable () -> Unit,
+) {
+    val parentVisible = LocalWorkspaceVisible.current
+    val parentPaused = LocalMotionPaused.current
+    val effectiveVisible = parentVisible && visible
+    CompositionLocalProvider(
+        LocalWorkspaceVisible provides effectiveVisible,
+        LocalMotionPaused provides (parentPaused || !effectiveVisible),
+        content = content,
+    )
 }
 
 /**

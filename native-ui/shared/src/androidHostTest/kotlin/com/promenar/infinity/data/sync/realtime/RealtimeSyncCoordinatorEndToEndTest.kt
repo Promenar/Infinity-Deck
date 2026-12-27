@@ -287,6 +287,31 @@ class RealtimeSyncCoordinatorEndToEndTest {
         }
     }
 
+    @Test
+    fun `离线对端多次重试仅记录首次失败且上线后清除错误`(): Unit = runBlocking {
+        val bus = DiscoveryBus()
+        Node(51, bus).use { a ->
+            Node(52, bus).use { b ->
+                a.coordinator.start()
+                b.coordinator.start()
+                val found = a.coordinator.status.firstWithTimeout { it.nearbyPeers.isNotEmpty() }.nearbyPeers.single()
+                confirmBoth(a, b, PairingTarget.DiscoveredPeer(found.serviceInstance, found.path))
+                awaitConnected(a, b)
+                val peer = b.device()
+                val initialFailures = a.diagnostics.count { it["errorCode"] == "SYNC_CONNECT_FAILED" }
+                b.coordinator.setEnabled(false)
+                eventually { peer !in a.coordinator.status.value.connectedPeerIds }
+                val initialAttempts = a.transport.dialAttempts.get()
+                eventually { a.transport.dialAttempts.get() >= initialAttempts + 3 }
+                eventually { a.coordinator.status.value.lastErrorByPeer[peer] == "SYNC_CONNECT_FAILED" }
+                assertEquals(initialFailures + 1, a.diagnostics.count { it["errorCode"] == "SYNC_CONNECT_FAILED" })
+                b.coordinator.setEnabled(true)
+                awaitConnected(a, b)
+                assertNull(a.coordinator.status.value.lastErrorByPeer[peer])
+            }
+        }
+    }
+
     private suspend fun confirmBoth(a: Node, b: Node, target: PairingTarget) {
         val pair = withTimeout(10_000) { a.coordinator.beginPairing(target) }
         val left = checkNotNull(a.coordinator.status.firstWithTimeout { it.activePairing != null }.activePairing)
@@ -549,6 +574,7 @@ class RealtimeSyncCoordinatorEndToEndTest {
         private val physical = LanPath(10, "eth-test", InetAddress.getByAddress(byteArrayOf(192.toByte(), 168.toByte(), 77, octet.toByte())),
             24, 0, false, false)
         private val links = CopyOnWriteArrayList<TrackedLink>()
+        val dialAttempts = java.util.concurrent.atomic.AtomicInteger()
 
         init { sockets.replacePaths(listOf(physical.copy(localAddress = loopback, prefixLength = 8))) }
 
@@ -567,6 +593,7 @@ class RealtimeSyncCoordinatorEndToEndTest {
         }
 
         override suspend fun dial(path: LanPath, endpoint: NumericEndpoint, trust: DialTrust): SyncLink {
+            dialAttempts.incrementAndGet()
             val link = sockets.dial(boundPath, NumericEndpoint(loopback.address, endpoint.port), trust) { Socket(Proxy.NO_PROXY) }
             return wrap(link, path, endpoint)
         }

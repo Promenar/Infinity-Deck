@@ -14,6 +14,7 @@ import kotlinx.serialization.Serializable
 import com.promenar.infinity.data.story.catalog.StoryCastProposalCodec
 import com.promenar.infinity.data.story.catalog.StoryCastProposalPayload
 import com.promenar.infinity.data.story.catalog.StoryCastProposalStatus
+import com.promenar.infinity.data.story.catalog.sameChangeTarget
 import com.promenar.infinity.data.story.catalog.StoryRoomScenario
 import com.promenar.infinity.data.story.catalog.StoryStageMediaPayload
 import com.promenar.infinity.data.story.catalog.StoryStageMediaCodec
@@ -126,11 +127,28 @@ internal class StoryRunStore(
 
     internal suspend fun upsertCastProposalArtifact(
         sessionId: String, anchorMessageId: String, payload: StoryCastProposalPayload,
+        priorAttemptAnchors: Set<String> = emptySet(),
     ): StoryCastProposalPayload = db.runInDatabaseTransaction {
         require(payload.id.isNotBlank()) { "角色变动提案标识不能为空" }
         val anchor = requireNotNull(rooms.getMessage(sessionId, anchorMessageId)) { "角色变动提案的消息不存在或跨房间" }
         require(anchor.visibleToJson == null) { "角色变动提案须锚定公开消息" }
         val previous = getCastProposalArtifact(sessionId, payload.id)
+        if (previous?.first?.anchorMessageId != anchorMessageId) {
+            val runId = artifacts.getTurnCommit(sessionId, anchorMessageId)?.runId
+            val sameRunAnchors = runId?.let { artifacts.getRunCommits(sessionId, it).mapTo(hashSetOf()) { commit -> commit.messageId } }
+                .orEmpty() + anchorMessageId
+            val duplicate = artifacts.getArtifacts(sessionId, StoryArtifactKind.CAST_PROPOSAL.name).asSequence()
+                .filter { it.anchorMessageId in sameRunAnchors || it.anchorMessageId in priorAttemptAnchors }
+                .mapNotNull { row ->
+                    StoryCastProposalCodec.decode(row.payloadJson)?.takeIf {
+                        row.anchorMessageId in sameRunAnchors || it.status == StoryCastProposalStatus.PENDING
+                    }
+                }.firstOrNull { it.sameChangeTarget(payload) }
+            // 同一运行可在多个公开消息上结算；重试也可能沿同一玩家输入继续。
+            if (duplicate != null && (previous == null || previous.second.id == duplicate.id)) {
+                return@runInDatabaseTransaction duplicate
+            }
+        }
         if (previous != null) {
             require(previous.first.anchorMessageId == anchorMessageId) { "角色变动提案不能跨消息移动" }
             if (previous.second.status != StoryCastProposalStatus.PENDING || previous.second.appliedParticipantId != null) {
@@ -804,8 +822,12 @@ internal class StoryRunStore(
             check(actor?.kind == "GM" && scope?.speaker == StoryReader.Gm &&
                 scope.outputAudience == null && message.visibleToJson == null)
             check(room.playerSnapshot().roomConfig.hostCastProposalsEnabled)
+            val chain = checkNotNull(scope).activeChain
+            val lastPublicInput = chain.indexOfLast { it.role == "user" && it.visibleToJson == null }
+            val priorAttemptAnchors = if (lastPublicInput < 0) emptySet() else
+                chain.drop(lastPublicInput + 1).mapTo(hashSetOf()) { it.id }
             buffer.castProposals.forEach { proposal ->
-                upsertCastProposalArtifact(lease.sessionId, message.id, proposal)
+                upsertCastProposalArtifact(lease.sessionId, message.id, proposal, priorAttemptAnchors)
             }
         }
         persisted.copy(

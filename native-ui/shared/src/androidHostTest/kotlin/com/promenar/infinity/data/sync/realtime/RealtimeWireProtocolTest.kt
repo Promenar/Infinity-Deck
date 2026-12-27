@@ -6,6 +6,7 @@ import com.promenar.infinity.data.sync.realtime.protocol.SYNC_CHUNK_BYTES
 import com.promenar.infinity.data.sync.realtime.protocol.TransferDirection
 import com.promenar.infinity.data.sync.realtime.protocol.WireFrame
 import com.promenar.infinity.data.sync.realtime.protocol.WireLane
+import com.promenar.infinity.data.sync.realtime.protocol.WirePolicy
 import com.promenar.infinity.data.sync.realtime.protocol.wipe
 import com.promenar.infinity.data.sync.realtime.transport.LanSockets
 import com.promenar.infinity.data.sync.realtime.transport.RealtimeIdentityManager
@@ -14,13 +15,21 @@ import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
 import java.io.IOException
+import java.io.PipedInputStream
+import java.io.PipedOutputStream
 import java.net.InetAddress
 import java.net.Proxy
 import java.net.Socket
 import java.nio.file.Files
 import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -70,6 +79,123 @@ class RealtimeWireProtocolTest {
         val broken = MemoryLink(byteArrayOf(10, 0, 0, 0, 2, 1))
         expectSyncFailure<IOException> { RealtimeWireProtocol(broken) { emitted.add(it) }.read() }
         assertEquals(data.size, emitted.size)
+    }
+
+    @Test
+    fun `业务帧等待事务锁超过45秒时仍可读写心跳且保持业务帧顺序`(): Unit = runBlocking {
+        val pipe = PipedInputStream(4096)
+        PipedOutputStream(pipe).use { remote ->
+            val link = MemoryLink(readPipe = pipe, closePeer = { runCatching { remote.close() } })
+            val nanos = java.util.concurrent.atomic.AtomicLong()
+            val wire = RealtimeWireProtocol(link, monotonicNanos = nanos::get)
+            val gate = Mutex(locked = true)
+            val started = CompletableDeferred<Unit>()
+            val receivedPong = CompletableDeferred<Unit>()
+            val applied = mutableListOf<Long>()
+            val finished = CompletableDeferred<Unit>()
+            val reader = launch {
+                wire.receiveFrames({ true }, receiveControl = { frame ->
+                    when (frame) {
+                        WireFrame.Ping -> wire.write(WireFrame.Pong)
+                        WireFrame.Pong -> receivedPong.complete(Unit)
+                        else -> error("控制帧类型无效")
+                    }
+                }, receiveBusiness = { frame ->
+                    started.complete(Unit)
+                    gate.withLock {
+                        applied += when (frame) {
+                            is WireFrame.Delta -> frame.batch.entries.single().seq
+                            is WireFrame.PolicyUpdate -> frame.policy.epoch
+                            else -> error("业务帧类型无效")
+                        }
+                        if (applied.size == 2) finished.complete(Unit)
+                    }
+                    true
+                })
+            }
+            val watchdog = launch { wire.watchdog() }
+            suspend fun send(vararg frames: WireFrame) {
+                val output = MemoryLink()
+                val writer = RealtimeWireProtocol(output)
+                frames.forEach { writer.write(it) }
+                remote.write(output.outputStream.toByteArray())
+                remote.flush()
+            }
+            try {
+                val mutation = Mutation(
+                    SyncLane.DATA, SyncDomain.MESSAGE, "测试", "消息",
+                    LamportVersion(1, DeviceId("a".repeat(64)), 1), byteArrayOf(7),
+                )
+                send(
+                    WireFrame.Delta(WireLane(SyncLane.DATA), DeltaBatch("纪元", SyncLane.DATA, listOf(DeltaEntry(2, listOf(mutation))))),
+                    WireFrame.PolicyUpdate(WirePolicy(false, 3)),
+                )
+                withTimeout(5_000) { started.await() }
+                nanos.set(30_000_000_000L)
+                send(WireFrame.Ping, WireFrame.Pong)
+                withTimeout(5_000) { receivedPong.await() }
+                assertEquals(WireFrame.Pong, RealtimeWireProtocol(MemoryLink(link.outputStream.toByteArray())).read())
+                nanos.set(46_000_000_000L)
+                delay(1_100)
+                assertTrue(watchdog.isActive)
+                assertTrue(applied.isEmpty())
+                assertTrue(wire.hasPendingBusinessFrames())
+                gate.unlock()
+                withTimeout(5_000) { finished.await() }
+                assertEquals(listOf(2L, 3L), applied)
+            } finally {
+                watchdog.cancelAndJoin()
+                reader.cancel()
+                runCatching { remote.close() }
+                reader.join()
+                assertFalse(wire.hasPendingBusinessFrames())
+            }
+        }
+    }
+
+    @Test
+    fun `入站队列满时本机背压不触发心跳超时且撤销帧有序收口`(): Unit = runBlocking {
+        val encoded = MemoryLink()
+        val writer = RealtimeWireProtocol(encoded)
+        repeat(10) { writer.write(WireFrame.BaselineChunk(WireLane(SyncLane.DATA), byteArrayOf(it.toByte()))) }
+        writer.write(WireFrame.Ping)
+        writer.write(WireFrame.Revoke)
+        val nanos = java.util.concurrent.atomic.AtomicLong()
+        val received = java.util.concurrent.atomic.AtomicInteger()
+        val saturated = CompletableDeferred<Unit>()
+        val link = MemoryLink(encoded.outputStream.toByteArray())
+        val wire = RealtimeWireProtocol(link, monotonicNanos = nanos::get) {
+            if (received.incrementAndGet() == 10) saturated.complete(Unit)
+        }
+        val gate = Mutex(locked = true)
+        val consumed = mutableListOf<Int>()
+        val reader = launch {
+            wire.receiveFrames({ true }, receiveControl = { frame ->
+                assertEquals(WireFrame.Ping, frame)
+                wire.write(WireFrame.Pong)
+            }, receiveBusiness = { frame ->
+                gate.withLock {
+                    if (frame is WireFrame.BaselineChunk) consumed += frame.bytes.single().toInt()
+                }
+                frame != WireFrame.Revoke
+            })
+        }
+        val watchdog = launch { wire.watchdog() }
+        try {
+            withTimeout(5_000) { saturated.await() }
+            nanos.set(46_000_000_000L)
+            delay(1_100)
+            assertTrue(watchdog.isActive)
+            assertTrue(wire.hasPendingBusinessFrames())
+            gate.unlock()
+            withTimeout(5_000) { reader.join() }
+            assertEquals((0 until 10).toList(), consumed)
+            assertEquals(WireFrame.Pong, RealtimeWireProtocol(MemoryLink(link.outputStream.toByteArray())).read())
+            assertFalse(wire.hasPendingBusinessFrames())
+        } finally {
+            watchdog.cancelAndJoin()
+            reader.cancelAndJoin()
+        }
     }
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
@@ -204,17 +330,24 @@ class RealtimeWireProtocolTest {
         assertFalse(result.keys.any { it in setOf("lane", "qrUri", "token", "errorCode") })
     }
 
-    private class MemoryLink(bytes: ByteArray = byteArrayOf()) : SyncLink {
+    private class MemoryLink(
+        bytes: ByteArray = byteArrayOf(),
+        private val readPipe: PipedInputStream? = null,
+        private val closePeer: () -> Unit = {},
+    ) : SyncLink {
         override val purpose = LinkPurpose.REPLICATION
         override val peerDeviceId = DeviceId("b".repeat(64))
         override val peerSpkiSha256 = ByteArray(32) { 0xbb.toByte() }
         override val localPath = path
         override val remoteEndpoint = NumericEndpoint(loopback.address, 1)
         override val connectionGeneration = 1L
-        override val inputStream = ByteArrayInputStream(bytes)
+        override val inputStream: java.io.InputStream = readPipe ?: ByteArrayInputStream(bytes)
         override val outputStream = ByteArrayOutputStream()
         override val tlsProtocol = "TLSv1.3"
-        override fun close() = Unit
+        override fun close() {
+            closePeer()
+            readPipe?.close()
+        }
     }
 
     private companion object {

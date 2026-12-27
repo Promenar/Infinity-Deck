@@ -23,7 +23,7 @@ internal data class StoryWorkspaceMediaProbe(
 )
 
 internal fun workspaceVirtualPath(raw: String): String {
-    val path = raw.trim()
+    val path = com.promenar.infinity.data.workspace.LinuxSessionPaths.restoreMediaPath(raw.trim())
     val components = path.removePrefix("/").split('/')
     val virtualRoots = setOf("media", "mnt", "workspace", "session")
     val virtualAbsolute = (components.first() in virtualRoots && components.size >= 2) ||
