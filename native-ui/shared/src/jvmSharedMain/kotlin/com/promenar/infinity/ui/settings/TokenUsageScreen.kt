@@ -1,151 +1,57 @@
 package com.promenar.infinity.ui.settings
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandHorizontally
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkHorizontally
-import androidx.compose.foundation.Canvas
+import androidx.compose.animation.*
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyItemScope
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.HelpOutline
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Cloud
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.drawText
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogProperties
+import com.promenar.infinity.platform.platformConfirmDialogProperties
 import com.promenar.infinity.data.model.ModelPricing
-import com.promenar.infinity.data.rag.KgUsageStore
 import com.promenar.infinity.data.remote.protocol.ProtocolType
-import com.promenar.infinity.domain.repository.CacheUsageAggregate
-import com.promenar.infinity.domain.repository.DailyTokenStats
-import com.promenar.infinity.domain.repository.SessionTokenUsage
-import com.promenar.infinity.resources.Res
-import com.promenar.infinity.resources.kg_usage_calls
-import com.promenar.infinity.resources.kg_usage_estimated
-import com.promenar.infinity.resources.kg_usage_other_models
-import com.promenar.infinity.resources.media_usage_load_failed
-import com.promenar.infinity.resources.settings_retrieval_data_section
-import com.promenar.infinity.resources.shared_btn_retry
-import com.promenar.infinity.resources.token_7day_trend
-import com.promenar.infinity.resources.token_by_model
-import com.promenar.infinity.resources.token_by_provider
-import com.promenar.infinity.resources.token_cache_coverage
-import com.promenar.infinity.resources.token_cache_hit_short
-import com.promenar.infinity.resources.token_cache_none_reported
-import com.promenar.infinity.resources.token_cache_title
-import com.promenar.infinity.resources.token_cache_unreported_requests
-import com.promenar.infinity.resources.token_category_counts
-import com.promenar.infinity.resources.token_clear_confirm_desc
-import com.promenar.infinity.resources.token_clear_confirm_title
-import com.promenar.infinity.resources.token_clear_failed
-import com.promenar.infinity.resources.token_clear_history
-import com.promenar.infinity.resources.token_cost_partial_cache_discount
-import com.promenar.infinity.resources.token_est_cost
-import com.promenar.infinity.resources.token_filter_active
-import com.promenar.infinity.resources.token_filter_clear
-import com.promenar.infinity.resources.token_in_out
-import com.promenar.infinity.ui.common.InfinityOpticalVeilContainer
-import com.promenar.infinity.ui.common.InfinityStripActionButton
-import com.promenar.infinity.ui.common.InfinityStripActionRow
-import com.promenar.infinity.ui.common.InfinityStripActionTone
+import com.promenar.infinity.resources.*
+import com.promenar.infinity.ui.common.*
+import com.promenar.infinity.ui.theme.LocalDesktopReduceMotion
 import com.promenar.infinity.ui.theme.infinityDomainColors
-import com.promenar.infinity.resources.token_in_short
-import com.promenar.infinity.resources.token_input_label
-import com.promenar.infinity.resources.token_load_failed
-import com.promenar.infinity.resources.token_no_data
-import com.promenar.infinity.resources.token_out_short
-import com.promenar.infinity.resources.token_output_label
-import com.promenar.infinity.resources.token_pricing_custom_badge
-import com.promenar.infinity.resources.token_pricing_reset_done
-import com.promenar.infinity.resources.token_pricing_saved
-import com.promenar.infinity.resources.token_pricing_set_action
-import com.promenar.infinity.resources.token_pricing_unavailable
-import com.promenar.infinity.resources.token_provider_deleted
-import com.promenar.infinity.resources.token_provider_legacy_note
-import com.promenar.infinity.resources.token_provider_models_count
-import com.promenar.infinity.resources.token_provider_partial_pricing
-import com.promenar.infinity.resources.token_provider_unattributed
-import com.promenar.infinity.resources.token_title
-import com.promenar.infinity.resources.token_tokens
-import com.promenar.infinity.resources.token_top_sessions
-import com.promenar.infinity.resources.token_total_usage
-import com.promenar.infinity.resources.token_trend_cache_read
-import com.promenar.infinity.resources.token_usage_categories
-import com.promenar.infinity.resources.token_usage_chat
-import com.promenar.infinity.resources.token_usage_kg
-import com.promenar.infinity.resources.token_usage_pet
-import com.promenar.infinity.resources.token_usage_subagent
-import com.promenar.infinity.ui.common.CacheSegmentBar
-import com.promenar.infinity.ui.common.CacheSegmentColors
-import com.promenar.infinity.ui.common.InfinityButton
-import com.promenar.infinity.ui.common.InfinityButtonSize
-import com.promenar.infinity.ui.common.InfinityButtonVariant
-import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
-import com.promenar.infinity.ui.common.InfinityConfirmDialog
-import com.promenar.infinity.ui.common.InfinityGroupDivider
-import com.promenar.infinity.ui.common.InfinityMetaLine
-import com.promenar.infinity.ui.common.InfinityNoticeSeverity
-import com.promenar.infinity.ui.common.InfinitySettingsGroup
-import com.promenar.infinity.ui.common.InfinitySettingsItem
-import com.promenar.infinity.ui.common.InfinitySettingsPageLayout
-import com.promenar.infinity.ui.common.InfinitySettingsRowLayout
-import com.promenar.infinity.ui.common.InfinitySettingsSection
-import com.promenar.infinity.ui.common.LocalInfinityNoticeController
-import com.promenar.infinity.ui.common.ModelBrandResolver
-import com.promenar.infinity.ui.common.ModelBrandTile
-import com.promenar.infinity.ui.common.SettingsSectionHeader
-import com.promenar.infinity.ui.common.formatCacheHitRate
-import com.promenar.infinity.ui.theme.InfinityShapeTokens
-import java.text.NumberFormat
-import java.util.Locale
-import org.jetbrains.compose.resources.pluralStringResource
+import com.promenar.infinity.ui.theme.usageColors
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
+
+internal const val TOKEN_USAGE_CACHE_CARD_TAG = "TOKEN_USAGE_CACHE_CARD"
+
+private val usageScroll = tween<Float>(420, easing = CubicBezierEasing(.37f, 0f, .63f, 1f))
+internal val usageFadeOut = tween<Float>(90)
+internal val usageFadeIn = tween<Float>(140, delayMillis = usageFadeOut.durationMillis + 15)
+
+@Composable
+internal fun LazyItemScope.usageItem(): Modifier =
+    if (LocalDesktopReduceMotion.current) Modifier
+    else Modifier.animateItem(fadeInSpec = usageFadeIn, fadeOutSpec = usageFadeOut)
+
+private enum class UsageSection { Models, Sessions, Categories, Cache, Media }
 
 /** 跨端用量监控主入口：直接绑定 [TokenUsageViewModel]，供桌面端与 Android 薄壳共用。 */
 @Composable
@@ -156,20 +62,8 @@ fun TokenUsageScreen(
     val state by viewModel.state.collectAsState()
 
     if (state.showClearConfirm) {
-        InfinityConfirmDialog(
-            title = stringResource(Res.string.token_clear_confirm_title),
-            message = stringResource(Res.string.token_clear_confirm_desc),
-            confirmText = stringResource(Res.string.token_clear_history),
-            onConfirm = { viewModel.clearStats() },
-            onCancel = { viewModel.dismissClearConfirm() },
-            onDismissRequest = { viewModel.dismissClearConfirm() },
-            isDestructive = true,
-        )
+        TokenUsageClearConfirmation(viewModel::clearStats, viewModel::dismissClearConfirm)
     }
-
-    val noticeHost = LocalInfinityNoticeController.current
-    val pricingSavedMsg = stringResource(Res.string.token_pricing_saved)
-    val pricingResetMsg = stringResource(Res.string.token_pricing_reset_done)
 
     TokenUsageScreenContent(
         state = state,
@@ -177,20 +71,30 @@ fun TokenUsageScreen(
         onRetry = {
             when (state.error) {
                 TokenStatsErrorCode.LOAD_FAILED -> viewModel.loadStats()
-                TokenStatsErrorCode.CLEAR_FAILED -> viewModel.clearStats()
+                TokenStatsErrorCode.CLEAR_FAILED -> viewModel.showClearConfirm()
                 null -> Unit
             }
         },
         onClear = viewModel::showClearConfirm,
         onRetryMediaUsage = viewModel::retryMediaUsage,
         onSelectProvider = viewModel::selectProviderFilter,
-        onSaveCustomPricing = { modelId, pricing ->
-            viewModel.saveCustomModelPricing(modelId, pricing)
-            noticeHost?.show(
-                InfinityNoticeSeverity.SUCCESS,
-                if (pricing != null) pricingSavedMsg else pricingResetMsg,
-            )
-        },
+        onSaveCustomPricing = viewModel::saveCustomModelPricing,
+    )
+}
+
+@Composable
+internal fun TokenUsageClearConfirmation(confirm: () -> Unit, dismiss: () -> Unit) {
+    // 让窗口管理遮罩和内容的成对过渡，减少动态时沿用即时关闭。
+    InfinityConfirmDialog(
+        title = stringResource(Res.string.token_clear_confirm_title),
+        message = stringResource(Res.string.token_clear_confirm_desc),
+        confirmText = stringResource(Res.string.token_clear_history),
+        onConfirm = confirm,
+        onCancel = dismiss,
+        onDismissRequest = dismiss,
+        isDestructive = true,
+        properties = if (LocalDesktopReduceMotion.current) platformConfirmDialogProperties(usePlatformDefaultWidth = false)
+            else DialogProperties(usePlatformDefaultWidth = false),
     )
 }
 
@@ -204,6 +108,13 @@ internal fun TokenUsageScreenContent(
     onSelectProvider: (String?) -> Unit = {},
     onSaveCustomPricing: ((String, ModelPricing?) -> Unit)? = null,
 ) {
+    var updated by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+    LaunchedEffect(updated) {
+        if (updated != null) {
+            delay(2200)
+            updated = null
+        }
+    }
     var editingPricingModelId by rememberSaveable { mutableStateOf<String?>(null) }
     val editingModel = editingPricingModelId?.let { id ->
         state.modelBreakdown.firstOrNull { it.modelId == id }
@@ -220,219 +131,246 @@ internal fun TokenUsageScreenContent(
             onDismiss = { editingPricingModelId = null },
             onSave = { pricing ->
                 onSaveCustomPricing(editingModel.modelId, pricing)
+                updated = editingModel.modelId to (pricing != null)
                 editingPricingModelId = null
             },
         )
     }
 
+    val hasData = state.hasTokenRecords
+    val ready = state.operation == TokenStatsOperation.READY
+    val reduced = LocalDesktopReduceMotion.current
+    val openEditor: ((String) -> Unit)? = if (onSaveCustomPricing != null) {
+        { id -> editingPricingModelId = id }
+    } else null
     InfinitySettingsPageLayout(
         title = stringResource(Res.string.token_title),
         onBack = onNavigateBack,
-    ) { contentPadding ->
-        Column(
-            modifier = Modifier
-                .verticalScroll(rememberScrollState())
-                .padding(contentPadding),
+        horizontalContentPadding = 0.dp,
+        topContentPadding = 0.dp,
+        maxContentWidth = 1160.dp,
+        actions = {
+            AnimatedVisibility(
+                visible = hasData,
+                enter = if (reduced) EnterTransition.None else fadeIn(),
+                exit = if (reduced) ExitTransition.None else fadeOut(),
+            ) {
+                var expanded by remember { mutableStateOf(false) }
+                Box(Modifier.infinityMenuHost(active = expanded)) {
+                    InfinityIconButton(
+                        onClick = { expanded = true }, enabled = ready,
+                        contentDescription = stringResource(Res.string.usage_actions),
+                    ) {
+                        Icon(Icons.Rounded.MoreHoriz, null)
+                    }
+                    InfinityDropdownMenu(expanded, { expanded = false }, alignToAnchorEnd = true) {
+                        InfinityMenuItem(
+                            text = { Text(stringResource(Res.string.token_clear_history)) },
+                            leadingIcon = { Icon(Icons.Rounded.DeleteOutline, null) },
+                            destructive = true, enabled = ready,
+                            onClick = { expanded = false; onClear() },
+                        )
+                    }
+                }
+            }
+        },
+    ) { padding ->
+        val direction = LocalLayoutDirection.current
+        BoxWithConstraints(
+            Modifier.fillMaxSize().padding(
+                start = padding.calculateStartPadding(direction), end = padding.calculateEndPadding(direction),
+            ),
         ) {
-            state.error?.let { error ->
-                TokenUsageErrorBanner(
-                    message = stringResource(
-                        when (error) {
-                            TokenStatsErrorCode.LOAD_FAILED -> Res.string.token_load_failed
-                            TokenStatsErrorCode.CLEAR_FAILED -> Res.string.token_clear_failed
-                        },
-                    ),
-                    onRetry = onRetry,
-                    modifier = Modifier.padding(bottom = 12.dp),
-                )
+            val wide = maxWidth >= 660.dp && LocalDensity.current.fontScale <= 1.35f
+            val margin = when {
+                maxWidth >= 900.dp -> 36.dp
+                wide -> 26.dp
+                maxWidth < 360.dp -> 16.dp
+                else -> 20.dp
             }
+            val gap = if (wide) 24.dp else 18.dp
+            val insets = PaddingValues(
+                start = margin, end = margin, top = padding.calculateTopPadding() + gap,
+                bottom = padding.calculateBottomPadding() + 10.dp,
+            )
+            // 清空与首次载入以整页快照交替，旧明细退场后再显示空态，滚动位置互相独立。
+            AnimatedContent(
+                targetState = state,
+                contentKey = { it.hasTokenRecords },
+                transitionSpec = {
+                    if (reduced) EnterTransition.None togetherWith ExitTransition.None
+                    else fadeIn(tween(150, delayMillis = 100)) togetherWith fadeOut(tween(95))
+                },
+                label = "用量记录切换",
+            ) { snapshot ->
+                UsageList(snapshot, insets, gap, wide, maxWidth >= 900.dp, updated, openEditor,
+                    onClear, onRetry, onRetryMediaUsage, onSelectProvider)
+            }
+        }
+    }
+}
 
-            if (state.operation == TokenStatsOperation.LOADING) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 32.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    InfinityCircularProgressIndicator(
-                        color = MaterialTheme.colorScheme.primary,
-                        strokeWidth = 2.dp,
-                    )
+@Composable
+private fun UsageList(
+    state: TokenStatsState,
+    insets: PaddingValues,
+    gap: Dp,
+    wide: Boolean,
+    expanded: Boolean,
+    updated: Pair<String, Boolean>?,
+    openEditor: ((String) -> Unit)?,
+    onClear: () -> Unit,
+    onRetry: () -> Unit,
+    onRetryMediaUsage: () -> Unit,
+    onSelectProvider: (String?) -> Unit,
+) {
+    val hasData = state.hasTokenRecords
+    val ready = state.operation == TokenStatsOperation.READY
+    val reduced = LocalDesktopReduceMotion.current
+    var tab by rememberSaveable { mutableStateOf(UsageSection.Models) }
+    val list = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    fun moveBy(distance: Int) {
+        if (distance <= 0) return
+        scope.launch {
+            if (reduced) list.scrollBy(distance.toFloat())
+            else list.animateScrollBy(distance.toFloat(), usageScroll)
+        }
+    }
+    fun reveal(section: UsageSection) {
+        tab = section
+        val tabs = list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "sections" }
+        if (tabs != null) {
+            moveBy(tabs.offset)
+        } else {
+            scope.launch {
+                if (reduced) list.scrollToItem(1) else list.animateScrollToItem(1)
+            }
+        }
+    }
+    LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = insets) {
+        if (state.operation == TokenStatsOperation.LOADING && !hasData) {
+            item("loading") {
+                Box(Modifier.fillMaxWidth().height(300.dp), contentAlignment = Alignment.Center) {
+                    InfinityCircularProgressIndicator()
                 }
-            } else {
-                GlobalStatsCard(state)
-
-                if (state.mediaUsageUnavailable) {
+            }
+            return@LazyColumn
+        }
+        item("overview") {
+            Column(usageItem().fillMaxWidth().padding(bottom = gap)) {
+                if (state.error == TokenStatsErrorCode.LOAD_FAILED) {
                     TokenUsageErrorBanner(
-                        message = stringResource(Res.string.media_usage_load_failed),
-                        onRetry = onRetryMediaUsage,
-                        modifier = Modifier.padding(top = 12.dp),
+                        stringResource(Res.string.token_load_failed), onRetry, Modifier.padding(bottom = 12.dp),
                     )
                 }
-                if (state.mediaUsage.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(20.dp))
-                    MediaUsageSection(state.mediaUsage)
-                }
-
-                if (state.globalCache.requests > 0) {
-                    Spacer(modifier = Modifier.height(12.dp))
-                    CacheUsageCard(state.globalCache)
-                }
-
-                if (state.categoryBreakdown.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(20.dp))
-                    InfinitySettingsSection(
-                        title = stringResource(Res.string.token_usage_categories),
-                        footer = if (state.categoryBreakdown.any { it.usage.estimated }) stringResource(Res.string.kg_usage_estimated) else null,
+                if (hasData) {
+                    TokenUsageOverview(state, wide) { reveal(UsageSection.Cache) }
+                } else if (state.error == null) {
+                    Column(
+                        Modifier.fillMaxWidth().padding(vertical = 46.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        state.categoryBreakdown.forEach { category ->
-                            InfinitySettingsRowLayout(
-                                title = stringResource(
-                                    when (category.category) {
-                                        "kg" -> Res.string.token_usage_kg
-                                        "subagent" -> Res.string.token_usage_subagent
-                                        "pet" -> Res.string.token_usage_pet
-                                        else -> Res.string.token_usage_chat
-                                    },
-                                ),
-                                subtitle = stringResource(
-                                    Res.string.token_category_counts,
-                                    formatTokenCount(category.usage.inputTokens),
-                                    formatTokenCount(category.usage.outputTokens),
-                                ),
-                                trailingContent = {
-                                    if (category.category == "kg") Text(
-                                        stringResource(Res.string.kg_usage_calls, category.calls),
-                                        style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
-                                        maxLines = 1,
-                                        softWrap = false,
-                                    )
-                                },
-                            )
-                        }
+                        Icon(Icons.Rounded.BarChart, null, Modifier.size(36.dp), tint = MaterialTheme.usageColors.input)
+                        Spacer(Modifier.height(12.dp))
+                        UsageText(stringResource(Res.string.token_no_data), 18, weight = FontWeight.Medium)
                     }
                 }
-
-                if (state.categoryBreakdown.isEmpty()) Spacer(modifier = Modifier.height(24.dp))
-
-                if (state.topSessions.isNotEmpty()) {
-                    InfinitySettingsSection(title = stringResource(Res.string.token_top_sessions)) {
-                        state.topSessions.forEachIndexed { index, session -> SessionRankingRow(index + 1, session) }
+            }
+        }
+        if (hasData) {
+            item("sections") {
+                UsageSections(tab, state.mediaUsageUnavailable, expanded, usageItem()) {
+                    if (wide) tab = it else reveal(it)
+                }
+            }
+        }
+        when (if (hasData) tab else UsageSection.Media) {
+            UsageSection.Models -> usageModels(state, wide, updated, openEditor) { id ->
+                // 筛选会改变列表长度。先量取触发点，避免根据屏外明细的估算高度跳转。
+                if (!wide && id != null && id != state.selectedProviderFilterId) {
+                    val layout = list.layoutInfo
+                    val row = layout.visibleItemsInfo.firstOrNull { it.key == usageProviderKey(id) }
+                    if (row != null) {
+                        moveBy(usageProviderScrollPx(row.offset, layout.viewportEndOffset - layout.afterContentPadding))
                     }
                 }
-
-                if (state.dailyTrend.isNotEmpty()) {
-                    SettingsSectionHeader(stringResource(Res.string.token_7day_trend))
-                    TrendChart(state.dailyTrend)
-                    Spacer(modifier = Modifier.height(20.dp))
+                onSelectProvider(id)
+            }
+            UsageSection.Sessions -> usageSessions(state.topSessions)
+            UsageSection.Categories -> usageCategories(state.categoryBreakdown, state.globalInput + state.globalOutput)
+            UsageSection.Cache -> item("cache") {
+                Column(usageItem()) { UsageCacheDetails(state.globalCache) }
+            }
+            UsageSection.Media -> if (hasData || state.mediaUsageUnavailable || state.mediaUsage.isNotEmpty()) {
+                usageMedia(state) {
+                    TokenUsageErrorBanner(stringResource(Res.string.media_usage_load_failed), onRetryMediaUsage)
                 }
-
-                if (state.providerBreakdown.isNotEmpty()) {
-                    InfinitySettingsSection(
-                        title = stringResource(Res.string.token_by_provider),
-                    ) {
-                        state.providerBreakdown.forEachIndexed { index, provider ->
-                            ProviderBreakdownRow(
-                                provider = provider,
-                                selected = provider.providerId == state.selectedProviderFilterId,
-                                showDivider = index < state.providerBreakdown.lastIndex,
-                                onClick = { onSelectProvider(provider.providerId) },
-                            )
-                        }
-                    }
-                }
-
-                if (state.modelBreakdown.isNotEmpty()) {
-                    val activeProvider = state.selectedProviderFilterId?.let { filterId ->
-                        state.providerBreakdown.firstOrNull { it.providerId == filterId }
-                    }
-                    val activeProviderName = activeProvider?.let { localizedProviderDisplayName(it) }
-                    val modelHeaderSegments = listOfNotNull(
-                        stringResource(Res.string.token_by_model),
-                        activeProviderName,
-                    )
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        InfinityMetaLine(
-                            segments = modelHeaderSegments,
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
-                            color = MaterialTheme.colorScheme.primary,
-                            maxLines = 1,
-                            modifier = Modifier.weight(1f).semantics { heading() },
-                        )
-                        AnimatedVisibility(
-                            visible = activeProvider != null,
-                            enter = fadeIn() + expandHorizontally(),
-                            exit = fadeOut() + shrinkHorizontally(),
-                        ) {
-                            InfinityButton(
-                                text = stringResource(Res.string.token_filter_clear),
-                                onClick = { onSelectProvider(null) },
-                                variant = InfinityButtonVariant.Surface,
-                                size = InfinityButtonSize.Compact,
-                                icon = Icons.Rounded.Close,
-                            )
-                        }
-                    }
-                    InfinitySettingsGroup {
-                        state.modelBreakdown.forEachIndexed { index, model ->
-                            val editable = onSaveCustomPricing != null &&
-                                model.modelId != KgUsageStore.OTHER_MODEL_ID
-                            ModelBreakdownRow(
-                                model = model,
-                                hideProviderLabel = activeProvider != null,
-                                showDivider = index < state.modelBreakdown.lastIndex,
-                                onClick = if (editable) {
-                                    { editingPricingModelId = model.modelId }
-                                } else {
-                                    null
-                                },
-                            )
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(16.dp))
-                }
-
-                if (state.globalInput == 0L && state.globalOutput == 0L) {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f),
-                        ),
-                        shape = InfinityShapeTokens.Medium,
-                    ) {
-                        Text(
-                            text = stringResource(Res.string.token_no_data),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(16.dp),
+            }
+        }
+        if (hasData) {
+            item("manage") {
+                InfinitySettingsSection(
+                    title = stringResource(Res.string.usage_data),
+                    modifier = usageItem().padding(top = 26.dp),
+                    bottomSpacing = 0.dp,
+                ) {
+                    if (state.error == TokenStatsErrorCode.CLEAR_FAILED) {
+                        TokenUsageErrorBanner(stringResource(Res.string.token_clear_failed), onClear)
+                    } else {
+                        InfinitySettingsItem(
+                            icon = Icons.Rounded.DeleteOutline,
+                            title = stringResource(if (ready) Res.string.token_clear_history else Res.string.usage_clearing),
+                            titleColor = MaterialTheme.colorScheme.error,
+                            onClick = onClear, enabled = ready,
                         )
                     }
                 }
             }
+        }
+    }
+}
 
-            if (state.operation != TokenStatsOperation.LOADING) {
-                val precededBySection = !(state.globalInput == 0L && state.globalOutput == 0L) &&
-                    (state.modelBreakdown.isNotEmpty() || state.providerBreakdown.isNotEmpty() ||
-                        (state.dailyTrend.isEmpty() && (state.topSessions.isNotEmpty() || state.categoryBreakdown.isNotEmpty())))
-                if (!precededBySection) {
-                    Spacer(modifier = Modifier.height(16.dp))
-                }
-                InfinitySettingsSection(title = stringResource(Res.string.settings_retrieval_data_section)) {
-                    InfinitySettingsItem(
-                        icon = Icons.Rounded.DeleteOutline,
-                        title = stringResource(Res.string.token_clear_history),
-                        titleColor = MaterialTheme.colorScheme.error,
-                        onClick = onClear,
-                        enabled = state.operation == TokenStatsOperation.READY,
-                    )
+@Composable
+private fun UsageSections(
+    current: UsageSection, mediaFailed: Boolean, expanded: Boolean, modifier: Modifier, select: (UsageSection) -> Unit,
+) {
+    val colors = MaterialTheme.usageColors
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    Row(
+        modifier.fillMaxWidth().padding(bottom = 12.dp).selectableGroup(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        for (tab in UsageSection.entries) {
+            val selected = current == tab
+            val label = stringResource(when (tab) {
+                UsageSection.Models -> Res.string.usage_models
+                UsageSection.Sessions -> Res.string.usage_sessions
+                UsageSection.Categories -> Res.string.usage_groups
+                UsageSection.Cache -> Res.string.usage_cache
+                UsageSection.Media -> Res.string.usage_media
+            })
+            val target = if (selected) colors.input.copy(.11f) else Color.Transparent
+            val background = if (LocalDesktopReduceMotion.current) target else animateColorAsState(target, label = "用量分栏").value
+            Box(
+                Modifier.then(if (expanded) Modifier.width(94.dp) else Modifier.weight(1f))
+                    .heightIn(min = 48.dp).selectable(selected, role = Role.Tab) { select(tab) }
+                    .padding(horizontal = 1.dp, vertical = 5.dp).background(background, RoundedCornerShape(10.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                UsageText(
+                    label, 14, if (selected) colors.input else muted,
+                    if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    modifier = Modifier.padding(horizontal = 2.dp), fit = true,
+                )
+                if (tab == UsageSection.Media && mediaFailed) {
+                    Box(Modifier.align(Alignment.TopEnd).size(6.dp).background(MaterialTheme.colorScheme.error, RoundedCornerShape(3.dp)))
                 }
             }
+        }
+        if (expanded) {
+            Spacer(Modifier.weight(1f))
+            UsageText(stringResource(if (current == UsageSection.Media) Res.string.usage_currencies else Res.string.usage_all_time), 12, muted)
         }
     }
 }
@@ -480,412 +418,14 @@ private fun TokenUsageErrorBanner(
 }
 
 @Composable
-private fun GlobalStatsCard(state: TokenStatsState) {
-    val totalTokens = state.globalInput + state.globalOutput
-
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        ),
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text(
-                text = stringResource(Res.string.token_total_usage),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(verticalAlignment = Alignment.Bottom) {
-                if (state.globalHasEstimated) {
-                    Text(
-                        text = "≈ ",
-                        style = MaterialTheme.typography.headlineLarge.copy(
-                            fontWeight = FontWeight.Bold,
-                        ),
-                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
-                    )
-                }
-                Text(
-                    text = formatTokenCount(totalTokens),
-                    style = MaterialTheme.typography.headlineLarge.copy(
-                        fontFeatureSettings = "tnum",
-                        fontSize = 36.sp,
-                        fontWeight = FontWeight.Bold,
-                    ),
-                    color = MaterialTheme.colorScheme.primary,
-                    maxLines = 1,
-                    softWrap = false,
-                )
-            }
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = stringResource(Res.string.token_tokens),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(modifier = Modifier.height(12.dp))
-
-            Row(
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.1f))
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Text(
-                    text = stringResource(Res.string.token_in_short, formatTokenCount(state.globalInput)),
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontFeatureSettings = "tnum",
-                        fontWeight = FontWeight.SemiBold,
-                    ),
-                    color = MaterialTheme.colorScheme.primary,
-                    maxLines = 1,
-                    softWrap = false,
-                )
-                Text(
-                    text = "·",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
-                    maxLines = 1,
-                    softWrap = false,
-                )
-                Text(
-                    text = stringResource(Res.string.token_out_short, formatTokenCount(state.globalOutput)),
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontFeatureSettings = "tnum",
-                        fontWeight = FontWeight.SemiBold,
-                    ),
-                    color = MaterialTheme.colorScheme.primary,
-                    maxLines = 1,
-                    softWrap = false,
-                )
-            }
-
-            if (state.globalCostUSD > 0.0) {
-                Spacer(modifier = Modifier.height(10.dp))
-                Text(
-                    text = stringResource(
-                        Res.string.token_est_cost,
-                        String.format(Locale.US, "%.4f", state.globalCostUSD),
-                    ),
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontFeatureSettings = "tnum",
-                        fontWeight = FontWeight.SemiBold,
-                    ),
-                    color = MaterialTheme.colorScheme.tertiary,
-                    maxLines = 1,
-                    softWrap = false,
-                )
-                if (state.globalCacheDiscountMissing) {
-                    Text(
-                        text = stringResource(Res.string.token_cost_partial_cache_discount),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        }
-    }
-}
-
-/** 主模型输入缓存：命中率、读取 / 写入 / 未缓存分段条与报告覆盖情况。 */
-@Composable
-private fun CacheUsageCard(cache: CacheUsageAggregate) {
-    val colors = MaterialTheme.colorScheme
-    val locale = rememberAppDisplayLocale()
-    Card(
-        modifier = Modifier.fillMaxWidth().testTag(TOKEN_USAGE_CACHE_CARD_TAG),
-        colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow),
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = stringResource(Res.string.token_cache_title),
-                    style = MaterialTheme.typography.titleSmall,
-                    modifier = Modifier.weight(1f).semantics { heading() },
-                )
-                val coverage = cache.coverage
-                if (coverage != null && cache.reportedRequests in 1 until cache.requests) {
-                    Text(
-                        text = stringResource(Res.string.token_cache_coverage, NumberFormat.getPercentInstance(locale).format(coverage)),
-                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                        color = colors.onSurfaceVariant,
-                        maxLines = 1,
-                        softWrap = false,
-                    )
-                }
-            }
-            val rate = cache.hitRate
-            if (rate == null) {
-                Text(
-                    text = stringResource(Res.string.token_cache_none_reported),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.onSurfaceVariant,
-                )
-                return@Column
-            }
-            val rateText = formatCacheHitRate(rate, locale)
-            val rateDescription = stringResource(Res.string.token_cache_hit_short, rateText)
-            Text(
-                text = rateText,
-                style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum", fontWeight = FontWeight.Bold),
-                color = colors.primary,
-                maxLines = 1,
-                softWrap = false,
-                modifier = Modifier.clearAndSetSemantics { contentDescription = rateDescription },
-            )
-            CacheSegmentBar(
-                readTokens = cache.cacheReadTokens,
-                writeTokens = cache.cacheWriteTokens,
-                uncachedTokens = (cache.reportedInputTokens - cache.cacheReadTokens - cache.cacheWriteTokens).coerceAtLeast(0),
-                formatCount = ::formatTokenCount,
-            )
-            val unreported = (cache.requests - cache.reportedRequests).coerceAtLeast(0)
-            if (unreported > 0) {
-                Text(
-                    text = pluralStringResource(Res.plurals.token_cache_unreported_requests, unreported.toInt(), unreported.toInt()),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.onSurfaceVariant,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun SessionRankingRow(rank: Int, session: SessionTokenUsage) {
-    InfinitySettingsRowLayout(
-        title = session.title ?: session.sessionId.take(8),
-        subtitle = stringResource(Res.string.token_in_out, formatTokenCount(session.inputTokens), formatTokenCount(session.outputTokens)),
-        leadingContent = {
-            Text(
-                rank.toString(),
-                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                maxLines = 1,
-                softWrap = false,
-            )
-        },
-        trailingContent = {
-            Text(
-                text = formatTokenCount(session.totalTokens),
-                style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                softWrap = false,
-            )
-        },
-    )
-}
-
-@Composable
-private fun TrendChart(dailyTrend: List<DailyTokenStats>) {
-    if (dailyTrend.isEmpty()) return
-
-    val outlineVariantColor = MaterialTheme.colorScheme.outlineVariant
-    val primaryColor = MaterialTheme.colorScheme.primary
-    val tertiaryColor = MaterialTheme.colorScheme.tertiary
-    val onSurfaceVariantColor = MaterialTheme.colorScheme.onSurfaceVariant
-    val cacheColor = CacheSegmentColors.read()
-    val hasCache = dailyTrend.any { it.cache.reportedRequests > 0 }
-    val locale = rememberAppDisplayLocale()
-    val hitLabels = dailyTrend.map { day -> day.cache.hitRate?.let { NumberFormat.getPercentInstance(locale).format(it) } }
-    val textMeasurer = rememberTextMeasurer(cacheSize = 16)
-    val density = LocalDensity.current
-    val axisTextStyle = androidx.compose.ui.text.TextStyle(
-        color = onSurfaceVariantColor.copy(alpha = 0.7f),
-        fontSize = with(density) { 10.dp.toSp() },
-        fontWeight = FontWeight.Normal,
-        letterSpacing = 0.sp,
-    )
-    val hitTextStyle = axisTextStyle.copy(color = primaryColor)
-
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.2f),
-        ),
-    ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Canvas(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(180.dp)
-                    .padding(16.dp),
-            ) {
-                val maxTokens = dailyTrend.maxOf { it.totalTokens }.coerceAtLeast(1)
-                val chartWidth = size.width
-                val chartHeight = size.height - 24.dp.toPx()
-
-                val stepX = if (dailyTrend.size > 1) chartWidth / (dailyTrend.size - 1) else chartWidth
-
-                for (i in 1..4) {
-                    val y = chartHeight - (chartHeight * i / 4f)
-                    drawLine(
-                        color = outlineVariantColor.copy(alpha = 0.3f),
-                        start = Offset(0f, y),
-                        end = Offset(chartWidth, y),
-                        strokeWidth = 1f,
-                    )
-                }
-
-                val inputPath = Path()
-                val outputPath = Path()
-                dailyTrend.forEachIndexed { index, stats ->
-                    val x = if (dailyTrend.size > 1) index * stepX else chartWidth / 2f
-                    val inputY = chartHeight - (stats.inputTokens.toFloat() / maxTokens * chartHeight)
-                    val outputY = chartHeight - (stats.outputTokens.toFloat() / maxTokens * chartHeight)
-                    if (index == 0) {
-                        inputPath.moveTo(x, inputY)
-                        outputPath.moveTo(x, outputY)
-                    } else {
-                        inputPath.lineTo(x, inputY)
-                        outputPath.lineTo(x, outputY)
-                    }
-                }
-
-                // 缓存读取与输入同一刻度，画成输入线下方的面积；只连接报告了缓存的日子。
-                if (hasCache) {
-                    // 未报告缓存的日子断开面积，避免画成“缓存为 0”。
-                    var run = mutableListOf<Offset>()
-                    fun flush() {
-                        if (run.isNotEmpty()) {
-                            val path = Path().apply {
-                                moveTo(run.first().x, chartHeight)
-                                run.forEach { lineTo(it.x, it.y) }
-                                lineTo(run.last().x, chartHeight)
-                                close()
-                            }
-                            if (run.size == 1) {
-                                drawLine(cacheColor.copy(alpha = 0.4f), Offset(run[0].x, chartHeight), run[0], strokeWidth = 4.dp.toPx())
-                            } else {
-                                drawPath(path = path, color = cacheColor.copy(alpha = 0.22f))
-                            }
-                        }
-                        run = mutableListOf()
-                    }
-                    dailyTrend.forEachIndexed { index, stats ->
-                        if (stats.cache.reportedRequests == 0L) {
-                            flush()
-                        } else {
-                            val x = if (dailyTrend.size > 1) index * stepX else chartWidth / 2f
-                            run.add(Offset(x, chartHeight - (stats.cache.cacheReadTokens.toFloat() / maxTokens * chartHeight)))
-                        }
-                    }
-                    flush()
-                }
-
-                drawPath(
-                    path = outputPath,
-                    color = tertiaryColor.copy(alpha = 0.6f),
-                    style = Stroke(width = 2.dp.toPx()),
-                )
-                drawPath(
-                    path = inputPath,
-                    color = primaryColor,
-                    style = Stroke(width = 2.dp.toPx()),
-                )
-
-                dailyTrend.forEachIndexed { index, stats ->
-                    val x = if (dailyTrend.size > 1) index * stepX else chartWidth / 2f
-                    val inputY = chartHeight - (stats.inputTokens.toFloat() / maxTokens * chartHeight)
-                    drawCircle(
-                        color = primaryColor,
-                        radius = 3.dp.toPx(),
-                        center = Offset(x, inputY),
-                    )
-                }
-
-                dailyTrend.forEachIndexed { index, stats ->
-                    val x = if (dailyTrend.size > 1) index * stepX else chartWidth / 2f
-                    val day = stats.day.takeLast(5)
-                    val measured = textMeasurer.measure(text = day, style = axisTextStyle, maxLines = 1)
-                    val labelWidth = measured.size.width.toFloat()
-                    val left = (x - labelWidth / 2f).coerceIn(0f, (chartWidth - labelWidth).coerceAtLeast(0f))
-                    val top = (size.height - measured.firstBaseline).coerceAtLeast(0f)
-                    drawText(textLayoutResult = measured, topLeft = Offset(left, top))
-                }
-                // 当日命中率标在输入点上方。
-                dailyTrend.forEachIndexed { index, stats ->
-                    val label = hitLabels[index] ?: return@forEachIndexed
-                    val x = if (dailyTrend.size > 1) index * stepX else chartWidth / 2f
-                    val inputY = chartHeight - (stats.inputTokens.toFloat() / maxTokens * chartHeight)
-                    val measured = textMeasurer.measure(text = label, style = hitTextStyle, maxLines = 1)
-                    val labelWidth = measured.size.width.toFloat()
-                    val left = (x - labelWidth / 2f).coerceIn(0f, (chartWidth - labelWidth).coerceAtLeast(0f))
-                    val baselineY = (inputY - 6.dp.toPx()).coerceAtLeast(10.dp.toPx())
-                    val top = (baselineY - measured.firstBaseline).coerceAtLeast(0f)
-                    drawText(textLayoutResult = measured, topLeft = Offset(left, top))
-                }
-            }
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(8.dp)
-                        .clip(CircleShape)
-                        .background(primaryColor),
-                )
-                Spacer(modifier = Modifier.width(4.dp))
-                Text(
-                    text = stringResource(Res.string.token_input_label),
-                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 11.sp),
-                    color = onSurfaceVariantColor,
-                )
-                Spacer(modifier = Modifier.width(16.dp))
-                Box(
-                    modifier = Modifier
-                        .size(8.dp)
-                        .clip(CircleShape)
-                        .background(tertiaryColor.copy(alpha = 0.6f)),
-                )
-                Spacer(modifier = Modifier.width(4.dp))
-                Text(
-                    text = stringResource(Res.string.token_output_label),
-                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 11.sp),
-                    color = onSurfaceVariantColor,
-                )
-                if (hasCache) {
-                    Spacer(modifier = Modifier.width(16.dp))
-                    Box(
-                        modifier = Modifier
-                            .size(8.dp)
-                            .clip(CircleShape)
-                            .background(cacheColor.copy(alpha = 0.4f)),
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = stringResource(Res.string.token_trend_cache_read),
-                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 11.sp),
-                        color = onSurfaceVariantColor,
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun localizedProviderDisplayName(provider: ProviderUsageInfo): String = when {
+internal fun localizedProviderDisplayName(provider: ProviderUsageInfo): String = when {
     provider.isUnattributed -> stringResource(Res.string.token_provider_unattributed)
     provider.isDeletedProvider -> stringResource(Res.string.token_provider_deleted)
     else -> provider.providerName
 }
 
 @Composable
-private fun localizedModelProviderLabel(model: ModelCostInfo): String? = when {
+internal fun localizedModelProviderLabel(model: ModelCostInfo): String? = when {
     model.providerId == null || model.providerId == UNATTRIBUTED_PROVIDER_ID -> null
     model.isDeletedProvider -> stringResource(Res.string.token_provider_deleted)
     else -> model.providerName?.takeIf { it.isNotBlank() }
@@ -910,247 +450,5 @@ internal fun providerBrandHint(provider: ProviderUsageInfo): String? {
         ProtocolType.Yi_ZeroOne -> "yi"
         ProtocolType.Baichuan -> "baichuan"
         else -> provider.providerName
-    }
-}
-
-@Composable
-private fun ProviderBreakdownRow(
-    provider: ProviderUsageInfo,
-    selected: Boolean,
-    showDivider: Boolean,
-    onClick: () -> Unit,
-) {
-    val scheme = MaterialTheme.colorScheme
-    val locale = rememberAppDisplayLocale()
-    val displayName = localizedProviderDisplayName(provider)
-    val cacheHit = provider.cache.hitRate?.let {
-        stringResource(Res.string.token_cache_hit_short, formatCacheHitRate(it, locale))
-    }
-    val subtitleSegments = listOfNotNull(
-        stringResource(Res.string.token_provider_models_count, provider.modelCount),
-        if (provider.isUnattributed) stringResource(Res.string.token_provider_legacy_note) else cacheHit,
-    )
-    val costText = when {
-        provider.pricedModelCount == 0 -> stringResource(Res.string.token_pricing_unavailable)
-        provider.costUSD > 0.0 -> formatUsdCostCompact(provider.costUSD)
-        provider.unpricedModelCount > 0 -> stringResource(Res.string.token_provider_partial_pricing)
-        else -> formatUsdCostCompact(0.0)
-    }
-    val costMuted = provider.pricedModelCount == 0 || (provider.costUSD <= 0.0 && provider.unpricedModelCount > 0)
-    val rowBg = if (selected) scheme.primary.copy(alpha = 0.10f) else Color.Transparent
-
-    Column(modifier = Modifier.fillMaxWidth().background(rowBg)) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable(onClick = onClick)
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            ModelBrandTile(
-                modelId = providerBrandHint(provider),
-                size = 34.dp,
-                shape = RoundedCornerShape(10.dp),
-                fallbackIcon = if (provider.isUnattributed) Icons.AutoMirrored.Rounded.HelpOutline else Icons.Rounded.Cloud,
-                withHairlineBorder = true,
-                secondarySource = displayName,
-            )
-            Spacer(Modifier.width(12.dp))
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Text(
-                        text = displayName,
-                        style = MaterialTheme.typography.bodyLarge.copy(
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Medium,
-                        ),
-                        color = if (selected) scheme.primary else scheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                    if (selected) {
-                        UsageMicroTag(
-                            text = stringResource(Res.string.token_filter_active),
-                            containerColor = scheme.primary.copy(alpha = 0.16f),
-                            contentColor = scheme.primary,
-                        )
-                    }
-                }
-                InfinityMetaLine(
-                    segments = subtitleSegments,
-                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                    color = scheme.onSurfaceVariant,
-                    maxLines = 1,
-                )
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(
-                horizontalAlignment = Alignment.End,
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Text(
-                    text = formatTokenCount(provider.totalTokens),
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        fontFeatureSettings = "tnum",
-                        fontWeight = FontWeight.Medium,
-                    ),
-                    color = scheme.onSurface,
-                    maxLines = 1,
-                    softWrap = false,
-                )
-                Text(
-                    text = costText,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontFeatureSettings = "tnum",
-                        fontWeight = if (costMuted) FontWeight.Normal else FontWeight.Medium,
-                    ),
-                    color = if (costMuted) scheme.onSurfaceVariant else scheme.tertiary,
-                    maxLines = 1,
-                    softWrap = false,
-                )
-            }
-        }
-        if (showDivider) {
-            InfinityGroupDivider(startInset = 62.dp)
-        }
-    }
-}
-
-@Composable
-private fun ModelBreakdownRow(
-    model: ModelCostInfo,
-    hideProviderLabel: Boolean,
-    showDivider: Boolean,
-    onClick: (() -> Unit)?,
-) {
-    val scheme = MaterialTheme.colorScheme
-    val locale = rememberAppDisplayLocale()
-    val title = if (model.modelId == KgUsageStore.OTHER_MODEL_ID) {
-        stringResource(Res.string.kg_usage_other_models)
-    } else {
-        model.name
-    }
-    val providerLabel = if (hideProviderLabel) null else localizedModelProviderLabel(model)
-    val cacheHit = model.cache.hitRate?.let {
-        stringResource(Res.string.token_cache_hit_short, formatCacheHitRate(it, locale))
-    }
-    val metaSegments = listOfNotNull(providerLabel, cacheHit)
-    val ioLine = stringResource(
-        Res.string.token_in_out,
-        formatTokenCount(model.inputTokens),
-        formatTokenCount(model.outputTokens),
-    )
-    val costText = when {
-        model.pricingAvailable -> formatUsdCostCompact(model.costUSD)
-        onClick != null -> stringResource(Res.string.token_pricing_set_action)
-        else -> stringResource(Res.string.token_pricing_unavailable)
-    }
-    val costColor = when {
-        model.pricingAvailable -> scheme.tertiary
-        onClick != null -> scheme.primary
-        else -> scheme.onSurfaceVariant
-    }
-
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-                .padding(horizontal = 16.dp, vertical = 11.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.bodyLarge.copy(
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Medium,
-                        ),
-                        color = scheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                    if (model.hasCustomPricing) {
-                        UsageMicroTag(
-                            text = stringResource(Res.string.token_pricing_custom_badge),
-                            containerColor = scheme.primary.copy(alpha = 0.14f),
-                            contentColor = scheme.primary,
-                        )
-                    }
-                }
-                if (metaSegments.isNotEmpty()) {
-                    InfinityMetaLine(
-                        segments = metaSegments,
-                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                        color = scheme.onSurfaceVariant,
-                        maxLines = 1,
-                    )
-                }
-                Text(
-                    text = ioLine,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontFeatureSettings = "tnum",
-                        fontSize = 11.5.sp,
-                    ),
-                    color = scheme.onSurfaceVariant.copy(alpha = 0.78f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(
-                horizontalAlignment = Alignment.End,
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Text(
-                    text = formatTokenCount(model.inputTokens + model.outputTokens),
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        fontFeatureSettings = "tnum",
-                        fontWeight = FontWeight.Medium,
-                    ),
-                    color = scheme.onSurface,
-                    maxLines = 1,
-                    softWrap = false,
-                )
-                Text(
-                    text = costText,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontFeatureSettings = "tnum",
-                        fontWeight = FontWeight.Medium,
-                    ),
-                    color = costColor,
-                    maxLines = 1,
-                    softWrap = false,
-                )
-            }
-        }
-        if (showDivider) {
-            InfinityGroupDivider(startInset = 16.dp)
-        }
-    }
-}
-
-internal const val TOKEN_USAGE_CACHE_CARD_TAG = "TOKEN_USAGE_CACHE_CARD"
-
-private fun formatTokenCount(count: Long): String {
-    return when {
-        count >= 1_000_000 -> "%.1fM".format(count / 1_000_000.0)
-        count >= 1_000 -> "%.1fK".format(count / 1_000.0)
-        else -> count.toString()
     }
 }

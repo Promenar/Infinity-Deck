@@ -1141,12 +1141,12 @@
     <string name="token_title">Usage Monitor</string>
     <string name="token_total_usage">TOTAL USAGE</string>
     <string name="token_tokens">tokens</string>
-    <string name="token_clear_history">Clear All History</string>
+    <string name="token_clear_history">Clear token usage</string>
     <string name="token_in_out">In %1$s · Out %2$s</string>
     <string name="token_in_short">In: %1$s</string>
     <string name="token_out_short">Out: %1$s</string>
     <string name="token_active_model">Active Model</string>
-    <string name="token_no_data">No usage data yet</string>
+    <string name="token_no_data">No token usage yet</string>
     <string name="token_top_sessions">Top Sessions</string>
     <string name="token_7day_trend">7-Day Trend</string>
     <string name="token_input_label">Input</string>
@@ -1189,10 +1189,10 @@
     <string name="model_editor_pricing_cache_read">Cache read</string>
     <string name="model_editor_pricing_source_row">Source: %1$s</string>
     <string name="model_editor_pricing_customize">Customize</string>
-    <string name="token_clear_confirm_title">Clear Token History</string>
+    <string name="token_clear_confirm_title">Clear token usage</string>
     <string name="token_load_failed">Unable to load token usage.</string>
     <string name="token_clear_failed">Unable to clear token history.</string>
-    <string name="token_clear_confirm_desc">All usage statistics will be permanently deleted.</string>
+    <string name="token_clear_confirm_desc">Permanently clear token usage for all providers? Chats, media costs and model pricing will be kept.</string>
     <string name="common_cancel">Cancel</string>
 
     <!-- SettingsViewModel defaults -->

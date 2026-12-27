@@ -14,7 +14,7 @@ Android & macOS 同源共享 · 局域网实时同步 · 多步智能体 · 多�
 
 ---
 
-> 当前源码版本：`v0.149.0-beta`（Android `410` · macOS `1.149.0`；最新公开发行版：`v0.139.0-beta`）。完整更新明细见 [更新日志](CHANGELOG.md)，Apple Silicon 源码构建方式见 [开发构建指南](docs/guide/development.md#macos-桌面构建)。
+> 当前源码版本：`v0.150.0-beta`（Android `411` · macOS `1.150.0`；最新公开发行版：`v0.139.0-beta`）。完整更新明细见 [更新日志](CHANGELOG.md)，Apple Silicon 源码构建方式见 [开发构建指南](docs/guide/development.md#macos-桌面构建)。
 
 ## 核心能力
 
@@ -117,7 +117,7 @@ xattr -dr com.apple.quarantine "/Applications/Infinity Deck.app"
 | 专题 | 说明 |
 |---|---|
 | [安装、升级与数据迁移](docs/guide/install-and-upgrade.md) | 系统要求、APK 与 SHA-256 校验、侧载与 Play 渠道差异、跨设备同步与加密备份 |
-| [模型提供商、多协议路由与本地推理](docs/guide/models-and-providers.md) | BYOK 多协议、OpenRouter OAuth、思考强度控制、媒体路由、GGUF 端侧推理与用量监控 |
+| [模型提供商、多协议路由与本地推理](docs/guide/models-and-providers.md) | BYOK 多协议、OpenRouter OAuth、思考强度控制、媒体路由、GGUF 端侧推理、用量趋势与费用明细 |
 | [智能体、多步计划与后台自动化](docs/guide/agents-and-workflows.md) | 对话型与智能体型、任务计划、子代理并行、分支会话、保密输入、后台定时、技能包与 MCP |
 | [影视短片制作面板与多模态创作](docs/guide/creative-studio.md) | 七大制片阶段、角色/场景/道具/声音资产库、多候选对比、ComfyUI 私有工作流与剪辑连播 |
 | [离线录音听写、声纹识别与混合知识库](docs/guide/recording-and-knowledge.md) | 离线流式听写、说话人分段与声纹库、自动同音纠偏与多源热词导入、问资料混合检索与知识图谱 |

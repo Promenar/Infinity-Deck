@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="usage_total">Total usage</string>
+    <string name="usage_estimate">Est. cost</string>
+    <string name="usage_priced">Priced only</string>
+    <string name="usage_seven">Last 7 days</string>
+    <string name="usage_missing">No data</string>
+    <string name="usage_hit">Hit</string>
+    <string name="usage_cover">%1$s reported</string>
+    <string name="usage_reads">Cache read</string>
+    <string name="usage_writes">Cache write</string>
+    <string name="usage_ordinary">Uncached input</string>
+    <string name="usage_reported">Reported input</string>
+    <string name="usage_coverage">Report coverage</string>
+    <string name="usage_requests">Reported requests</string>
+    <string name="usage_models">Models</string>
+    <string name="usage_sessions">Chats</string>
+    <string name="usage_groups">Types</string>
+    <string name="usage_cache">Cache</string>
+    <string name="usage_media">Media</string>
+    <string name="usage_providers">Providers</string>
+    <string name="usage_share">Usage share · Est. cost</string>
+    <string name="usage_all">All models</string>
+    <string name="usage_provider_models">%1$s models</string>
+    <string name="usage_top">Top %1$d</string>
+    <string name="usage_currencies">By currency</string>
+    <string name="usage_empty_media">No media usage</string>
+    <string name="usage_actions">Usage actions</string>
+    <string name="usage_clearing">Clearing</string>
+    <string name="usage_data">Data</string>
+    <string name="usage_no_cache">No cache requests</string>
+    <string name="usage_stack">%1$s, input %2$s, output %3$s, cache hit %4$s</string>
+    <string name="usage_all_time">All time</string>
+    <string name="usage_estimated">Est.</string>
+    <string name="usage_discount">Missing cache rates use the input price</string>
+    <string name="usage_no_rates">Unpriced</string>
+    <plurals name="usage_model_count">
+        <item quantity="one">%1$d model</item>
+        <item quantity="other">%1$d models</item>
+    </plurals>
+</resources>

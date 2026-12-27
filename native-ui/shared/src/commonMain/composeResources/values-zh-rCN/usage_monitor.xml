@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="usage_total">累计用量</string>
+    <string name="usage_estimate">预估费用</string>
+    <string name="usage_priced">已计价预估</string>
+    <string name="usage_seven">近 7 日</string>
+    <string name="usage_missing">无记录</string>
+    <string name="usage_hit">命中</string>
+    <string name="usage_cover">覆盖 %1$s</string>
+    <string name="usage_reads">缓存读取</string>
+    <string name="usage_writes">缓存写入</string>
+    <string name="usage_ordinary">普通输入</string>
+    <string name="usage_reported">已报告输入</string>
+    <string name="usage_coverage">请求覆盖率</string>
+    <string name="usage_requests">已报告请求</string>
+    <string name="usage_models">模型</string>
+    <string name="usage_sessions">会话</string>
+    <string name="usage_groups">分类</string>
+    <string name="usage_cache">缓存</string>
+    <string name="usage_media">媒体</string>
+    <string name="usage_providers">提供商</string>
+    <string name="usage_share">用量占比 · 预估费用</string>
+    <string name="usage_all">全部模型</string>
+    <string name="usage_provider_models">%1$s 的模型</string>
+    <string name="usage_top">前 %1$d</string>
+    <string name="usage_currencies">按币种分列</string>
+    <string name="usage_empty_media">暂无媒体用量</string>
+    <string name="usage_actions">用量操作</string>
+    <string name="usage_clearing">清除中</string>
+    <string name="usage_data">数据管理</string>
+    <string name="usage_no_cache">暂无缓存请求</string>
+    <string name="usage_stack">%1$s，输入 %2$s，输出 %3$s，缓存命中 %4$s</string>
+    <string name="usage_all_time">累计统计</string>
+    <string name="usage_estimated">估算</string>
+    <string name="usage_discount">缺失的缓存价格按输入价计</string>
+    <string name="usage_no_rates">未计价</string>
+    <plurals name="usage_model_count">
+        <item quantity="other">%1$d 个模型</item>
+    </plurals>
+</resources>
