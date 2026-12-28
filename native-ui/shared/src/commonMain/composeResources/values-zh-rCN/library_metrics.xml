@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="library_metric_documents">知识库</string>
+    <string name="library_metric_memory">主动记忆</string>
+    <string name="library_metric_graph">知识图谱</string>
+    <string name="library_metric_fragments">对话片段</string>
+    <string name="library_metric_added_week">近七天加入</string>
+    <string name="library_metric_added_day">%1$s加入</string>
+    <string name="library_metric_count">%1$s 份</string>
+    <string name="library_metric_peak">单日最高 %1$s 份</string>
+    <string name="library_metric_day">%1$s日</string>
+    <string name="library_metric_day_details">%1$s，加入 %2$s 份</string>
+</resources>

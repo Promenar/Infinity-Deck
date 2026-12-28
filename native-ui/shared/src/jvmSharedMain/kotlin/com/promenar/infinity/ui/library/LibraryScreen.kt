@@ -6,6 +6,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -379,7 +380,11 @@ internal fun LibraryScreenContent(
                 }
             },
             onOpen = {
-                if (!navigator.twoPane && LibraryPageKeys.ASK !in navigator.stack) {
+                // 宽屏始终复用左列的输入框，展开阅读时先恢复该列。
+                if (navigator.twoPane) {
+                    state.collapseLibrary()
+                    focusOnEnter.value = true
+                } else if (LibraryPageKeys.ASK !in navigator.stack) {
                     focusOnEnter.value = true
                     navigator.push(LibraryPageKeys.ASK)
                 }
@@ -405,7 +410,10 @@ internal fun LibraryScreenContent(
         )
     }
 
+    val selectedDay = rememberSaveable { mutableStateOf<Long?>(null) }
     val host = LibraryPageHost(
+        selectedLibraryDay = selectedDay,
+        selectedTimeline = rememberLibraryDayTimeline(viewModel, selectedDay.value),
         viewModel = viewModel,
         workspaceRootUuid = workspaceRootUuid,
         collections = collections,
@@ -482,6 +490,8 @@ internal fun libraryAskNavigation(twoPane: Boolean, text: String, askInStack: Bo
 /** 各页面需要的依赖与回调。 */
 @Stable
 internal class LibraryPageHost(
+    val selectedLibraryDay: MutableState<Long?> = mutableStateOf(null),
+    val selectedTimeline: StateFlow<LibraryTimeline?>? = null,
     val viewModel: LibraryViewModel,
     /** 存储空间根目录 uuid；未就绪为 null，文档页此时不显示编辑入口。 */
     val workspaceRootUuid: StateFlow<String?>,
@@ -613,7 +623,15 @@ private fun LibraryTwoPaneLayout(host: LibraryPageHost, layout: LibraryLayout.Tw
                     leading = LibraryLeading.Expand(expanded = navigator.expanded, onToggle = navigator::toggleExpanded),
                     trail = pages.takeIf { it.size > 1 }?.let { keys -> LibraryTrail(keys, onGo = navigator::backTo) },
                     actions = {
-                        if (expansion.value == 1f && pages.last() == LibraryPageKeys.OVERVIEW) addMenu()
+                        if (expansion.value > 0f && pages.last() == LibraryPageKeys.OVERVIEW) {
+                            Row(
+                                Modifier.graphicsLayer { alpha = expansion.value },
+                                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                            ) {
+                                LibraryDashboardTools(host, phone = false)
+                                addMenu()
+                            }
+                        }
                     },
                 )
             }

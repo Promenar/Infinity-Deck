@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.library
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -487,6 +488,7 @@ internal fun LibraryNavColumn(host: LibraryPageHost, addMenu: @Composable () -> 
             query = host.askQuery,
             onQueryChange = host.ask.onQueryChange,
             onSearch = host.ask.onSearch,
+            focusOnEnter = host.ask.focusOnEnter,
             modifier = Modifier.padding(horizontal = InfinitySpacing.ScreenHorizontal, vertical = InfinitySpacing.Small),
         )
         val navListState = androidx.compose.foundation.lazy.rememberLazyListState()
@@ -861,7 +863,7 @@ internal fun LibraryAskField(
 ) {
     val focusManager = LocalFocusManager.current
     val requester = remember { FocusRequester() }
-    LaunchedEffect(focusOnEnter) {
+    LaunchedEffect(focusOnEnter?.value) {
         if (focusOnEnter?.value == true) {
             focusOnEnter.value = false
             runCatching { requester.requestFocus() }
@@ -956,15 +958,12 @@ internal fun LibraryPageHeader(
 
 /** 外屏“文件”页的分类位置与已固定项：本机工作区与文件、远程存储（SFTP）与已固定快捷入口，长按条目打开黑曜石管理菜单。 */
 @Composable
-internal fun LibraryLocationRows(host: LibraryPageHost) {
+internal fun LibraryLocationRows(host: LibraryPageHost, dashboard: Boolean = false) {
     val groups = rememberLibraryNavGroups(host)
     val locationActions = host.locationActions
     groups.filter {
-        it.kind in setOf(
-            LibraryNavGroupKind.QUICK_ACCESS,
-            LibraryNavGroupKind.LOCAL_SPACES,
-            LibraryNavGroupKind.ENV_AND_REMOTE,
-        )
+        it.kind == LibraryNavGroupKind.LOCAL_SPACES || it.kind == LibraryNavGroupKind.ENV_AND_REMOTE ||
+            (!dashboard && it.kind == LibraryNavGroupKind.QUICK_ACCESS)
     }.forEach { group ->
         val entries = if (group.kind == LibraryNavGroupKind.QUICK_ACCESS) {
             group.entries.filter { it.pinRef != null }
@@ -972,8 +971,10 @@ internal fun LibraryLocationRows(host: LibraryPageHost) {
             group.entries
         }
         if (entries.isEmpty() && group.action == null) return@forEach
+        var expanded by rememberSaveable(group.kind) { mutableStateOf(false) }
+        val foldable = dashboard && entries.size > VISIBLE_LOCATIONS
         InfinitySettingsSection(title = group.title, footer = group.footer) {
-            entries.forEach { entry ->
+            val row: @Composable (LibraryNavEntry) -> Unit = { entry ->
                 val hasContextMenu = locationActions != null && (entry.location != null || entry.pinRef != null)
                 var menuOpen by remember(entry.key) { mutableStateOf(false) }
                 Box(Modifier.fillMaxWidth()) {
@@ -999,6 +1000,19 @@ internal fun LibraryLocationRows(host: LibraryPageHost) {
                         }
                     }
                 }
+            }
+            if (foldable) {
+                entries.take(VISIBLE_LOCATIONS).forEach { row(it) }
+                AnimatedVisibility(expanded, enter = InfinityMotion.expandIn, exit = InfinityMotion.shrinkOut) {
+                    Column { entries.drop(VISIBLE_LOCATIONS).forEach { row(it) } }
+                }
+                LibraryFoldRow(
+                    text = if (expanded) stringResource(Res.string.library_locations_less)
+                        else stringResource(Res.string.library_locations_more, entries.size - VISIBLE_LOCATIONS),
+                    expanded = expanded, onClick = { expanded = !expanded },
+                )
+            } else {
+                entries.forEach { row(it) }
             }
             val action = group.action
             if (action != null) {

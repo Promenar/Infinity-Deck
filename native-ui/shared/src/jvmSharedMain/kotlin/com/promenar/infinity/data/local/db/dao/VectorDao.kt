@@ -9,6 +9,7 @@ import com.promenar.infinity.data.local.db.NON_SINGLE_SESSION_IDS
 import com.promenar.infinity.data.local.db.SINGLE_SESSION_PREDICATE
 import com.promenar.infinity.data.local.db.entity.VectorEntity
 import com.promenar.infinity.data.library.LibraryChunkRow
+import com.promenar.infinity.data.library.LibraryPreviewRow
 import com.promenar.infinity.domain.library.ConversationFragment
 import com.promenar.infinity.domain.library.FragmentGroup
 import kotlinx.coroutines.flow.Flow
@@ -78,6 +79,20 @@ interface VectorDao {
         WHERE stale = 0 AND $SINGLE_VECTOR_DOMAIN AND (file_uuid = :documentId OR (file_uuid IS NULL AND doc_id = :documentId))
         ORDER BY created_at, id""")
     suspend fun getLibraryDocumentChunks(documentId: String): List<LibraryChunkRow>
+
+    /** 只查询所属资料库内仍有效的文本首块。复用文档索引元数据的固定字段，兼容没有 JSON 扩展的 SQLite。 */
+    @Query("""
+        SELECT f.materialized_path AS path, f.name, f.mime_type AS mimeType, f.hash,
+               vectors.metadata, substr(vectors.content, 1, 320) AS excerpt
+        FROM vectors JOIN workspace_files f ON f.uuid = vectors.doc_id
+        WHERE vectors.doc_id = :documentId AND vectors.file_uuid = :documentId
+          AND vectors.stale = 0 AND vectors.session_id IS NULL AND $SINGLE_VECTOR_DOMAIN
+          AND f.workspace_root_uuid = :root AND f.in_recycle_bin = 0 AND f.is_directory = 0
+          AND f.vectorized_at IS NOT NULL AND f.updated_at <= f.vectorized_at
+          AND instr(vectors.metadata, '"chunkIndex":0,') > 0
+        LIMIT 1
+    """)
+    fun observeLibraryPreview(root: String, documentId: String): Flow<LibraryPreviewRow?>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(vector: VectorEntity)

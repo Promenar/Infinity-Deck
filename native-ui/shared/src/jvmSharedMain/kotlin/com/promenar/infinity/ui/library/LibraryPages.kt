@@ -1,6 +1,7 @@
 package com.promenar.infinity.ui.library
 
 import com.promenar.infinity.domain.files.FileRef
+import java.time.LocalDate
 
 /*
  * 资料页的页面模型。页面层级以字符串键保存在 MainTabsState.libraryStack，便于跨开合屏与进程重建保存；
@@ -31,10 +32,12 @@ object LibraryPageKeys {
     const val ASK = "ask"
 
     private const val FRAGMENT_SESSION_PREFIX = "frag:"
+    private const val ADDED_PREFIX = "added:"
     private const val DOCUMENT_PREFIX = "doc:"
     private const val BROWSE_PREFIX = "browse:"
     private const val BROWSE_FILE_PREFIX = "browse_file:"
 
+    fun added(date: LocalDate): String = ADDED_PREFIX + date
     fun fragmentSession(sessionId: String): String = FRAGMENT_SESSION_PREFIX + sessionId
     fun document(documentId: String): String = DOCUMENT_PREFIX + documentId
 
@@ -48,6 +51,11 @@ object LibraryPageKeys {
     fun parse(key: String): LibraryPage = when {
         key == OVERVIEW -> LibraryPage.Overview
         key == RECENT -> LibraryPage.Recent
+        key.startsWith(ADDED_PREFIX) -> {
+            val raw = key.removePrefix(ADDED_PREFIX)
+            val date = if (raw.length == 10) runCatching { LocalDate.parse(raw) }.getOrNull() else null
+            if (date == null) LibraryPage.Overview else LibraryPage.Added(date)
+        }
         key == PENDING -> LibraryPage.Pending
         key == CITED -> LibraryPage.Cited
         key == MEMORY -> LibraryPage.Memory
@@ -86,6 +94,7 @@ object LibraryPageKeys {
 sealed interface LibraryPage {
     data object Overview : LibraryPage
     data object Recent : LibraryPage
+    data class Added(val date: LocalDate) : LibraryPage
     data object Pending : LibraryPage
     data object Cited : LibraryPage
     data object Memory : LibraryPage

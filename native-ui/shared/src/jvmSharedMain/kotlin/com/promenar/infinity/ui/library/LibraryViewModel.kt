@@ -22,6 +22,7 @@ import com.promenar.infinity.domain.library.FragmentGroup
 import com.promenar.infinity.domain.library.GraphEstimate
 import com.promenar.infinity.domain.library.KnowledgeCitationRepository
 import com.promenar.infinity.domain.library.LibraryActionResult
+import com.promenar.infinity.domain.library.LibraryDay
 import com.promenar.infinity.domain.library.LibraryDocumentSummary
 import com.promenar.infinity.domain.library.LibraryKnowledgeSource
 import com.promenar.infinity.domain.library.LibraryOverview
@@ -29,6 +30,7 @@ import com.promenar.infinity.domain.library.PendingDocument
 import com.promenar.infinity.domain.library.PendingKind
 import com.promenar.infinity.platform.LegacyApplication
 import com.promenar.infinity.utils.InfinityLogger
+import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -100,6 +102,19 @@ class LibraryViewModel(
     val recent: StateFlow<List<LibraryDocumentSummary>> = knowledge.observeRecent(RECENT_LIMIT)
         .catch { emit(emptyList()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
+
+    val additions: StateFlow<List<LibraryDocumentSummary>?> = knowledge.observeAdditions(RECENT_LIMIT)
+        .catch { emit(emptyList()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), null)
+
+    val week: StateFlow<List<LibraryDay>?> = knowledge.observeWeek()
+        .catch { emit(emptyList()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), null)
+
+    fun additionsFor(date: LocalDate?, limit: Int): Flow<List<LibraryDocumentSummary>> =
+        knowledge.observeAdditions(limit, date).catch { emit(emptyList()) }
+
+    fun preview(documentId: String): Flow<String?> = knowledge.observePreview(documentId).catch { emit(null) }
 
     val fragmentGroups: StateFlow<List<FragmentGroup>> = knowledge.observeFragmentGroups()
         .catch { emit(emptyList()) }

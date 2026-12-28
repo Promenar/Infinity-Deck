@@ -12,14 +12,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -33,7 +31,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -50,9 +47,7 @@ import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.HourglassTop
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Inventory2
-import androidx.compose.material.icons.rounded.LocalLibrary
 import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.Badge
@@ -78,7 +73,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.testTag
@@ -102,7 +96,6 @@ import com.promenar.infinity.domain.library.DocumentInsight
 import com.promenar.infinity.domain.library.FragmentGroup
 import com.promenar.infinity.domain.library.GraphStopReason
 import com.promenar.infinity.domain.library.LibraryDocumentSummary
-import com.promenar.infinity.domain.library.LibraryOverview
 import com.promenar.infinity.domain.library.PendingDocument
 import com.promenar.infinity.domain.library.PendingKind
 import com.promenar.infinity.domain.library.PendingStage
@@ -111,10 +104,8 @@ import com.promenar.infinity.domain.storage.RemoteTransferState
 import com.promenar.infinity.navigation.NavDestinations
 import com.promenar.infinity.recording.LOCAL_RECORDING_MIME
 import com.promenar.infinity.resources.Res
-import com.promenar.infinity.resources.explorer_nav_home
-import com.promenar.infinity.resources.explorer_nav_pending_count
-import com.promenar.infinity.resources.explorer_nav_recent
-import com.promenar.infinity.resources.file_manager_location_library
+import com.promenar.infinity.resources.library_metric_added_day
+import com.promenar.infinity.resources.library_metric_documents
 import com.promenar.infinity.resources.kda_mode_collection
 import com.promenar.infinity.resources.kda_row
 import com.promenar.infinity.resources.kda_row_collection
@@ -158,13 +149,6 @@ import com.promenar.infinity.resources.library_graph_state_extracting
 import com.promenar.infinity.resources.library_graph_state_extracting_progress
 import com.promenar.infinity.resources.library_graph_state_none
 import com.promenar.infinity.resources.library_graph_state_partial
-import com.promenar.infinity.resources.library_group_pins
-import com.promenar.infinity.resources.library_kpi_documents
-import com.promenar.infinity.resources.library_kpi_fragments
-import com.promenar.infinity.resources.library_kpi_graph
-import com.promenar.infinity.resources.library_kpi_graph_relations
-import com.promenar.infinity.resources.library_kpi_memories
-import com.promenar.infinity.resources.library_kpi_memories_new
 import com.promenar.infinity.resources.library_memory_disabled
 import com.promenar.infinity.resources.library_memory_enable
 import com.promenar.infinity.resources.library_memory_search
@@ -187,7 +171,6 @@ import com.promenar.infinity.resources.library_page_graph
 import com.promenar.infinity.resources.library_page_memory
 import com.promenar.infinity.resources.library_page_overview
 import com.promenar.infinity.resources.library_page_pending
-import com.promenar.infinity.resources.library_page_recent
 import com.promenar.infinity.resources.library_page_transfers
 import com.promenar.infinity.resources.library_pending_empty
 import com.promenar.infinity.resources.library_pending_failed
@@ -200,15 +183,11 @@ import com.promenar.infinity.resources.library_pending_queued_plain
 import com.promenar.infinity.resources.library_pending_retrying
 import com.promenar.infinity.resources.library_pending_saving
 import com.promenar.infinity.resources.library_pending_stale
-import com.promenar.infinity.resources.library_pending_title
 import com.promenar.infinity.resources.library_pending_vectorizing
 import com.promenar.infinity.resources.library_pending_vectorizing_progress
-import com.promenar.infinity.resources.library_recent_empty
-import com.promenar.infinity.resources.library_recent_title
 import com.promenar.infinity.resources.library_remote_add_mount
 import com.promenar.infinity.resources.library_transfers_more_queued
 import com.promenar.infinity.resources.library_view_all
-import com.promenar.infinity.resources.nav_tab_library
 import com.promenar.infinity.resources.recording_library_ui_document
 import com.promenar.infinity.resources.recording_local_document
 import com.promenar.infinity.resources.sftp_transfers_caching_from
@@ -240,7 +219,6 @@ import com.promenar.infinity.ui.common.InfinitySettingsSection
 import com.promenar.infinity.ui.common.InfinityStatusKind
 import com.promenar.infinity.ui.common.InfinityStatusStrip
 import com.promenar.infinity.ui.common.InfinityStripActionButton
-import com.promenar.infinity.ui.common.InfinityTabHeader
 import com.promenar.infinity.ui.common.InfinityTagScrollRow
 import com.promenar.infinity.ui.common.InfinityTextField
 import com.promenar.infinity.ui.common.InfinityVerticalScrollbar
@@ -276,10 +254,6 @@ import org.jetbrains.compose.resources.stringResource
 /** 内容宽度达到这个值时使用宽版（文档正文 + 检视器、概览两列卡片）。 */
 private val WideContentWidth = 600.dp
 
-/** 概览里待处理与最近各显示的条数。 */
-private const val OVERVIEW_PENDING = 3
-private const val OVERVIEW_RECENT = 5
-
 @Composable
 internal fun LibraryPageContent(
     page: LibraryPage,
@@ -288,7 +262,12 @@ internal fun LibraryPageContent(
     trail: LibraryTrail?,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
-    val title = libraryPageTitle(page, host)
+    val heading = libraryPageTitle(page, host)
+    val title = if (page == LibraryPage.Memory || page == LibraryPage.Fragments) {
+        val overview by host.viewModel.overview.collectAsStateWithLifecycle()
+        val count = if (page == LibraryPage.Memory) overview?.longTermMemories else overview?.fragments
+        if (count != null) heading + "  " + libraryGrouped(count) else heading
+    } else heading
     val crumbs = if (trail != null) {
         val titles = trail.keys.map { key -> libraryPageTitle(LibraryPageKeys.parse(key), host) }
         LibraryCrumbs(titles, trail.onGo)
@@ -304,7 +283,8 @@ internal fun LibraryPageContent(
         is LibraryPage.FragmentSession -> LibraryFragmentSessionPage(page.sessionId, host, title, leading, crumbs)
         else -> LibraryPageFrame(title, leading, crumbs, Modifier.testTag(LibraryTags.page(page.javaClass.simpleName)), actions = actions) { padding ->
             when (page) {
-                LibraryPage.Overview -> LibraryOverviewContent(host, padding, entryCards = false)
+                LibraryPage.Overview -> LibraryOverviewContent(host, padding)
+                is LibraryPage.Added -> LibraryRecentContent(host, padding, page.date)
                 LibraryPage.Recent -> LibraryRecentContent(host, padding)
                 LibraryPage.Pending -> LibraryPendingContent(host, padding)
                 LibraryPage.Cited -> LibraryCitedContent(host, padding)
@@ -322,7 +302,8 @@ internal fun LibraryPageContent(
 @Composable
 internal fun libraryPageTitle(page: LibraryPage, host: LibraryPageHost): String = when (page) {
     LibraryPage.Overview -> stringResource(Res.string.library_page_overview)
-    LibraryPage.Recent -> stringResource(Res.string.library_page_recent)
+    is LibraryPage.Added -> stringResource(Res.string.library_metric_added_day, page.date.toString())
+    LibraryPage.Recent -> stringResource(Res.string.library_metric_documents)
     LibraryPage.Pending -> stringResource(Res.string.library_page_pending)
     LibraryPage.Cited -> stringResource(Res.string.library_page_cited)
     LibraryPage.Memory -> stringResource(Res.string.library_page_memory)
@@ -375,7 +356,7 @@ internal fun LibraryPageFrame(
 }
 
 @Composable
-private fun libraryContentPadding(): PaddingValues = PaddingValues(
+internal fun libraryContentPadding(): PaddingValues = PaddingValues(
     start = InfinitySpacing.ScreenHorizontal,
     end = InfinitySpacing.ScreenHorizontal,
     top = InfinitySpacing.Small,
@@ -385,297 +366,9 @@ private fun libraryContentPadding(): PaddingValues = PaddingValues(
 // ---------------------------------------------------------------------------------------------
 // 外屏首页与概览
 
-/** 外屏资源管理器主页：全局搜索、最近访问快卡、已固定、本地空间、环境与远程及智能视图 2×2 网格。 */
-@Composable
-internal fun LibraryHome(host: LibraryPageHost, addMenu: @Composable () -> Unit) {
-    val transferSummary by remember(host.remoteTransfers) {
-        host.remoteTransfers?.summary ?: flowOf(null)
-    }.collectAsStateWithLifecycle(initialValue = null)
-    val remoteTasks by remember(host.remoteTransfers) {
-        host.remoteTransfers?.tasks ?: flowOf(emptyList())
-    }.collectAsStateWithLifecycle(initialValue = emptyList())
-    val locations by host.viewModel.locations.collectAsStateWithLifecycle()
-    val recent by host.viewModel.recent.collectAsStateWithLifecycle()
-    val pending by host.viewModel.pending.collectAsStateWithLifecycle()
-    val hasRemoteStatus = remember(remoteTasks, locations.locations) {
-        locations.locations.any { it.storageKind == FileLocationStorageKind.SFTP_REMOTE } ||
-            remoteTasks.any {
-                it.state.isActiveTransfer() || it.state == RemoteTransferState.PAUSED
-            }
-    }
-    val groups = rememberLibraryNavGroups(host)
-    val locationActions = host.locationActions
-    val pinsTitle = stringResource(Res.string.library_group_pins)
-
-    Column(Modifier.fillMaxSize().testTag(LibraryTags.page("home"))) {
-        InfinityTabHeader(title = stringResource(Res.string.nav_tab_library)) {
-            RemoteTransferHeaderButton(
-                activeCount = transferSummary?.activeCount ?: 0,
-                onClick = { host.navigator.push(LibraryPageKeys.TRANSFERS) },
-            )
-            Spacer(Modifier.width(4.dp))
-            addMenu()
-        }
-        LibraryAskField(
-            query = host.askQuery,
-            onQueryChange = host.ask.onQueryChange,
-            onSearch = host.ask.onSearch,
-            modifier = Modifier.padding(horizontal = InfinitySpacing.ScreenHorizontal, vertical = InfinitySpacing.Small),
-            onFocused = host.ask.onOpen,
-        )
-        LazyColumn(
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-            contentPadding = libraryContentPadding(),
-            verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Medium),
-        ) {
-            if (recent.isNotEmpty() || pending.isNotEmpty()) {
-                item(key = "home-recent-strip") {
-                    LibraryOuterRecentStrip(
-                        recent = recent.take(2),
-                        pendingCount = pending.size,
-                        onOpenOverview = { host.navigator.push(LibraryPageKeys.OVERVIEW) },
-                        onOpenPending = { host.navigator.push(LibraryPageKeys.PENDING) },
-                        onOpenDocument = { docId -> host.navigator.push(LibraryPageKeys.document(docId)) },
-                    )
-                }
-            }
-            groups.forEach { group ->
-                if (group.kind == LibraryNavGroupKind.SMART_VIEWS) {
-                    item(key = "home-group-smart") {
-                        Column(verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Small)) {
-                            Text(
-                                text = group.title,
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            LibrarySmartViewsGrid(
-                                entries = group.entries,
-                                selectedKey = null,
-                                onSelect = { key ->
-                                    if (key == LibraryPageKeys.ASK) host.ask.onOpen()
-                                    else host.navigator.push(key)
-                                },
-                            )
-                        }
-                    }
-                    return@forEach
-                }
-                val entries = if (group.kind == LibraryNavGroupKind.QUICK_ACCESS && (recent.isNotEmpty() || pending.isNotEmpty())) {
-                    group.entries.filterNot { it.key == LibraryPageKeys.OVERVIEW }
-                } else {
-                    group.entries
-                }
-                if (entries.isEmpty() && group.action == null) return@forEach
-                val sectionTitle = if (group.kind == LibraryNavGroupKind.QUICK_ACCESS && entries.none { it.key == LibraryPageKeys.OVERVIEW }) {
-                    pinsTitle
-                } else {
-                    group.title
-                }
-                item(key = "home-group-${group.kind}") {
-                    InfinitySettingsSection(title = sectionTitle, footer = group.footer) {
-                        entries.forEach { entry ->
-                            val hasContextMenu = locationActions != null && (entry.location != null || entry.pinRef != null)
-                            var menuOpen by remember(entry.key) { mutableStateOf(false) }
-                            Box(Modifier.fillMaxWidth()) {
-                                InfinitySettingsItem(
-                                    icon = entry.icon,
-                                    title = entry.title,
-                                    subtitle = entry.subtitle,
-                                    onClick = { host.navigator.push(entry.key) },
-                                    onLongClick = if (hasContextMenu) ({ menuOpen = true }) else null,
-                                    showChevron = true,
-                                    singleLineTitle = true,
-                                    modifier = Modifier.testTag(LibraryTags.navItem(entry.key)),
-                                )
-                                if (hasContextMenu) {
-                                    InfinityDropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                                        LibraryLocationContextMenuItems(
-                                            entryTitle = entry.title,
-                                            location = entry.location,
-                                            pinRef = entry.pinRef,
-                                            actions = locationActions,
-                                            dismiss = { menuOpen = false },
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                        val action = group.action
-                        if (action != null) {
-                            InfinitySettingsItem(
-                                icon = action.icon,
-                                title = action.title,
-                                titleColor = MaterialTheme.colorScheme.primary,
-                                onClick = group.onAction,
-                                showChevron = true,
-                                singleLineTitle = true,
-                                modifier = Modifier.testTag(LibraryTags.navItem(action.key)),
-                            )
-                        }
-                    }
-                }
-            }
-            if (hasRemoteStatus) {
-                item(key = "home-overview-remote") {
-                    LibraryRemoteStatusCard(host)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun LibraryOuterRecentStrip(
-    recent: List<LibraryDocumentSummary>,
-    pendingCount: Int,
-    onOpenOverview: () -> Unit,
-    onOpenPending: () -> Unit,
-    onOpenDocument: (String) -> Unit,
-) {
-    val scheme = MaterialTheme.colorScheme
-    Column(verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Small)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = stringResource(Res.string.explorer_nav_recent),
-                style = MaterialTheme.typography.labelLarge,
-                color = scheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            InfinityButton(
-                text = if (pendingCount > 0) stringResource(Res.string.explorer_nav_pending_count, pendingCount) else stringResource(Res.string.explorer_nav_home),
-                onClick = if (pendingCount > 0) onOpenPending else onOpenOverview,
-                variant = InfinityButtonVariant.Outline,
-                size = InfinityButtonSize.Compact,
-            )
-        }
-        if (recent.isNotEmpty()) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
-            ) {
-                recent.forEach { doc ->
-                    Surface(
-                        onClick = { onOpenDocument(doc.documentId) },
-                        shape = RoundedCornerShape(12.dp),
-                        color = scheme.surfaceContainer,
-                        border = BorderStroke(0.5.dp, scheme.outlineVariant.copy(alpha = 0.55f)),
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
-                            verticalArrangement = Arrangement.spacedBy(3.dp),
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Icon(
-                                    Icons.Rounded.LocalLibrary,
-                                    contentDescription = null,
-                                    tint = scheme.primary,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                                Text(
-                                    text = doc.name,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = scheme.onSurface,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            Text(
-                                text = stringResource(Res.string.file_manager_location_library),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = scheme.onSurfaceVariant,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                }
-                if (recent.size == 1) Spacer(Modifier.weight(1f))
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-internal fun LibraryOverviewContent(host: LibraryPageHost, padding: PaddingValues, entryCards: Boolean) {
-    val vm = host.viewModel
-    val overview by vm.overview.collectAsStateWithLifecycle()
-    val pending by vm.pending.collectAsStateWithLifecycle()
-    val recent by vm.recent.collectAsStateWithLifecycle()
-    val busy by vm.busyDocuments.collectAsStateWithLifecycle()
-    val remoteTasks by remember(host.remoteTransfers) {
-        host.remoteTransfers?.tasks ?: flowOf(emptyList())
-    }.collectAsStateWithLifecycle(initialValue = emptyList())
-    val locations by vm.locations.collectAsStateWithLifecycle()
-    val hasRemoteStatus = remember(remoteTasks, locations.locations) {
-        locations.locations.any { it.storageKind == FileLocationStorageKind.SFTP_REMOTE } ||
-            remoteTasks.any {
-                it.state.isActiveTransfer() || it.state == RemoteTransferState.PAUSED
-            }
-    }
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val wide = maxWidth >= WideContentWidth
-        val pendingCard: @Composable () -> Unit = {
-            LibraryPendingCard(
-                pending = pending,
-                busy = busy,
-                onViewAll = { host.navigator.openSection(LibraryPageKeys.PENDING) },
-                onOpen = { host.navigator.push(LibraryPageKeys.document(it.documentId)) },
-                onResolve = { vm.resolve(it) },
-            )
-        }
-        val recentCard: @Composable () -> Unit = {
-            LibraryRecentCard(
-                recent = recent,
-                onViewAll = { host.navigator.openSection(LibraryPageKeys.RECENT) },
-                onOpen = { host.navigator.push(LibraryPageKeys.document(it.documentId)) },
-            )
-        }
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = padding,
-            verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Large),
-        ) {
-            item(key = "kpi") {
-                // 外屏首页：统计卡兼作四个入口，不再另放入口卡；内屏左列已有入口，统计卡选中对应项。
-                LibraryKpiGrid(overview, entryCards, wide) { entry, section ->
-                    if (entryCards) host.navigator.push(entry) else host.navigator.openSection(section)
-                }
-            }
-            if (hasRemoteStatus) {
-                item(key = "remote-status") {
-                    LibraryRemoteStatusCard(host)
-                }
-            }
-            if (wide) {
-                item(key = "columns") {
-                    LibraryOverviewColumns(pending = pendingCard, cited = { RecentCitedCard(host) }, recent = recentCard)
-                }
-            } else {
-                item(key = "pending") { pendingCard() }
-                item(key = "recent") { recentCard() }
-                item(key = "cited") { RecentCitedCard(host) }
-            }
-        }
-    }
-}
-
 /** 概览「远程传输与存储」态势卡：一眼看清当前传输进度、SFTP 挂载数与 256 MB 预览缓存占用。 */
 @Composable
-private fun LibraryRemoteStatusCard(host: LibraryPageHost) {
+internal fun LibraryRemoteStatusCard(host: LibraryPageHost) {
     val tasks by remember(host.remoteTransfers) {
         host.remoteTransfers?.tasks ?: flowOf(emptyList())
     }.collectAsStateWithLifecycle(initialValue = emptyList())
@@ -823,178 +516,6 @@ private fun LibraryRemoteStatusCard(host: LibraryPageHost) {
     }
 }
 
-/**
- * 宽版概览排成两列：左列待处理、最近被引用，右列最近加入。
- * 两列各自从上往下堆叠，卡片高度随自身内容，不与另一列的卡片等高。
- */
-@Composable
-internal fun LibraryOverviewColumns(
-    pending: @Composable () -> Unit,
-    cited: @Composable () -> Unit,
-    recent: @Composable () -> Unit,
-) {
-    Row(horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Large), verticalAlignment = Alignment.Top) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Large)) {
-            pending()
-            cited()
-        }
-        Box(Modifier.weight(1f)) { recent() }
-    }
-}
-
-/** 概览“待处理”卡：最多列出 [OVERVIEW_PENDING] 条，更多时给出“查看全部”。 */
-@Composable
-internal fun LibraryPendingCard(
-    pending: List<PendingDocument>,
-    busy: Set<String>,
-    onViewAll: () -> Unit,
-    onOpen: (PendingDocument) -> Unit,
-    onResolve: (PendingDocument) -> Unit,
-) {
-    LibraryCard(
-        title = stringResource(Res.string.library_pending_title),
-        count = pending.size,
-        onViewAll = if (pending.size > OVERVIEW_PENDING) onViewAll else null,
-    ) {
-        if (pending.isEmpty()) {
-            LibraryEmptyText(stringResource(Res.string.library_pending_empty))
-        } else {
-            pending.take(OVERVIEW_PENDING).forEach { doc ->
-                PendingRow(doc, busy = doc.documentId in busy, onOpen = { onOpen(doc) }, onResolve = { onResolve(doc) })
-            }
-        }
-    }
-}
-
-/** 概览“最近加入”卡：最多列出 [OVERVIEW_RECENT] 条，更多时给出“查看全部”。 */
-@Composable
-internal fun LibraryRecentCard(
-    recent: List<LibraryDocumentSummary>,
-    onViewAll: () -> Unit,
-    onOpen: (LibraryDocumentSummary) -> Unit,
-) {
-    LibraryCard(
-        title = stringResource(Res.string.library_recent_title),
-        onViewAll = if (recent.size > OVERVIEW_RECENT) onViewAll else null,
-    ) {
-        if (recent.isEmpty()) {
-            LibraryEmptyText(stringResource(Res.string.library_recent_empty))
-        } else {
-            recent.take(OVERVIEW_RECENT).forEach { doc -> DocumentRow(doc, onOpen = { onOpen(doc) }) }
-        }
-    }
-}
-
-/** 概览统计卡：宽版一行四张，窄版两列等高；[entryCards] 时兼作入口，带页面图标与页面名。 */
-@Composable
-internal fun LibraryKpiGrid(
-    overview: LibraryOverview?,
-    entryCards: Boolean,
-    wide: Boolean,
-    open: (entry: String, section: String) -> Unit,
-) {
-    val o = overview
-    val tiles: List<@Composable (Modifier) -> Unit> = listOf(
-        { m ->
-            KpiTile(
-                label = stringResource(Res.string.library_kpi_documents),
-                value = o?.indexedDocuments,
-                onClick = { open(LibraryPageKeys.FILES, LibraryPageKeys.RECENT) },
-                entry = if (entryCards) KpiEntry(LibraryPageKeys.FILES, Icons.Rounded.Description, stringResource(Res.string.library_page_files), showLabel = true) else null,
-                modifier = m,
-            )
-        },
-        { m ->
-            val newMemories = o?.newLongTermMemories?.takeIf { it > 0 }
-            val newMemoriesDetail = if (newMemories != null) stringResource(Res.string.library_kpi_memories_new, newMemories) else null
-            KpiTile(
-                label = stringResource(Res.string.library_kpi_memories),
-                value = o?.longTermMemories,
-                detail = newMemoriesDetail,
-                onClick = { open(LibraryPageKeys.MEMORY, LibraryPageKeys.MEMORY) },
-                entry = if (entryCards) KpiEntry(LibraryPageKeys.MEMORY, Icons.Rounded.Psychology, stringResource(Res.string.library_page_memory)) else null,
-                modifier = m,
-            )
-        },
-        { m ->
-            val relations = o?.graphRelations
-            val relationsDetail = if (relations != null) stringResource(Res.string.library_kpi_graph_relations, relations) else null
-            KpiTile(
-                label = stringResource(Res.string.library_kpi_graph),
-                value = o?.graphEntities,
-                detail = relationsDetail,
-                onClick = { open(LibraryPageKeys.GRAPH, LibraryPageKeys.GRAPH) },
-                entry = if (entryCards) KpiEntry(LibraryPageKeys.GRAPH, Icons.Rounded.Hub, stringResource(Res.string.library_page_graph), showLabel = true) else null,
-                modifier = m,
-            )
-        },
-        { m ->
-            KpiTile(
-                label = stringResource(Res.string.library_kpi_fragments),
-                value = o?.fragments,
-                onClick = { open(LibraryPageKeys.FRAGMENTS, LibraryPageKeys.FRAGMENTS) },
-                entry = if (entryCards) KpiEntry(LibraryPageKeys.FRAGMENTS, Icons.Rounded.Forum, stringResource(Res.string.library_page_fragments)) else null,
-                modifier = m,
-            )
-        },
-    )
-    // 固定列数逐行排布并按行等高，大字号下长标题换行而不是把卡片挤到单独一行。
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Small)) {
-        tiles.chunked(if (wide) 4 else 2).forEach { row ->
-            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small)) {
-                row.forEach { tile -> tile(Modifier.weight(1f).fillMaxHeight()) }
-            }
-        }
-    }
-}
-
-/** 统计卡兼作入口时的页面键、图标与页面名。 */
-private data class KpiEntry(val key: String, val icon: ImageVector, val title: String, val showLabel: Boolean = false)
-
-@Composable
-private fun KpiTile(
-    label: String,
-    value: Int?,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    detail: String? = null,
-    entry: KpiEntry? = null,
-) {
-    Surface(
-        onClick = onClick,
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        modifier = modifier.heightIn(min = 88.dp).then(if (entry != null) Modifier.testTag(LibraryTags.navItem(entry.key)) else Modifier),
-    ) {
-        Column(Modifier.padding(InfinitySpacing.Large), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            // 图标单独一行，页面名占满卡片宽度，大字号英文长名按词换行而不是在词中断开。
-            if (entry != null) {
-                Icon(entry.icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-                Text(
-                    entry.title,
-                    style = MaterialTheme.typography.titleSmall,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = InfinitySpacing.XSmall, bottom = InfinitySpacing.XSmall),
-                )
-            }
-            // 数值变化时纵向替换：增加自下而上，减少自上而下。
-            AnimatedContent(
-                targetState = value,
-                transitionSpec = { InfinityMotion.sharedAxisY(forward = (targetState ?: 0) >= (initialState ?: 0)) },
-                label = "kpi-value",
-            ) { shown -> Text(shown?.toString() ?: "–", style = MaterialTheme.typography.headlineSmall) }
-            // 兼作入口时只在统计口径与页面名不同（已索引文档、图谱实体）时补一行说明。
-            if (entry == null || entry.showLabel) {
-                Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            }
-            if (detail != null) {
-                Text(detail, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
-    }
-}
-
 @Composable
 internal fun LibraryCard(
     title: String,
@@ -1041,7 +562,7 @@ internal fun LibraryEmptyText(text: String) {
 }
 
 @Composable
-private fun pendingStatusText(doc: PendingDocument): String {
+internal fun pendingStatusText(doc: PendingDocument): String {
     val reason = doc.reason
     val queuePos = doc.queuePosition
     return when (doc.kind) {
@@ -1152,10 +673,10 @@ private fun PendingStatusLine(doc: PendingDocument, color: Color, style: TextSty
 private val PendingStatusLineHeight = 18.dp
 
 @Composable
-private fun DocumentRow(doc: LibraryDocumentSummary, onOpen: () -> Unit) {
+internal fun DocumentRow(doc: LibraryDocumentSummary, added: Boolean, onOpen: () -> Unit) {
     val now = remember { System.currentTimeMillis() }
     val sizeText = formatLibraryFileSize(doc.sizeBytes)
-    val timeText = formatLibraryRelativeMinuteTime(doc.lastModified, now)
+    val timeText = formatLibraryRelativeMinuteTime(if (added) doc.addedAt else doc.lastModified, now)
     Row(
         Modifier
             .fillMaxWidth()
@@ -1189,21 +710,6 @@ private fun DocumentRow(doc: LibraryDocumentSummary, onOpen: () -> Unit) {
 
 // ---------------------------------------------------------------------------------------------
 // 最近、待处理与外屏“文件”页
-
-@Composable
-private fun LibraryRecentContent(host: LibraryPageHost, padding: PaddingValues) {
-    val recent by host.viewModel.recent.collectAsStateWithLifecycle()
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = padding) {
-        if (recent.isEmpty()) item(key = "empty") { LibraryEmptyText(stringResource(Res.string.library_recent_empty)) }
-        itemsIndexed(recent, key = { _, it -> it.documentId }) { index, doc ->
-            ProvideGroupedPress {
-                Box(Modifier.animateItem().bettboxListGroupItem(index, recent.size)) {
-                    DocumentRow(doc, onOpen = { host.navigator.push(LibraryPageKeys.document(doc.documentId)) })
-                }
-            }
-        }
-    }
-}
 
 @Composable
 private fun LibraryPendingContent(host: LibraryPageHost, padding: PaddingValues) {

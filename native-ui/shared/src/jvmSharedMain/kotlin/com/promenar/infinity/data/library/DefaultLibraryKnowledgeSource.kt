@@ -20,6 +20,7 @@ import com.promenar.infinity.domain.library.GraphEstimate
 import com.promenar.infinity.domain.library.GraphStopReason
 import com.promenar.infinity.domain.library.FragmentGroup
 import com.promenar.infinity.domain.library.LibraryActionResult
+import com.promenar.infinity.domain.library.LibraryDay
 import com.promenar.infinity.domain.library.LibraryDocumentSummary
 import com.promenar.infinity.domain.library.LibraryKnowledgeSource
 import com.promenar.infinity.domain.library.LibraryOverview
@@ -31,6 +32,8 @@ import com.promenar.infinity.data.repository.WorkspaceTextContentPolicy
 import com.promenar.infinity.data.session.SessionExecutionGate
 import com.promenar.infinity.startup.StartupSubsystem
 import com.promenar.infinity.startup.StartupWriteBarrier
+import java.time.LocalDate
+import java.time.ZoneId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -44,6 +47,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -115,10 +120,6 @@ class DefaultLibraryKnowledgeSource internal constructor(
 
     private fun rootId(): Flow<String> = flow { emit(ensureRoot().uuid) }
 
-    private fun files(): Flow<List<FileEntry>> = rootId().flatMapLatest { root ->
-        database.fileEntryDao().observeLibraryFiles(root)
-    }
-
     override fun observeOverview(): Flow<LibraryOverview> {
         val graph = combine(database.kgNodeDao().observeLibraryCount(), database.kgEdgeDao().observeLibraryCount()) { nodes, edges ->
             nodes to edges
@@ -136,11 +137,39 @@ class DefaultLibraryKnowledgeSource internal constructor(
             database.vectorizationTaskDao().observeLibraryTasks(root), queueState) { entries, stored, queue ->
             pendingDocuments(root, entries, stored, queue, libraryLabel(), failedReason(), confirmationReason(), graphReason, formatReason)
         }.distinctUntilChanged()
+    }.flowOn(Dispatchers.IO)
+
+    override fun observeRecent(limit: Int): Flow<List<LibraryDocumentSummary>> = rootId().flatMapLatest { root ->
+        database.fileEntryDao().observeLibraryFiles(root, limit.coerceAtLeast(0))
+    }.summaries()
+
+    private fun Flow<List<FileEntry>>.summaries(): Flow<List<LibraryDocumentSummary>> = map { entries ->
+        val label = libraryLabel()
+        entries.map { it.toSummary(label) }
+    }.distinctUntilChanged().flowOn(Dispatchers.IO)
+
+    override fun observeAdditions(limit: Int, date: LocalDate?): Flow<List<LibraryDocumentSummary>> {
+        if (limit <= 0) return flowOf(emptyList())
+        return rootId().flatMapLatest { root ->
+            val zones = if (date == null) flowOf(ZoneId.systemDefault())
+                else libraryCalendar(now).map { it.second }.distinctUntilChanged()
+            zones.flatMapLatest { zone ->
+                val start = date?.atStartOfDay(zone)?.toInstant()?.toEpochMilli() ?: Long.MIN_VALUE
+                val end = date?.plusDays(1)?.atStartOfDay(zone)?.toInstant()?.toEpochMilli() ?: Long.MAX_VALUE
+                database.fileEntryDao().observeLibraryAdditions(root, start, end, limit)
+            }
+        }.summaries()
     }
 
-    override fun observeRecent(limit: Int): Flow<List<LibraryDocumentSummary>> = files().map { entries ->
-        entries.take(limit.coerceAtLeast(0)).map { it.toSummary(libraryLabel()) }
-    }.distinctUntilChanged()
+    override fun observeWeek(): Flow<List<LibraryDay>> = rootId().flatMapLatest { root ->
+        libraryCalendar(now).flatMapLatest { (today, zone) ->
+            database.fileEntryDao().libraryWeek(root, today, zone)
+        }
+    }.distinctUntilChanged().flowOn(Dispatchers.IO)
+
+    override fun observePreview(documentId: String): Flow<String?> = rootId().flatMapLatest { root ->
+        database.vectorDao().observeLibraryPreview(root, documentId)
+    }.map { it?.safeExcerpt(documentId) }.distinctUntilChanged().flowOn(Dispatchers.IO)
 
     override suspend fun retry(documentId: String): LibraryActionResult = withContext(Dispatchers.IO) {
         try {
@@ -374,7 +403,7 @@ private fun FileEntry.toSummary(rootLabel: String): LibraryDocumentSummary {
     val path = normalizedLibraryPath(materializedPath) ?: materializedPath
     val folder = path.substringBeforeLast('/', "").split('/').filter { it.isNotEmpty() }
     return LibraryDocumentSummary(uuid, FileRef("kb", path), name,
-        (listOf(rootLabel) + folder).joinToString(" › "), mimeType, sizeBytes, updatedAt)
+        (listOf(rootLabel) + folder).joinToString(" › "), mimeType, sizeBytes, updatedAt, createdAt)
 }
 
 private fun countMentions(text: String, name: String): Int {

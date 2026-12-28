@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="library_dashboard_preview">文档速览</string>
+    <string name="library_dashboard_next">切换文档</string>
+    <string name="library_dashboard_places">存储位置</string>
+    <string name="library_dashboard_open">查看</string>
+    <string name="library_dashboard_pending">%1$s 份待处理</string>
+    <string name="library_dashboard_all_dates">全部日期</string>
+    <string name="library_dashboard_no_day">这一天没有新增文档</string>
+    <string name="library_dashboard_indexed">已索引 %1$s</string>
+    <string name="library_dashboard_updated">最近更新</string>
+    <string name="library_dashboard_more">加载更多</string>
+    <string name="library_dashboard_open_files">浏览文件</string>
+    <string name="library_dashboard_cite_count">%1$s 次</string>
+    <string name="library_dashboard_extra">另有 %1$s 项</string>
+    <string name="library_dashboard_collapse">收起</string>
+    <string name="library_dashboard_page">第 %1$d 篇，共 %2$d 篇</string>
+</resources>

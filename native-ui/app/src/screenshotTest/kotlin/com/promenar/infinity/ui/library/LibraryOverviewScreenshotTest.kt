@@ -1,111 +1,83 @@
 package com.promenar.infinity.ui.library
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.android.tools.screenshot.PreviewTest
-import com.promenar.infinity.R
 import com.promenar.infinity.domain.files.FileRef
-import com.promenar.infinity.domain.library.CitedDocument
-import com.promenar.infinity.domain.library.LibraryDocumentSummary
-import com.promenar.infinity.domain.library.LibraryOverview
-import com.promenar.infinity.domain.library.PendingDocument
-import com.promenar.infinity.domain.library.PendingKind
-import com.promenar.infinity.ui.common.InfinityTabHeader
-import com.promenar.infinity.ui.theme.InfinityColorSource
-import com.promenar.infinity.ui.theme.InfinityTheme
-import com.promenar.infinity.ui.theme.InfinityThemeMode
-import com.promenar.infinity.ui.theme.InfinityThemePreferences
+import com.promenar.infinity.domain.library.*
+import com.promenar.infinity.resources.*
+import com.promenar.infinity.ui.common.*
+import com.promenar.infinity.ui.theme.*
+import org.jetbrains.compose.resources.stringResource
+import java.time.LocalDate
 
-/*
- * 资料概览顶部：问资料搜索框与外屏统计入口卡（图标 + 页面名 + 数量，文档与图谱补统计口径）。
- * 深色中文 411dp 与浅色英文 360dp 1.3 倍字号各一。
- * 宽版概览固定两列。待处理为空、最近加入有多条时，“最近被引用”紧接在待处理卡下方；
- * 两列条数相当的情况另取一张。示例数据均为虚构。
- */
-
-private val SAMPLE = LibraryOverview(
-    indexedDocuments = 128, longTermMemories = 42, newLongTermMemories = 3,
-    graphEntities = 356, graphRelations = 1204, fragments = 87,
-)
-
+/** 正式组件的固定时钟与离线样本。内屏用扣除导航列的可用宽度。 */
 @Composable
-private fun OverviewSample(mode: InfinityThemeMode, query: String) {
-    InfinityTheme(preferences = InfinityThemePreferences(mode = mode, colorSource = InfinityColorSource.INFINITY)) {
-        Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
-            Column {
-                InfinityTabHeader(title = stringResource(R.string.nav_tab_library)) {
-                    LibraryAddMenu(onRecord = {}, onImport = {}, onNote = {})
-                }
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    LibraryAskField(query = query, onQueryChange = {}, onSearch = {})
-                    LibraryKpiGrid(SAMPLE, entryCards = true, wide = false) { _, _ -> }
-                }
-            }
-        }
+private fun OverviewSample(
+    zh: Boolean = true,
+    phone: Boolean = true,
+    desktop: Boolean = false,
+    dark: Boolean = false,
+    extreme: Boolean = false,
+    empty: Boolean = false,
+    classic: Boolean = false,
+    selected: Boolean = false,
+) {
+    val now = 1_798_430_400_000L
+    val today = LocalDate.of(2026, 12, 28)
+    val counts = if (empty) List(7) { 0 } else listOf(9, 19, 7, 11, 22, 8, 12)
+    val week = counts.mapIndexed { i, n -> LibraryDay(today.minusDays(6L - i), n) }
+    val overview = when {
+        empty -> LibraryOverview(0, 0, 0, 0, 0, 0)
+        extreme -> LibraryOverview(999_999, 128_650, 12, 568_912, 2_000_000, 234_567)
+        else -> LibraryOverview(127, 42, 3, 356, 1_204, 87)
     }
-}
-
-@PreviewTest
-@Preview(name = "资料概览 深中411", widthDp = 411, heightDp = 420, locale = "zh-rCN")
-@Composable
-fun libraryOverviewDarkPreview() = OverviewSample(InfinityThemeMode.DARK, query = "")
-
-@PreviewTest
-@Preview(name = "资料概览 浅英360 大字", widthDp = 360, heightDp = 580, locale = "en", fontScale = 1.3f)
-@Composable
-fun libraryOverviewLightPreview() = OverviewSample(InfinityThemeMode.LIGHT, query = "release notes")
-
-private fun recentSample(zh: Boolean, count: Int): List<LibraryDocumentSummary> = listOf(
-    (if (zh) "离线同步方案.md" else "offline-sync.md") to (if (zh) "存储空间 › 架构" else "Storage › architecture"),
-    (if (zh) "周会纪要 11-03.md" else "weekly-notes-11-03.md") to (if (zh) "存储空间 › 会议" else "Storage › meetings"),
-    (if (zh) "发布检查清单.pdf" else "release-checklist.pdf") to (if (zh) "存储空间" else "Storage"),
-    (if (zh) "用户访谈：录音听写.md" else "interview-dictation.md") to (if (zh) "存储空间 › 产品调研" else "Storage › research"),
-    (if (zh) "竞品功能对照表.xlsx" else "competitor-matrix.xlsx") to (if (zh) "存储空间 › 产品调研" else "Storage › research"),
-).take(count).mapIndexed { index, (name, folder) ->
-    LibraryDocumentSummary(
-        documentId = "r$index", ref = FileRef("library", "/$name"), name = name, folderPath = folder,
-        mimeType = null, sizeBytes = 18_400L * (index + 1), lastModified = System.currentTimeMillis() - 3_600_000L * (index + 2),
+    val names = if (zh) listOf("深海观测计划.pdf", "北太平洋声景档案 — 深水水听器多通道校正.md", "潮汐与月相.md", "蓝鲸航次.xlsx", "分镜设计.md")
+        else listOf("Ocean survey.pdf", "North Pacific hydrophones.md", "Tide and moon.md", "Survey notes.xlsx", "Script.md")
+    val folders = if (zh) listOf("研究笔记", "声音档案", "影像制作") else listOf("Research", "Acoustics", "Film")
+    val docs = names.filterNot { empty }.mapIndexed { i, name ->
+        LibraryDocumentSummary("d$i", FileRef("kb", "/$name"), name, folders[i % 3], null,
+            320_000L + i * 40_000, now - 60_000L * (8 + 34 * i))
+    }
+    val pending = if (empty || selected) emptyList() else listOf(
+        PendingDocument("p", FileRef("kb", "/survey.pdf"), if (zh) "海底地形测绘.pdf" else "Survey.pdf", folders[0], PendingKind.FAILED),
     )
-}
-
-private fun pendingSample(zh: Boolean): List<PendingDocument> = listOf(
-    PendingDocument(
-        documentId = "p1", ref = FileRef("library", "/p1"), name = if (zh) "季度复盘.docx" else "quarterly-review.docx",
-        folderPath = if (zh) "存储空间 › 会议" else "Storage › meetings", kind = PendingKind.QUEUED, queuePosition = 1,
-    ),
-    PendingDocument(
-        documentId = "p2", ref = FileRef("library", "/p2"), name = if (zh) "接口变更记录.md" else "api-changes.md",
-        folderPath = if (zh) "存储空间 › 架构" else "Storage › architecture", kind = PendingKind.STALE,
-    ),
-)
-
-private fun citedSample(zh: Boolean): List<CitedDocument> = listOf(
-    CitedDocument(
-        "d1", if (zh) "离线同步方案.md" else "offline-sync.md", 3, System.currentTimeMillis() - 3_600_000,
-        if (zh) "离线同步重构" else "Offline sync rework", if (zh) "通用助手" else "Assistant",
-    ),
-    CitedDocument("d3", if (zh) "发布检查清单.pdf" else "release-checklist.pdf", 1, System.currentTimeMillis() - 86_400_000, null, null),
-)
-
-@Composable
-private fun OverviewWideSample(mode: InfinityThemeMode, zh: Boolean, pending: List<PendingDocument>, recent: Int) {
-    InfinityTheme(preferences = InfinityThemePreferences(mode = mode, colorSource = InfinityColorSource.INFINITY)) {
-        Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                LibraryKpiGrid(SAMPLE, entryCards = false, wide = true) { _, _ -> }
-                LibraryOverviewColumns(
-                    pending = { LibraryPendingCard(pending, busy = emptySet(), onViewAll = {}, onOpen = {}, onResolve = {}) },
-                    cited = { RecentCitedCardContent(citedSample(zh), onOpen = {}, onViewAll = {}) },
-                    recent = { LibraryRecentCard(recentSample(zh, recent), onViewAll = {}, onOpen = {}) },
+    val cited = docs.take(3).mapIndexed { i, d -> CitedDocument(d.documentId, d.name, 36 - i * 12, d.addedAt, null, null) }
+    val pins = folders.map { LibraryNavEntry(it, Icons.Rounded.Folder, it) }
+    val day = if (selected) today.minusDays(2) else null
+    InfinityTheme(preferences = InfinityThemePreferences(
+        mode = if (dark) InfinityThemeMode.DARK else InfinityThemeMode.LIGHT,
+        appearance = if (classic) InfinityAppearance.CLASSIC else InfinityAppearance.SILVER,
+    )) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            Column {
+                if (phone) {
+                    InfinityTabHeader(title = stringResource(Res.string.nav_tab_library)) {
+                        InfinityIconButton(Icons.Rounded.FolderOpen, stringResource(Res.string.library_dashboard_places), {},
+                            variant = InfinityIconButtonVariant.Surface)
+                        Spacer(Modifier.width(5.dp))
+                        RemoteTransferHeaderButton(2, {})
+                        Spacer(Modifier.width(4.dp))
+                        LibraryAddMenu({}, {}, {})
+                    }
+                    LibraryAskField("", {}, {}, Modifier.padding(horizontal = 16.dp, vertical = 7.dp))
+                } else {
+                    LibraryPageHeader(stringResource(Res.string.library_page_overview), LibraryLeading.Expand(false) {}, null)
+                }
+                LibraryDashboard(
+                    padding = PaddingValues(16.dp), phone = phone, desktop = desktop, overview = overview, latest = docs,
+                    week = week, timeline = LibraryTimeline(day, docs), pending = pending, busy = emptySet(), cited = cited,
+                    preview = { if (zh) "从黄昏到午夜，记录光线穿过不同水层时的变化。第一段航线沿大陆架延伸。" else "From dusk to midnight, record changes in light at different depths." },
+                    open = {}, selectDay = {}, resolve = {}, now = now,
+                    pins = if (phone && !empty) ({ LibraryQuickPins(pins, {}, null) }) else null,
                 )
             }
         }
@@ -113,19 +85,36 @@ private fun OverviewWideSample(mode: InfinityThemeMode, zh: Boolean, pending: Li
 }
 
 @PreviewTest
-@Preview(name = "资料概览 宽版 待处理为空 浅中840", widthDp = 840, heightDp = 760, locale = "zh-rCN")
+@Preview(name = "Silver", widthDp = 390, heightDp = 844, locale = "zh-rCN")
 @Composable
-fun libraryOverviewWideEmptyPendingLightPreview() =
-    OverviewWideSample(InfinityThemeMode.LIGHT, zh = true, pending = emptyList(), recent = 5)
+fun libraryOverviewSilver() = OverviewSample()
 
 @PreviewTest
-@Preview(name = "资料概览 宽版 待处理为空 深英840 大字", widthDp = 840, heightDp = 900, locale = "en", fontScale = 1.3f)
+@Preview(name = "Dark", widthDp = 411, heightDp = 880, locale = "zh-rCN")
 @Composable
-fun libraryOverviewWideEmptyPendingDarkPreview() =
-    OverviewWideSample(InfinityThemeMode.DARK, zh = false, pending = emptyList(), recent = 5)
+fun libraryOverviewDark() = OverviewSample(dark = true, extreme = true)
 
 @PreviewTest
-@Preview(name = "资料概览 宽版 两列相当 深中840", widthDp = 840, heightDp = 760, locale = "zh-rCN")
+@Preview(name = "Large", widthDp = 340, heightDp = 844, locale = "zh-rCN", fontScale = 1.3f)
 @Composable
-fun libraryOverviewWideBalancedPreview() =
-    OverviewWideSample(InfinityThemeMode.DARK, zh = true, pending = pendingSample(zh = true), recent = 2)
+fun libraryOverviewLarge() = OverviewSample(extreme = true)
+
+@PreviewTest
+@Preview(name = "English", widthDp = 360, heightDp = 920, locale = "en", fontScale = 1.3f)
+@Composable
+fun libraryOverviewEnglish() = OverviewSample(zh = false, classic = true, extreme = true)
+
+@PreviewTest
+@Preview(name = "Inner", widthDp = 532, heightDp = 896, locale = "zh-rCN")
+@Composable
+fun libraryOverviewInner() = OverviewSample(phone = false, extreme = true)
+
+@PreviewTest
+@Preview(name = "Wide", widthDp = 934, heightDp = 844, locale = "zh-rCN")
+@Composable
+fun libraryOverviewWide() = OverviewSample(phone = false, desktop = true, dark = true, classic = true, selected = true)
+
+@PreviewTest
+@Preview(name = "Empty", widthDp = 320, heightDp = 760, locale = "zh-rCN")
+@Composable
+fun libraryOverviewEmpty() = OverviewSample(empty = true)

@@ -34,6 +34,8 @@ class LibraryNoteSaveTest {
                     every { observeOverview() } returns emptyFlow()
                     every { observePending() } returns emptyFlow()
                     every { observeRecent(any()) } returns emptyFlow()
+                    every { observeAdditions(any(), any()) } returns emptyFlow()
+                    every { observeWeek() } returns emptyFlow()
                     every { observeFragmentGroups() } returns emptyFlow()
                     every { observeNewMemoryIds() } returns emptyFlow()
                 },

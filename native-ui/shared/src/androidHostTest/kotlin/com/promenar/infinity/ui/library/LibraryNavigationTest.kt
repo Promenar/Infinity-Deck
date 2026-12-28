@@ -9,6 +9,19 @@ import com.promenar.infinity.ui.MainTabsState
 import org.junit.jupiter.api.Test
 
 class LibraryNavigationTest {
+    @Test
+    fun `按日期展开后能从文档返回当天，非法日期回到概览`() {
+        val day = java.time.LocalDate.of(2024, 2, 29)
+        val key = LibraryPageKeys.added(day)
+        assertThat(LibraryPageKeys.parse(key)).isEqualTo(LibraryPage.Added(day))
+        assertThat(LibraryPageKeys.parse("added:2026-02-29")).isEqualTo(LibraryPage.Overview)
+        val nav = LibraryNavigator(state(), twoPane = true)
+        nav.push(key)
+        nav.push(LibraryPageKeys.document("report"))
+        nav.back()
+        assertThat(nav.stack).containsExactly(LibraryPageKeys.OVERVIEW, key).inOrder()
+    }
+
     private fun state(tab: AppTab = AppTab.LIBRARY) = MainTabsState(tab, emptyList(), NavDestinations.THEME_CONFIG)
 
     @Test

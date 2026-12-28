@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="library_metric_documents">Indexed</string>
+    <string name="library_metric_memory">Memory</string>
+    <string name="library_metric_graph">Graph</string>
+    <string name="library_metric_fragments">Snippets</string>
+    <string name="library_metric_added_week">Added in 7 days</string>
+    <string name="library_metric_added_day">Added %1$s</string>
+    <string name="library_metric_count">%1$s</string>
+    <string name="library_metric_peak">Daily peak %1$s</string>
+    <string name="library_metric_day">%1$s</string>
+    <string name="library_metric_day_details">%1$s, added %2$s</string>
+</resources>

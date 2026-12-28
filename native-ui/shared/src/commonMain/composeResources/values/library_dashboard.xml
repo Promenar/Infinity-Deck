@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="library_dashboard_preview">Document preview</string>
+    <string name="library_dashboard_next">Next document</string>
+    <string name="library_dashboard_places">Storage locations</string>
+    <string name="library_dashboard_open">View</string>
+    <string name="library_dashboard_pending">%1$s pending</string>
+    <string name="library_dashboard_all_dates">All dates</string>
+    <string name="library_dashboard_no_day">No documents added that day</string>
+    <string name="library_dashboard_indexed">Indexed %1$s</string>
+    <string name="library_dashboard_updated">Recently updated</string>
+    <string name="library_dashboard_more">Load more</string>
+    <string name="library_dashboard_open_files">Browse files</string>
+    <string name="library_dashboard_cite_count">×%1$s</string>
+    <string name="library_dashboard_extra">%1$s more</string>
+    <string name="library_dashboard_collapse">Show less</string>
+    <string name="library_dashboard_page">Document %1$d of %2$d</string>
+</resources>

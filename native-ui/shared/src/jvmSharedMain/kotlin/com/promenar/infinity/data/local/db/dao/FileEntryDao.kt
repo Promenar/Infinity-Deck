@@ -7,6 +7,7 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Update
+import com.promenar.infinity.data.library.LibraryDayCount
 import com.promenar.infinity.data.local.db.entity.FileEntry
 import com.promenar.infinity.data.local.db.entity.SessionEntity
 import com.promenar.infinity.data.local.db.entity.VectorEntity
@@ -21,8 +22,32 @@ interface FileEntryDao {
     @Query("SELECT COUNT(*) FROM workspace_files WHERE workspace_root_uuid = :root AND in_recycle_bin = 0 AND is_directory = 0 AND vectorized_at IS NOT NULL")
     fun observeLibraryIndexedCount(root: String): Flow<Int>
 
-    @Query("SELECT * FROM workspace_files WHERE workspace_root_uuid = :root AND in_recycle_bin = 0 AND is_directory = 0 ORDER BY updated_at DESC, uuid ASC")
-    fun observeLibraryFiles(root: String): Flow<List<FileEntry>>
+    @Query("SELECT * FROM workspace_files WHERE workspace_root_uuid = :root AND in_recycle_bin = 0 AND is_directory = 0 ORDER BY updated_at DESC, uuid ASC LIMIT :limit")
+    fun observeLibraryFiles(root: String, limit: Int = -1): Flow<List<FileEntry>>
+
+    @Query("""
+        SELECT * FROM workspace_files
+        WHERE workspace_root_uuid = :root AND in_recycle_bin = 0 AND is_directory = 0
+          AND created_at >= :start AND created_at < :end
+        ORDER BY created_at DESC, uuid ASC LIMIT :limit
+    """)
+    fun observeLibraryAdditions(root: String, start: Long, end: Long, limit: Int): Flow<List<FileEntry>>
+
+    /** 边界由本地时区日历给出，一次聚合最多返回七行，不把完整文档列表送往界面。 */
+    @Query("""
+        SELECT CASE
+            WHEN created_at < :d1 THEN 0 WHEN created_at < :d2 THEN 1
+            WHEN created_at < :d3 THEN 2 WHEN created_at < :d4 THEN 3
+            WHEN created_at < :d5 THEN 4 WHEN created_at < :d6 THEN 5
+            ELSE 6 END AS dayIndex, COUNT(*) AS total
+        FROM workspace_files
+        WHERE workspace_root_uuid = :root AND in_recycle_bin = 0 AND is_directory = 0
+          AND created_at >= :start AND created_at < :end
+        GROUP BY dayIndex
+    """)
+    fun observeLibraryDayCounts(
+        root: String, start: Long, d1: Long, d2: Long, d3: Long, d4: Long, d5: Long, d6: Long, end: Long,
+    ): Flow<List<LibraryDayCount>>
 
     /** 含回收站记录；仅供删除、恢复与启动恢复流程使用。 */
     @Query("SELECT * FROM workspace_files WHERE workspace_root_uuid = :workspaceRootUuid")

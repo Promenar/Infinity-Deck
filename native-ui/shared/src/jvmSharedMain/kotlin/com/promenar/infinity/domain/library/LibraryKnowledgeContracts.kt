@@ -1,7 +1,9 @@
 package com.promenar.infinity.domain.library
 
 import com.promenar.infinity.domain.files.FileRef
+import java.time.LocalDate
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 
 /*
  * 资料页知识层的数据契约：概览、待处理、最近、文档的“智能体视角”与对话片段。
@@ -74,7 +76,11 @@ data class LibraryDocumentSummary(
     val mimeType: String?,
     val sizeBytes: Long,
     val lastModified: Long,
+    /** 资料进入存储空间的时间，不随编辑或重建索引变化。 */
+    val addedAt: Long = lastModified,
 )
+
+data class LibraryDay(val date: LocalDate, val count: Int)
 
 /** 文档页“智能体视角”所需信息。 */
 data class DocumentInsight(
@@ -133,6 +139,16 @@ interface LibraryKnowledgeSource {
 
     /** 存储空间里最近修改或加入的文档，按时间降序。 */
     fun observeRecent(limit: Int = 50): Flow<List<LibraryDocumentSummary>>
+
+    /** 按加入时间倒序查看资料，日期为空时不限日期。 */
+    fun observeAdditions(limit: Int, date: LocalDate? = null): Flow<List<LibraryDocumentSummary>> =
+        if (date == null) observeRecent(limit) else flowOf(emptyList())
+
+    /** 包含今日的七个本地自然日，按日期升序。 */
+    fun observeWeek(): Flow<List<LibraryDay>> = flowOf(emptyList())
+
+    /** 仅从当前有效的索引提取首段，缺少速览时由界面展示文档属性。 */
+    fun observePreview(documentId: String): Flow<String?> = flowOf(null)
 
     /** 失败文档重试解析与索引；可换用备用解析器。 */
     suspend fun retry(documentId: String): LibraryActionResult
