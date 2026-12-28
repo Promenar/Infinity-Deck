@@ -1,0 +1,4 @@
+<resources>
+    <string name="theater_background_task_running">Background task running</string>
+    <string name="theater_background_task_failed">Background task failed</string>
+</resources>

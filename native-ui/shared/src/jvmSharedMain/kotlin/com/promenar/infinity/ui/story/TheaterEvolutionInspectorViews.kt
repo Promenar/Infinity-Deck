@@ -29,7 +29,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -236,12 +236,19 @@ internal fun TheaterStateInspectorHub(
 ) {
     val animationsEnabled = rememberAnimationsEnabled()
     var activeSubTab by rememberSaveable { mutableStateOf(initialSubTab) }
+    val links = LocalTheaterStageLinks.current
+    if (links?.board == true) {
+        androidx.compose.runtime.SideEffect {
+            activeSubTab = TheaterStateSubTab.BOARD
+            links.board = false
+        }
+    }
 
     Column(modifier = modifier.fillMaxSize()) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .padding(horizontal = 12.dp, vertical = 5.dp),
         ) {
             InfinitySegmentedControl(
                 segments = listOf(
@@ -256,7 +263,6 @@ internal fun TheaterStateInspectorHub(
                 modifier = Modifier.fillMaxWidth(),
             )
         }
-        HorizontalDivider(thickness = 0.5.dp, color = palette.hairline)
 
         AnimatedContent(
             targetState = activeSubTab,
@@ -448,7 +454,6 @@ internal fun TheaterDiceLogSubTab(
 
         LazyColumn(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (filteredRolls.isEmpty()) {
                 item(key = "dice-empty") {
@@ -460,8 +465,10 @@ internal fun TheaterDiceLogSubTab(
                     )
                 }
             } else {
-                items(filteredRolls, key = { it.id }) { roll ->
-                    TheaterDiceLogCard(item = roll, palette = palette)
+                itemsIndexed(filteredRolls, key = { _, roll -> roll.id }) { index, roll ->
+                    InspectorChronology(index == 0, index == filteredRolls.lastIndex) {
+                        TheaterDiceLogCard(item = roll, palette = palette)
+                    }
                 }
             }
         }
@@ -520,13 +527,6 @@ internal fun TheaterDiceLogCard(
             horizontalArrangement = Arrangement.spacedBy(9.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(
-                modifier = Modifier
-                    .width(3.dp)
-                    .height(44.dp)
-                    .clip(CircleShape)
-                    .background(outcomeTone.copy(alpha = 0.85f)),
-            )
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -541,6 +541,7 @@ internal fun TheaterDiceLogCard(
                     )
                     Text(
                         text = item.actorName,
+                        modifier = Modifier.weight(1f, fill = false),
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = scheme.onSurface,
@@ -634,6 +635,7 @@ internal fun TheaterBookmarksSubTab(
             ) {
                 Text(
                     text = stringResource(Res.string.theater_bookmarks_title),
+                    modifier = Modifier.weight(1f, fill = false),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = scheme.onSurface,
@@ -668,7 +670,6 @@ internal fun TheaterBookmarksSubTab(
 
         LazyColumn(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (sorted.isEmpty()) {
                 item(key = "bookmarks-empty") {
@@ -701,13 +702,15 @@ internal fun TheaterBookmarksSubTab(
                     }
                 }
             } else {
-                items(sorted, key = { it.id }) { bookmark ->
-                    TheaterBookmarkCard(
-                        bookmark = bookmark,
-                        palette = palette,
-                        onRestore = { onRestoreBookmark(bookmark) },
-                        onEdit = { onEditBookmark(bookmark) },
-                    )
+                itemsIndexed(sorted, key = { _, save -> save.id }) { index, bookmark ->
+                    InspectorChronology(index == 0, index == sorted.lastIndex, bookmark) {
+                        TheaterBookmarkCard(
+                            bookmark = bookmark,
+                            palette = palette,
+                            onRestore = { onRestoreBookmark(bookmark) },
+                            onEdit = { onEditBookmark(bookmark) },
+                        )
+                    }
                 }
             }
         }
@@ -773,10 +776,6 @@ internal fun TheaterBookmarkCard(
                     tint = if (bookmark.isCurrentHead) scheme.primary else scheme.onSurfaceVariant,
                     modifier = Modifier.size(15.dp),
                 )
-                TheaterTagBadge(
-                    text = actBadge,
-                    accent = if (bookmark.isCurrentHead) scheme.primary else domain.info,
-                )
                 Text(
                     text = bookmark.title,
                     style = MaterialTheme.typography.titleSmall,
@@ -794,9 +793,19 @@ internal fun TheaterBookmarkCard(
                     )
                 }
             }
-            if (metaSegments.isNotEmpty()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                TheaterTagBadge(
+                    text = actBadge,
+                    modifier = Modifier.weight(1f, fill = false),
+                    accent = if (bookmark.isCurrentHead) scheme.primary else domain.info,
+                )
                 InfinityMetaLine(
                     segments = metaSegments,
+                    modifier = Modifier.weight(0.82f, fill = false),
                     style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                     color = scheme.onSurfaceVariant,
                     maxLines = 1,
@@ -811,7 +820,7 @@ internal fun TheaterBookmarkCard(
                     text = previewText,
                     style = MaterialTheme.typography.bodySmall,
                     color = scheme.onSurfaceVariant,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
@@ -978,7 +987,7 @@ internal fun TheaterRelationsSection(
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Box(modifier = Modifier.width(44.dp), contentAlignment = Alignment.CenterStart) {
+                        Box(modifier = Modifier.width(40.dp), contentAlignment = Alignment.CenterStart) {
                             Text(
                                 text = stringResource(Res.string.theater_relations_row_to_col),
                                 style = MaterialTheme.typography.labelSmall,
@@ -1015,7 +1024,7 @@ internal fun TheaterRelationsSection(
                                 color = scheme.onSurface,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.width(44.dp),
+                                modifier = Modifier.width(40.dp),
                             )
                             actors.forEachIndexed { c, colActor ->
                                 val edge = if (r == c) null else edgeMap[rowActor.id to colActor.id]
@@ -1096,44 +1105,7 @@ internal fun TheaterRelationsSection(
                             modifier = Modifier.padding(12.dp),
                             verticalArrangement = Arrangement.spacedBy(9.dp),
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                TheaterActorAvatar(
-                                    name = actorA.name,
-                                    avatarPath = actorA.avatarPath,
-                                    avatarColor = actorA.avatarColor,
-                                    seed = actorA.id,
-                                    size = 24.dp,
-                                )
-                                Text(
-                                    text = actorA.name,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = scheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Icon(Icons.Rounded.SwapHoriz, contentDescription = null, tint = scheme.primary, modifier = Modifier.size(16.dp))
-                                TheaterActorAvatar(
-                                    name = actorB.name,
-                                    avatarPath = actorB.avatarPath,
-                                    avatarColor = actorB.avatarColor,
-                                    seed = actorB.id,
-                                    size = 24.dp,
-                                )
-                                Text(
-                                    text = actorB.name,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = scheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f, fill = false),
-                                )
-                                Spacer(Modifier.weight(1f))
+                            InspectorPairHeading(actorA, actorB, forward, reverse) {
                                 TheaterTagBadge(
                                     text = stringResource(Res.string.theater_relations_detail_badge),
                                     accent = scheme.primary,
@@ -1230,7 +1202,7 @@ private fun TheaterMatrixScoreTile(
     val shape = RoundedCornerShape(9.dp)
     Box(
         modifier = modifier
-            .height(36.dp)
+            .height(40.dp)
             .clip(shape)
             .background(bg)
             .border(border, shape)
@@ -1245,6 +1217,9 @@ private fun TheaterMatrixScoreTile(
             maxLines = 1,
             softWrap = false,
         )
+        if (score != null) {
+            InspectorMatrixMark(score, toneColor, Modifier.align(Alignment.BottomCenter).padding(bottom = 3.dp))
+        }
         if (isSecret) {
             Icon(
                 imageVector = Icons.Rounded.Lock,

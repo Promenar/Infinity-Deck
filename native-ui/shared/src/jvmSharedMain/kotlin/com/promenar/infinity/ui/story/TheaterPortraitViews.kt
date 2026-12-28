@@ -1337,20 +1337,20 @@ internal fun TheaterCardBackdropLayer(
                 cropAlignment = upperFaceAlignment,
                 modifier = Modifier.fillMaxSize(),
             )
-            // 立绘左缘水平羽化 + 底部垂直羽化自然过渡到卡片基底
+            // 左缘和底部保留羽化，浅色减弱面部区域的叠白，操作行仍由底部遮罩衬托。
             Canvas(modifier = Modifier.fillMaxSize()) {
                 drawRect(
                     brush = Brush.horizontalGradient(
                         0.0f to scrimBase,
-                        0.32f to scrimBase.copy(alpha = if (palette.isDark) 0.72f else 0.78f),
-                        0.68f to scrimBase.copy(alpha = if (palette.isDark) 0.24f else 0.34f),
+                        0.32f to scrimBase.copy(alpha = if (palette.isDark) 0.72f else 0.57f),
+                        0.68f to scrimBase.copy(alpha = if (palette.isDark) 0.24f else 0.19f),
                         1.0f to Color.Transparent,
                     ),
                 )
                 drawRect(
                     brush = Brush.verticalGradient(
                         0.0f to Color.Transparent,
-                        0.58f to scrimBase.copy(alpha = if (palette.isDark) 0.14f else 0.18f),
+                        0.58f to scrimBase.copy(alpha = if (palette.isDark) 0.14f else 0.12f),
                         0.86f to scrimBase.copy(alpha = if (palette.isDark) 0.78f else 0.84f),
                         1.0f to scrimBase,
                     ),
@@ -1362,14 +1362,14 @@ internal fun TheaterCardBackdropLayer(
             drawRect(
                 brush = Brush.horizontalGradient(
                     0.0f to scrimBase.copy(alpha = if (palette.isDark) 0.94f else 0.96f),
-                    0.44f to scrimBase.copy(alpha = if (palette.isDark) 0.84f else 0.88f),
-                    0.74f to scrimBase.copy(alpha = if (palette.isDark) 0.42f else 0.50f),
+                    0.44f to scrimBase.copy(alpha = if (palette.isDark) 0.84f else 0.76f),
+                    0.74f to scrimBase.copy(alpha = if (palette.isDark) 0.42f else 0.40f),
                     1.0f to scrimBase.copy(alpha = if (palette.isDark) 0.16f else 0.24f),
                 ),
             )
             drawRect(
                 brush = Brush.verticalGradient(
-                    0.0f to scrimBase.copy(alpha = if (palette.isDark) 0.14f else 0.18f),
+                    0.0f to scrimBase.copy(alpha = if (palette.isDark) 0.14f else 0.12f),
                     0.70f to Color.Transparent,
                     1.0f to scrimBase.copy(alpha = if (palette.isDark) 0.56f else 0.62f),
                 ),

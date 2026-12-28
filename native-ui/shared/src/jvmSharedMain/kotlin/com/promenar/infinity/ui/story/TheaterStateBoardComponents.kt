@@ -115,7 +115,6 @@ import com.promenar.infinity.ui.common.InfinityHapticEvent
 import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityIconButtonSize
 import com.promenar.infinity.ui.common.InfinityIconButtonVariant
-import com.promenar.infinity.ui.common.InfinityLinearProgressIndicator
 import com.promenar.infinity.ui.common.InfinityModalSheet
 import com.promenar.infinity.ui.common.InfinitySegment
 import com.promenar.infinity.ui.common.InfinitySegmentedControl
@@ -1932,7 +1931,7 @@ private fun WorldPublicStateCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = title,
-                        style = MaterialTheme.typography.titleSmall,
+                        style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = scheme.onSurface,
                         maxLines = 1,
@@ -2230,6 +2229,7 @@ private fun ActorTieredStateCard(
             ) {
                 TheaterActorAvatar(
                     name = title,
+                    seed = card.ownerId,
                     avatarPath = participant?.avatarPath,
                     isGm = isGm,
                     size = 28.dp,
@@ -2518,36 +2518,14 @@ private fun ProjectedStateFieldItem(
                 ),
                 label = "theater_state_meter_ratio",
             )
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = field.label,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = scheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Text(
-                        text = "${formatStateNumber(cur)} / ${formatStateNumber(max)}${field.unit.orEmpty()}",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Medium,
-                        color = accentColor,
-                        maxLines = 1,
-                        softWrap = false,
-                    )
-                }
-                InfinityLinearProgressIndicator(
-                    progress = { animatedRatio },
-                    modifier = Modifier.fillMaxWidth(),
-                    color = accentColor,
-                    trackColor = palette.hairline,
-                )
-            }
+            InspectorMeter(
+                label = field.label,
+                value = formatStateFieldCompactSummary(field),
+                target = ratio,
+                progress = { animatedRatio },
+                tone = accentColor,
+                track = palette.hairline,
+            )
         }
         "list" -> {
             val items = (field.value as? JsonArray)?.mapNotNull { it.jsonPrimitive.contentOrNull }.orEmpty()
@@ -2607,12 +2585,15 @@ private fun ProjectedStateFieldItem(
                     style = MaterialTheme.typography.bodySmall,
                     color = scheme.onSurfaceVariant,
                     maxLines = 1,
-                    softWrap = false,
+                    modifier = Modifier.weight(0.62f, fill = false),
+                    overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(Modifier.width(12.dp))
                 Text(
                     text = displayValue,
-                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.weight(1f),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                     fontWeight = FontWeight.Medium,
                     color = scheme.onSurface,
                     maxLines = 3,

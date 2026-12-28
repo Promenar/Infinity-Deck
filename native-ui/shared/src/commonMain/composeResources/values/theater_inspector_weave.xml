@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="theater_inspector_cast_present">Cast (%1$d)</string>
+    <string name="theater_inspector_cast_present_host">Host and cast (%1$d)</string>
+    <string name="theater_inspector_away_hint">Auto-turns pause. The host and present cast can see the note.</string>
+    <string name="theater_inspector_archive_hint">Removes this actor from this branch. Restore them from the archive.</string>
+    <string name="theater_inspector_away_note">Away note (optional)</string>
+    <string name="theater_inspector_empty_agents">No agents available to import</string>
+    <string name="theater_inspector_gallery_illustration">Stage illustration</string>
+    <string name="theater_inspector_gallery_video">Video clip</string>
+</resources>

@@ -55,6 +55,7 @@ class DesktopTheaterInspectorPreferenceTest {
                 open = true,
                 tab = TheaterInspectorTab.GRAPH,
             )
+            graph.theaterInspectorPreferenceStore.recordHud(room.sessionId, listOf("shared:cold", "", "player:food"))
             room.sessionId
         }
 
@@ -63,9 +64,12 @@ class DesktopTheaterInspectorPreferenceTest {
                 SavedTheaterInspectorState(open = true, tab = TheaterInspectorTab.GRAPH),
             )
 
+            assertThat(restarted.theaterInspectorPreferenceStore.readHud(roomId))
+                .isEqualTo(listOf("shared:cold", "", "player:food"))
             restarted.storyRoomManager.deleteRoom(roomId)
 
             assertThat(restarted.theaterInspectorPreferenceStore.read(roomId)).isNull()
+            assertThat(restarted.theaterInspectorPreferenceStore.readHud(roomId)).isNull()
         }
     }
 }

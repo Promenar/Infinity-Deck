@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="theater_inspector_cast_present">在场角色（%1$d）</string>
+    <string name="theater_inspector_cast_present_host">主持人及 %1$d 位角色在场</string>
+    <string name="theater_inspector_away_hint">暂离后暂停调度，主持人和在场角色可见去向</string>
+    <string name="theater_inspector_archive_hint">仅移出当前分支，可从退场列表请回</string>
+    <string name="theater_inspector_away_note">暂离去向（可选）</string>
+    <string name="theater_inspector_empty_agents">暂无可导入的智能体</string>
+    <string name="theater_inspector_gallery_illustration">舞台插画</string>
+    <string name="theater_inspector_gallery_video">视频片段</string>
+</resources>

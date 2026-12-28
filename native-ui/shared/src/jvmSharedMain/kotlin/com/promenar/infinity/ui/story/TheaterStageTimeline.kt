@@ -4,15 +4,19 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandIn
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -31,6 +35,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -71,6 +76,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
@@ -187,6 +194,7 @@ import com.promenar.infinity.resources.theater_player_edit_submit_prose
 import com.promenar.infinity.resources.theater_player_edit_title
 import com.promenar.infinity.resources.theater_presence_event_absent
 import com.promenar.infinity.resources.theater_presence_event_absent_note
+import com.promenar.infinity.resources.theater_portrait_lightbox_cd
 import com.promenar.infinity.resources.theater_presence_event_present
 import com.promenar.infinity.resources.theater_private_settle_action
 import com.promenar.infinity.resources.theater_room_empty_stage
@@ -196,6 +204,19 @@ import com.promenar.infinity.resources.theater_state_filter_player
 import com.promenar.infinity.resources.theater_studio_draw_action
 import com.promenar.infinity.resources.theater_sync_turn_eyebrow
 import org.jetbrains.compose.resources.stringResource
+
+// 生成、待落盘与历史记录共用署名对比度及玩家气泡色，交接时不改变发言人的辨识色。
+@Composable
+internal fun stageSpeakerAccent(seed: String, avatarColor: String?, isGm: Boolean) = lerp(
+    theaterActorAccent(seed, avatarColor, isGm),
+    MaterialTheme.colorScheme.onSurface,
+    if (MaterialTheme.infinityDomainColors.isDark) 0.07f else 0.46f,
+)
+
+@Composable
+private fun stagePlayerTone() = MaterialTheme.colorScheme.run {
+    if (background.luminance() < 0.5f) primaryContainer else lerp(surface, primary, 0.115f)
+}
 
 /** 静谧居中舞台空态：对齐 ChatScreen 留白呼吸感，不使用沉重边框卡片。 */
 @Composable
@@ -676,19 +697,21 @@ internal fun TheaterStageVisibleRow(
                                     settleMenuBlock?.invoke(dismiss)
                                 }
                             } else null
-                        UserMessageBubble(
-                            message = syntheticMessage,
-                            fontSize = fontSize,
-                            onCopy = onCopy,
-                            onRegenerate = if (item.canRegenerate && !busy) onRegeneratePlayer else null,
-                            onEditSubmit = if (!hasSourceIntent && item.canEdit && !busy) { payload ->
-                                if (item.syncGroupId != null) onEditSyncTurn()
-                                else onEditPlayerSubmit(payload.content, false)
-                            } else null,
-                            onDelete = if (item.canDelete && !busy) onRequestDelete else null,
-                            extraMenuItems = combinedExtraMenu,
-                            topStrip = attachedIntentStrip,
-                        )
+                        MaterialTheme(colorScheme = scheme.copy(surfaceContainerHigh = stagePlayerTone())) {
+                            UserMessageBubble(
+                                message = syntheticMessage,
+                                fontSize = fontSize,
+                                onCopy = onCopy,
+                                onRegenerate = if (item.canRegenerate && !busy) onRegeneratePlayer else null,
+                                onEditSubmit = if (!hasSourceIntent && item.canEdit && !busy) { payload ->
+                                    if (item.syncGroupId != null) onEditSyncTurn()
+                                    else onEditPlayerSubmit(payload.content, false)
+                                } else null,
+                                onDelete = if (item.canDelete && !busy) onRequestDelete else null,
+                                extraMenuItems = combinedExtraMenu,
+                                topStrip = attachedIntentStrip,
+                            )
+                        }
                         if (totalBranches > 1) {
                             TheaterInlineBranchStepper(
                                 branchIds = branchIds,
@@ -994,40 +1017,30 @@ internal fun TheaterStageVisibleRow(
                             }
                         }
                         if (item.canReroll || onRequestDrawMedia != null) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(start = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Box(modifier = Modifier.weight(1f)) {
-                                    AssistantActionRow(
-                                        modelDisplayName = "",
-                                        timestamp = timestampText,
-                                        isGenerating = false,
-                                        onCopy = onCopy,
-                                        onVisualize = onRequestDrawMedia,
-                                        visualizeContentDescription = drawMediaLabel,
-                                        onReadAloud = onReadAloud,
-                                        readAloudPhase = readAloudPhase,
-                                        onRegenerate = if (item.canReroll && !busy) onReroll else null,
-                                        onSelectText = if (item.content.isNotBlank()) onSelectText else null,
-                                        onEdit = if (item.canEdit && !busy) ({ isEditing = true }) else null,
-                                        onDelete = if (item.canDelete && !busy) onRequestDelete else null,
-                                        extraMenuItems = narratorExtraMenu,
-                                        animateVisibility = false,
-                                    )
-                                }
-                                if (totalBranches > 1) {
-                                    Spacer(Modifier.width(4.dp))
-                                    TheaterInlineBranchStepper(
-                                        branchIds = branchIds,
-                                        currentIndex = item.branchIndex,
-                                        totalBranches = totalBranches,
-                                        busy = busy,
-                                        onSwitchBranch = onSwitchBranch,
-                                    )
-                                }
+                            TheaterTurnFooter(
+                                modifier = Modifier.padding(start = 12.dp),
+                                branchIds = branchIds,
+                                currentIndex = item.branchIndex,
+                                totalBranches = totalBranches,
+                                busy = busy,
+                                onSwitchBranch = onSwitchBranch,
+                            ) { drawFits ->
+                                AssistantActionRow(
+                                    modelDisplayName = "",
+                                    timestamp = timestampText,
+                                    isGenerating = false,
+                                    onCopy = onCopy,
+                                    onVisualize = onRequestDrawMedia.takeIf { drawFits },
+                                    visualizeContentDescription = drawMediaLabel,
+                                    onReadAloud = onReadAloud,
+                                    readAloudPhase = readAloudPhase,
+                                    onRegenerate = if (item.canReroll && !busy) onReroll else null,
+                                    onSelectText = if (item.content.isNotBlank()) onSelectText else null,
+                                    onEdit = if (item.canEdit && !busy) ({ isEditing = true }) else null,
+                                    onDelete = if (item.canDelete && !busy) onRequestDelete else null,
+                                    extraMenuItems = narratorExtraMenu,
+                                    animateVisibility = false,
+                                )
                             }
                         } else if (totalBranches > 1) {
                             Row(
@@ -1050,12 +1063,24 @@ internal fun TheaterStageVisibleRow(
 
         else -> {
             val isGm = item.authorKind == "GM"
-            val accent = theaterActorAccent(item.participantId ?: item.authorName, item.avatarColor, isGm)
+            val accent = stageSpeakerAccent(item.participantId ?: item.authorName, item.avatarColor, isGm)
             val isPrivate = !item.privateAudienceNames.isNullOrEmpty()
             val isBackstage = isPrivate && isDirectorView
             val useInlineCard = !isGm && portraitMode == StoryPortraitDisplayMode.INLINE_CARD && portraitAsset != null
             val useCardBackdrop = !isGm && portraitMode == StoryPortraitDisplayMode.CARD_BACKDROP && portraitAsset != null
-            val useReadingSurface = frostedReadable || wallpaper.effectiveAssistantCard
+            val useReadingSurface = frostedReadable && wallpaper.effectiveAssistantCard
+            // 立绘仅改变背景、正文留白和插图占位。编辑、选区、头像和朗读反馈始终使用同一份内容。
+            val motionMs = if (rememberAnimationsEnabled()) 252 else 0
+            val frame by animateFloatAsState(
+                if (useCardBackdrop || useReadingSurface) 1f else 0f,
+                animationSpec = tween(motionMs),
+                label = "剧场阅读留白",
+            )
+            val portrait by animateFloatAsState(
+                if (useCardBackdrop) 1f else 0f,
+                animationSpec = tween(motionMs),
+                label = "剧场映影",
+            )
             val activeMoodKey = item.expressionMood?.takeIf { !isGm && it != StoryMood.NEUTRAL.key }
             val moodLabel = if (activeMoodKey != null) stringResource(storyMoodLabelRes(activeMoodKey)) else null
             val speakerDisplayName = if (isGm) {
@@ -1132,22 +1157,24 @@ internal fun TheaterStageVisibleRow(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
-                                    if (!useInlineCard) {
-                                        TheaterActorAvatar(
-                                            name = speakerDisplayName,
-                                            avatarPath = if (isGm) null else item.avatarPath,
-                                            avatarColor = if (isGm) null else item.avatarColor,
-                                            seed = item.participantId ?: item.authorName,
-                                            isGm = isGm,
-                                            size = 26.dp,
-                                            highlighted = readAloudPhase != ReadAloudPhase.IDLE,
-                                            modifier = if (onOpenPortrait != null && !isGm) {
-                                                Modifier.clickable(role = Role.Button, onClick = onOpenPortrait)
-                                            } else {
-                                                Modifier
-                                            },
-                                        )
-                                    }
+                                    TheaterActorAvatar(
+                                        name = speakerDisplayName,
+                                        avatarPath = if (isGm) null else item.avatarPath,
+                                        avatarColor = if (isGm) null else item.avatarColor,
+                                        seed = item.participantId ?: item.authorName,
+                                        isGm = isGm,
+                                        size = 26.dp,
+                                        highlighted = readAloudPhase != ReadAloudPhase.IDLE,
+                                        modifier = if (onOpenPortrait != null && !isGm) {
+                                            Modifier.clickable(
+                                                role = Role.Button,
+                                                onClickLabel = stringResource(Res.string.theater_portrait_lightbox_cd),
+                                                onClick = onOpenPortrait,
+                                            )
+                                        } else {
+                                            Modifier
+                                        },
+                                    )
                                     Text(
                                         text = speakerDisplayName,
                                         style = InfinityTypography.labelLarge,
@@ -1186,12 +1213,6 @@ internal fun TheaterStageVisibleRow(
                                     }
                                 }
 
-                                if (item.hiddenDiceCount > 0) {
-                                    TheaterStageHiddenDiceLine(count = item.hiddenDiceCount)
-                                }
-                                item.diceRolls.forEach { roll ->
-                                    TheaterStageDiceLine(roll = roll)
-                                }
                                 if (tracePresentation != null) {
                                     if (!inlineHeaderTrace) {
                                         TheaterRetrievalTraceSummaryChip(
@@ -1210,21 +1231,29 @@ internal fun TheaterStageVisibleRow(
 
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(if (useInlineCard) 12.dp else 0.dp),
                                     verticalAlignment = Alignment.Top,
                                 ) {
-                                    if (useInlineCard) {
-                                        TheaterInlinePortraitCard(
-                                            asset = portraitAsset,
-                                            actorName = speakerDisplayName,
-                                            actorSeed = item.participantId ?: item.authorName,
-                                            actorColor = item.avatarColor,
-                                            isGm = isGm,
-                                            cardWidth = if (compactScreen) 52.dp else 64.dp,
-                                            cardHeight = if (compactScreen) 76.dp else 92.dp,
-                                            allowAnimatedGif = allowInlineAnimatedGif,
-                                            onClick = { onOpenPortrait?.invoke() },
-                                        )
+                                    if (portraitAsset != null && !isGm) {
+                                        AnimatedVisibility(
+                                            visible = useInlineCard,
+                                            enter = expandIn(tween(motionMs), expandFrom = Alignment.TopStart) +
+                                                fadeIn(tween(motionMs)),
+                                            exit = shrinkOut(tween(motionMs), shrinkTowards = Alignment.TopStart) +
+                                                fadeOut(tween(motionMs)),
+                                        ) {
+                                            TheaterInlinePortraitCard(
+                                                asset = portraitAsset,
+                                                actorName = speakerDisplayName,
+                                                actorSeed = item.participantId ?: item.authorName,
+                                                actorColor = item.avatarColor,
+                                                isGm = isGm,
+                                                cardWidth = if (compactScreen) 52.dp else 64.dp,
+                                                cardHeight = if (compactScreen) 76.dp else 92.dp,
+                                                allowAnimatedGif = allowInlineAnimatedGif,
+                                                onClick = { onOpenPortrait?.invoke() },
+                                                modifier = Modifier.padding(end = 12.dp),
+                                            )
+                                        }
                                     }
                                     SelectionContainer(
                                         modifier = Modifier
@@ -1248,47 +1277,46 @@ internal fun TheaterStageVisibleRow(
                                             compactSpacing = false,
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .then(if (useCardBackdrop) Modifier.padding(end = 12.dp) else Modifier),
+                                                .padding(end = 12.dp * portrait),
                                         )
                                     }
                                 }
 
                                 stageMediaAndSuggestionBlock()
 
+                                if (item.hiddenDiceCount > 0) {
+                                    TheaterStageHiddenDiceLine(count = item.hiddenDiceCount)
+                                }
+                                item.diceRolls.forEach { roll ->
+                                    TheaterStageDiceLine(roll = roll)
+                                }
+
                                 // 1:1 复用智能体会话页 AssistantActionRow：剧情正文将「绘制画面」内联收归统一 48dp 无底纹图标行；戏外主持私聊仅在更多/右键菜单保留。
                                 val inlineDrawMedia = onRequestDrawMedia.takeUnless { isGm && isPrivate }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Box(modifier = Modifier.weight(1f)) {
-                                        AssistantActionRow(
-                                            modelDisplayName = "",
-                                            timestamp = timestampText,
-                                            isGenerating = false,
-                                            onCopy = onCopy,
-                                            onVisualize = inlineDrawMedia,
-                                            visualizeContentDescription = drawMediaLabel,
-                                            onReadAloud = onReadAloud,
-                                            readAloudPhase = readAloudPhase,
-                                            onRegenerate = if (item.canReroll && !busy) onReroll else null,
-                                            onSelectText = if (item.content.isNotBlank()) onSelectText else null,
-                                            onEdit = if (item.canEdit && !busy) ({ isEditing = true }) else null,
-                                            onDelete = if (item.canDelete && !busy) onRequestDelete else null,
-                                            extraMenuItems = actorExtraMenu,
-                                            animateVisibility = false,
-                                        )
-                                    }
-                                    if (totalBranches > 1) {
-                                        Spacer(Modifier.width(4.dp))
-                                        TheaterInlineBranchStepper(
-                                            branchIds = branchIds,
-                                            currentIndex = item.branchIndex,
-                                            totalBranches = totalBranches,
-                                            busy = busy,
-                                            onSwitchBranch = onSwitchBranch,
-                                        )
-                                    }
+                                TheaterTurnFooter(
+                                    modifier = Modifier,
+                                    branchIds = branchIds,
+                                    currentIndex = item.branchIndex,
+                                    totalBranches = totalBranches,
+                                    busy = busy,
+                                    onSwitchBranch = onSwitchBranch,
+                                ) { drawFits ->
+                                    AssistantActionRow(
+                                        modelDisplayName = "",
+                                        timestamp = timestampText,
+                                        isGenerating = false,
+                                        onCopy = onCopy,
+                                        onVisualize = inlineDrawMedia.takeIf { drawFits },
+                                        visualizeContentDescription = drawMediaLabel,
+                                        onReadAloud = onReadAloud,
+                                        readAloudPhase = readAloudPhase,
+                                        onRegenerate = if (item.canReroll && !busy) onReroll else null,
+                                        onSelectText = if (item.content.isNotBlank()) onSelectText else null,
+                                        onEdit = if (item.canEdit && !busy) ({ isEditing = true }) else null,
+                                        onDelete = if (item.canDelete && !busy) onRequestDelete else null,
+                                        extraMenuItems = actorExtraMenu,
+                                        animateVisibility = false,
+                                    )
                                 }
                             }
 
@@ -1316,55 +1344,46 @@ internal fun TheaterStageVisibleRow(
                 item.presenceEvents.forEach { event ->
                     TheaterStagePresenceCue(event = event, fallbackOperator = speakerDisplayName)
                 }
-                when {
-                    useCardBackdrop -> {
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = InfinityShapeTokens.Large,
-                            color = palette.card,
-                            border = BorderStroke(0.75.dp, accent.copy(alpha = 0.25f)),
+                Box(Modifier.fillMaxWidth()) {
+                    if (frame > 0f) {
+                        val shape = InfinityShapeTokens.Large
+                        val readingBase = if (darkSurface) {
+                            scheme.surfaceContainerLow.copy(alpha = 0.78f)
+                        } else {
+                            InfinityPureWhite.copy(alpha = 0.84f)
+                        }
+                        val readingEdge = if (darkSurface) {
+                            InfinityPureWhite.copy(alpha = 0.10f)
+                        } else {
+                            scheme.outlineVariant.copy(alpha = 0.40f)
+                        }
+                        val portraitBase = if (palette.isDark) palette.card else scheme.surfaceContainerLowest
+                        val border = lerp(readingEdge, accent.copy(alpha = 0.25f), portrait)
+                        Box(
+                            Modifier.matchParentSize()
+                                .graphicsLayer { alpha = frame }
+                                .clip(shape)
+                                .background(lerp(readingBase, portraitBase, portrait))
+                                .border(0.5.dp + 0.25.dp * portrait, border, shape),
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(IntrinsicSize.Min),
-                            ) {
+                            if (portraitAsset != null && portrait > 0f) {
                                 TheaterCardBackdropLayer(
                                     asset = portraitAsset,
                                     actorName = speakerDisplayName,
                                     accent = accent,
                                     allowAnimatedGif = allowInlineAnimatedGif,
                                     palette = palette,
-                                    modifier = Modifier.matchParentSize(),
+                                    modifier = Modifier.matchParentSize()
+                                        .wrapContentWidth(Alignment.End)
+                                        .widthIn(max = 220.dp)
+                                        .graphicsLayer { alpha = portrait },
                                 )
-                                Box(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
-                                    editorialTurn()
-                                }
                             }
                         }
                     }
-
-                    useReadingSurface -> {
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = InfinityShapeTokens.Large,
-                            color = if (darkSurface) {
-                                scheme.surfaceContainerLow.copy(alpha = 0.78f)
-                            } else {
-                                InfinityPureWhite.copy(alpha = 0.84f)
-                            },
-                            border = BorderStroke(
-                                0.5.dp,
-                                if (darkSurface) InfinityPureWhite.copy(alpha = 0.10f) else scheme.outlineVariant.copy(alpha = 0.40f),
-                            ),
-                        ) {
-                            Box(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
-                                editorialTurn()
-                            }
-                        }
+                    Box(Modifier.padding(horizontal = 14.dp * frame, vertical = 12.dp * frame)) {
+                        editorialTurn()
                     }
-
-                    else -> editorialTurn()
                 }
             }
         }
@@ -1658,6 +1677,41 @@ private fun TheaterInlineMessageEditorCard(
 }
 
 /** 极简内联分支切换：与 AssistantActionRow 时间戳同权重、同字号、零沉重外框，带轻触觉与按压反馈。 */
+/** 窄栏先给时间和触控目标留足宽度。绘制入口在更多菜单中始终可用，分支可另起一行。 */
+@Composable
+private fun TheaterTurnFooter(
+    modifier: Modifier,
+    branchIds: List<String>,
+    currentIndex: Int,
+    totalBranches: Int,
+    busy: Boolean,
+    onSwitchBranch: (String, Int) -> Unit,
+    actions: @Composable (drawFits: Boolean) -> Unit,
+) {
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val scale = androidx.compose.ui.platform.LocalDensity.current.fontScale
+        val expandedWidth = 232.dp + 42.dp * scale
+        val drawFits = maxWidth >= expandedWidth
+        val stepper: @Composable () -> Unit = {
+            TheaterInlineBranchStepper(branchIds, currentIndex, totalBranches, busy, onSwitchBranch)
+        }
+        if (totalBranches > 1 && maxWidth < expandedWidth + 128.dp) {
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
+                actions(drawFits)
+                stepper()
+            }
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) { actions(drawFits) }
+                if (totalBranches > 1) {
+                    Spacer(Modifier.width(4.dp))
+                    stepper()
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun TheaterInlineBranchStepper(
     branchIds: List<String>,
@@ -1998,10 +2052,10 @@ internal fun TheaterStagePendingCommitRow(
 
     if (pending.stage == StoryLiveStage.PLAYER_INTENT_EXPANSION) {
         val bubbleColor = if (wallpaper.isActive) {
-            if (darkSurface) scheme.surfaceContainerHigh.copy(alpha = 0.86f)
+            if (darkSurface) stagePlayerTone().copy(alpha = 0.86f)
             else scheme.primaryContainer.copy(alpha = 0.90f)
         } else {
-            scheme.surfaceContainerHigh
+            stagePlayerTone()
         }
         val bubbleTextColor = if (wallpaper.isActive && !darkSurface) {
             scheme.onPrimaryContainer
@@ -2113,8 +2167,8 @@ internal fun TheaterStagePendingCommitRow(
         else -> seat?.displayName.orEmpty()
     }
     val seatAvatarColor = remember(seat?.id, seat?.characterSnapshotJson) { seat?.profile()?.avatarColor }
-    val accent = theaterActorAccent(pending.speakerParticipantId ?: displayName, seatAvatarColor.takeUnless { isGm }, isGm)
-    val useReadingSurface = frostedReadable || wallpaper.effectiveAssistantCard
+    val accent = stageSpeakerAccent(pending.speakerParticipantId ?: displayName, seatAvatarColor.takeUnless { isGm }, isGm)
+    val useReadingSurface = frostedReadable && wallpaper.effectiveAssistantCard
 
     val bodyBlock: @Composable () -> Unit = {
         Column(
@@ -2415,10 +2469,10 @@ internal fun TheaterStageStreamingRow(
             ?: stringResource(Res.string.theater_state_filter_player)
         val hasBody = liveState.streamingText.isNotBlank()
         val bubbleColor = if (wallpaper.isActive) {
-            if (dark) scheme.surfaceContainerHigh.copy(alpha = 0.86f)
+            if (dark) stagePlayerTone().copy(alpha = 0.86f)
             else scheme.primaryContainer.copy(alpha = 0.90f)
         } else {
-            scheme.surfaceContainerHigh
+            stagePlayerTone()
         }
         val stripBg = scheme.primary.copy(alpha = if (dark) 0.11f else 0.08f)
         val divider = if (dark) InfinityPureWhite.copy(alpha = 0.08f) else scheme.outlineVariant.copy(alpha = 0.45f)
@@ -2498,7 +2552,7 @@ internal fun TheaterStageStreamingRow(
     val seatAvatarColor = remember(seat?.id, seat?.characterSnapshotJson) { seat?.profile()?.avatarColor }
     val speakerAccent = when {
         isNarratorStage -> scheme.onSurfaceVariant.copy(alpha = 0.80f)
-        seat != null -> theaterActorAccent(seat.id, seatAvatarColor.takeUnless { isGm }, isGm)
+        seat != null -> stageSpeakerAccent(seat.id, seatAvatarColor.takeUnless { isGm }, isGm)
         else -> scheme.primary
     }
     val ruleColor = scheme.outlineVariant.copy(alpha = 0.65f)

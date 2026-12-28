@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
@@ -86,6 +87,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
@@ -190,13 +192,19 @@ import com.promenar.infinity.ui.avatar.avatarFileImageUri
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.avatar_editor_replace_failed
 import com.promenar.infinity.resources.common_cancel
+import com.promenar.infinity.resources.common_cd_back
+import com.promenar.infinity.resources.theater_inspector_cast_present
+import com.promenar.infinity.resources.theater_inspector_cast_present_host
+import com.promenar.infinity.resources.theater_inspector_away_hint
+import com.promenar.infinity.resources.theater_inspector_archive_hint
+import com.promenar.infinity.resources.theater_inspector_away_note
+import com.promenar.infinity.resources.theater_inspector_empty_agents
 import com.promenar.infinity.resources.theater_allow_backstage_desc
 import com.promenar.infinity.resources.theater_allow_backstage_title
 import com.promenar.infinity.resources.theater_allow_self_state_desc
 import com.promenar.infinity.resources.theater_allow_self_state_title
 import com.promenar.infinity.resources.theater_badge_gm
 import com.promenar.infinity.resources.theater_badge_npc
-import com.promenar.infinity.resources.theater_cast_absence_dialog_message
 import com.promenar.infinity.resources.theater_cast_absence_dialog_title
 import com.promenar.infinity.resources.theater_cast_absence_note_gm_line
 import com.promenar.infinity.resources.theater_cast_absence_note_line
@@ -209,7 +217,6 @@ import com.promenar.infinity.resources.theater_cast_edit_host_cd
 import com.promenar.infinity.resources.theater_cast_edit_seat_btn
 import com.promenar.infinity.resources.theater_cast_edit_seat_cd
 import com.promenar.infinity.resources.theater_cast_present
-import com.promenar.infinity.resources.theater_cast_present_section
 import com.promenar.infinity.resources.theater_cast_remove
 import com.promenar.infinity.resources.theater_cast_set_absent
 import com.promenar.infinity.resources.theater_cast_set_present
@@ -375,10 +382,8 @@ import com.promenar.infinity.resources.theater_toggle_rag_title
 import com.promenar.infinity.resources.theater_cast_active_quota
 import com.promenar.infinity.resources.theater_cast_archive_btn
 import com.promenar.infinity.resources.theater_cast_archive_confirm
-import com.promenar.infinity.resources.theater_cast_archive_dialog_message
 import com.promenar.infinity.resources.theater_cast_archive_dialog_title
 import com.promenar.infinity.resources.theater_cast_archive_reason_label
-import com.promenar.infinity.resources.theater_cast_archive_reason_placeholder
 import com.promenar.infinity.resources.theater_cast_archived_badge
 import com.promenar.infinity.resources.theater_cast_archived_section
 import com.promenar.infinity.resources.theater_cast_room_only_badge
@@ -588,6 +593,7 @@ internal fun TheaterInspectorTabContent(
                         modifier = Modifier.fillMaxSize(),
                     )
                     TheaterInspectorTab.CAST -> TheaterCastTab(
+                        snapshot = snapshot,
                         participants = activeCast,
                         hasStoryTurns = snapshot.hasStoryTurns,
                         roomModelId = snapshot.session.modelId,
@@ -876,6 +882,7 @@ internal fun TheaterInspectorPanel(
                                 modifier = Modifier.fillMaxSize(),
                             )
                             TheaterInspectorTab.CAST -> TheaterCastTab(
+                                snapshot = snapshot,
                                 participants = activeCast,
                                 hasStoryTurns = snapshot.hasStoryTurns,
                                 roomModelId = snapshot.session.modelId,
@@ -963,8 +970,16 @@ private sealed interface TheaterInspectorPanePage {
     data class SeatEditor(val seatId: String) : TheaterInspectorPanePage
 }
 
+private enum class TheaterCastPicker { CHARACTER, AGENT }
+
+private class TheaterCastPrompt(val seatId: String, val away: Boolean) {
+    var note by mutableStateOf("")
+}
+
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 private fun TheaterCastTab(
+    snapshot: StoryRoomSnapshot,
     participants: List<SessionParticipantEntity>,
     hasStoryTurns: Boolean,
     roomModelId: String?,
@@ -985,11 +1000,17 @@ private fun TheaterCastTab(
 ) {
     val scheme = MaterialTheme.colorScheme
     val domain = MaterialTheme.infinityDomainColors
-    var pickerMode by remember { mutableStateOf<String?>(null) }
-    var absentPromptSeat by remember { mutableStateOf<SessionParticipantEntity?>(null) }
-    var absentNoteDraft by remember { mutableStateOf("") }
-    var archivePromptSeat by remember { mutableStateOf<SessionParticipantEntity?>(null) }
-    var archiveReasonDraft by remember { mutableStateOf("") }
+    var picker by remember(snapshot.room.sessionId) { mutableStateOf<TheaterCastPicker?>(null) }
+    var prompt by remember(snapshot.room.sessionId) { mutableStateOf<TheaterCastPrompt?>(null) }
+    val seatsState = rememberLazyListState()
+    val moving = rememberAnimationsEnabled()
+    BackHandler(enabled = picker != null || prompt != null) {
+        if (picker != null) picker = null else prompt = null
+    }
+    val scene = remember(snapshot.scenes, snapshot.activeSceneBindingId) {
+        snapshot.scenes.firstOrNull { it.id == snapshot.activeSceneBindingId }
+    }
+    val linkedSeats = scene?.let { snapshot.sceneCastMap[it.id] }.orEmpty()
     var archivedExpanded by remember { mutableStateOf(true) }
 
     val activeParticipants = remember(participants) { participants.filter { it.isActiveOnBranch() } }
@@ -1003,268 +1024,332 @@ private fun TheaterCastTab(
     val theaterModelDisplay = theaterDefaultModels.chatModelId?.takeIf(String::isNotBlank)
         ?.let { resolveModelDisplayName(it, providerModels).ifBlank { it } }
 
-    Column(modifier = modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            InfinityButton(
-                text = stringResource(Res.string.theater_cast_add_character),
-                onClick = { pickerMode = "CHAR" },
-                variant = InfinityButtonVariant.Surface,
-                size = InfinityButtonSize.Compact,
-                icon = Icons.Rounded.Group,
-                modifier = Modifier.weight(1f),
-            )
-            InfinityButton(
-                text = stringResource(Res.string.theater_cast_add_guest),
-                onClick = { pickerMode = "AGENT" },
-                variant = InfinityButtonVariant.Surface,
-                size = InfinityButtonSize.Compact,
-                icon = Icons.Rounded.SmartToy,
-                modifier = Modifier.weight(1f),
-            )
-        }
-
-        LazyColumn(
-            modifier = Modifier
-                .weight(1f)
-                .padding(horizontal = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            if (presentActors.isNotEmpty()) {
-                item(key = "cast-header-present") {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = stringResource(Res.string.theater_cast_present_section, presentActors.size),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = scheme.primary,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Text(
-                            text = stringResource(Res.string.theater_cast_active_quota, activeParticipants.size),
-                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                            color = scheme.onSurfaceVariant,
-                        )
-                    }
-                }
-                items(presentActors, key = { it.id }) { seat ->
-                    TheaterCastActorCard(
-                        seat = seat,
-                        roomModelDisplay = roomModelDisplay,
-                        theaterModelDisplay = theaterModelDisplay,
-                        providerModels = providerModels,
-                        canMarkAbsent = seat.kind != "GM" && presentActors.size > 1,
-                        canRemove = !hasStoryTurns && activeParticipants.size > 1 && presentActors.size > 1,
-                        canArchive = hasStoryTurns && seat.kind == "CHARACTER" && presentCharacterCount > 1,
-                        palette = palette,
-                        onEdit = { onEditSeat(seat.id) },
-                        onMarkAbsent = {
-                            absentNoteDraft = ""
-                            absentPromptSeat = seat
-                        },
-                        onMarkPresent = { onTogglePresence(seat.id, true, "") },
-                        onRemove = { onRemoveParticipant(seat.id) },
-                        onArchive = {
-                            archiveReasonDraft = ""
-                            archivePromptSeat = seat
-                        },
-                        onSaveToLibrary = { onSaveRoomActorToLibrary(seat.id) },
-                    )
-                }
-            }
-
-            if (absentActors.isNotEmpty()) {
-                item(key = "cast-header-absent") {
-                    Text(
-                        text = stringResource(Res.string.theater_cast_absent_section, absentActors.size),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = domain.warning,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(top = 4.dp),
-                    )
-                }
-                items(absentActors, key = { it.id }) { seat ->
-                    TheaterCastActorCard(
-                        seat = seat,
-                        roomModelDisplay = roomModelDisplay,
-                        theaterModelDisplay = theaterModelDisplay,
-                        providerModels = providerModels,
-                        canMarkAbsent = false,
-                        canRemove = !hasStoryTurns && activeParticipants.size > 1,
-                        canArchive = hasStoryTurns && seat.kind == "CHARACTER" && presentCharacterCount >= 1,
-                        palette = palette,
-                        onEdit = { onEditSeat(seat.id) },
-                        onMarkAbsent = {},
-                        onMarkPresent = { onTogglePresence(seat.id, true, "") },
-                        onRemove = { onRemoveParticipant(seat.id) },
-                        onArchive = {
-                            archiveReasonDraft = ""
-                            archivePromptSeat = seat
-                        },
-                        onSaveToLibrary = { onSaveRoomActorToLibrary(seat.id) },
-                    )
-                }
-            }
-
-            if (archivedActors.isNotEmpty()) {
-                item(key = "cast-header-archived") {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 6.dp)
-                            .clip(InfinityShapeTokens.Small)
-                            .clickable(role = Role.Button) { archivedExpanded = !archivedExpanded }
-                            .padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Inventory2,
-                            contentDescription = null,
-                            tint = scheme.onSurfaceVariant,
-                            modifier = Modifier.size(14.dp),
-                        )
-                        Text(
-                            text = stringResource(Res.string.theater_cast_archived_section, archivedActors.size),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = scheme.onSurfaceVariant,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Icon(
-                            imageVector = if (archivedExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                            contentDescription = null,
-                            tint = scheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                }
-                if (archivedExpanded) {
-                    items(archivedActors, key = { "archived-${it.id}" }) { seat ->
-                        TheaterArchivedActorCard(
-                            seat = seat,
-                            palette = palette,
-                            canRestore = activeParticipants.size < 12,
-                            onRestore = { onUnarchiveParticipant(seat.id) },
-                        )
-                    }
-                }
-            }
-
-            item { Spacer(Modifier.height(12.dp)) }
-        }
-    }
-
-    // Add Character or Guest Agent Sheet (compact 460dp grouped picker)
-    TheaterCompactOptionSheet(
-        show = pickerMode != null,
-        onDismiss = { pickerMode = null },
-        title = if (pickerMode == "CHAR") {
-            stringResource(Res.string.theater_cast_add_character)
-        } else {
-            stringResource(Res.string.theater_cast_add_guest)
-        },
-        centeredMaxWidth = 460.dp,
-    ) {
-        if (pickerMode == "CHAR") {
-            if (libraryCharacters.isEmpty()) {
-                Text(
-                    text = stringResource(Res.string.theater_empty_characters_desc),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = scheme.onSurfaceVariant,
-                    modifier = Modifier.padding(vertical = 8.dp),
+    // 保留在场与暂离席位各自的限制。确认时按最新快照复核，防止席位变化后沿用旧操作。
+    @Composable
+    fun ActorRow(seat: SessionParticipantEntity) {
+        val present = seat.presence == "PRESENT"
+        val canMarkAbsent = present && seat.kind != "GM" && presentActors.size > 1
+        val canArchive = hasStoryTurns && seat.kind == "CHARACTER" &&
+            (if (present) presentCharacterCount > 1 else presentCharacterCount >= 1)
+        val canRemove = !hasStoryTurns && activeParticipants.size > 1 && (!present || presentActors.size > 1)
+        val current = prompt?.takeIf { it.seatId == seat.id }
+        AnimatedContent(
+            targetState = current,
+            transitionSpec = {
+                if (moving) fadeIn(tween(185)) togetherWith fadeOut(tween(185))
+                else EnterTransition.None togetherWith ExitTransition.None
+            },
+            label = "theater_cast_actions",
+        ) { editing ->
+            if (editing == null) {
+                TheaterCastActorCard(
+                    seat = seat,
+                    linkedScene = scene?.takeIf { seat.kind != "GM" && seat.id in linkedSeats },
+                    roomModelDisplay = roomModelDisplay,
+                    theaterModelDisplay = theaterModelDisplay,
+                    providerModels = providerModels,
+                    canMarkAbsent = canMarkAbsent,
+                    canRemove = canRemove,
+                    canArchive = canArchive,
+                    palette = palette,
+                    onEdit = { onEditSeat(seat.id) },
+                    onMarkAbsent = { prompt = TheaterCastPrompt(seat.id, away = true) },
+                    onMarkPresent = { onTogglePresence(seat.id, true, "") },
+                    onRemove = { onRemoveParticipant(seat.id) },
+                    onArchive = { prompt = TheaterCastPrompt(seat.id, away = false) },
+                    onSaveToLibrary = { onSaveRoomActorToLibrary(seat.id) },
                 )
             } else {
-                BettboxListGroup {
-                    libraryCharacters.forEachIndexed { idx, card ->
-                        if (idx > 0) InfinityGroupDivider()
-                        TheaterPickerOptionRow(
-                            label = card.name,
-                            subtitle = card.descriptionShort.ifBlank { card.description.lineSequence().firstOrNull().orEmpty() }.takeIf(String::isNotBlank),
-                            leadingIcon = Icons.Rounded.Group,
-                            onClick = {
-                                onAddCharacter(card.id)
-                                pickerMode = null
-                            },
-                        )
-                    }
-                }
-            }
-        } else if (pickerMode == "AGENT") {
-            BettboxListGroup {
-                dailyAgents.forEachIndexed { idx, agent ->
-                    if (idx > 0) InfinityGroupDivider()
-                    TheaterPickerOptionRow(
-                        label = agent.name,
-                        subtitle = agent.description.takeIf(String::isNotBlank),
-                        leadingIcon = Icons.Rounded.SmartToy,
-                        onClick = {
-                            onAddGuestAgent(agent)
-                            pickerMode = null
-                        },
-                    )
-                }
+                TheaterInlineCastPrompt(
+                    name = seat.displayName,
+                    prompt = editing,
+                    enabled = current === editing && (if (editing.away) canMarkAbsent else canArchive),
+                    onCancel = { if (prompt === editing) prompt = null },
+                    onConfirm = {
+                        if (prompt === editing) {
+                            prompt = null
+                            if (editing.away) onTogglePresence(seat.id, false, editing.note.trim())
+                            else onArchiveParticipant(seat.id, editing.note.trim())
+                        }
+                    },
+                )
             }
         }
     }
 
-    val seatToMarkAbsent = absentPromptSeat
-    if (seatToMarkAbsent != null) {
-        InfinityConfirmDialog(
-            title = stringResource(Res.string.theater_cast_absence_dialog_title, seatToMarkAbsent.displayName),
-            message = stringResource(Res.string.theater_cast_absence_dialog_message),
-            confirmText = stringResource(Res.string.theater_cast_set_absent),
-            onConfirm = {
-                onTogglePresence(seatToMarkAbsent.id, false, absentNoteDraft.trim())
-                absentPromptSeat = null
-            },
-            onCancel = { absentPromptSeat = null },
-            content = {
-                InfinityTextField(
-                    value = absentNoteDraft,
-                    onValueChange = { absentNoteDraft = it.take(160) },
-                    label = { Text(stringResource(Res.string.theater_seat_absence_note_label)) },
-                    placeholder = { Text(stringResource(Res.string.theater_seat_absence_note_placeholder)) },
-                    singleLine = true,
-                    compact = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            },
-        )
-    }
+    AnimatedContent(
+        targetState = picker,
+        modifier = modifier.fillMaxSize(),
+        transitionSpec = {
+            if (moving) fadeIn(tween(185)) togetherWith fadeOut(tween(185))
+            else EnterTransition.None togetherWith ExitTransition.None
+        },
+        label = "theater_cast_picker",
+    ) { mode ->
+        if (mode == null) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    InfinityButton(
+                        text = stringResource(Res.string.theater_cast_add_character),
+                        onClick = { picker = TheaterCastPicker.CHARACTER },
+                        variant = InfinityButtonVariant.Surface,
+                        size = InfinityButtonSize.Compact,
+                        icon = Icons.Rounded.Group,
+                        modifier = Modifier.weight(1f),
+                    )
+                    InfinityButton(
+                        text = stringResource(Res.string.theater_cast_add_guest),
+                        onClick = { picker = TheaterCastPicker.AGENT },
+                        variant = InfinityButtonVariant.Surface,
+                        size = InfinityButtonSize.Compact,
+                        icon = Icons.Rounded.SmartToy,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
 
-    val seatToArchive = archivePromptSeat
-    if (seatToArchive != null) {
-        InfinityConfirmDialog(
-            title = stringResource(Res.string.theater_cast_archive_dialog_title, seatToArchive.displayName),
-            message = stringResource(Res.string.theater_cast_archive_dialog_message),
-            confirmText = stringResource(Res.string.theater_cast_archive_confirm),
-            onConfirm = {
-                onArchiveParticipant(seatToArchive.id, archiveReasonDraft.trim())
-                archivePromptSeat = null
-            },
-            onCancel = { archivePromptSeat = null },
-            content = {
-                InfinityTextField(
-                    value = archiveReasonDraft,
-                    onValueChange = { archiveReasonDraft = it.take(160) },
-                    label = { Text(stringResource(Res.string.theater_cast_archive_reason_label)) },
-                    placeholder = { Text(stringResource(Res.string.theater_cast_archive_reason_placeholder)) },
-                    singleLine = true,
-                    compact = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            },
+                LazyColumn(
+                    state = seatsState,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (presentActors.isNotEmpty()) {
+                        item(key = "cast-header-present") {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = stringResource(
+                                        if (presentActors.any { it.kind == "GM" }) Res.string.theater_inspector_cast_present_host
+                                        else Res.string.theater_inspector_cast_present,
+                                        presentCharacterCount,
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = scheme.primary,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Text(
+                                    text = stringResource(Res.string.theater_cast_active_quota, activeParticipants.size),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                    color = scheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        items(presentActors, key = { it.id }) { seat ->
+                            ActorRow(seat)
+                        }
+                    }
+
+                    if (absentActors.isNotEmpty()) {
+                        item(key = "cast-header-absent") {
+                            Text(
+                                text = stringResource(Res.string.theater_cast_absent_section, absentActors.size),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = domain.warning,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(top = 4.dp),
+                            )
+                        }
+                        items(absentActors, key = { it.id }) { seat ->
+                            ActorRow(seat)
+                        }
+                    }
+
+                    if (archivedActors.isNotEmpty()) {
+                        item(key = "cast-header-archived") {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 6.dp)
+                                    .clip(InfinityShapeTokens.Small)
+                                    .clickable(role = Role.Button) { archivedExpanded = !archivedExpanded }
+                                    .padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Inventory2,
+                                    contentDescription = null,
+                                    tint = scheme.onSurfaceVariant,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                                Text(
+                                    text = stringResource(Res.string.theater_cast_archived_section, archivedActors.size),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = scheme.onSurfaceVariant,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Icon(
+                                    imageVector = if (archivedExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                    contentDescription = null,
+                                    tint = scheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                        if (archivedExpanded) {
+                            items(archivedActors, key = { "archived-${it.id}" }) { seat ->
+                                TheaterArchivedActorCard(
+                                    seat = seat,
+                                    palette = palette,
+                                    canRestore = activeParticipants.size < 12,
+                                    onRestore = { onUnarchiveParticipant(seat.id) },
+                                )
+                            }
+                        }
+                    }
+
+                    item { Spacer(Modifier.height(12.dp)) }
+                }
+            }
+        } else {
+            Column(
+                modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = stringResource(
+                            if (mode == TheaterCastPicker.CHARACTER) Res.string.theater_cast_add_character
+                            else Res.string.theater_cast_add_guest,
+                        ),
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = scheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    InfinityButton(
+                        text = stringResource(Res.string.common_cd_back),
+                        variant = InfinityButtonVariant.Surface,
+                        size = InfinityButtonSize.Compact,
+                        onClick = { picker = null },
+                    )
+                }
+                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
+                    if (mode == TheaterCastPicker.CHARACTER) {
+                        if (libraryCharacters.isEmpty()) {
+                            Text(
+                                text = stringResource(Res.string.theater_empty_characters_desc),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = scheme.onSurfaceVariant,
+                                modifier = Modifier.padding(vertical = 8.dp),
+                            )
+                        } else {
+                            BettboxListGroup {
+                                libraryCharacters.forEachIndexed { idx, card ->
+                                    if (idx > 0) InfinityGroupDivider()
+                                    TheaterPickerOptionRow(
+                                        label = card.name,
+                                        subtitle = card.descriptionShort.ifBlank { card.description.lineSequence().firstOrNull().orEmpty() }.takeIf(String::isNotBlank),
+                                        leadingIcon = Icons.Rounded.Group,
+                                        onClick = {
+                                            onAddCharacter(card.id)
+                                            picker = null
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    } else if (dailyAgents.isEmpty()) {
+                        Text(
+                            text = stringResource(Res.string.theater_inspector_empty_agents),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onSurfaceVariant,
+                        )
+                    } else {
+                        BettboxListGroup {
+                            dailyAgents.forEachIndexed { idx, agent ->
+                                if (idx > 0) InfinityGroupDivider()
+                                TheaterPickerOptionRow(
+                                    label = agent.name,
+                                    subtitle = agent.description.takeIf(String::isNotBlank),
+                                    leadingIcon = Icons.Rounded.SmartToy,
+                                    onClick = {
+                                        onAddGuestAgent(agent)
+                                        picker = null
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TheaterInlineCastPrompt(
+    name: String,
+    prompt: TheaterCastPrompt,
+    enabled: Boolean,
+    onCancel: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Column(
+        modifier = Modifier.fillMaxWidth().background(scheme.surfaceContainerHigh, InfinityShapeTokens.Large).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(9.dp),
+    ) {
+        Text(
+            text = stringResource(
+                if (prompt.away) Res.string.theater_cast_absence_dialog_title else Res.string.theater_cast_archive_dialog_title,
+                name,
+            ),
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = scheme.onSurface,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
         )
+        Text(
+            text = stringResource(
+                if (prompt.away) Res.string.theater_inspector_away_hint else Res.string.theater_inspector_archive_hint,
+            ),
+            style = MaterialTheme.typography.bodySmall,
+            color = scheme.onSurfaceVariant,
+        )
+        InfinityTextField(
+            value = prompt.note,
+            onValueChange = { prompt.note = it.take(160) },
+            label = {
+                Text(stringResource(if (prompt.away) Res.string.theater_inspector_away_note else Res.string.theater_cast_archive_reason_label))
+            },
+            singleLine = true,
+            compact = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            InfinityButton(
+                text = stringResource(Res.string.common_cancel),
+                variant = InfinityButtonVariant.Surface,
+                size = InfinityButtonSize.Compact,
+                onClick = onCancel,
+                modifier = Modifier.weight(1f),
+            )
+            InfinityButton(
+                text = stringResource(if (prompt.away) Res.string.theater_cast_set_absent else Res.string.theater_cast_archive_confirm),
+                variant = InfinityButtonVariant.AccentSurface,
+                size = InfinityButtonSize.Compact,
+                enabled = enabled,
+                onClick = onConfirm,
+                modifier = Modifier.weight(1f),
+            )
+        }
     }
 }
 
@@ -1349,6 +1434,7 @@ private fun TheaterArchivedActorCard(
 @Composable
 private fun TheaterCastActorCard(
     seat: SessionParticipantEntity,
+    linkedScene: SessionSceneAssetEntity?,
     roomModelDisplay: String?,
     theaterModelDisplay: String?,
     providerModels: List<ModelInfo>,
@@ -1380,30 +1466,33 @@ private fun TheaterCastActorCard(
         else -> stringResource(Res.string.theater_follow_room_model_plain)
     }
 
+    val editDescription = if (isGm) stringResource(Res.string.theater_cast_edit_host_cd)
+        else stringResource(Res.string.theater_cast_edit_seat_cd, seat.displayName)
     Surface(
         modifier = Modifier
             .fillMaxWidth()
             .alpha(if (isAbsent) 0.86f else 1f)
-            .clickable(role = Role.Button, onClick = onEdit),
+            .clickable(role = Role.Button, onClickLabel = editDescription, onClick = onEdit),
         shape = InfinityShapeTokens.Large,
         color = palette.card,
         border = BorderStroke(0.75.dp, if (isAbsent) domain.warning.copy(alpha = 0.42f) else palette.hairline),
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            modifier = Modifier.padding(10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                TheaterActorAvatar(
+                InspectorCastFace(
                     name = seat.displayName,
+                    id = seat.id,
                     avatarPath = seat.avatarPath,
                     avatarColor = profile.avatarColor,
-                    seed = seat.id,
                     isGm = isGm,
-                    size = 34.dp,
+                    absent = isAbsent,
+                    linkedScene = linkedScene,
                 )
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Row(
@@ -1412,7 +1501,7 @@ private fun TheaterCastActorCard(
                     ) {
                         Text(
                             text = seat.displayName,
-                            style = MaterialTheme.typography.titleSmall,
+                            style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = scheme.onSurface,
                             maxLines = 1,
@@ -1421,7 +1510,7 @@ private fun TheaterCastActorCard(
                         )
                         TheaterTagBadge(
                             text = if (isGm) stringResource(Res.string.theater_badge_gm) else stringResource(Res.string.theater_badge_npc),
-                            accent = if (isGm) scheme.primary else theaterActorAccent(seat.id, profile.avatarColor, isGm = false),
+                            accent = if (isGm) scheme.primary else stageSpeakerAccent(seat.id, profile.avatarColor, isGm = false),
                         )
                         if (!isGm) {
                             TheaterTagBadge(
@@ -1430,12 +1519,6 @@ private fun TheaterCastActorCard(
                                 ),
                                 accent = if (isAbsent) domain.warning else scheme.primary,
                             )
-                            if (seat.isRoomOnlyActor()) {
-                                TheaterTagBadge(
-                                    text = stringResource(Res.string.theater_cast_room_only_badge),
-                                    accent = scheme.primary,
-                                )
-                            }
                         }
                     }
                     Row(
@@ -1458,24 +1541,20 @@ private fun TheaterCastActorCard(
                     }
                 }
                 if (seat.isRoomOnlyActor()) {
-                    InfinityStripActionButton(
-                        text = stringResource(Res.string.theater_cast_save_to_library),
-                        icon = Icons.Rounded.BookmarkAdd,
-                        tone = InfinityStripActionTone.Secondary,
+                    InfinityIconButton(
                         onClick = onSaveToLibrary,
-                    )
+                        size = InfinityIconButtonSize.Compact,
+                        contentDescription = stringResource(Res.string.theater_cast_save_to_library),
+                    ) {
+                        Icon(Icons.Rounded.BookmarkAdd, contentDescription = null, modifier = Modifier.size(17.dp))
+                    }
                 }
-                InfinityIconButton(
-                    onClick = onEdit,
-                    size = InfinityIconButtonSize.Compact,
-                    contentDescription = if (isGm) {
-                        stringResource(Res.string.theater_cast_edit_host_cd)
-                    } else {
-                        stringResource(Res.string.theater_cast_edit_seat_cd, seat.displayName)
-                    },
-                ) {
-                    Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
-                }
+            }
+            if (seat.isRoomOnlyActor()) {
+                TheaterTagBadge(
+                    text = stringResource(Res.string.theater_cast_room_only_badge),
+                    accent = scheme.primary,
+                )
             }
 
             if (isAbsent && profile.absenceNote.isNotBlank()) {
@@ -1506,7 +1585,7 @@ private fun TheaterCastActorCard(
                         enabled = isAbsent || canMarkAbsent,
                         variant = if (isAbsent) InfinityButtonVariant.AccentSurface else InfinityButtonVariant.Subtle,
                         size = InfinityButtonSize.Compact,
-                        icon = Icons.AutoMirrored.Rounded.DirectionsWalk,
+                        icon = if (canArchive || canRemove) null else Icons.AutoMirrored.Rounded.DirectionsWalk,
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -2449,13 +2528,21 @@ private fun TheaterRoomSettingsTab(
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        // 0.25 剧本大纲
-        Text(
-            text = stringResource(Res.string.theater_room_scenario_section),
-            style = MaterialTheme.typography.labelMedium,
-            color = scheme.primary,
-            fontWeight = FontWeight.SemiBold,
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = stringResource(Res.string.theater_room_scenario_section),
+                style = MaterialTheme.typography.titleSmall,
+                color = scheme.primary,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            InspectorChapterThread(snapshot.bookmarks, Modifier.weight(1f))
+        }
         val hasGmSecret = isDirectorView && (
             scenario.hiddenTruth.isNotBlank() ||
                 scenario.worldTimeline.isNotBlank() ||
@@ -2486,7 +2573,7 @@ private fun TheaterRoomSettingsTab(
                     Icon(Icons.Rounded.AutoStories, contentDescription = null, tint = scheme.primary, modifier = Modifier.size(16.dp))
                     Text(
                         text = scenarioTitle,
-                        style = MaterialTheme.typography.titleSmall,
+                        style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = scheme.onSurface,
                         maxLines = 1,
@@ -2503,7 +2590,7 @@ private fun TheaterRoomSettingsTab(
                 }
                 Text(
                     text = scenarioPreview,
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodyMedium,
                     color = scheme.onSurfaceVariant,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -2544,6 +2631,8 @@ private fun TheaterRoomSettingsTab(
                 onUpdateScenePresentation(config.sceneBackdropModeOverride, config.sceneScrimLevelOverride, next)
             },
         )
+
+        TheaterHudSettings()
 
         // 0.35 视觉画室（绑定普通智能体会话、默认画幅、画风锚点与触发方式）
         TheaterRoomSettingsStudioSection(
@@ -3946,7 +4035,10 @@ private fun TheaterGraphTab(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             graph.nodes.forEach { node ->
-                                TheaterTagBadge(text = node.name, accent = theaterActorAccent(node.name))
+                                TheaterTagBadge(
+                                    text = node.name,
+                                    accent = androidx.compose.ui.graphics.lerp(theaterActorAccent(node.name), scheme.onSurface, 0.54f),
+                                )
                             }
                         }
                     }

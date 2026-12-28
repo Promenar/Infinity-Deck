@@ -28,6 +28,7 @@ import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -40,6 +41,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -229,7 +231,6 @@ import com.promenar.infinity.ui.common.motion.TokenMotionInput
 import com.promenar.infinity.ui.common.motion.rememberGenerationMotion
 import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import com.promenar.infinity.ui.common.rememberBackdropSource
-import com.promenar.infinity.ui.common.rememberPanelTabPagerState
 import com.promenar.infinity.ui.theme.ComposerSurfaceStyle
 import com.promenar.infinity.ui.common.InfinitySwitch
 import com.promenar.infinity.ui.theme.InfinityMotion
@@ -1087,7 +1088,7 @@ internal fun TheaterRoomRoute(
  * 剧场房间舞台页：1:1 以 ChatScreen.kt 为架构母版从零重建。
  * - Scaffold + 主题背景 / 全局聊天壁纸 / 融景立绘全高背景录制源（composerBackdropSource）
  * - FrostedTopBar + Material3 TopAppBar + reportInfinityNoticeHeaderBottom
- * - 全高穿透滚动 LazyColumn + ChatComposerHeightCache + WindowInsets.ime 跟随 + chatItemSpacing + animateItem
+ * - 按舞台留白滚动 LazyColumn + ChatComposerHeightCache + WindowInsets.ime 跟随 + chatItemSpacing + animateItem
  * - 纯净 ChatComposerIslandShell + RunDockRow 点阵屏 + 外部单行统一舞台条
  * - 三形态统一毛玻璃检视器（宽屏悬浮分栏/覆盖卡 + 收起态可拖拽边缘条 / 竖屏 93% 熏黑毛玻璃上滑抽屉 + HorizontalPager）
  */
@@ -1332,8 +1333,8 @@ private fun TheaterStageScreen(
         latestVisibleSpeakerId,
     ) {
         val streamingId = state.liveState.activeSpeakerParticipantId
-        presentPortraitActors.firstOrNull { it.id == streamingId }
-            ?: presentPortraitActors.firstOrNull { it.id == manualFocusActorId }
+        presentPortraitActors.firstOrNull { it.id == manualFocusActorId }
+            ?: presentPortraitActors.firstOrNull { it.id == streamingId }
             ?: presentPortraitActors.firstOrNull { it.id == latestVisibleSpeakerId }
             ?: presentPortraitActors.firstOrNull()
     }
@@ -1387,6 +1388,7 @@ private fun TheaterStageScreen(
         }
     }
 
+    val turnSize = remember(sessionId, state.isDirectorView) { TheaterTurnSize() }
     val timelineSize = timelineItems.size
     val isActive = state.liveState.phase != StoryOrchestratorPhase.IDLE
     val activeRecovery = state.liveState.recoverableFailure.takeIf { !isActive }
@@ -1397,6 +1399,11 @@ private fun TheaterStageScreen(
     val leadingItemCount = if (showHistoryHeader) 1 else 0
     val pendingCommitCount = if (hasPendingCommitRow) 1 else 0
     val liveStreamingCount = if (showLiveStreamingRow) 1 else 0
+    val threadLast = timelineSize + pendingCommitCount + liveStreamingCount - 1
+    fun threadAuthor(stage: StoryLiveStage?, participantId: String?) = when (stage) {
+        StoryLiveStage.PLAYER_INTENT_EXPANSION -> "PLAYER"
+        else -> participantsById[participantId]?.kind ?: "NARRATOR"
+    }
     val tailItemIndex = when {
         showRecoveryRow -> leadingItemCount + timelineSize + pendingCommitCount + liveStreamingCount
         showLiveStreamingRow -> leadingItemCount + timelineSize + pendingCommitCount
@@ -1412,11 +1419,18 @@ private fun TheaterStageScreen(
         fontScale = density.fontScale,
     ) ?: 0
     var measuredComposerHeightPx by remember { mutableIntStateOf(0) }
-    var measuredForRunDock by remember { mutableStateOf<Boolean?>(null) }
+    // 等待建议条与发言席收放完毕，沿用空草稿时的阅读基线。长草稿和同步队列仍按实测增高。
+    var settledDockHeight by remember(roomScrollKey, density, effectivePortraitMode) { mutableIntStateOf(0) }
+    val resting = !isActive && state.draftText.isEmpty() && state.queuedSyncActions.isEmpty()
+    LaunchedEffect(resting, measuredComposerHeightPx, effectivePortraitMode) {
+        if (resting && measuredComposerHeightPx > 0) {
+            if (settledDockHeight > 0) delay(320L)
+            settledDockHeight = measuredComposerHeightPx
+        }
+    }
     val composerHeightPx = when {
-        measuredComposerHeightPx > 0 && measuredForRunDock == isActive -> measuredComposerHeightPx
+        measuredComposerHeightPx > 0 -> maxOf(settledDockHeight, measuredComposerHeightPx)
         cachedComposerHeightPx > 0 -> cachedComposerHeightPx
-        measuredComposerHeightPx > 0 -> measuredComposerHeightPx
         else -> 0
     }
     val currentComposerHeightPx by rememberUpdatedState(composerHeightPx)
@@ -1552,7 +1566,8 @@ private fun TheaterStageScreen(
         if (targetIndex < 0) return
         val visible = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == targetIndex }
         if (visible == null) {
-            listState.scrollToItem(targetIndex, 100_000)
+            listState.requestScrollToItem(targetIndex, 100_000)
+            withFrameNanos { }
             withFrameNanos { }
         }
         val layout = listState.layoutInfo
@@ -1734,7 +1749,11 @@ private fun TheaterStageScreen(
         resolveTheaterBackgroundSignal(snapshot, state.backgroundStatus)
     }
 
+    val hud = rememberTheaterHud(sessionId, snapshot, inspectorPreferenceStore)
+    val stageLinks = remember(sessionId) { TheaterStageLinks() }
     CompositionLocalProvider(
+        LocalTheaterHud provides hud,
+        LocalTheaterStageLinks provides stageLinks,
         LocalInfinityMotionStyles provides theaterMotionStyles,
         LocalGenerationMotion provides theaterGenerationMotion,
     ) {
@@ -1827,7 +1846,7 @@ private fun TheaterStageScreen(
 
             val animatedStageEndReserved by animateDpAsState(
                 targetValue = if (wideInspectorDockedOpen) inspectorWidth + InfinityInspectorGutter else 0.dp,
-                animationSpec = tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate),
+                animationSpec = tween(if (animationsEnabled) 340 else 0, easing = androidx.compose.animation.core.FastOutSlowInEasing),
                 label = "theater_inspector_reserved",
             )
             val stageEndReserved = if (isResizingInspector && wideInspectorDockedOpen) {
@@ -1845,7 +1864,7 @@ private fun TheaterStageScreen(
                 label = "theater_strip_inset",
             )
 
-            val wideAmbientLayout = maxWidth >= 600.dp && !wideInspectorDockedOpen
+            val wideAmbientLayout = maxWidth >= 600.dp
             val effectiveSceneBackdropMode = snapshot?.effectiveSceneBackdropMode
                 ?: state.theaterDefaultModels.sceneBackdropMode
             val effectiveSceneScrimLevel = snapshot?.effectiveSceneScrimLevel
@@ -1868,13 +1887,34 @@ private fun TheaterStageScreen(
                 !ambientAsset.hasAlpha &&
                 effectiveOpaquePortraitPolicy == StoryOpaquePortraitScenePolicy.SCENE_FIRST
             val ambientActive = effectivePortraitMode == StoryPortraitDisplayMode.AMBIENT &&
-                ambientActor != null && ambientAsset != null && !wideInspectorDockedOpen &&
-                !suppressOpaqueAmbientForScene
+                ambientActor != null && ambientAsset != null && !suppressOpaqueAmbientForScene
             val canClearView = ambientActive || fullSceneBackdropActive
             val compactScreen = maxWidth < 520.dp
-            val useCenteredInlineWidth = !ambientActive && !wideInspectorDockedOpen &&
-                (effectivePortraitMode == StoryPortraitDisplayMode.INLINE_CARD ||
-                    effectivePortraitMode == StoryPortraitDisplayMode.CARD_BACKDROP) && maxWidth >= 640.dp
+            val readings = hud?.selected.orEmpty()
+
+            // 收放检视器时，舞台、消息和输入岛使用同一条移动边界。分栏压缩时将人物移至上方。
+            val dock = (stageEndReserved.value / (inspectorWidth + InfinityInspectorGutter).value.coerceAtLeast(1f))
+                .coerceIn(0f, 1f)
+            val freeSpan = (maxWidth - stageEndReserved).coerceAtLeast(1.dp)
+            val readingWidth = minOf(maxWidth * .57f, freeSpan)
+            val centeredSpan = minOf(InfinitySpacing.ChatMaxWidth, freeSpan)
+            val heroHeight = if (wideAmbientLayout) 135.dp else 148.dp
+            val headerSpan by animateDpAsState(
+                targetValue = if (ambientActive) heroHeight else 0.dp,
+                animationSpec = tween(if (animationsEnabled) 300 else 0),
+                label = "融景留白",
+            )
+            val presence = (headerSpan.value / heroHeight.value).coerceIn(0f, 1f)
+            val split = if (wideAmbientLayout) presence else 0f
+            val actorSpan = headerSpan * if (wideAmbientLayout) dock else 1f
+            val textLeft = (freeSpan - centeredSpan) * .5f * (1f - split)
+            val textSpan = centeredSpan * (1f - split) + (readingWidth * (1f - dock) + freeSpan * dock) * split
+            val bar by animateDpAsState(
+                targetValue = if (readings.isNotEmpty()) 64.dp else 0.dp,
+                animationSpec = tween(if (animationsEnabled) 240 else 0),
+                label = "状态留白",
+            )
+            val band = actorSpan + bar
 
             LaunchedEffect(canClearView) {
                 if (!canClearView && clearViewMode) clearViewMode = false
@@ -1912,18 +1952,17 @@ private fun TheaterStageScreen(
 
             // 三形态共用的 HorizontalPager 检视器正文（与 ChatScreen renderInspectorBody 同构）
             val renderInspectorPager: @Composable (Boolean) -> Unit = { animateSwitch ->
-                val tabs = TheaterInspectorTab.entries
-                val pagerState = rememberPanelTabPagerState(
-                    tabs = tabs,
+                val navigation = rememberTheaterInspectorPager(
+                    sessionId = sessionId,
                     selected = effectiveInspectorTab,
                     onSelect = selectInspectorTab,
-                    key = sessionId,
-                    animateSelection = animateSwitch,
+                    motion = animationsEnabled && (animateSwitch || LocalPlatformCapabilities.current.isDesktop),
                 )
+                val tabs = navigation.pages
                 HorizontalPager(
-                    state = pagerState,
+                    state = navigation.state,
                     beyondViewportPageCount = 0,
-                    userScrollEnabled = !inspectorSubpageOpen,
+                    userScrollEnabled = !inspectorSubpageOpen && !navigation.switching,
                     key = { tabs[it].name },
                     modifier = Modifier
                         .fillMaxSize()
@@ -2061,14 +2100,14 @@ private fun TheaterStageScreen(
             Scaffold(
                 containerColor = scheme.background,
                 topBar = {
-                    if (!(canClearView && clearViewMode)) {
+                    run {
                         TheaterStageTopBar(
                             backdrop = stageBackdrop,
                             title = snapshot?.session?.title ?: stringResource(Res.string.theater_title),
                             snapshot = snapshot,
                             isDirectorView = state.isDirectorView,
                             isSpoilerLocked = state.isSpoilerLocked,
-                            showDivider = showTopBarDivider && !ambientActive && !fullSceneBackdropActive,
+                            showDivider = showTopBarDivider && band == 0.dp && !ambientActive && !fullSceneBackdropActive,
                             showBackButton = showBackButton,
                             listPaneExpanded = listPaneExpanded,
                             onToggleListPane = onToggleListPane,
@@ -2076,7 +2115,7 @@ private fun TheaterStageScreen(
                             wideInspectorMode = wideInspectorMode,
                             isGenerating = isActive,
                             backgroundSignal = backgroundSignal,
-                            showClearViewButton = canClearView && (wideAmbientLayout || fullSceneBackdropActive),
+                            showClearViewButton = canClearView,
                             hasPresentHost = hasPresentHost,
                             onToggleClearView = { clearViewMode = !clearViewMode },
                             onRenameRoom = {
@@ -2115,7 +2154,6 @@ private fun TheaterStageScreen(
                     )
                     .padding(end = stageEndReserved)
                     .imePadding()
-                val frostedReadable = ambientActive && wideAmbientLayout
                 val focusManager = LocalFocusManager.current
                 val showWallpaper = wallpaperConfig.isActive && !ambientActive && !fullSceneBackdropActive
 
@@ -2140,64 +2178,71 @@ private fun TheaterStageScreen(
                                 backdropMode = effectiveSceneBackdropMode,
                                 scrimLevel = effectiveSceneScrimLevel,
                                 wideLayout = wideAmbientLayout,
-                                clearViewMode = clearViewMode,
+                                clearViewMode = false,
                                 modifier = if (fullSceneBackdropActive) Modifier.fillMaxSize() else Modifier.align(Alignment.TopCenter),
                             )
                         }
-                        if (ambientActive) {
-                            TheaterAmbientPortraitBackdrop(
-                                actorName = ambientActor.displayName,
-                                actorAvatarPath = ambientActor.avatarPath,
-                                actorSeed = ambientActor.id,
-                                actorColor = ambientActor.profile().avatarColor,
-                                isGm = ambientActor.kind == "GM",
-                                asset = ambientAsset,
-                                moodKey = ambientMood,
-                                presentPortraitCount = presentPortraitActors.size,
-                                selectedPortraitIndex = ambientIndex,
-                                wideLayout = wideAmbientLayout,
-                                clearViewMode = clearViewMode,
-                                palette = palette,
-                                onCycleActor = {
-                                    if (presentPortraitActors.size > 1) {
-                                        val next = presentPortraitActors[(ambientIndex + 1) % presentPortraitActors.size]
-                                        manualFocusActorId = next.id
-                                    }
-                                },
-                                onOpenLightbox = { lightboxTarget = ambientActor to ambientMood },
-                                onToggleClearView = { clearViewMode = !clearViewMode },
-                                hasFullSceneBackdrop = fullSceneBackdropActive,
-                                modifier = Modifier.align(Alignment.TopCenter),
-                            )
+                        if (sceneBackdropActive || headerSpan > 0.dp || bar > 0.dp || ambientActive || readings.isNotEmpty()) {
+                            // 权限或席位集合变化时销毁旧图层，避免在新视角过渡期间短暂保留上一个视角的内容。
+                            androidx.compose.runtime.key(sessionId, state.isDirectorView, presentPortraitActors.map { it.id }) {
+                                FusionStage(
+                                    actor = if (headerSpan > 0.dp && ambientAsset != null &&
+                                        !suppressOpaqueAmbientForScene
+                                    ) {
+                                        FocusPortrait(
+                                            art = ambientAsset,
+                                            name = ambientActor.displayName,
+                                            canCycle = presentPortraitActors.size > 1,
+                                            motion = !clearViewMode,
+                                        )
+                                    } else null,
+                                    scenePath = activeSceneImagePath.takeIf { sceneBackdropActive },
+                                    sceneName = activeScene?.name.takeIf { sceneBackdropActive },
+                                    scrimLevel = effectiveSceneScrimLevel,
+                                    wallpaper = showWallpaper,
+                                    wide = wideAmbientLayout,
+                                    fold = dock,
+                                    bar = bar,
+                                    actorSpan = actorSpan,
+                                    readSpan = textSpan,
+                                    readStart = textLeft,
+                                    top = topBarInset,
+                                    core = readings,
+                                    visibility = presence,
+                                    cycle = {
+                                        if (presentPortraitActors.size > 1) {
+                                            manualFocusActorId = presentPortraitActors[(ambientIndex + 1) % presentPortraitActors.size].id
+                                        } else if (ambientActor != null) {
+                                            lightboxTarget = ambientActor to ambientMood
+                                        }
+                                    },
+                                    zoom = { if (ambientActor != null) lightboxTarget = ambientActor to ambientMood },
+                                    open = {
+                                        stageLinks.board = true
+                                        openInspectorAt(TheaterInspectorTab.STATE)
+                                    },
+                                    studio = {
+                                        stageLinks.scenes = true
+                                        openInspectorAt(TheaterInspectorTab.STUDIO)
+                                    },
+                                    modifier = Modifier.fillMaxSize().padding(end = stageEndReserved),
+                                )
+                            }
                         }
 
-                        // 关键体验升级：融景竖屏模式不再用 Modifier.padding(top = 426.dp) 裁切列表，
-                        // 改为 contentPadding(top) 保持全高列表，使故事正文可平滑滑入毛玻璃顶栏后方！
-                        androidx.compose.animation.AnimatedVisibility(
-                            visible = !(canClearView && clearViewMode),
-                            enter = if (animationsEnabled) fadeIn() else EnterTransition.None,
-                            exit = if (animationsEnabled) fadeOut() else ExitTransition.None,
-                            modifier = stageContentModifier,
+                        Box(
+                            modifier = stageContentModifier
+                                .padding(top = if (band > 0.dp) topBarInset + band else 0.dp)
+                                .clipToBounds()
+                                .wrapContentSize(Alignment.CenterStart),
                         ) {
-                            val listAlignmentModifier = if (ambientActive && wideAmbientLayout) {
-                                Modifier
-                                    .align(Alignment.TopStart)
-                                    .fillMaxWidth(0.57f)
-                                    .fillMaxHeight()
-                            } else {
-                                Modifier
-                                    .align(Alignment.Center)
-                                    .widthIn(max = InfinitySpacing.ChatMaxWidth)
-                                    .fillMaxWidth()
-                                    .fillMaxHeight()
-                            }
-                            val listTopPadding = if (ambientActive && !wideAmbientLayout) {
-                                360.dp
-                            } else {
-                                topBarInset + 8.dp
-                            }
-                            val horizontalStart = if (useCenteredInlineWidth) 22.dp else InfinitySpacing.ChatHorizontal
-                            val horizontalEnd = horizontalStart + stageStripInset
+                            val listAlignmentModifier = Modifier.align(Alignment.TopStart)
+                                .padding(start = textLeft)
+                                .widthIn(min = textSpan, max = textSpan)
+                                .fillMaxHeight()
+                            val listTopPadding = if (band > 0.dp) 2.dp else topBarInset + 8.dp
+                            val horizontalStart = 14.dp
+                            val horizontalEnd = horizontalStart + stageStripInset * (1f - split)
 
                             LazyColumn(
                                 state = listState,
@@ -2205,6 +2250,15 @@ private fun TheaterStageScreen(
                                     .nestedScroll(userScrollConnection)
                                     .graphicsLayer {
                                         alpha = if (initialSettled || tailItemIndex < 0) 1f else 0f
+                                        // 等待下一次滚动校正时仅对齐尾部溢出的距离，不改变用户手动回看时的锚点。
+                                        if (initialSettled && autoFollowState.enabled && !listState.isScrollInProgress && !inInspection) {
+                                            val info = listState.layoutInfo
+                                            val tail = info.visibleItemsInfo.lastOrNull { it.index == tailItemIndex }
+                                            if (tail != null) {
+                                                val overflow = tail.offset + tail.size - info.viewportEndOffset + info.afterContentPadding
+                                                translationY = -overflow.coerceAtLeast(0).toFloat()
+                                            }
+                                        }
                                     }
                                     .pointerInput(focusManager) {
                                         detectTapGestures(onLongPress = {}, onTap = { focusManager.clearFocus() })
@@ -2256,23 +2310,7 @@ private fun TheaterStageScreen(
                                         }
                                     },
                                 ) { idx, item ->
-                                    val currentKind = if ((item as? StoryTimelineItem.Visible)?.authorKind == "PLAYER") {
-                                        ChatItemKind.USER
-                                    } else {
-                                        ChatItemKind.ASSISTANT
-                                    }
-                                    val prevKind = itemsList.getOrNull(idx - 1)?.let { prev ->
-                                        if ((prev as? StoryTimelineItem.Visible)?.authorKind == "PLAYER") {
-                                            ChatItemKind.USER
-                                        } else {
-                                            ChatItemKind.ASSISTANT
-                                        }
-                                    }
-                                    val spacingBefore = when {
-                                        idx == 0 -> 10.dp
-                                        prevKind == ChatItemKind.ASSISTANT && currentKind == ChatItemKind.ASSISTANT -> 18.dp
-                                        else -> chatItemSpacing(prevKind, currentKind).beforeDp.dp
-                                    }
+                                    val spacingBefore = 12.dp
                                     // Frame-0 同步匹配待执行分叉：首帧即以 progress=0 渲染分叉后代，杜绝 1 帧硬闪
                                     val liveBranchTransition = activeBranchTransition
                                     val effectiveForkIndex = when {
@@ -2318,6 +2356,12 @@ private fun TheaterStageScreen(
                                                     translationX = branchMotion.translationX
                                                 }
                                             }
+                                            .stageTurnArrival(
+                                                animationsEnabled && isGraduated && idx == itemsList.lastIndex && !inBranchTransition,
+                                                (item as? StoryTimelineItem.Visible)?.messageId,
+                                                turnSize,
+                                            )
+                                            .stageThread((item as? StoryTimelineItem.Visible)?.authorKind, idx, threadLast, spacingBefore)
                                             .padding(top = spacingBefore),
                                     ) {
                                         when (item) {
@@ -2339,7 +2383,7 @@ private fun TheaterStageScreen(
                                                     portraitAsset = resolvedPortrait,
                                                     compactScreen = compactScreen,
                                                     allowInlineAnimatedGif = idx == lastVisibleIdx,
-                                                    frostedReadable = frostedReadable,
+                                                    frostedReadable = showWallpaper,
                                                     onOpenPortrait = if (seat != null && resolvedPortrait != null) {
                                                         { lightboxTarget = seat to item.expressionMood }
                                                     } else {
@@ -2501,33 +2545,31 @@ private fun TheaterStageScreen(
 
                                 if (activePendingCommit != null) {
                                     item(key = "pending-commit", contentType = "pending_commit") {
-                                        val lastKind = itemsList.lastOrNull()?.let { prev ->
-                                            if ((prev as? StoryTimelineItem.Visible)?.authorKind == "PLAYER") {
-                                                ChatItemKind.USER
-                                            } else {
-                                                ChatItemKind.ASSISTANT
-                                            }
-                                        }
-                                        val pendingKind = if (activePendingCommit.stage == StoryLiveStage.PLAYER_INTENT_EXPANSION) {
-                                            ChatItemKind.USER
-                                        } else {
-                                            ChatItemKind.ASSISTANT
-                                        }
-                                        val pendingSpacingBefore = when {
-                                            itemsList.isEmpty() -> 10.dp
-                                            lastKind == ChatItemKind.ASSISTANT && pendingKind == ChatItemKind.ASSISTANT -> 18.dp
-                                            else -> chatItemSpacing(lastKind, pendingKind).beforeDp.dp
+                                        // 同一轮提交中，流式光标退场后保留已占高度，判定和操作行逐步接替。
+                                        val liveHeight = remember(activePendingCommit.committedMessageIds) {
+                                            if (turnSize.runId == state.liveState.activeRunId && turnSize.runId != null &&
+                                                !showLiveStreamingRow
+                                            ) turnSize.height else 0
                                         }
                                         Column(
                                             modifier = Modifier
                                                 .animateItem(fadeInSpec = null, placementSpec = null, fadeOutSpec = null)
-                                                .padding(top = pendingSpacingBefore),
+                                                .onSizeChanged {
+                                                    turnSize.pendingId = activePendingCommit.committedMessageIds.singleOrNull()
+                                                    turnSize.height = it.height
+                                                }
+                                                .heightIn(min = with(density) { liveHeight.toDp() })
+                                                .stageThread(
+                                                    threadAuthor(activePendingCommit.stage, activePendingCommit.speakerParticipantId),
+                                                    timelineSize, threadLast, 12.dp,
+                                                )
+                                                .padding(top = 12.dp),
                                         ) {
                                             TheaterStagePendingCommitRow(
                                                 pending = activePendingCommit,
                                                 participants = snapshot?.participants.orEmpty(),
                                                 fontSize = sessionFontSize,
-                                                frostedReadable = frostedReadable,
+                                                frostedReadable = showWallpaper,
                                             )
                                         }
                                     }
@@ -2546,7 +2588,17 @@ private fun TheaterStageScreen(
                                                     placementSpec = null,
                                                     fadeOutSpec = null,
                                                 )
-                                                .padding(top = 20.dp),
+                                                .stageLiveEntry(animationsEnabled && state.liveState.syncExpansionDrafts.isEmpty())
+                                                .onSizeChanged {
+                                                    turnSize.height = it.height
+                                                    turnSize.pendingId = null
+                                                    turnSize.runId = state.liveState.activeRunId
+                                                }
+                                                .stageThread(
+                                                    threadAuthor(state.liveState.stage, state.liveState.activeSpeakerParticipantId),
+                                                    timelineSize + pendingCommitCount, threadLast, 12.dp,
+                                                )
+                                                .padding(top = 12.dp),
                                         ) {
                                             TheaterStageStreamingRow(
                                                 liveState = state.liveState,
@@ -2593,7 +2645,7 @@ private fun TheaterStageScreen(
                     }
 
                     // Layer 2（背景录制源之外，杜绝自录制递归）：骨架屏 + 悬浮输入岛 + 桌宠 + 一键回底 FAB
-                    if (!(canClearView && clearViewMode)) {
+                    run {
                         Box(modifier = stageContentModifier) {
                             androidx.compose.animation.AnimatedVisibility(
                                 visible = state.loading && itemsList.isEmpty(),
@@ -2609,16 +2661,9 @@ private fun TheaterStageScreen(
                                 ChatSkeleton(modifier = Modifier.fillMaxSize())
                             }
 
-                            val overlayColumnModifier = if (ambientActive && wideAmbientLayout) {
-                                Modifier
-                                    .align(Alignment.BottomStart)
-                                    .fillMaxWidth(0.57f)
-                            } else {
-                                Modifier
-                                    .align(Alignment.BottomCenter)
-                                    .widthIn(max = InfinitySpacing.ChatMaxWidth)
-                                    .fillMaxWidth()
-                            }
+                            val overlayColumnModifier = Modifier.align(Alignment.BottomStart)
+                                .padding(start = textLeft)
+                                .widthIn(min = textSpan, max = textSpan)
 
                             val bottomEdgeScrimModifier = if (!ambientActive && !showWallpaper) {
                                 Modifier.background(
@@ -2638,7 +2683,6 @@ private fun TheaterStageScreen(
                                         .then(bottomEdgeScrimModifier)
                                         .onSizeChanged {
                                             measuredComposerHeightPx = it.height
-                                            measuredForRunDock = isActive
                                         }
                                         .padding(horizontal = ComposerIslandHorizontalPadding)
                                         .padding(bottom = 8.dp)
@@ -2721,15 +2765,9 @@ private fun TheaterStageScreen(
                                 enter = fadeIn(),
                                 exit = fadeOut(),
                                 modifier = Modifier
-                                    .then(
-                                        if (ambientActive && wideAmbientLayout) {
-                                            Modifier
-                                                .align(Alignment.BottomStart)
-                                                .fillMaxWidth(0.57f)
-                                        } else {
-                                            Modifier.align(Alignment.BottomCenter)
-                                        },
-                                    )
+                                    .align(Alignment.BottomStart)
+                                    .padding(start = textLeft)
+                                    .widthIn(min = textSpan, max = textSpan)
                                     .padding(bottom = composerInsets.fabBottom),
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
@@ -2749,7 +2787,7 @@ private fun TheaterStageScreen(
                     }
 
                     // Layer 3（宽屏三形态检视器）：1:1 复刻 ChatScreen 的悬浮分栏/覆盖卡 + 收起态可拖拽边缘条
-                    if (wideInspectorMode && inspectorHostReady && !(canClearView && clearViewMode)) {
+                    if (wideInspectorMode && inspectorHostReady) {
                         val composerReserve = with(density) { composerHeightPx.toDp() }
                         val animatedInspectorWidth by animateDpAsState(
                             targetValue = inspectorWidth,
@@ -2896,31 +2934,31 @@ private fun TheaterStageScreen(
                         }
                     }
 
-                    // 清屏赏绘覆盖层（支持融景人物立绘与全画幅场景立绘）
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = canClearView && clearViewMode,
-                        enter = if (animationsEnabled) fadeIn() else EnterTransition.None,
-                        exit = if (animationsEnabled) fadeOut() else ExitTransition.None,
-                        modifier = Modifier.fillMaxSize(),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .clickable(interactionSource = null, indication = null, role = Role.Button) { clearViewMode = false },
-                        ) {
-                            InfinityButton(
-                                text = stringResource(Res.string.theater_portrait_exit_clear_view),
-                                onClick = { clearViewMode = false },
-                                variant = InfinityButtonVariant.Surface,
-                                size = InfinityButtonSize.Compact,
-                                icon = Icons.Rounded.VisibilityOff,
-                                modifier = Modifier
-                                    .align(Alignment.BottomCenter)
-                                    .navigationBarsPadding()
-                                    .padding(bottom = 24.dp),
-                            )
-                        }
-                    }
+                }
+            }
+
+            // 赏绘覆盖在完整舞台之上，关闭后仍保持阅读位置和检视器页面。
+            androidx.compose.animation.AnimatedVisibility(
+                visible = canClearView && clearViewMode,
+                enter = if (animationsEnabled) fadeIn(tween(295)) else EnterTransition.None,
+                exit = if (animationsEnabled) fadeOut(tween(275)) else ExitTransition.None,
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                BackHandler { clearViewMode = false }
+                ClearScene(
+                    scene = activeSceneImagePath.takeIf { sceneBackdropActive },
+                    actor = ambientAsset.takeIf { ambientActive },
+                    name = ambientActor?.displayName,
+                    dismiss = { clearViewMode = false },
+                ) {
+                    InfinityButton(
+                        text = stringResource(Res.string.theater_portrait_exit_clear_view),
+                        onClick = { clearViewMode = false },
+                        variant = InfinityButtonVariant.Surface,
+                        size = InfinityButtonSize.Compact,
+                        icon = Icons.Rounded.VisibilityOff,
+                        modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 24.dp),
+                    )
                 }
             }
 

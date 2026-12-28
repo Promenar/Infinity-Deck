@@ -46,7 +46,27 @@ internal class TheaterInspectorPreferenceStore(
             val map = entriesLocked()
             val previous = map.remove(roomId)
             val resolvedTab = tab?.name ?: previous?.tab?.takeIf { resolveTab(it) != null }
-            map[roomId] = StoredInspectorEntry(open = open, tab = resolvedTab)
+            map[roomId] = StoredInspectorEntry(open = open, tab = resolvedTab, hud = previous?.hud)
+            trimToLimit(map)
+            persistLocked(map)
+        }
+    }
+
+    /** 只存字段身份，空槽保持关闭。旧版无此项时自动选取，不将读数写入偏好。 */
+    fun readHud(roomId: String): List<String>? = synchronized(lock) {
+        if (roomId.isBlank()) null else entriesLocked()[roomId]?.hud?.toList()
+    }
+
+    fun recordHud(roomId: String, pins: List<String>?) {
+        if (roomId.isBlank()) return
+        synchronized(lock) {
+            val map = entriesLocked()
+            val previous = map.remove(roomId)
+            map[roomId] = StoredInspectorEntry(
+                open = previous?.open ?: false,
+                tab = previous?.tab,
+                hud = pins?.let(::normalizedTheaterHudSlots),
+            )
             trimToLimit(map)
             persistLocked(map)
         }
@@ -71,7 +91,7 @@ internal class TheaterInspectorPreferenceStore(
             parsed.forEach { item ->
                 if (item.roomId.isNotBlank()) {
                     val safeTab = item.tab?.takeIf { resolveTab(it) != null }
-                    loaded[item.roomId] = StoredInspectorEntry(open = item.open, tab = safeTab)
+                    loaded[item.roomId] = StoredInspectorEntry(open = item.open, tab = safeTab, hud = item.hud?.let(::normalizedTheaterHudSlots))
                 }
             }
             trimToLimit(loaded)
@@ -93,7 +113,7 @@ internal class TheaterInspectorPreferenceStore(
 
     private fun persistLocked(map: LinkedHashMap<String, StoredInspectorEntry>) {
         val payload = map.entries.map { (id, entry) ->
-            StoredRoomRecord(roomId = id, open = entry.open, tab = entry.tab)
+            StoredRoomRecord(roomId = id, open = entry.open, tab = entry.tab, hud = entry.hud)
         }
         preferences.edit().putString(KEY_ROOM_STATES, json.encodeToString(payload)).apply()
     }
@@ -103,11 +123,13 @@ internal class TheaterInspectorPreferenceStore(
         val roomId: String,
         val open: Boolean,
         val tab: String? = null,
+        val hud: List<String>? = null,
     )
 
     private data class StoredInspectorEntry(
         val open: Boolean,
         val tab: String?,
+        val hud: List<String>?,
     )
 
     companion object {

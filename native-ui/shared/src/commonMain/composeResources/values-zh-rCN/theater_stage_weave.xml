@@ -1,0 +1,14 @@
+<resources>
+    <string name="theater_hud_title">舞台读数</string>
+    <string name="theater_hud_automatic">自动</string>
+    <string name="theater_hud_manual">自选</string>
+    <string name="theater_hud_reset">恢复自动选取</string>
+    <string name="theater_hud_slots">读数 %1$d</string>
+    <string name="theater_hud_off">关闭</string>
+    <string name="theater_hud_unavailable">当前不可用</string>
+    <string name="theater_hud_filter">查找字段或来源</string>
+    <string name="theater_hud_open">查看状态板</string>
+    <string name="theater_hud_cycle">切换人物</string>
+    <string name="theater_hud_zoom">查看立绘</string>
+    <string name="theater_hud_scene">查看场景</string>
+</resources>

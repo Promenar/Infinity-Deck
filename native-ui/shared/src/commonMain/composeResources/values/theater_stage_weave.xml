@@ -1,0 +1,14 @@
+<resources>
+    <string name="theater_hud_title">Stage readings</string>
+    <string name="theater_hud_automatic">Auto</string>
+    <string name="theater_hud_manual">Custom</string>
+    <string name="theater_hud_reset">Restore automatic selection</string>
+    <string name="theater_hud_slots">Reading %1$d</string>
+    <string name="theater_hud_off">Off</string>
+    <string name="theater_hud_unavailable">Unavailable</string>
+    <string name="theater_hud_filter">Find field or source</string>
+    <string name="theater_hud_open">Open state board</string>
+    <string name="theater_hud_cycle">Switch character</string>
+    <string name="theater_hud_zoom">View portrait</string>
+    <string name="theater_hud_scene">Open scenes</string>
+</resources>
