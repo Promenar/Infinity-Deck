@@ -99,6 +99,7 @@ data class RemoteTransferRequest(
 )
 
 interface RemoteTransferController {
+    val traffic: TransferTraffic
     val tasks: StateFlow<List<RemoteTransferTask>>
     val summary: StateFlow<RemoteTransferSummary>
     suspend fun enqueueUpload(request: RemoteTransferRequest): RemoteTransferTask
@@ -110,7 +111,8 @@ interface RemoteTransferController {
     suspend fun resumeAll()
     suspend fun cancel(taskId: String)
     suspend fun retry(taskId: String)
-    suspend fun remove(taskId: String)
-    suspend fun clearFinished()
+    suspend fun remove(taskId: String, expected: RemoteTransferTask? = null)
+    /** 指定集合时只清除确认后仍未变化的记录，空集合不执行清理。 */
+    suspend fun clearFinished(selection: List<RemoteTransferTask>? = null)
     suspend fun awaitTask(taskId: String, waitMs: Long): RemoteTransferTask?
 }

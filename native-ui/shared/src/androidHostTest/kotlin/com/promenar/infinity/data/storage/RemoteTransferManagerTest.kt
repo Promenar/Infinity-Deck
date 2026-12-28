@@ -27,6 +27,24 @@ class RemoteTransferManagerTest {
     private fun manager(journal: RemoteTransferJournal = RemoteTransferJournal(directory.root), activity: suspend (String, Boolean) -> Unit = { _, _ -> }) =
         RemoteTransferManager(journal, { RemoteTransferEndpoint(transport, "known-host", "/mount", false) }, registerActivity = activity)
 
+    @Test fun 清理只移除确认时选中且未发生变化的已结束任务() = runBlocking<Unit> {
+        manager().use { m ->
+            val f = source()
+            suspend fun upload(path: String): RemoteTransferTask {
+                val queued = m.enqueueUpload(request(f, path))
+                return requireNotNull(m.awaitTask(queued.id, 5000)).also { assertEquals(SUCCEEDED, it.state) }
+            }
+            val a = upload("/mount/a")
+            val b = upload("/mount/b")
+            val accepted = listOf(a, b.copy(updatedAt = b.updatedAt - 1))
+            val c = upload("/mount/c")
+            m.clearFinished(accepted)
+            assertEquals(setOf(b.id, c.id), m.tasks.value.map { it.id }.toSet())
+            m.clearFinished(emptyList())
+            assertEquals(2, m.tasks.value.size)
+        }
+    }
+
     @Test fun 上传暂停续传与不覆盖发布的所有分支() = runBlocking<Unit> {
         val gate = CompletableDeferred<Unit>()
         val entered = CompletableDeferred<Unit>()

@@ -1,133 +1,46 @@
 package com.promenar.infinity.ui.library
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.animation.*
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.CleaningServices
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.CloudDownload
-import androidx.compose.material.icons.rounded.CloudUpload
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.SwapVert
-import androidx.compose.material.icons.rounded.VerifiedUser
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.promenar.infinity.domain.storage.RemoteTransferController
-import com.promenar.infinity.domain.storage.RemoteTransferDirection
-import com.promenar.infinity.domain.storage.RemoteTransferState
-import com.promenar.infinity.domain.storage.RemoteTransferSummary
-import com.promenar.infinity.domain.storage.RemoteTransferTask
+import com.promenar.infinity.domain.storage.*
+import com.promenar.infinity.domain.storage.RemoteTransferState.*
+import com.promenar.infinity.platform.LocalPlatformCapabilities
 import com.promenar.infinity.platform.LocalPlatformUiActions
-import com.promenar.infinity.resources.Res
-import com.promenar.infinity.resources.library_transfers_active_summary
-import com.promenar.infinity.resources.library_transfers_idle_summary
-import com.promenar.infinity.resources.library_transfers_paused_summary
-import com.promenar.infinity.resources.sftp_transfers_action_abandon
-import com.promenar.infinity.resources.sftp_transfers_action_cancel
-import com.promenar.infinity.resources.sftp_transfers_action_clear_finished
-import com.promenar.infinity.resources.sftp_transfers_action_copy_sha
-import com.promenar.infinity.resources.sftp_transfers_action_pause
-import com.promenar.infinity.resources.sftp_transfers_action_remove
-import com.promenar.infinity.resources.sftp_transfers_action_resume
-import com.promenar.infinity.resources.sftp_transfers_action_retry
-import com.promenar.infinity.resources.sftp_transfers_empty
-import com.promenar.infinity.resources.sftp_transfers_empty_filter
-import com.promenar.infinity.resources.sftp_transfers_eta_minutes
-import com.promenar.infinity.resources.sftp_transfers_eta_seconds
-import com.promenar.infinity.resources.sftp_transfers_filter_active
-import com.promenar.infinity.resources.sftp_transfers_filter_all
-import com.promenar.infinity.resources.sftp_transfers_filter_completed
-import com.promenar.infinity.resources.sftp_transfers_filter_failed
-import com.promenar.infinity.resources.sftp_transfers_filter_paused
-import com.promenar.infinity.resources.sftp_transfers_pause_all
-import com.promenar.infinity.resources.sftp_transfers_paused_resumable
-import com.promenar.infinity.resources.sftp_transfers_resume_all
-import com.promenar.infinity.resources.sftp_transfers_sha_copied
-import com.promenar.infinity.resources.sftp_transfers_state_caching
-import com.promenar.infinity.resources.sftp_transfers_state_cancelled
-import com.promenar.infinity.resources.sftp_transfers_state_cancelling
-import com.promenar.infinity.resources.sftp_transfers_state_committing
-import com.promenar.infinity.resources.sftp_transfers_state_downloading
-import com.promenar.infinity.resources.sftp_transfers_state_failed
-import com.promenar.infinity.resources.sftp_transfers_state_paused
-import com.promenar.infinity.resources.sftp_transfers_state_pausing
-import com.promenar.infinity.resources.sftp_transfers_state_preflight
-import com.promenar.infinity.resources.sftp_transfers_state_queued
-import com.promenar.infinity.resources.sftp_transfers_state_reconciling
-import com.promenar.infinity.resources.sftp_transfers_state_succeeded_archive
-import com.promenar.infinity.resources.sftp_transfers_state_succeeded_cache
-import com.promenar.infinity.resources.sftp_transfers_state_succeeded_download
-import com.promenar.infinity.resources.sftp_transfers_state_uploading
-import com.promenar.infinity.resources.sftp_transfers_state_verifying
-import com.promenar.infinity.resources.sftp_transfers_title
-import com.promenar.infinity.resources.sftp_transfers_verifying_desc
-import com.promenar.infinity.ui.common.InfinityButton
-import com.promenar.infinity.ui.common.InfinityButtonSize
-import com.promenar.infinity.ui.common.InfinityButtonVariant
-import com.promenar.infinity.ui.common.InfinityFilterChip
-import com.promenar.infinity.ui.common.InfinityLinearProgressIndicator
-import com.promenar.infinity.ui.common.InfinityMetaLine
-import com.promenar.infinity.ui.common.InfinityNoticeSeverity
-import com.promenar.infinity.ui.common.InfinityPillButton
-import com.promenar.infinity.ui.common.InfinityPillRow
-import com.promenar.infinity.ui.common.InfinityPillTone
-import com.promenar.infinity.ui.common.InfinityScrollingLine
-import com.promenar.infinity.ui.common.InfinityTagScrollRow
-import com.promenar.infinity.ui.common.LocalInfinityNoticeController
-import com.promenar.infinity.ui.common.infinityPointerHand
-import com.promenar.infinity.ui.common.pressFeedback
-import com.promenar.infinity.ui.common.resolveInfinityButtonSpec
+import com.promenar.infinity.platform.platformConfirmDialogProperties
+import com.promenar.infinity.resources.*
+import com.promenar.infinity.ui.common.*
+import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import com.promenar.infinity.ui.files.formatFileSize
-import com.promenar.infinity.ui.production.ProductionStatusChip
-import com.promenar.infinity.ui.production.ProductionTone
-import com.promenar.infinity.ui.theme.InfinityMonospace
-import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.InfinitySpacing
-import com.promenar.infinity.ui.theme.infinityDomainColors
+import com.promenar.infinity.ui.theme.InfinityTypography
+import com.promenar.infinity.ui.theme.LocalDesktopReduceMotion
+import com.promenar.infinity.ui.theme.usageColors
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 
@@ -257,599 +170,274 @@ internal fun RemoteTransferHeaderButton(
     }
 }
 
-/** 资料库内嵌的专用传输管理页面（宽屏双栏右列 & 窄屏单栏整页共用）。 */
+
+internal data class TransferLayout(val wide: Boolean, val separation: Float, val extra: Float)
+internal enum class TransferOp { Pause, Resume, Cancel, Retry, Copy, Discard, Remove, Clear, PauseAll, ResumeAll }
+
+internal data class TransferAction(val op: TransferOp, val targets: List<RemoteTransferTask> = emptyList())
+
+internal fun transferClearTargets(tasks: List<RemoteTransferTask>, desktop: Boolean) =
+    tasks.filter { it.state.isFinishedTransfer() && (!desktop || it.state != FAILED) }
+
 @Composable
 internal fun LibraryTransfersPage(
     leading: LibraryLeading,
     crumbs: LibraryCrumbs?,
     controller: RemoteTransferController? = null,
 ) {
-    val transferController = controller ?: resolveDefaultRemoteTransferController() ?: return
-    val tasks by transferController.tasks.collectAsStateWithLifecycle()
-    val summary by transferController.summary.collectAsStateWithLifecycle()
+    val transfers = controller ?: resolveDefaultRemoteTransferController() ?: return
+    val tasks by transfers.tasks.collectAsStateWithLifecycle()
+    val history by transfers.traffic.history.collectAsStateWithLifecycle(initialValue = emptyList())
     val scope = rememberCoroutineScope()
-    val uiActions = LocalPlatformUiActions.current
-    val noticeController = LocalInfinityNoticeController.current
-    val shaCopiedText = stringResource(Res.string.sftp_transfers_sha_copied)
-
-    LibraryPageFrame(
-        title = stringResource(Res.string.sftp_transfers_title),
-        leading = leading,
-        crumbs = crumbs,
-        modifier = Modifier.testTag(LibraryTags.page("transfers")),
-        meta = {
-            val segments = transferHeaderMetaSegments(summary)
-            if (segments.isNotEmpty()) {
-                InfinityMetaLine(
-                    segments = segments,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                )
-            }
-        },
-        actions = {
-            when {
-                summary.activeCount > 0 -> InfinityPillButton(
-                    text = stringResource(Res.string.sftp_transfers_pause_all),
-                    icon = Icons.Rounded.Pause,
-                    onClick = { scope.launch { transferController.pauseAll() } },
-                    tone = InfinityPillTone.NEUTRAL,
-                    compact = true,
-                    modifier = Modifier.padding(end = InfinitySpacing.Small).testTag("transfers_pause_all"),
-                )
-                summary.pausedCount > 0 -> InfinityPillButton(
-                    text = stringResource(Res.string.sftp_transfers_resume_all),
-                    icon = Icons.Rounded.PlayArrow,
-                    onClick = { scope.launch { transferController.resumeAll() } },
-                    tone = InfinityPillTone.PRIMARY,
-                    compact = true,
-                    modifier = Modifier.padding(end = InfinitySpacing.Small).testTag("transfers_resume_all"),
-                )
-            }
-        },
-    ) { padding ->
-        RemoteTransferManagerList(
-            tasks = tasks,
-            contentPadding = padding,
-            onPause = { id -> scope.launch { transferController.pause(id) } },
-            onResume = { id -> scope.launch { transferController.resume(id) } },
-            onCancel = { id -> scope.launch { transferController.cancel(id) } },
-            onRetry = { id -> scope.launch { transferController.retry(id) } },
-            onRemove = { id -> scope.launch { transferController.remove(id) } },
-            onCopySha = { sha ->
-                uiActions.copyToClipboard(sha)
-                noticeController?.show(InfinityNoticeSeverity.SUCCESS, shaCopiedText)
-            },
-            onClearFinished = { scope.launch { transferController.clearFinished() } },
-        )
-    }
-}
-
-@Composable
-private fun transferHeaderMetaSegments(summary: RemoteTransferSummary): List<String> {
-    val segments = mutableListOf<String>()
-    if (summary.activeCount > 0) segments.add(stringResource(Res.string.library_transfers_active_summary, summary.activeCount))
-    if (summary.pausedCount > 0) segments.add(stringResource(Res.string.library_transfers_paused_summary, summary.pausedCount))
-    val speed = formatTransferSpeed(summary.aggregateBytesPerSecond)
-    if (speed != null) segments.add(speed)
-    if (segments.isEmpty()) segments.add(stringResource(Res.string.library_transfers_idle_summary))
-    return segments
-}
-
-@Composable
-internal fun RemoteTransferManagerList(
-    tasks: List<RemoteTransferTask>,
-    contentPadding: PaddingValues,
-    onPause: (String) -> Unit,
-    onResume: (String) -> Unit,
-    onCancel: (String) -> Unit,
-    onRetry: (String) -> Unit,
-    onRemove: (String) -> Unit,
-    onCopySha: (String) -> Unit,
-    onClearFinished: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    var selectedFilter by rememberSaveable { mutableStateOf(RemoteTransferFilter.ALL) }
-    val counts = remember(tasks) { computeRemoteTransferFilterCounts(tasks) }
-    val visible = remember(tasks, selectedFilter) { filterRemoteTransfers(tasks, selectedFilter) }
-    val hasFinished = counts.completed > 0 || counts.failed > 0
-
-    LazyColumn(
-        modifier = modifier.fillMaxSize().testTag("remote_transfer_list"),
-        contentPadding = contentPadding,
-        verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Medium),
-    ) {
-        item(key = "filters") {
-            InfinityTagScrollRow(spacing = 8.dp) {
-                TransferFilterChipPill(
-                    text = stringResource(Res.string.sftp_transfers_filter_all, counts.all),
-                    selected = selectedFilter == RemoteTransferFilter.ALL,
-                    onClick = { selectedFilter = RemoteTransferFilter.ALL },
-                )
-                TransferFilterChipPill(
-                    text = stringResource(Res.string.sftp_transfers_filter_active, counts.active),
-                    selected = selectedFilter == RemoteTransferFilter.ACTIVE,
-                    onClick = { selectedFilter = RemoteTransferFilter.ACTIVE },
-                )
-                TransferFilterChipPill(
-                    text = stringResource(Res.string.sftp_transfers_filter_paused, counts.paused),
-                    selected = selectedFilter == RemoteTransferFilter.PAUSED,
-                    onClick = { selectedFilter = RemoteTransferFilter.PAUSED },
-                )
-                TransferFilterChipPill(
-                    text = stringResource(Res.string.sftp_transfers_filter_completed, counts.completed),
-                    selected = selectedFilter == RemoteTransferFilter.COMPLETED,
-                    onClick = { selectedFilter = RemoteTransferFilter.COMPLETED },
-                )
-                TransferFilterChipPill(
-                    text = stringResource(Res.string.sftp_transfers_filter_failed, counts.failed),
-                    selected = selectedFilter == RemoteTransferFilter.FAILED,
-                    onClick = { selectedFilter = RemoteTransferFilter.FAILED },
-                )
-            }
-        }
-        if (visible.isEmpty()) {
-            item(key = "empty") {
-                LibraryEmptyText(
-                    stringResource(
-                        if (tasks.isEmpty()) Res.string.sftp_transfers_empty else Res.string.sftp_transfers_empty_filter,
-                    ),
-                )
-            }
-        }
-        items(visible, key = { it.id }) { task ->
-            RemoteTransferTaskCard(
-                task = task,
-                onPause = { onPause(task.id) },
-                onResume = { onResume(task.id) },
-                onCancel = { onCancel(task.id) },
-                onRetry = { onRetry(task.id) },
-                onRemove = { onRemove(task.id) },
-                onCopySha = { task.receipt?.sha256?.let(onCopySha) },
-                modifier = Modifier.animateItem(),
-            )
-        }
-        if (hasFinished) {
-            item(key = "clear-finished") {
-                Box(Modifier.fillMaxWidth().padding(vertical = InfinitySpacing.Small)) {
-                    InfinityPillButton(
-                        text = stringResource(Res.string.sftp_transfers_action_clear_finished),
-                        icon = Icons.Rounded.CleaningServices,
-                        onClick = onClearFinished,
-                        tone = InfinityPillTone.NEUTRAL,
-                        modifier = Modifier.fillMaxWidth().testTag("transfers_clear_finished"),
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun TransferFilterChipPill(text: String, selected: Boolean, onClick: () -> Unit) {
-    InfinityFilterChip(
-        selected = selected,
-        onClick = onClick,
-        label = {
-            Text(
-                text = text,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        },
-        shape = CircleShape,
-        showSelectedCheck = false,
-    )
-}
-
-@Composable
-private fun RemoteTransferTaskCard(
-    task: RemoteTransferTask,
-    onPause: () -> Unit,
-    onResume: () -> Unit,
-    onCancel: () -> Unit,
-    onRetry: () -> Unit,
-    onRemove: () -> Unit,
-    onCopySha: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val scheme = MaterialTheme.colorScheme
-    val domain = MaterialTheme.infinityDomainColors
-
-    val (statusLabel, statusTone) = transferStatusPresentation(task)
-    val directionIcon = when {
-        task.state == RemoteTransferState.SUCCEEDED -> Icons.Rounded.CheckCircle
-        task.state == RemoteTransferState.FAILED -> Icons.Rounded.ErrorOutline
-        task.state == RemoteTransferState.VERIFYING -> Icons.Rounded.VerifiedUser
-        task.direction == RemoteTransferDirection.UPLOAD -> Icons.Rounded.CloudUpload
-        else -> Icons.Rounded.CloudDownload
-    }
-    val dark = domain.isDark
-    val fillAlpha = if (dark) 0.11f else 0.07f
-    val borderAlpha = if (dark) 0.28f else 0.24f
-    val errorAccent = if (dark) domain.ragError else scheme.error
-    // 语义图标徽章采用低饱和微染底 + 0.75dp 发丝线，避免实底警示/错误块刺眼。
-    val (iconBg, iconBorder, iconTint) = when (statusTone) {
-        ProductionTone.SUCCESS -> Triple(
-            domain.success.copy(alpha = fillAlpha),
-            domain.success.copy(alpha = borderAlpha),
-            domain.success,
-        )
-        ProductionTone.WARNING -> Triple(
-            domain.warning.copy(alpha = fillAlpha),
-            domain.warning.copy(alpha = borderAlpha),
-            domain.warning,
-        )
-        ProductionTone.ERROR -> Triple(
-            errorAccent.copy(alpha = fillAlpha),
-            errorAccent.copy(alpha = borderAlpha),
-            errorAccent,
-        )
-        ProductionTone.INFO -> Triple(
-            domain.info.copy(alpha = fillAlpha),
-            domain.info.copy(alpha = borderAlpha),
-            domain.info,
-        )
-        ProductionTone.NEUTRAL -> Triple(
-            scheme.surfaceContainerHigh,
-            scheme.outlineVariant.copy(alpha = 0.45f),
-            scheme.onSurfaceVariant,
-        )
-    }
-    val route = remember(task.sourceLabel, task.targetLabel, task.hostAlias, task.remoteFullPath) {
-        val left = task.sourceLabel.ifBlank { task.mountVirtualPath }
-        val right = task.targetLabel.ifBlank { "${task.hostAlias}:${task.remoteFullPath}" }
-        "$left → $right"
-    }
-    val progress = transferProgressFraction(task.bytesTransferred, task.bytesTotal)
-    val showProgressBar = task.state != RemoteTransferState.SUCCEEDED && task.state != RemoteTransferState.CANCELLED
-    val progressColor = when (statusTone) {
-        ProductionTone.ERROR -> errorAccent
-        ProductionTone.WARNING -> domain.warning
-        else -> scheme.primary
-    }
-
-    Surface(
-        shape = InfinityShapeTokens.ListGroup,
-        color = scheme.surfaceContainerLow,
-        modifier = modifier.fillMaxWidth().testTag("transfer_card_${task.id}"),
-    ) {
-        Column(
-            modifier = Modifier.padding(InfinitySpacing.Large),
-            verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Medium),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(RoundedCornerShape(11.dp))
-                        .background(iconBg)
-                        .border(0.75.dp, iconBorder, RoundedCornerShape(11.dp)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(directionIcon, contentDescription = null, tint = iconTint, modifier = Modifier.size(20.dp))
-                }
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        InfinityScrollingLine(Modifier.weight(1f)) {
-                            Text(
-                                text = task.fileName,
-                                style = MaterialTheme.typography.titleSmall,
-                                color = scheme.onSurface,
-                                maxLines = 1,
-                                softWrap = false,
-                            )
+    val ui = LocalPlatformUiActions.current
+    val notices = LocalInfinityNoticeController.current
+    val copied = stringResource(Res.string.sftp_transfers_sha_copied)
+    val failed = stringResource(Res.string.transfer_stream_error)
+    val changed = stringResource(Res.string.transfer_stream_changed)
+    TransferPageContent(leading, crumbs, tasks, history) { action ->
+        val target = action.targets.singleOrNull()
+        scope.launch {
+            try {
+                val id = target?.id
+                when (action.op) {
+                    TransferOp.PauseAll -> transfers.pauseAll()
+                    TransferOp.ResumeAll -> transfers.resumeAll()
+                    TransferOp.Clear -> transfers.clearFinished(action.targets)
+                    TransferOp.Copy -> target?.receipt?.sha256?.let {
+                        ui.copyToClipboard(it)
+                        notices?.show(InfinityNoticeSeverity.SUCCESS, copied)
+                    }
+                    else -> {
+                        val latest = transfers.tasks.value.firstOrNull { it.id == id }
+                        if (id == null || latest == null || latest.state != target.state ||
+                            (latest.state.isFinishedTransfer() && latest != target)) {
+                            notices?.show(InfinityNoticeSeverity.INFO, changed)
+                            return@launch
                         }
-                        ProductionStatusChip(statusLabel, statusTone)
-                    }
-                    InfinityScrollingLine(Modifier.fillMaxWidth(), alignEnd = true) {
-                        Text(
-                            text = route,
-                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = InfinityMonospace),
-                            color = scheme.onSurfaceVariant,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
+                        when (action.op) {
+                            TransferOp.Cancel -> transfers.cancel(id)
+                            TransferOp.Pause -> transfers.pause(id)
+                            TransferOp.Resume -> transfers.resume(id)
+                            TransferOp.Retry -> transfers.retry(id)
+                            TransferOp.Remove, TransferOp.Discard -> transfers.remove(id, target)
+                            else -> Unit
+                        }
                     }
                 }
-            }
-
-            if (showProgressBar) {
-                if (progress != null) {
-                    InfinityLinearProgressIndicator(
-                        progress = { progress },
-                        modifier = Modifier.fillMaxWidth().height(5.dp).clip(CircleShape),
-                        color = progressColor,
-                    )
-                } else if (task.state.isActiveTransfer()) {
-                    InfinityLinearProgressIndicator(
-                        modifier = Modifier.fillMaxWidth().height(5.dp).clip(CircleShape),
-                        color = progressColor,
-                    )
-                }
-            }
-
-            val inlineAction: (@Composable () -> Unit)? = when {
-                task.state == RemoteTransferState.VERIFYING || task.state == RemoteTransferState.COMMITTING -> ({
-                    InfinityButton(
-                        text = stringResource(Res.string.sftp_transfers_action_cancel),
-                        onClick = onCancel,
-                        variant = InfinityButtonVariant.DestructiveSurface,
-                        size = InfinityButtonSize.Compact,
-                        icon = Icons.Rounded.Close,
-                    )
-                })
-                task.state == RemoteTransferState.CANCELLED ||
-                    (task.state == RemoteTransferState.SUCCEEDED && task.receipt == null) -> ({
-                    InfinityButton(
-                        text = stringResource(Res.string.sftp_transfers_action_remove),
-                        onClick = onRemove,
-                        variant = InfinityButtonVariant.Surface,
-                        size = InfinityButtonSize.Compact,
-                        icon = Icons.Rounded.DeleteOutline,
-                    )
-                })
-                task.state == RemoteTransferState.FAILED && !task.canResume -> ({
-                    InfinityButton(
-                        text = stringResource(Res.string.sftp_transfers_action_abandon),
-                        onClick = onRemove,
-                        variant = InfinityButtonVariant.DestructiveSurface,
-                        size = InfinityButtonSize.Compact,
-                        icon = Icons.Rounded.DeleteOutline,
-                    )
-                })
-                else -> null
-            }
-
-            val isFailed = task.state == RemoteTransferState.FAILED
-            val detailSegments = transferDetailSegments(task)
-            if (isFailed) {
-                Surface(
-                    shape = InfinityShapeTokens.Medium,
-                    color = errorAccent.copy(alpha = fillAlpha),
-                    contentColor = scheme.onSurface,
-                    border = BorderStroke(0.75.dp, errorAccent.copy(alpha = borderAlpha)),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 10.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.ErrorOutline,
-                            contentDescription = null,
-                            tint = errorAccent,
-                            modifier = Modifier.size(17.dp),
-                        )
-                        InfinityMetaLine(
-                            segments = detailSegments,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = scheme.onSurface,
-                            maxLines = 3,
-                            modifier = Modifier.weight(1f),
-                        )
-                        inlineAction?.invoke()
-                    }
-                }
-                if (inlineAction == null) {
-                    TransferTaskActions(
-                        task = task,
-                        onPause = onPause,
-                        onResume = onResume,
-                        onCancel = onCancel,
-                        onRetry = onRetry,
-                        onRemove = onRemove,
-                        onCopySha = onCopySha,
-                    )
-                }
-            } else if (inlineAction != null) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
-                ) {
-                    InfinityScrollingLine(Modifier.weight(1f)) {
-                        InfinityMetaLine(
-                            segments = detailSegments,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = scheme.onSurfaceVariant,
-                            maxLines = 1,
-                        )
-                    }
-                    inlineAction()
-                }
-            } else {
-                InfinityScrollingLine(Modifier.fillMaxWidth()) {
-                    InfinityMetaLine(
-                        segments = detailSegments,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = scheme.onSurfaceVariant,
-                        maxLines = 1,
-                    )
-                }
-                TransferTaskActions(
-                    task = task,
-                    onPause = onPause,
-                    onResume = onResume,
-                    onCancel = onCancel,
-                    onRetry = onRetry,
-                    onRemove = onRemove,
-                    onCopySha = onCopySha,
-                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                notices?.show(InfinityNoticeSeverity.ERROR, failed)
             }
         }
     }
 }
 
 @Composable
-private fun transferStatusPresentation(task: RemoteTransferTask): Pair<String, ProductionTone> = when (task.state) {
-    RemoteTransferState.QUEUED -> stringResource(Res.string.sftp_transfers_state_queued) to ProductionTone.NEUTRAL
-    RemoteTransferState.PREFLIGHT -> stringResource(Res.string.sftp_transfers_state_preflight) to ProductionTone.INFO
-    RemoteTransferState.TRANSFERRING -> when (task.direction) {
-        RemoteTransferDirection.UPLOAD -> stringResource(Res.string.sftp_transfers_state_uploading) to ProductionTone.INFO
-        RemoteTransferDirection.DOWNLOAD -> stringResource(Res.string.sftp_transfers_state_downloading) to ProductionTone.INFO
-        RemoteTransferDirection.PREVIEW_CACHE -> stringResource(Res.string.sftp_transfers_state_caching) to ProductionTone.INFO
-    }
-    RemoteTransferState.VERIFYING -> stringResource(Res.string.sftp_transfers_state_verifying) to ProductionTone.INFO
-    RemoteTransferState.COMMITTING -> stringResource(Res.string.sftp_transfers_state_committing) to ProductionTone.INFO
-    RemoteTransferState.PAUSING -> stringResource(Res.string.sftp_transfers_state_pausing) to ProductionTone.WARNING
-    RemoteTransferState.PAUSED -> stringResource(Res.string.sftp_transfers_state_paused) to ProductionTone.WARNING
-    RemoteTransferState.CANCELLING -> stringResource(Res.string.sftp_transfers_state_cancelling) to ProductionTone.WARNING
-    RemoteTransferState.CANCELLED -> stringResource(Res.string.sftp_transfers_state_cancelled) to ProductionTone.NEUTRAL
-    RemoteTransferState.SUCCEEDED -> when (task.direction) {
-        RemoteTransferDirection.UPLOAD -> stringResource(Res.string.sftp_transfers_state_succeeded_archive) to ProductionTone.SUCCESS
-        RemoteTransferDirection.DOWNLOAD -> stringResource(Res.string.sftp_transfers_state_succeeded_download) to ProductionTone.SUCCESS
-        RemoteTransferDirection.PREVIEW_CACHE -> stringResource(Res.string.sftp_transfers_state_succeeded_cache) to ProductionTone.SUCCESS
-    }
-    RemoteTransferState.FAILED -> stringResource(Res.string.sftp_transfers_state_failed) to ProductionTone.ERROR
-    RemoteTransferState.RECONCILING -> stringResource(Res.string.sftp_transfers_state_reconciling) to ProductionTone.INFO
-}
-
-@Composable
-private fun transferDetailSegments(task: RemoteTransferTask): List<String> {
-    val pct = transferProgressFraction(task.bytesTransferred, task.bytesTotal)?.let { "${(it * 100).toInt()}%" }
-    val sizePart = if (task.bytesTotal > 0L) {
-        "${formatFileSize(task.bytesTransferred)} / ${formatFileSize(task.bytesTotal)}" + (pct?.let { " ($it)" } ?: "")
-    } else {
-        null
-    }
-    val speedPart = formatTransferSpeed(task.bytesPerSecond)
-    val etaSeconds = task.etaSeconds?.takeIf { it > 0L }
-    val etaPart = if (etaSeconds != null) {
-        if (etaSeconds < 60L) stringResource(Res.string.sftp_transfers_eta_seconds, etaSeconds.toInt())
-        else stringResource(Res.string.sftp_transfers_eta_minutes, (etaSeconds / 60L).toInt(), (etaSeconds % 60L).toInt())
-    } else {
-        null
-    }
-    return when (task.state) {
-        RemoteTransferState.VERIFYING -> listOfNotNull(
-            sizePart,
-            stringResource(Res.string.sftp_transfers_verifying_desc),
-        )
-        RemoteTransferState.PAUSED -> listOfNotNull(
-            stringResource(Res.string.sftp_transfers_paused_resumable),
-            sizePart,
-        )
-        RemoteTransferState.SUCCEEDED -> {
-            val receipt = task.receipt
-            listOfNotNull(
-                formatFileSize(receipt?.sizeBytes ?: task.bytesTotal),
-                receipt?.sha256?.let(::shortSha256),
-            )
-        }
-        RemoteTransferState.FAILED -> listOfNotNull(
-            task.errorMessage ?: task.errorCode,
-            sizePart,
-        )
-        else -> listOfNotNull(sizePart, speedPart, etaPart)
-            .ifEmpty { listOf(stringResource(Res.string.sftp_transfers_state_queued)) }
-    }
-}
-
-@Composable
-private fun TransferTaskActions(
-    task: RemoteTransferTask,
-    onPause: () -> Unit,
-    onResume: () -> Unit,
-    onCancel: () -> Unit,
-    onRetry: () -> Unit,
-    onRemove: () -> Unit,
-    onCopySha: () -> Unit,
+internal fun TransferPageContent(
+    leading: LibraryLeading,
+    crumbs: LibraryCrumbs?,
+    tasks: List<RemoteTransferTask>,
+    history: List<TransferRate>,
+    onAction: (TransferAction) -> Unit,
 ) {
-    when (task.state) {
-        RemoteTransferState.QUEUED,
-        RemoteTransferState.PREFLIGHT,
-        RemoteTransferState.TRANSFERRING,
-        RemoteTransferState.RECONCILING,
-        -> InfinityPillRow(reverseWhenStacked = false) {
-            InfinityPillButton(
-                text = stringResource(Res.string.sftp_transfers_action_pause),
-                icon = Icons.Rounded.Pause,
-                onClick = onPause,
-                tone = InfinityPillTone.NEUTRAL,
-                compact = true,
-            )
-            InfinityPillButton(
-                text = stringResource(Res.string.sftp_transfers_action_cancel),
-                icon = Icons.Rounded.Close,
-                onClick = onCancel,
-                tone = InfinityPillTone.DANGER,
-                compact = true,
-            )
+    val desktop = LocalPlatformCapabilities.current.isDesktop
+    val animate = rememberAnimationsEnabled()
+    val counts = remember(tasks) { computeRemoteTransferFilterCounts(tasks) }
+    val pause = tasks.any { it.state == TRANSFERRING || it.state == QUEUED || it.state == PREFLIGHT || it.state == VERIFYING }
+    val batch = when {
+        pause -> TransferOp.PauseAll
+        counts.paused > 0 -> TransferOp.ResumeAll
+        else -> null
+    }
+    var pending by remember { mutableStateOf<TransferAction?>(null) }
+    val request: (TransferAction) -> Unit = { action ->
+        when (action.op) {
+            TransferOp.Clear, TransferOp.Discard, TransferOp.Cancel -> pending = action
+            else -> onAction(action)
         }
-
-        RemoteTransferState.PAUSED -> InfinityPillRow(reverseWhenStacked = true) {
-            InfinityPillButton(
-                text = stringResource(Res.string.sftp_transfers_action_cancel),
-                icon = Icons.Rounded.Close,
-                onClick = onCancel,
-                tone = InfinityPillTone.DANGER,
-                compact = true,
-            )
-            InfinityPillButton(
-                text = stringResource(Res.string.sftp_transfers_action_resume),
-                icon = Icons.Rounded.PlayArrow,
-                onClick = onResume,
-                tone = InfinityPillTone.PRIMARY,
-                compact = true,
-            )
+    }
+    // 确认内容与操作对象来自同一快照，队列刷新不改变弹窗中的文件或数量。
+    pending?.let { action ->
+        val label = stringResource(when (action.op) {
+            TransferOp.Clear -> Res.string.transfer_stream_clear
+            TransferOp.Cancel -> Res.string.transfer_stream_cancel
+            else -> Res.string.sftp_transfers_action_abandon
+        })
+        val message = when (action.op) {
+            TransferOp.Clear -> stringResource(if (desktop) Res.string.transfer_stream_clear_desktop else Res.string.transfer_stream_clear_local,
+                action.targets.size)
+            TransferOp.Cancel -> stringResource(Res.string.transfer_stream_cancel_body)
+            else -> stringResource(Res.string.transfer_stream_discard_body)
         }
+        InfinityConfirmDialog(
+            title = label, message = message, isDestructive = true,
+            confirmText = if (action.op == TransferOp.Clear) stringResource(Res.string.transfer_stream_clear_button) else label,
+            onConfirm = { if (pending === action) { pending = null; onAction(action) } },
+            onCancel = { pending = null },
+            properties = if (LocalDesktopReduceMotion.current) platformConfirmDialogProperties(usePlatformDefaultWidth = false)
+                else DialogProperties(usePlatformDefaultWidth = false),
+        )
+    }
+    Column(Modifier.fillMaxSize().testTag(LibraryTags.page("transfers"))) {
+        LibraryPageHeader(stringResource(Res.string.sftp_transfers_title), leading, crumbs, actions = {
+            AnimatedContent(
+                batch, transitionSpec = {
+                    if (animate) fadeIn(tween(125, 85)) togetherWith fadeOut(tween(80))
+                    else EnterTransition.None togetherWith ExitTransition.None
+                },
+                label = "transfer-batch",
+            ) { action ->
+                if (action != null) {
+                    val stop = action == TransferOp.PauseAll
+                    InfinityPillButton(
+                        text = stringResource(if (stop) Res.string.sftp_transfers_pause_all else Res.string.sftp_transfers_resume_all),
+                        onClick = { if (batch == action) request(TransferAction(action)) },
+                        icon = if (stop) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        tone = if (stop) InfinityPillTone.NEUTRAL else InfinityPillTone.PRIMARY,
+                        enabled = action == batch, compact = true,
+                        modifier = Modifier.padding(end = 12.dp).testTag(if (stop) "transfers_pause_all" else "transfers_resume_all"),
+                    )
+                }
+            }
+        })
+        TransferQueue(tasks, history, counts, desktop, request)
+    }
+}
 
-        RemoteTransferState.SUCCEEDED -> if (task.receipt != null) {
-            InfinityPillRow(reverseWhenStacked = false) {
-                InfinityPillButton(
-                    text = stringResource(Res.string.sftp_transfers_action_copy_sha),
-                    icon = Icons.Rounded.ContentCopy,
-                    onClick = onCopySha,
-                    tone = InfinityPillTone.NEUTRAL,
-                    compact = true,
-                )
-                InfinityPillButton(
-                    text = stringResource(Res.string.sftp_transfers_action_remove),
-                    icon = Icons.Rounded.DeleteOutline,
-                    onClick = onRemove,
-                    tone = InfinityPillTone.NEUTRAL,
-                    compact = true,
-                )
+@Composable
+private fun TransferQueue(
+    tasks: List<RemoteTransferTask>,
+    history: List<TransferRate>,
+    counts: RemoteTransferFilterCounts,
+    desktop: Boolean,
+    request: (TransferAction) -> Unit,
+) {
+    var filter by rememberSaveable { mutableStateOf(RemoteTransferFilter.ALL) }
+    var expanded by rememberSaveable { mutableStateOf<String?>(null) }
+    // 每一组保留独立的行标识，让旧组先退场，同一任务换组时不与原位置的文字叠印。
+    val group = filter
+    val visible = remember(tasks, group) { filterRemoteTransfers(tasks, group) }
+    val total = counts.completed + if (desktop) tasks.count { it.state == CANCELLED } else counts.failed
+    val clear = { request(TransferAction(TransferOp.Clear, transferClearTargets(tasks, desktop))) }
+    val divider = MaterialTheme.usageColors.divider
+    val motion = rememberAnimationsEnabled()
+    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        // 直接跟随工作区的可用宽度，不给行内各列叠加独立计时器。
+        val scale = LocalDensity.current.fontScale
+        val wide = maxWidth >= 446.dp && scale <= 1.16f
+        val width = maxWidth.value / scale.coerceAtLeast(1f)
+        val spread = if (wide) ((width - 464f) / 220f).coerceIn(0f, 1f) else 1f
+        val extra = ((width - 790f) / 210f).coerceIn(0f, 1f)
+        val side = if (wide) (12f + 12f * spread + 8f * extra).dp else 18.dp
+        val short = !wide
+        val compactFilters = short || width < 780f
+        val segmentWidth = (maxWidth - side * 2 - 6.dp) / RemoteTransferFilter.entries.size
+        val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        LazyColumn(
+            Modifier.widthIn(max = 1140.dp).fillMaxSize().testTag("remote_transfer_list"),
+            contentPadding = PaddingValues(start = side, end = side, bottom = bottom + 32.dp),
+        ) {
+            if (tasks.isNotEmpty()) item("summary") { TransferRateChart(history, wide) }
+            item("filters") {
+                Row(
+                    Modifier.fillMaxWidth().padding(top = if (tasks.isEmpty()) 0.dp else 12.dp, bottom = if (wide) 12.dp else 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val segments = listOf(
+                        InfinitySegment(RemoteTransferFilter.ALL, stringResource(Res.string.transfer_stream_all), count = counts.all),
+                        InfinitySegment(RemoteTransferFilter.ACTIVE, stringResource(if (short) Res.string.transfer_stream_active_short else Res.string.transfer_stream_active), count = counts.active),
+                        InfinitySegment(RemoteTransferFilter.PAUSED, stringResource(if (short) Res.string.transfer_stream_paused_short else Res.string.transfer_stream_paused), count = counts.paused),
+                        InfinitySegment(RemoteTransferFilter.COMPLETED, stringResource(if (short) Res.string.transfer_stream_done_short else Res.string.transfer_stream_done), count = counts.completed),
+                        InfinitySegment(RemoteTransferFilter.FAILED, stringResource(if (short) Res.string.transfer_stream_other_short else Res.string.transfer_stream_other), count = counts.failed),
+                    )
+                    val filters = if (wide) segments else fitTransferFilters(segments, segmentWidth)
+                    key(compactFilters, wide) {
+                        InfinitySegmentedControl(filters, filter, { filter = it; expanded = null },
+                            modifier = Modifier.weight(1f, fill = !wide), compact = compactFilters,
+                            fillWidth = !wide && tasks.size < 100)
+                    }
+                    if (wide) {
+                        // 紧凑筛选栏低于图标的触控高度，保留操作位，清理后列表仍在原处。
+                        Box(Modifier.size(InfinitySpacing.MinimumTouchTarget), contentAlignment = Alignment.Center) {
+                            androidx.compose.animation.AnimatedVisibility(
+                                visible = total > 0,
+                                enter = if (motion) fadeIn(tween(150)) else EnterTransition.None,
+                                exit = if (motion) fadeOut(tween(150)) else ExitTransition.None,
+                            ) {
+                                InfinityIconButton(
+                                    Icons.Rounded.CleaningServices, stringResource(Res.string.transfer_stream_clear),
+                                    clear, Modifier.testTag("transfers_clear_finished"), enabled = total > 0,
+                                )
+                            }
+                        }
+                    }
+                }
+                HorizontalDivider(color = divider, thickness = .65.dp)
+            }
+            if (visible.isEmpty()) item("empty:$group") {
+                val fade = if (motion) Modifier.animateItem(fadeInSpec = tween(155, 95), placementSpec = null,
+                    fadeOutSpec = tween(90)) else Modifier
+                Column(fade.fillMaxWidth().padding(vertical = 74.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(Icons.Rounded.SwapVert, null, Modifier.size(46.dp), MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(if (tasks.isEmpty()) Res.string.sftp_transfers_empty else Res.string.sftp_transfers_empty_filter),
+                        Modifier.padding(top = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (tasks.isNotEmpty()) InfinityPillButton(stringResource(Res.string.transfer_stream_see_all),
+                        { filter = RemoteTransferFilter.ALL }, Modifier.padding(top = 10.dp), compact = true)
+                }
+            }
+            items(visible, key = { "task:$group:" + it.id }) { task ->
+                // 后续行只跟随测量高度，不额外执行位移动画。
+                val fade = if (motion) Modifier.animateItem(fadeInSpec = tween(155, 95), placementSpec = null,
+                    fadeOutSpec = tween(90)) else Modifier
+                // 惰性列表重测时在当前行取约束，外层宽度与行宽可能相差一帧。
+                BoxWithConstraints(fade.fillMaxWidth()) {
+                    val inner = maxWidth.value / scale.coerceAtLeast(1f)
+                    val rate = if (wide) ((inner - 440f) / 196f).coerceIn(0f, 1f) else 1f
+                    val layout = TransferLayout(wide, rate, ((inner - 742f) / 194f).coerceIn(0f, 1f))
+                    Column {
+                        TransferTaskRow(task, task.id == expanded, layout,
+                            onExpand = { expanded = if (expanded == task.id) null else task.id }, execute = request)
+                        HorizontalDivider(color = divider, thickness = .65.dp)
+                    }
+                }
+            }
+            if (!wide && total > 0) item("clear:$group") {
+                Box(Modifier.fillMaxWidth().padding(top = 16.dp)
+                    .then(if (motion) Modifier.animateItem(fadeInSpec = tween(140, 120), placementSpec = null, fadeOutSpec = null) else Modifier),
+                    contentAlignment = Alignment.Center) {
+                    InfinityPillButton(stringResource(Res.string.transfer_stream_clear_count, total), clear,
+                        modifier = Modifier.testTag("transfers_clear_finished"),
+                        icon = Icons.Rounded.CleaningServices, compact = true)
+                }
             }
         }
+    }
+}
 
-        RemoteTransferState.FAILED -> if (task.canResume) {
-            InfinityPillRow(reverseWhenStacked = true) {
-                InfinityPillButton(
-                    text = stringResource(Res.string.sftp_transfers_action_abandon),
-                    icon = Icons.Rounded.DeleteOutline,
-                    onClick = onRemove,
-                    tone = InfinityPillTone.DANGER,
-                    compact = true,
-                )
-                InfinityPillButton(
-                    text = stringResource(Res.string.sftp_transfers_action_retry),
-                    icon = Icons.Rounded.Refresh,
-                    onClick = onRetry,
-                    tone = InfinityPillTone.PRIMARY,
-                    compact = true,
-                )
-            }
+/** 预留紧凑分段的左右内边距和文字间距，宽度不足时整组切换，读屏仍保留状态名称。 */
+@Composable
+private fun fitTransferFilters(
+    segments: List<InfinitySegment<RemoteTransferFilter>>,
+    segmentWidth: Dp,
+): List<InfinitySegment<RemoteTransferFilter>> {
+    val measure = rememberTextMeasurer(cacheSize = 16)
+    val style = InfinityTypography.labelMedium
+    val selected = style.copy(fontWeight = FontWeight.SemiBold)
+    val space = with(LocalDensity.current) { (segmentWidth - 20.dp).roundToPx() }
+    if (segments.all {
+            measure.measure(it.label, selected).size.width + measure.measure(it.count.toString(), style).size.width <= space
+        }) return segments
+    return segments.map { item ->
+        val icon = when (item.value) {
+            RemoteTransferFilter.ALL -> Icons.Rounded.SwapVert
+            RemoteTransferFilter.ACTIVE -> Icons.Rounded.PlayArrow
+            RemoteTransferFilter.PAUSED -> Icons.Rounded.Pause
+            RemoteTransferFilter.COMPLETED -> Icons.Rounded.Check
+            RemoteTransferFilter.FAILED -> Icons.Rounded.ErrorOutline
         }
-
-        RemoteTransferState.VERIFYING,
-        RemoteTransferState.COMMITTING,
-        RemoteTransferState.CANCELLED,
-        RemoteTransferState.PAUSING,
-        RemoteTransferState.CANCELLING,
-        -> Unit
+        InfinitySegment(item.value, item.count.toString(), leading = {
+            Icon(icon, item.label, Modifier.size(16.dp))
+        })
     }
 }

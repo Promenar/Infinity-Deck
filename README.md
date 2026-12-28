@@ -14,7 +14,7 @@ Android & macOS 同源共享 · 局域网实时同步 · 多步智能体 · 多�
 
 ---
 
-> 当前源码版本：`v0.150.0-beta`（Android `411` · macOS `1.150.0`；最新公开发行版：`v0.139.0-beta`）。完整更新明细见 [更新日志](CHANGELOG.md)，Apple Silicon 源码构建方式见 [开发构建指南](docs/guide/development.md#macos-桌面构建)。
+> 当前源码版本：`v0.151.0-beta`（Android `412` · macOS `1.151.0`；最新公开发行版：`v0.139.0-beta`）。完整更新明细见 [更新日志](CHANGELOG.md)，Apple Silicon 源码构建方式见 [开发构建指南](docs/guide/development.md#macos-桌面构建)。
 
 ## 核心能力
 
@@ -123,7 +123,7 @@ xattr -dr com.apple.quarantine "/Applications/Infinity Deck.app"
 | [离线录音听写、声纹识别与混合知识库](docs/guide/recording-and-knowledge.md) | 离线流式听写、说话人分段与声纹库、自动同音纠偏与多源热词导入、问资料混合检索与知识图谱 |
 | [工作台细节与交互设计](docs/guide/workspace-craft.md) | 多角色跑团剧场、状态面板、交互画布、防误触口袋锁、壁纸工作室、`.idpet` 宠物与双端三栏布局 |
 | [执行环境与网络连接](docs/guide/execution-environments.md) | 免 Root Alpine Linux、macOS 桌面沙箱与终端、内置 Tailscale、内置多协议代理、SSH/SFTP 与浏览器 |
-| [工作区、Git 检视器与远程目录挂载](docs/guide/workspaces.md) | 统一「资源」管理器、本地工作区与归档工作区、Git 检视器、SFTP 远程挂载与传输管理 |
+| [工作区、Git 检视器与远程目录挂载](docs/guide/workspaces.md) | 统一「资源」管理器、本地工作区与归档工作区、Git 检视器、SFTP 远程挂载、上下行速率与传输管理 |
 | [密钥存储、隐私边界与开源合规](docs/guide/security-privacy.md) | 系统钥匙串与 Keystore、防截屏保密输入、加密备份、局域网同步 TLS 保护与脱敏诊断 |
 | [开发构建、测试门禁与发行流程](docs/guide/development.md) | 环境前提、Android 与 macOS 桌面构建、并行单测与截图校验、签名出包与发布规范 |
 

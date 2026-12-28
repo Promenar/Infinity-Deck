@@ -74,6 +74,7 @@ import com.promenar.infinity.domain.storage.ExternalMountOperationBindings
 import com.promenar.infinity.domain.storage.IExternalFolderManager
 import com.promenar.infinity.domain.storage.RemoteOverwritePolicy
 import com.promenar.infinity.domain.storage.RemoteTransferController
+import com.promenar.infinity.domain.storage.TransferTraffic
 import com.promenar.infinity.domain.storage.RemoteTransferDirection
 import com.promenar.infinity.domain.storage.RemoteTransferReceipt
 import com.promenar.infinity.domain.storage.RemoteTransferRequest
@@ -984,6 +985,7 @@ private class DesktopLibraryTransferController(
     private val jobs = mutableMapOf<String, Job>()
     private val mutableTasks = MutableStateFlow<List<RemoteTransferTask>>(emptyList())
     override val tasks: StateFlow<List<RemoteTransferTask>> = mutableTasks.asStateFlow()
+    override val traffic = TransferTraffic()
     private val mutableSummary = MutableStateFlow(RemoteTransferSummary(0, 0, 0, 0, 0))
     override val summary: StateFlow<RemoteTransferSummary> = mutableSummary.asStateFlow()
 
@@ -1064,9 +1066,10 @@ private class DesktopLibraryTransferController(
         }
     }
 
-    override suspend fun remove(taskId: String) = withContext(Dispatchers.IO) {
+    override suspend fun remove(taskId: String, expected: RemoteTransferTask?) = withContext(Dispatchers.IO) {
         lock.withLock {
             val existing = records[taskId] ?: return@withLock
+            if (expected != null && existing.task != expected) return@withLock
             if (existing.task.state in TERMINAL_STATES) {
                 records.remove(taskId)
                 cleanupLocalPartFile(taskId)
@@ -1075,12 +1078,14 @@ private class DesktopLibraryTransferController(
         }
     }
 
-    override suspend fun clearFinished() = withContext(Dispatchers.IO) {
+    override suspend fun clearFinished(selection: List<RemoteTransferTask>?) = withContext(Dispatchers.IO) {
+        val accepted = selection?.associateBy { it.id }
         lock.withLock {
             val iterator = records.entries.iterator()
             var changed = false
             while (iterator.hasNext()) {
                 val entry = iterator.next()
+                if (accepted != null && accepted[entry.key] != entry.value.task) continue
                 if (entry.value.task.state == RemoteTransferState.SUCCEEDED ||
                     entry.value.task.state == RemoteTransferState.CANCELLED
                 ) {
@@ -1292,6 +1297,7 @@ private class DesktopLibraryTransferController(
             if (!existing.isRegular || existing.isSymlink) throw SshFailure("TARGET_CONFLICT")
             val remoteCheck = transport.sha256(task.remoteFullPath)
             if (remoteCheck.sha256.equals(sha256, ignoreCase = true)) {
+                if (!enterPhase(task.id) { it.withState(RemoteTransferState.COMMITTING) }) return
                 markSucceeded(
                     taskId = task.id,
                     totalBytes = totalBytes,
@@ -1320,7 +1326,7 @@ private class DesktopLibraryTransferController(
             0L
         }
 
-        updateRecord(task.id) { current ->
+        if (!enterPhase(task.id) { current ->
             current.copy(
                 ownsTemporary = true,
                 hostIdentity = hostIdentity,
@@ -1331,9 +1337,10 @@ private class DesktopLibraryTransferController(
                     updatedAt = System.currentTimeMillis(),
                 ),
             )
-        }
+        }) return
 
         val tracker = SpeedTracker(resumeOffset, totalBytes)
+        val count = traffic.track(task.direction, resumeOffset)
         val result = transport.sftpResumableUploadChunked(
             temporary = partPath,
             source = sourceFile,
@@ -1341,6 +1348,7 @@ private class DesktopLibraryTransferController(
             offset = resumeOffset,
             directive = { directiveFor(task.id) },
             checkpoint = { confirmed ->
+                count(confirmed)
                 val (bps, eta) = tracker.sample(confirmed)
                 updateRecord(task.id) { current ->
                     current.copy(
@@ -1360,7 +1368,8 @@ private class DesktopLibraryTransferController(
             return
         }
 
-        updateRecord(task.id) { it.withState(RemoteTransferState.VERIFYING) }
+        if (!enterPhase(task.id) { it.withState(RemoteTransferState.VERIFYING) }) return
+        if (!enterPhase(task.id) { it.withState(RemoteTransferState.COMMITTING) }) return
         val publishReceipt = transport.publish(partPath, task.remoteFullPath, sha256)
         markSucceeded(
             taskId = task.id,
@@ -1393,7 +1402,7 @@ private class DesktopLibraryTransferController(
             0L
         }
 
-        updateRecord(task.id) { current ->
+        if (!enterPhase(task.id) { current ->
             current.copy(
                 hostIdentity = hostIdentity,
                 task = current.task.copy(
@@ -1403,9 +1412,10 @@ private class DesktopLibraryTransferController(
                     updatedAt = System.currentTimeMillis(),
                 ),
             )
-        }
+        }) return
 
         val tracker = SpeedTracker(resumeOffset, totalBytes)
+        val count = traffic.track(task.direction, resumeOffset)
         val result = transport.sftpResumableDownloadChunked(
             source = task.remoteFullPath,
             temporary = partFile,
@@ -1413,6 +1423,7 @@ private class DesktopLibraryTransferController(
             offset = resumeOffset,
             directive = { directiveFor(task.id) },
             checkpoint = { confirmed ->
+                count(confirmed)
                 val (bps, eta) = tracker.sample(confirmed)
                 updateRecord(task.id) { current ->
                     current.copy(
@@ -1432,7 +1443,7 @@ private class DesktopLibraryTransferController(
             return
         }
 
-        updateRecord(task.id) { it.withState(RemoteTransferState.VERIFYING) }
+        if (!enterPhase(task.id) { it.withState(RemoteTransferState.VERIFYING) }) return
         val localSha = Sha256Utils.hashFile(partFile)
         val verificationMethod = runCatching {
             val remoteCheck = transport.sha256(task.remoteFullPath)
@@ -1445,6 +1456,7 @@ private class DesktopLibraryTransferController(
             "local_sha256"
         }
 
+        if (!enterPhase(task.id) { it.withState(RemoteTransferState.COMMITTING) }) return
         if (targetFile.exists() && task.overwritePolicy == RemoteOverwritePolicy.REFUSE_DIFFERING) {
             val existingSha = Sha256Utils.hashFile(targetFile)
             if (!existingSha.equals(localSha, ignoreCase = true)) {
@@ -1489,7 +1501,7 @@ private class DesktopLibraryTransferController(
             0L
         }
 
-        updateRecord(task.id) { current ->
+        if (!enterPhase(task.id) { current ->
             current.copy(
                 hostIdentity = hostIdentity,
                 task = current.task.copy(
@@ -1499,9 +1511,10 @@ private class DesktopLibraryTransferController(
                     updatedAt = System.currentTimeMillis(),
                 ),
             )
-        }
+        }) return
 
         val tracker = SpeedTracker(resumeOffset, totalBytes)
+        val count = traffic.track(task.direction, resumeOffset)
         val result = transport.sftpResumableDownloadChunked(
             source = task.remoteFullPath,
             temporary = partFile,
@@ -1509,6 +1522,7 @@ private class DesktopLibraryTransferController(
             offset = resumeOffset,
             directive = { directiveFor(task.id) },
             checkpoint = { confirmed ->
+                count(confirmed)
                 val (bps, eta) = tracker.sample(confirmed)
                 updateRecord(task.id) { current ->
                     current.copy(
@@ -1528,7 +1542,7 @@ private class DesktopLibraryTransferController(
             return
         }
 
-        updateRecord(task.id) { it.withState(RemoteTransferState.VERIFYING) }
+        if (!enterPhase(task.id) { it.withState(RemoteTransferState.VERIFYING) }) return
         val localSha = Sha256Utils.hashFile(partFile)
         val key = RemotePreviewKey(
             hostIdentityDigest = hostIdentity,
@@ -1536,6 +1550,7 @@ private class DesktopLibraryTransferController(
             sizeBytes = totalBytes,
             modifiedAtMillis = remoteStat.modifiedAtMillis,
         )
+        if (!enterPhase(task.id) { it.withState(RemoteTransferState.COMMITTING) }) return
         val deduplicated = previewCache.publishVerified(key, partFile, localSha, epoch)
             ?: throw SshFailure("PREVIEW_CACHE_REJECTED")
         partFile.delete()
@@ -1638,6 +1653,22 @@ private class DesktopLibraryTransferController(
         }
     }
 
+    /** 在同一把锁内读取指令与推进阶段，避免预检或校验结束时覆盖用户的暂停、取消。 */
+    private suspend fun enterPhase(
+        taskId: String,
+        next: (RemoteTransferJournal.Record) -> RemoteTransferJournal.Record,
+    ): Boolean {
+        val state = lock.withLock {
+            val current = records[taskId] ?: return false
+            val record = transferPhaseChange(current.task.state, next(current))
+            records[taskId] = record
+            persistLocked()
+            record.task.state
+        }
+        if (state == RemoteTransferState.CANCELLING) throw CancellationException("传输已取消")
+        return state != RemoteTransferState.PAUSED
+    }
+
     private suspend fun updateRecord(
         taskId: String,
         transform: (RemoteTransferJournal.Record) -> RemoteTransferJournal.Record,
@@ -1734,4 +1765,22 @@ private class DesktopLibraryTransferController(
             RemoteTransferState.CANCELLED,
         )
     }
+}
+
+/** 保留本次探测到的断点与临时文件归属，速率只在分块传输时有效。 */
+internal fun transferPhaseChange(
+    prior: RemoteTransferState,
+    next: RemoteTransferJournal.Record,
+): RemoteTransferJournal.Record {
+    val state = when (prior) {
+        RemoteTransferState.PAUSING, RemoteTransferState.PAUSED -> RemoteTransferState.PAUSED
+        RemoteTransferState.CANCELLING, RemoteTransferState.CANCELLED -> RemoteTransferState.CANCELLING
+        else -> next.task.state
+    }
+    return next.copy(task = next.task.copy(
+        state = state,
+        canResume = state == RemoteTransferState.PAUSED || next.task.canResume,
+        bytesPerSecond = 0L,
+        etaSeconds = null,
+    ))
 }

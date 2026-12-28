@@ -55,6 +55,7 @@ class RemoteTransferManager(
     private val reconcileAttempted = mutableSetOf<String>()
     private val mutableTasks = MutableStateFlow<List<RemoteTransferTask>>(emptyList())
     override val tasks = mutableTasks.asStateFlow()
+    override val traffic = TransferTraffic()
     private val mutableSummary = MutableStateFlow(RemoteTransferSummary(0, 0, 0, 0, 0))
     override val summary = mutableSummary.asStateFlow()
 
@@ -156,13 +157,16 @@ class RemoteTransferManager(
         job?.cancelAndJoin()
     }
 
-    override suspend fun remove(taskId: String) = dropFinished(setOf(taskId))
-    override suspend fun clearFinished() = dropFinished(null)
+    override suspend fun remove(taskId: String, expected: RemoteTransferTask?) =
+        dropFinished(setOf(taskId), expected?.let { mapOf(taskId to it) })
+    override suspend fun clearFinished(selection: List<RemoteTransferTask>?) =
+        dropFinished(null, selection?.associateBy { it.id })
 
-    private suspend fun dropFinished(ids: Set<String>?) = io { lock.withLock {
+    private suspend fun dropFinished(ids: Set<String>?, accepted: Map<String, RemoteTransferTask>? = null) = io { lock.withLock {
         val next = records.toMutableMap()
         for (record in records.values) {
             val task = record.task
+            if (accepted != null && accepted[task.id] != task) continue
             if ((ids == null || task.id in ids) && task.state in finished) {
                 if (record.hasTemporary || record.cleanupPending) {
                     next[task.id] = record.copy(hidden = true, cleanupPending = true)
@@ -600,7 +604,9 @@ class RemoteTransferManager(
         }
     }
 
-    private fun progress(id: String): suspend (Long) -> Unit {
+    private suspend fun progress(id: String): suspend (Long) -> Unit {
+        val initial = record(id).task
+        val count = traffic.track(initial.direction, initial.bytesTransferred)
         var lastTime = System.nanoTime()
         var lastBytes: Long? = null
         return { bytes ->
@@ -613,6 +619,7 @@ class RemoteTransferManager(
                 current.copy(task = task.copy(bytesTransferred = bytes, bytesPerSecond = rate,
                     etaSeconds = if (rate > 0) (task.bytesTotal - bytes) / rate else null, updatedAt = timeMillis()))
             }
+            count(bytes)
             lastTime = now
             lastBytes = bytes
         }

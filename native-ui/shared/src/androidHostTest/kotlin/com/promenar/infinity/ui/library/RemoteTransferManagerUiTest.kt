@@ -45,6 +45,46 @@ class RemoteTransferManagerUiTest {
     )
 
     @Test
+    fun `空标签按传输方向识别本机 远端与缓存`() {
+        val upload = task("a", RemoteTransferState.TRANSFERRING).copy(sourceLabel = "", targetLabel = "")
+        val remote = upload.hostAlias + ":" + upload.remoteFullPath
+        assertThat(upload.routeLabels("本机", "缓存")).isEqualTo("本机" to remote)
+        assertThat(upload.copy(direction = RemoteTransferDirection.DOWNLOAD).routeLabels("本机", "缓存")).isEqualTo(remote to "本机")
+        assertThat(upload.copy(direction = RemoteTransferDirection.PREVIEW_CACHE).routeLabels("本机", "缓存")).isEqualTo(remote to "缓存")
+    }
+
+    @Test
+    fun `一分钟图表左边界命中最早样本 不填补未采样区间`() {
+        assertThat(transferSampleAt(0f, 100, 159)).isEqualTo(100L)
+        assertThat(transferSampleAt(0f, 100, 108)).isNull()
+        assertThat(transferSampleAt(.5f, 100, 159)).isEqualTo(129L)
+        assertThat(transferSampleAt(1f, 100, 159)).isNull()
+    }
+
+    @Test
+    fun `批量清理冻结范围且区分平台和后来完成的记录`() {
+        val tasks = mutableListOf(
+            task("a", RemoteTransferState.SUCCEEDED), task("b", RemoteTransferState.FAILED),
+            task("c", RemoteTransferState.CANCELLED), task("d", RemoteTransferState.VERIFYING),
+        )
+        val mobile = transferClearTargets(tasks, desktop = false)
+        val desktop = transferClearTargets(tasks, desktop = true)
+        tasks[3] = tasks[3].copy(state = RemoteTransferState.SUCCEEDED)
+        tasks.clear()
+        assertThat(mobile.map { it.id }).containsExactly("a", "b", "c")
+        assertThat(desktop.map { it.id }).containsExactly("a", "c")
+    }
+
+    @Test
+    fun `速率读数覆盖不同单位和零速率`() {
+        assertThat(transferRateParts(0)).isEqualTo("0.0" to "MB/s")
+        assertThat(transferRateParts(12)).isEqualTo("12" to "B/s")
+        assertThat(transferRateParts(1536)).isEqualTo("1.5" to "KB/s")
+        assertThat(transferRateParts(1048576)).isEqualTo("1.0" to "MB/s")
+        assertThat(transferRateParts(1073741824)).isEqualTo("1.0" to "GB/s")
+    }
+
+    @Test
     fun `传输管理筛选与各状态计数准确分组`() {
         val tasks = listOf(
             task("t1", RemoteTransferState.TRANSFERRING),

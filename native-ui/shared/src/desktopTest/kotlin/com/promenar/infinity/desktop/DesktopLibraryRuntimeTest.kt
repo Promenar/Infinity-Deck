@@ -5,6 +5,11 @@ import com.promenar.infinity.data.local.db.isInPlatformDatabaseTransaction
 import com.promenar.infinity.data.local.db.runInDatabaseTransaction
 import com.promenar.infinity.data.model.Session
 import com.promenar.infinity.data.ssh.SshFailure
+import com.promenar.infinity.data.storage.RemoteTransferJournal
+import com.promenar.infinity.domain.storage.RemoteTransferDirection
+import com.promenar.infinity.domain.storage.RemoteTransferState
+import com.promenar.infinity.domain.storage.RemoteTransferTask
+import com.promenar.infinity.domain.storage.RemoteOverwritePolicy
 import com.promenar.infinity.data.sync.realtime.DeviceId
 import com.promenar.infinity.data.sync.realtime.LamportVersion
 import com.promenar.infinity.data.sync.realtime.MergeResult
@@ -18,6 +23,7 @@ import com.promenar.infinity.domain.files.FileOpCode
 import com.promenar.infinity.domain.files.FileOpException
 import com.promenar.infinity.domain.model.SessionRunMode
 import com.promenar.infinity.ui.library.DesktopLibraryRuntime
+import com.promenar.infinity.ui.library.transferPhaseChange
 import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -30,6 +36,50 @@ import org.junit.jupiter.api.io.TempDir
 
 class DesktopLibraryRuntimeTest {
     @TempDir lateinit var temporary: File
+
+    private fun record(id: String) = RemoteTransferJournal.Record(RemoteTransferTask(
+        id = id, direction = RemoteTransferDirection.UPLOAD, state = RemoteTransferState.SUCCEEDED,
+        mountId = "mount", hostAlias = "desktop-test", fileName = "file.bin", sourceLabel = "本地",
+        targetLabel = "远端", mountVirtualPath = "/mount", remoteFullPath = "/file.bin", localTargetPath = null,
+        bytesTotal = 12, bytesTransferred = 12, bytesPerSecond = 0, etaSeconds = null,
+        overwritePolicy = RemoteOverwritePolicy.REFUSE_DIFFERING, canResume = false, receipt = null,
+        errorCode = null, errorMessage = null, sessionId = null, createdAt = 1, updatedAt = 2,
+    ))
+
+    @Test
+    fun `阶段切换必须保留已收到的暂停取消指令和临时文件归属`() {
+        for (phase in listOf(RemoteTransferState.TRANSFERRING, RemoteTransferState.VERIFYING, RemoteTransferState.COMMITTING)) {
+            val old = record("transfer")
+            val next = old.copy(ownsTemporary = true, task = old.task.copy(state = phase))
+            val paused = transferPhaseChange(RemoteTransferState.PAUSING, next)
+            assertEquals(RemoteTransferState.PAUSED, paused.task.state)
+            assertTrue(paused.ownsTemporary)
+            assertTrue(paused.task.canResume)
+            val cancelled = transferPhaseChange(RemoteTransferState.CANCELLING, next)
+            assertEquals(RemoteTransferState.CANCELLING, cancelled.task.state)
+            assertTrue(cancelled.ownsTemporary)
+            assertEquals(phase, transferPhaseChange(RemoteTransferState.PREFLIGHT, next).task.state)
+        }
+    }
+
+    @Test
+    fun `传输清理核对快照并保留失败和新增记录`() = runBlocking<Unit> {
+        DesktopAppGraph.createEphemeral(DesktopAppPaths.fromBaseDir(temporary)).use { graph ->
+            val a = record("a")
+            val b = record("b")
+            val c = record("c")
+            val failed = record("d").let { it.copy(task = it.task.copy(state = RemoteTransferState.FAILED)) }
+            RemoteTransferJournal(graph.platformPaths.noBackupFilesDir).save(listOf(a, b, c, failed))
+            DesktopLibraryRuntime(graph).use { runtime ->
+                val controller = runtime.remoteTransferController
+                controller.remove(b.task.id, b.task.copy(updatedAt = 1))
+                controller.clearFinished(listOf(a.task, b.task.copy(updatedAt = 1), failed.task))
+                assertEquals(setOf("b", "c", "d"), controller.tasks.value.map { it.id }.toSet())
+                controller.clearFinished()
+                assertEquals(listOf("d"), controller.tasks.value.map { it.id })
+            }
+        }
+    }
 
     @Test
     fun `关闭资料库运行时后应用 SSH 仍可读取主机配置`() = runBlocking<Unit> {
