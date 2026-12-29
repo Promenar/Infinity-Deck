@@ -137,6 +137,8 @@ fun ChatRoute(
             localRuntimeProviderDisplayName =
                 LocalSessionModelBridge.LOCAL_RUNTIME_PROVIDER_ID to LocalSessionModelBridge.LOCAL_RUNTIME_PROVIDER_NAME,
             readAloudBackend = { application.productionMediaRuntime.geminiAudioBackend },
+            executionLedger = application.database.toolExecutionLedgerDao(),
+            executionPreferences = com.promenar.infinity.platform.AndroidKeyValueStoreFactory(application).open("execution_history_local"),
             chatInspectorPreferenceStore = application.chatInspectorPreferenceStore,
             gitStatusCache = application.gitStatusCache,
             embeddingSetupHint = application.embeddingSetupHint,

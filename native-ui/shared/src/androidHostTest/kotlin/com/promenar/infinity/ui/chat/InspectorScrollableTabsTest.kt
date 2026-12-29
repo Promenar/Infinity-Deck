@@ -78,21 +78,21 @@ class InspectorScrollableTabsTest {
         val enStrings = loadStrings("values")
 
         val expectedZh = mapOf(
-            "Run" to "任务",
+            "Run" to "总览",
+            "Execution" to "执行",
             "Explorer" to "文件",
             "Git" to "Git",
             "Browser" to "浏览器",
-            "Remote" to "远程",
             "Canvas" to "产物",
             "State" to "状态",
             "Production" to "制作",
         )
         val expectedEn = mapOf(
-            "Run" to "Tasks",
+            "Run" to "Overview",
+            "Execution" to "Execution",
             "Explorer" to "Files",
             "Git" to "Git",
             "Browser" to "Browser",
-            "Remote" to "Remote",
             "Canvas" to "Artifacts",
             "State" to "State",
             "Production" to "Production",

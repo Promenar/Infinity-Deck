@@ -55,6 +55,8 @@ data class BackgroundJob(
     val transfer: SftpTransfer? = null,
     /** 智能体为命令写的短标题；界面优先显示它，没有时显示命令原文。 */
     val title: String? = null,
+    /** 对应工具调用的步骤标识，旧作业可为空。 */
+    val originStepId: String? = null,
 )
 
 enum class SftpTransferDirection { UPLOAD, DOWNLOAD }

@@ -4,6 +4,32 @@ import com.google.common.truth.Truth.assertThat
 import org.junit.Test
 
 class ChatPagesTest {
+    @Test fun `执行独立于总览且只属于检视器，恢复后仍指向执行`() {
+        val pages = openChatPageRoot(ChatPage.Execution)
+        assertThat(ChatPage.Execution.ordinal).isEqualTo(ChatPage.Run.ordinal + 1)
+        assertThat(saveChatPages(pages)).isEqualTo("execution")
+        assertThat(restoreChatPages("execution")).isEqualTo(pages)
+        assertThat(restoreChatPages("run")).containsExactly(ChatPage.Run)
+        assertThat(chatPageStack(pages, wideWindow = true)).isEmpty()
+        assertThat(chatPageStack(pages, wideWindow = false)).isEmpty()
+        assertThat(ChatPage.Execution.inspectorGroup).isNotEqualTo(ChatPage.Run.inspectorGroup)
+        assertThat(defaultChatInspectorRoot(ChatPage.Execution, hasRunContent = true)).isEqualTo(ChatPage.Execution)
+    }
+
+    @Test fun `任意可用页集合内点选直达只移动一页且不改变起点和页身份`() {
+        val all = ChatPage.entries
+        for (mask in 1 until (1 shl all.size)) {
+            val tabs = all.filterIndexed { index, _ -> mask and (1 shl index) != 0 }
+            for ((start, from) in tabs.withIndex()) for ((end, to) in tabs.withIndex()) {
+                val route = chatInspectorRoute(tabs, from, to)
+                assertThat(route).containsExactlyElementsIn(tabs)
+                assertThat(route[start]).isEqualTo(from)
+                assertThat(route[start + end.compareTo(start)]).isEqualTo(to)
+                if (kotlin.math.abs(end - start) <= 1) assertThat(route).isSameInstanceAs(tabs)
+            }
+        }
+    }
+
     @Test fun `会话入口以该页为根，替换已有层级`() {
         assertThat(openChatPageRoot(ChatPage.Git)).containsExactly(ChatPage.Git)
         assertThat(openChatPageRoot(ChatPage.Explorer)).containsExactly(ChatPage.Explorer)

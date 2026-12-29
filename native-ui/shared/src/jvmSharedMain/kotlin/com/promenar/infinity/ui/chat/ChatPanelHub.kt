@@ -5,8 +5,7 @@ import com.promenar.infinity.data.browser.BrowserMode
 import com.promenar.infinity.ui.production.ProductionEntryState
 
 /**
- * 检视器 7+1 页签标识：完整保留 Android 原版 7 个会话面板 [Page]，
- * 并在桌面端或显式注入终端槽位时原生扩展第 8 页签 [Terminal]。
+ * 检视器由会话面板 [Page] 和当前平台支持的终端 [Terminal] 组成。
  */
 internal sealed interface ChatInspectorTab {
     data class Page(val page: ChatPage) : ChatInspectorTab
@@ -51,7 +50,7 @@ internal sealed interface PanelHubBadge {
 /** 由 Agent 创建内容的条目：本会话中 Agent 从未调用过时不可用。制作面板支持空态挂载/建项，始终可进入。 */
 internal fun panelHubAgentCreated(page: ChatPage): Boolean = when (page) {
     ChatPage.Canvas, ChatPage.State -> true
-    ChatPage.Run, ChatPage.Explorer, ChatPage.Git, ChatPage.Browser, ChatPage.Production -> false
+    ChatPage.Run, ChatPage.Execution, ChatPage.Explorer, ChatPage.Git, ChatPage.Browser, ChatPage.Production -> false
 }
 
 /**
@@ -106,7 +105,7 @@ internal fun panelHubActive(canvases: Int, canvasCandidates: Int, hasStateBoard:
 }
 
 /**
- * 按会话状态生成全部条目并排序。待处理：运行为待批准数，浏览器为需要用户接手，
+ * 按会话状态生成全部条目并排序。待处理：总览为待批准数，浏览器为需要用户接手，
  * 产物为待认领数；运行中：生成或后台任务、Agent 正在操作浏览器。
  */
 internal fun chatPanelHubEntries(
@@ -125,7 +124,7 @@ internal fun chatPanelHubEntries(
                 ChatPage.Browser -> if (signals.browser == BrowserMode.HANDOFF) 1 else 0
                 ChatPage.Canvas -> signals.canvasCandidates
                 ChatPage.Production -> if (signals.production.hasProduction) signals.production.pending else 0
-                ChatPage.Explorer, ChatPage.Git, ChatPage.State -> 0
+                ChatPage.Execution, ChatPage.Explorer, ChatPage.Git, ChatPage.State -> 0
             }
             val secondaryPending = when (page) {
                 ChatPage.Production -> if (signals.production.hasProduction) signals.production.unsent else 0
@@ -133,6 +132,7 @@ internal fun chatPanelHubEntries(
             }
             val running = when (page) {
                 ChatPage.Run -> signals.generating || signals.runningJobs > 0
+                ChatPage.Execution -> signals.runningJobs > 0
                 ChatPage.Browser -> signals.browser == BrowserMode.AGENT
                 ChatPage.Production -> signals.production.hasProduction && signals.production.running
                 ChatPage.Canvas, ChatPage.Explorer, ChatPage.Git, ChatPage.State -> false

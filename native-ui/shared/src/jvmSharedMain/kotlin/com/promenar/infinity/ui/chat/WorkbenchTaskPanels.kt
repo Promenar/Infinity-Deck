@@ -170,6 +170,8 @@ internal open class WorkbenchTaskPanels {
         onClearPlan: () -> Unit,
         canPin: Boolean = true,
         compactHeight: Boolean = false,
+        executions: List<ExecutionRecord> = emptyList(),
+        onShowExecutions: (ExecutionFilter) -> Unit = {},
     ): InspectorTaskSections {
         val touch = touchTasks()
         val prefs = if (touch) key(sessionId) {
@@ -202,7 +204,7 @@ internal open class WorkbenchTaskPanels {
         )
         val unpinned = blocks.filterNot { it == pin }
         return InspectorTaskSections(
-            hasContent = generating || blocks.isNotEmpty(),
+            hasContent = generating || blocks.isNotEmpty() || executions.isNotEmpty(),
             status = {
                 AnimatedVisibility(
                     visible = generating,
@@ -253,7 +255,7 @@ internal open class WorkbenchTaskPanels {
                         if (target == DeckBlock.Plan) planView.folded = false
                         else if (target in prefs.folded) prefs.fold(target)
                         if (pin == target) pinnedScroll.scrollTo(0)
-                        else list.scrollToItem(unpinned.indexOf(target))
+                        else list.scrollToItem(unpinned.indexOf(target) + if (executions.isNotEmpty()) 1 else 0)
                     }
                     consumeRequest()
                 }
@@ -263,6 +265,9 @@ internal open class WorkbenchTaskPanels {
                         contentPadding = PaddingValues(horizontal = if (touch) 16.dp else 13.dp, vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(if (touch) 4.dp else 8.dp),
                     ) {
+                        if (executions.isNotEmpty()) item("execution-metrics") {
+                            ExecutionMetrics(executions, onShowExecutions)
+                        }
                         // 各组会异步到达。首项保留位置，避免计划加载后把首屏锚在旧的作业或产物组。
                         itemsIndexed(unpinned, key = { index, block ->
                             if (index == 0) "top" else block.name
@@ -272,6 +277,9 @@ internal open class WorkbenchTaskPanels {
                                     TaskSection(block, content, prefs, fixed = false, alone = blocks.size == 1)
                                 }
                             }
+                        }
+                        if (executions.isNotEmpty()) item("recent-executions") {
+                            ExecutionRecents(executions, onShowExecutions)
                         }
                     }
                     InfinityVerticalScrollbar(list)
@@ -370,7 +378,7 @@ private fun TaskSection(
         DeckBlock.Plan -> remember(plan?.title) { shortPlanTitle(plan?.title.orEmpty()) }.ifBlank { inspectorWords("任务计划", "Plan") }
         DeckBlock.Agents -> inspectorWords("子代理", "Subagents")
         DeckBlock.Running -> inspectorWords("运行中", "Running")
-        DeckBlock.Finished -> inspectorWords("已结束", "Finished")
+        DeckBlock.Finished -> inspectorWords("后台作业日志", "Finished job logs")
         DeckBlock.Schedules -> inspectorWords("定时任务", "Schedules")
         DeckBlock.Artifacts -> inspectorWords("最近产物", "Recent outputs")
     }

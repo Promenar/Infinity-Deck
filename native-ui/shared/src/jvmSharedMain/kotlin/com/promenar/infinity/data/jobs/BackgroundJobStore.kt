@@ -50,10 +50,12 @@ data class BackgroundJobRecord(
     val lastOutputAtMillis: Long? = null,
     val toolResult: com.promenar.infinity.data.model.ToolResult? = null,
     val logReclaimed: Boolean = false,
+    /** 对应工具调用的步骤标识，旧作业可为空。 */
+    val originStepId: String? = null,
 ) {
     /** 未知执行器按 SHELL 展示，持久化原值保留，不据此启动新命令。 */
     val runnerKind: BackgroundJobRunner get() = BackgroundJobRunner.entries.firstOrNull { it.name == runner } ?: BackgroundJobRunner.SHELL
-    fun job() = BackgroundJob(id,sessionId,runnerKind,summary,BackgroundJobState.valueOf(state),exitCode,startedAtMillis,endedAtMillis,maxRuntimeMinutes,BackgroundJobExitAction.fromWire(onExit) ?: BackgroundJobExitAction.NONE,BackgroundJobLogs.reference(id),"job:$id",remoteHost,transfer?.value(),title)
+    fun job() = BackgroundJob(id,sessionId,runnerKind,summary,BackgroundJobState.valueOf(state),exitCode,startedAtMillis,endedAtMillis,maxRuntimeMinutes,BackgroundJobExitAction.fromWire(onExit) ?: BackgroundJobExitAction.NONE,BackgroundJobLogs.reference(id),"job:$id",remoteHost,transfer?.value(),title,originStepId)
     val running: Boolean get() = state == "RUNNING"
 }
 

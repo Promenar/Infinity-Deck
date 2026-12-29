@@ -14,11 +14,28 @@ class ChatPanelHubTest {
     @Test fun `Agent 未调用过时画布与状态面板不可用并排到队尾，制作面板与常驻条目始终可进入`() {
         val list = entries(ChatPanelHubSignals())
         assertThat(list.pages()).containsExactly(
-            ChatPage.Run, ChatPage.Explorer, ChatPage.Git, ChatPage.Browser, ChatPage.Production, ChatPage.Canvas, ChatPage.State,
+            ChatPage.Run, ChatPage.Execution, ChatPage.Explorer, ChatPage.Git, ChatPage.Browser, ChatPage.Production, ChatPage.Canvas, ChatPage.State,
         ).inOrder()
         assertThat(list.filter { it.available }.pages())
-            .containsExactly(ChatPage.Run, ChatPage.Explorer, ChatPage.Git, ChatPage.Browser, ChatPage.Production).inOrder()
+            .containsExactly(ChatPage.Run, ChatPage.Execution, ChatPage.Explorer, ChatPage.Git, ChatPage.Browser, ChatPage.Production).inOrder()
         assertThat(list.filterNot { it.available }.pages()).containsExactly(ChatPage.Canvas, ChatPage.State).inOrder()
+    }
+
+    @Test fun `桌面不带浏览器时执行仍可独立打开，待审批只计入总览一次`() {
+        val opened = mutableListOf<ChatPage>()
+        val entries = chatPanelHubEntries(
+            ChatPanelHubSignals(pendingApprovals = 3, runningJobs = 1),
+            summary = { null }, onOpen = { opened += it }, includeBrowser = false,
+        )
+        assertThat(entries.pages()).doesNotContain(ChatPage.Browser)
+        val execution = entries[1]
+        assertThat(execution.page).isEqualTo(ChatPage.Execution)
+        assertThat(execution.available).isTrue()
+        assertThat(execution.running).isTrue()
+        assertThat(execution.pending).isEqualTo(0)
+        execution.onOpen()
+        assertThat(opened).containsExactly(ChatPage.Execution)
+        assertThat(panelHubBadge(entries)).isEqualTo(PanelHubBadge.Pending(3))
     }
 
     @Test fun `只有状态面板被调用过时它排在画布之前，画布仍在队尾`() {
@@ -50,7 +67,7 @@ class ChatPanelHubTest {
         val before = entries(ChatPanelHubSignals()).pages()
         val after = entries(ChatPanelHubSignals(canvases = 1)).pages()
         assertThat(after).containsExactly(
-            ChatPage.Run, ChatPage.Explorer, ChatPage.Git, ChatPage.Browser, ChatPage.Canvas, ChatPage.Production, ChatPage.State,
+            ChatPage.Run, ChatPage.Execution, ChatPage.Explorer, ChatPage.Git, ChatPage.Browser, ChatPage.Canvas, ChatPage.Production, ChatPage.State,
         ).inOrder()
         assertThat(before.last()).isEqualTo(ChatPage.State)
         assertThat(entries(ChatPanelHubSignals(hasStateBoard = true)).pages().indexOf(ChatPage.State))
@@ -73,7 +90,9 @@ class ChatPanelHubTest {
     }
 
     @Test fun `运行中：生成或后台任务、Agent 操作浏览器`() {
-        assertThat(entries(ChatPanelHubSignals(generating = true)).first { it.page == ChatPage.Run }.running).isTrue()
+        val generating = entries(ChatPanelHubSignals(generating = true))
+        assertThat(generating.first { it.page == ChatPage.Run }.running).isTrue()
+        assertThat(generating.first { it.page == ChatPage.Execution }.running).isFalse()
         assertThat(entries(ChatPanelHubSignals(runningJobs = 1)).first { it.page == ChatPage.Run }.running).isTrue()
         assertThat(entries(ChatPanelHubSignals(browser = BrowserMode.AGENT)).first { it.page == ChatPage.Browser }.running).isTrue()
         assertThat(entries(ChatPanelHubSignals(browser = BrowserMode.IDLE)).none { it.running }).isTrue()

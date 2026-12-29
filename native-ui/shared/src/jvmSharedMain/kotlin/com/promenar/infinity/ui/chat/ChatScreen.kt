@@ -927,8 +927,30 @@ private fun ChatScreenContentBody(
         requestedRunTab = com.promenar.infinity.ui.chat.components.RunDetailTab.BACKGROUND
         actions.onSetInspectorPages(openChatPageRoot(ChatPage.Run))
     }
-    val agentActivity = com.promenar.infinity.ui.chat.components.rememberAgentActivityState(fastTick = activeInspectorRoot == ChatPage.Run)
+    val agentActivity = com.promenar.infinity.ui.chat.components.rememberAgentActivityState(fastTick = activeInspectorRoot == ChatPage.Run || activeInspectorRoot == ChatPage.Execution)
     val activitySummary = agentActivity?.summary
+    var pendingQuoteLocateId by remember(activeSessionId) { mutableStateOf<String?>(null) }
+    var selectedQuestion by remember(activeSessionId) { mutableStateOf<String?>(null) }
+    var markedQuestion by remember(activeSessionId) { mutableStateOf<String?>(null) }
+    var executionFilter by remember(activeSessionId) { mutableStateOf(ExecutionFilter.ALL) }
+    var executionRequest by remember(activeSessionId) { mutableIntStateOf(0) }
+    val turnNumbers = remember(activeSessionId, fullSessionMessages) { numberTurns(fullSessionMessages) }
+    val executionHistory = rememberExecutionHistory(
+        activeSessionId, !inspectorTerminalSelected && (activeInspectorRoot == ChatPage.Run || activeInspectorRoot == ChatPage.Execution),
+        if (uiState.session?.id == activeSessionId) fullSessionMessages else emptyList(),
+        agentActivity, uiState.isGenerating, liveToolKeys,
+    )
+    val showExecutions: (String?, ExecutionFilter) -> Unit = { question, filter ->
+        inspectorTerminalSelected = false
+        selectedQuestion = question
+        markedQuestion = null
+        executionFilter = filter
+        executionRequest++
+        actions.onSetInspectorPages(openChatPageRoot(ChatPage.Execution))
+    }
+    LaunchedEffect(markedQuestion) {
+        if (markedQuestion != null) { delay(2400); markedQuestion = null }
+    }
     val boardTitle = state.stateBoard?.board?.title
     val pendingApprovals = (uiState.approvalRequest?.takeUnless { uiState.isApprovalSubmitting }?.calls?.size?.coerceAtLeast(1) ?: 0) +
         state.subagentApprovals.size
@@ -1529,6 +1551,8 @@ private fun ChatScreenContentBody(
             messages = if (uiState.session?.id == activeSessionId) uiState.messages else emptyList(),
             plan = taskPanel?.takeIf { it.totalCount > 0 },
             activity = agentActivity,
+            executions = executionHistory.rows,
+            onShowExecutions = { showExecutions(null, it) },
             generating = uiState.isGenerating,
             startedAt = turnStartedAt,
             openOutputs = {
@@ -1586,9 +1610,14 @@ private fun ChatScreenContentBody(
         )
         // 宽窗口（右侧固定/扩大抽屉）与竖屏（底部 93% 熏黑上滑抽屉）统一走同一套页签层级。
         val currentOnSetInspectorPages by rememberUpdatedState(actions.onSetInspectorPages)
-        val openHubPage: (ChatPage) -> Unit = remember {
+        val openHubPage: (ChatPage) -> Unit = remember(activeSessionId) {
             { page ->
                 if (page == ChatPage.Run) requestedRunTab = null
+                if (page == ChatPage.Execution) {
+                    selectedQuestion = null
+                    executionFilter = ExecutionFilter.ALL
+                    executionRequest++
+                }
                 currentOnSetInspectorPages(openChatPageRoot(page))
             }
         }
@@ -1663,8 +1692,13 @@ private fun ChatScreenContentBody(
         val stackedInspectorPage = state.inspectorPages.lastOrNull()?.takeIf { state.inspectorPages.size > 1 }
         val renderInspectorBody: @Composable (ChatPage, Boolean, Boolean, Boolean) -> Unit =
             { shownRoot, collapseOnAction, animateTabSwitch, inspectorExposed ->
+            val revealApproval: () -> Unit = {
+                if (collapseOnAction) actions.onSetInspectorPages(emptyList())
+                else if (inspectorFloats) dismissOverlayInspector()
+                jumpToApproval()
+            }
             val activeRoot = shownRoot.takeIf { it in availableInspectorPages } ?: availableInspectorPages.first()
-            val outerPagerState = com.promenar.infinity.ui.common.rememberPanelTabPagerState(
+            val inspectorPager = rememberChatInspectorPager(
                 tabs = availableInspectorPages,
                 selected = activeRoot,
                 onSelect = { page ->
@@ -1672,9 +1706,10 @@ private fun ChatScreenContentBody(
                         actions.onSetInspectorPages(openChatPageRoot(page))
                     }
                 },
-                key = activeSessionId,
-                animateSelection = animateTabSwitch,
+                sessionId = activeSessionId,
+                motion = animateTabSwitch,
             )
+            val outerPagerState = inspectorPager.state
             val heldStacked = rememberLastNonNull(stackedInspectorPage, key = "inspector-stacked-page")
             val stackedVisible = stackedInspectorPage != null && heldStacked != null
             val stackedVisibility = remember { MutableTransitionState(stackedVisible) }.apply {
@@ -1684,25 +1719,47 @@ private fun ChatScreenContentBody(
                 androidx.compose.foundation.pager.HorizontalPager(
                     state = outerPagerState,
                     beyondViewportPageCount = 0,
-                    userScrollEnabled = stackedInspectorPage == null && !hubCapabilities.isDesktop,
-                    key = { availableInspectorPages[it].token },
+                    userScrollEnabled = !inspectorPager.switching && stackedInspectorPage == null && !hubCapabilities.isDesktop,
+                    key = { inspectorPager.pages[it].token },
                     modifier = Modifier.fillMaxSize(),
                 ) { pageIndex ->
-                    val page = availableInspectorPages[pageIndex]
+                    val page = inspectorPager.pages[pageIndex]
                     Box(Modifier.fillMaxSize().clipToBounds()) {
                         when (page) {
+                            ChatPage.Execution -> key(activeSessionId, executionRequest) {
+                                ChatInspectorRunTab(
+                                    pendingApprovals = pendingApprovals,
+                                    onJumpToApproval = revealApproval,
+                                    hasRunContent = true,
+                                ) {
+                                    ExecutionPanel(
+                                        rows = executionHistory.rows,
+                                        turn = selectedQuestion?.let { turnNumbers[it] },
+                                        onClearTurn = { selectedQuestion = null },
+                                        onLocate = { row ->
+                                            row.userMessageId?.let { question ->
+                                                if (collapseOnAction) actions.onSetInspectorPages(emptyList())
+                                                else if (inspectorFloats) dismissOverlayInspector()
+                                                autoFollowState = ChatAutoFollowState.PAUSED_BY_USER
+                                                markedQuestion = question
+                                                pendingQuoteLocateId = question
+                                                actions.onEnsureMessageVisible(question)
+                                            }
+                                        },
+                                        onClear = executionHistory.clear,
+                                        activity = agentActivity,
+                                        loading = executionHistory.loading,
+                                        initialFilter = executionFilter,
+                                    )
+                                }
+                            }
                             ChatPage.Run -> ChatInspectorRunTab(
                                 pendingApprovals = pendingApprovals,
-                                onJumpToApproval = {
-                                    if (collapseOnAction) actions.onSetInspectorPages(emptyList())
-                                    else if (inspectorFloats) dismissOverlayInspector()
-                                    jumpToApproval()
-                                },
+                                onJumpToApproval = revealApproval,
                                 hasRunContent = hasRunContent,
                             ) {
                                 Column(Modifier.fillMaxSize()) {
                                     if (desktopLayout == null) {
-                                        TaskPanelHeader(taskSections.status) { actions.onSetInspectorPages(emptyList()) }
                                         if (inspectorMode) taskSections.pinned()
                                     }
                                     Box(Modifier.weight(1f).fillMaxWidth()) { taskSections.tasks() }
@@ -1882,14 +1939,16 @@ private fun ChatScreenContentBody(
             val latestFullSessionMessages by rememberUpdatedState(fullSessionMessages)
             val latestLeadingItemCount by rememberUpdatedState(leadingItemCount)
             val latestEnsureVisible by rememberUpdatedState(actions.onEnsureMessageVisible)
-            var pendingQuoteLocateId by remember(activeSessionId) { mutableStateOf<String?>(null) }
             LaunchedEffect(pendingQuoteLocateId, pipelineGroups, leadingItemCount) {
                 val targetId = pendingQuoteLocateId ?: return@LaunchedEffect
                 val index = pipelineGroups.indexOfFirst { group -> group.messages.any { it.id == targetId } }
                 if (index >= 0) {
-                    pendingQuoteLocateId = null
                     autoFollowState = ChatAutoFollowState.PAUSED_BY_USER
-                    listState.animateScrollToItem(leadingItemCount + index)
+                    val destination = leadingItemCount + index
+                    if (!animationsEnabled || kotlin.math.abs(listState.firstVisibleItemIndex - destination) > 7)
+                        listState.requestScrollToItem(destination)
+                    else listState.animateScrollToItem(destination)
+                    pendingQuoteLocateId = null
                 }
             }
             val quoteActions = remember(actions.onQuote) {
@@ -2040,6 +2099,12 @@ private fun ChatScreenContentBody(
                             .padding(top = spacing.beforeDp.dp),
                     ) {
                     CompositionLocalProvider(LocalMessageQuoteActions provides quoteActions, LocalPlanCallSnapshots provides planSnapshots) {
+                        val questionId = group.messages.first().id
+                        LedgerQuestion(
+                            turnNumbers[questionId]?.takeIf { group.isUser && uiState.session?.options?.toolsEnabled == true },
+                            markedQuestion == questionId || (activeInspectorRoot == ChatPage.Execution && selectedQuestion == questionId),
+                            onOpen = { showExecutions(questionId, ExecutionFilter.ALL) },
+                        ) {
                         PipelineBubble(
                             hasRagContent = hasRagContent,
                             modifier = Modifier,
@@ -2156,6 +2221,7 @@ private fun ChatScreenContentBody(
                             secretOutputCards = groupSecrets?.cards.orEmpty(),
                             secretOutputActions = actions.secretOutputActions,
                         )
+                        }
                     }
                     }
                 }
@@ -2933,6 +2999,7 @@ private fun ChatScreenContentBody(
                             ),
                     ) {
                         ChatInspectorStrip(
+                            lastRoot = lastInspectorRoot?.let { restoreChatPages(it).firstOrNull() },
                             entries = stripEntries,
                             onExpand = {
                                 inspectorTerminalSelected = false
@@ -3000,6 +3067,7 @@ private fun ChatScreenContentBody(
                     BackHandler(enabled = portraitDrawerOpen, onBack = actions.onInspectorBack)
                     val shownRoot = activeInspectorRoot ?: lastInspectorRoot?.let { restoreChatPages(it).firstOrNull() } ?: ChatPage.Run
                     ChatPortraitObsidianDrawer(
+                        runStatus = taskSections.status,
                         root = shownRoot,
                         entries = hubEntries,
                         onClose = { actions.onSetInspectorPages(emptyList()) },

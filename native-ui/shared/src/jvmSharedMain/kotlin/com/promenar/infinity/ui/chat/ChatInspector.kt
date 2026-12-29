@@ -1,10 +1,10 @@
 package com.promenar.infinity.ui.chat
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
@@ -19,16 +19,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.PointerType
-import androidx.compose.ui.input.pointer.isPrimaryPressed
-import androidx.compose.ui.input.pointer.positionChangeIgnoreConsumed
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
@@ -42,7 +38,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
@@ -50,8 +45,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Checklist
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloseFullscreen
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardDoubleArrowLeft
 import androidx.compose.material.icons.rounded.KeyboardDoubleArrowRight
 import androidx.compose.material.icons.rounded.OpenInFull
@@ -62,12 +57,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -77,27 +72,32 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChangeIgnoreConsumed
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.paneTitle
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.promenar.infinity.platform.KeyValueStore
 import com.promenar.infinity.platform.LocalPlatformCapabilities
 import com.promenar.infinity.resources.Res
@@ -118,26 +118,26 @@ import com.promenar.infinity.ui.common.FrostedChromeBackdropLayer
 import com.promenar.infinity.ui.common.FrostedChromeMaterial
 import com.promenar.infinity.ui.common.FrostedChromeRole
 import com.promenar.infinity.ui.common.InfinityHapticEvent
+import com.promenar.infinity.ui.common.InfinityHeaderTitle
 import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityIconButtonSize
 import com.promenar.infinity.ui.common.InfinityIconButtonVariant
 import com.promenar.infinity.ui.common.InfinityPanePresentation
 import com.promenar.infinity.ui.common.InfinityPaneTags
 import com.promenar.infinity.ui.common.LocalFrostedChromeMaterial
-import com.promenar.infinity.ui.common.infinityPointerHand
 import com.promenar.infinity.ui.common.LocalInfinityHaptics
 import com.promenar.infinity.ui.common.LocalInfinityPanePresentation
 import com.promenar.infinity.ui.common.LocalLabSandbox
 import com.promenar.infinity.ui.common.horizontalFadingEdges
+import com.promenar.infinity.ui.common.infinityPointerHand
 import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import com.promenar.infinity.ui.common.panelTabScrollTarget
-import com.promenar.infinity.ui.common.pressFeedback
 import com.promenar.infinity.ui.common.rememberFrostedChromeMaterial
 import com.promenar.infinity.ui.common.rememberPlatformImeVisible
 import com.promenar.infinity.ui.startup.StartupNotice
+import com.promenar.infinity.ui.theme.InfinityMonospace
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinityPureWhite
-import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.InfinityTypography
 import com.promenar.infinity.ui.theme.infinityDomainColors
@@ -153,20 +153,19 @@ import org.jetbrains.compose.resources.stringResource
 private val InspectorCornerRadius = 20.dp
 private val InspectorShape = RoundedCornerShape(InspectorCornerRadius)
 private val InspectorStripCornerRadius = 24.dp
-private const val INSPECTOR_TERMINAL_KEY = "terminal"
 private const val KEY_INSPECTOR_STRIP_LIFT = "chat_inspector_strip_lift"
 
 /** 可选覆盖边缘条拖动位置持久化存储（未提供时使用平台默认实现）。 */
 internal val LocalInspectorStripLiftStore = staticCompositionLocalOf<KeyValueStore?> { null }
 
-/** 当前平台是否默认启用检视器底栏/边缘条的触控锁按钮（Android 为 true，Desktop 默认隐藏）。 */
+/** 当前平台是否默认启用检视器顶栏/边缘条的触控锁按钮（Android 为 true，Desktop 默认隐藏）。 */
 internal expect fun defaultInspectorTouchLockAvailable(): Boolean
 
 /** 平台默认触控锁按钮（Android 渲染原 `TouchLockButton`，Desktop 默认空实现）。 */
 @Composable
 internal expect fun DefaultInspectorTouchLockButton(onLock: () -> Unit)
 
-/** 平台默认第 8 页签终端实现（Desktop 渲染真实沙箱 PTY 终端 `DesktopInspectorTerminalTab`，Android 为空）。 */
+/** 平台默认终端页签实现（Desktop 渲染真实沙箱 PTY 终端 `DesktopInspectorTerminalTab`，Android 为空）。 */
 @Composable
 internal expect fun DefaultInspectorTerminalTab(
     workspaceDir: File?,
@@ -178,7 +177,7 @@ internal expect fun DefaultInspectorTerminalTab(
 @Composable
 internal expect fun rememberInspectorStripLiftStore(sandboxed: Boolean): KeyValueStore?
 
-/** 当前运行环境是否原生启用检视器第 8 页签 `Terminal`。 */
+/** 当前运行环境是否原生启用检视器终端页签 `Terminal`。 */
 @Composable
 internal fun supportsInspectorTerminalTab(): Boolean {
     val capabilities = LocalPlatformCapabilities.current
@@ -189,10 +188,8 @@ internal fun supportsInspectorTerminalTab(): Boolean {
 private fun inspectorBorder() = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant)
 
 /**
- * 宽窗口会话右侧的浮动检视器（7+1 宿主）：独立圆角卡片，不以竖线切开会话。
- * 底栏左侧完整保留 Android 原版 7 面板页签（与窄窗口顶栏入口同一份 [entries]），
- * 并在桌面端（[supportsInspectorTerminalTab]）或显式传入 [terminalTabSlot]/[onSelectTerminal] 时原生扩展第 8 页签 `Terminal`；
- * 右侧是可选触控锁（[touchLockSlot] / Android 兼容 [onLockTouch]）、加宽（360dp/560dp）与收起。
+ * 宽窗口会话右侧的浮动检视器。上下栏与竖屏共用编号、页签及反馈，桌面按环境追加终端。
+ * 顶栏承载触控锁、加宽与收起，底栏只负责横向选页。
  * 内容以 [InfinityPanePresentation.Inspector] 承载：页面不再贴系统栏留白，根层不重复画顶栏。
  */
 @Composable
@@ -259,14 +256,19 @@ internal fun ChatInspectorCard(
             }
             CompositionLocalProvider(LocalFrostedChromeMaterial provides chrome) {
                 Column(Modifier.fillMaxSize()) {
-                    if (desktopLayout != null) {
-                        val page = root.takeUnless { effectiveTerminalSelected }
-                        if (page != ChatPage.Run) desktopSections?.pinned?.invoke()
-                        desktopLayout.Header(page, onCollapse, desktopSections?.status)
-                        if (page == ChatPage.Run) desktopSections?.pinned?.invoke()
-                    } else if (root != ChatPage.Run || effectiveTerminalSelected) {
-                        desktopSections?.pinned?.invoke()
-                    }
+                    val activePage = root.takeUnless { effectiveTerminalSelected }
+                    InspectorHeader(
+                        page = activePage,
+                        entries = entries,
+                        onCollapse = onCollapse,
+                        hasTerminal = showTerminalTab,
+                        runStatus = desktopSections?.status,
+                        widened = widened,
+                        onToggleWiden = onToggleWiden,
+                        touchLockSlot = touchLockSlot,
+                        onLockTouch = onLockTouch,
+                    )
+                    if (desktopLayout != null || activePage != ChatPage.Run) desktopSections?.pinned?.invoke()
                     CompositionLocalProvider(LocalInfinityPanePresentation provides InfinityPanePresentation.Inspector) {
                         Box(Modifier.weight(1f).fillMaxWidth()) {
                             if (effectiveTerminalSelected) {
@@ -289,304 +291,203 @@ internal fun ChatInspectorCard(
                         color = chrome?.edgeDivider?.let { it.copy(alpha = it.alpha * 0.7f) }
                             ?: MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
                     )
-                    // 页签与操作都在底栏：展开的内屏双手持握时拇指在下方，不必伸到屏幕顶部；收起留在最右，与边缘条底部的展开按钮同处。
-                    if (desktopLayout != null && onSelectTerminal != null) {
-                        desktopLayout.Navigation(
-                            entries = entries,
-                            page = root.takeUnless { effectiveTerminalSelected },
-                            select = { entry -> entry.onOpen() },
-                            terminal = onSelectTerminal,
-                        )
-                    } else Row(
-                        modifier = Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        // 左侧横向滚动页签区，仅当前项展开短标题，其余保留图标与角标；右侧以竖线隔开固定操作区。
-                        InspectorTabRow(
-                            entries = entries,
-                            root = root,
-                            terminalSelected = effectiveTerminalSelected,
-                            showTerminalTab = showTerminalTab,
-                            onSelect = { entry ->
-                                val alreadySelected = !effectiveTerminalSelected && entry.page == root
-                                haptics.select(alreadySelected)
-                                if (!controlledTerminal) {
-                                    localTerminalSelected = false
-                                }
-                                entry.onOpen()
-                            },
-                            onSelectTerminal = {
-                                haptics.select(effectiveTerminalSelected)
-                                if (onSelectTerminal != null) {
-                                    onSelectTerminal()
-                                } else {
-                                    localTerminalSelected = true
-                                }
-                            },
-                            modifier = Modifier.weight(1f),
-                        )
-                        Box(
-                            modifier = Modifier
-                                .padding(horizontal = 2.dp)
-                                .width(1.dp)
-                                .height(20.dp)
-                                .background(
-                                    chrome?.edgeDivider?.let { it.copy(alpha = it.alpha * 0.55f) }
-                                        ?: MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
-                                ),
-                        )
-                        if (touchLockSlot != null) {
-                            touchLockSlot()
-                        } else if (defaultInspectorTouchLockAvailable()) {
-                            // 宽窗口没有运行坞，生成中的触摸锁放在检视器底栏；使用水平折叠与退场回调缓存避免挤跳页签。
-                            val heldLock = rememberLastNonNull(onLockTouch, key = "inspector-card-lock")
-                            AnimatedVisibility(
-                                visible = onLockTouch != null && heldLock != null,
-                                enter = expandHorizontally(tween(InfinityMotion.DurationShort)) + fadeIn(tween(InfinityMotion.DurationShort)),
-                                exit = shrinkHorizontally(tween(InfinityMotion.DurationShort)) + fadeOut(tween(InfinityMotion.DurationShort)),
-                            ) {
-                                if (heldLock != null) {
-                                    DefaultInspectorTouchLockButton(onLock = heldLock)
-                                }
-                            }
-                        }
-                        InfinityIconButton(
-                            onClick = { haptics.toggle(!widened); onToggleWiden() },
-                            variant = InfinityIconButtonVariant.Ghost,
-                            size = InfinityIconButtonSize.Standard,
-                            contentDescription = stringResource(if (widened) Res.string.chat_inspector_restore_width else Res.string.chat_inspector_widen),
-                            modifier = Modifier.testTag(ChatInspectorTags.WIDEN),
-                        ) {
-                            Icon(
-                                if (widened) Icons.Rounded.CloseFullscreen else Icons.Rounded.OpenInFull,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                        InfinityIconButton(
-                            onClick = { haptics.toggle(false); onCollapse() },
-                            variant = InfinityIconButtonVariant.Ghost,
-                            size = InfinityIconButtonSize.Standard,
-                            contentDescription = stringResource(Res.string.chat_inspector_collapse),
-                            modifier = Modifier.testTag(ChatInspectorTags.COLLAPSE),
-                        ) {
-                            Icon(
-                                Icons.Rounded.KeyboardDoubleArrowRight,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
+                    InspectorTabRow(
+                        entries = entries,
+                        active = activePage,
+                        onSelect = { entry ->
+                            haptics.select(activePage == entry.page)
+                            if (!controlledTerminal) localTerminalSelected = false
+                            entry.onOpen()
+                        },
+                        onSelectTerminal = if (showTerminalTab) ({
+                            haptics.select(effectiveTerminalSelected)
+                            if (onSelectTerminal != null) onSelectTerminal() else localTerminalSelected = true
+                        }) else null,
+                    )
                 }
             }
         }
     }
 }
 
-/** 未选中页签的槽位宽度：20dp 图标居中后两侧各留 13dp，可容纳向右探出 12dp 的角标并让 360dp 起始位露头渐隐。 */
-private val InspectorTabWidth = 46.dp
-private val InspectorTabGap = 0.dp
-/** 保持 48dp 横滑视口纵高，避免 -6dp 上探角标或大字号徽章被 Offscreen 渐隐层裁切。 */
-private val InspectorTabTrackHeight = 48.dp
-private val InspectorTabTrackInset = 4.dp
-/** 轨道末端留出更宽余量，避免窄分屏横滑到底时最右侧图标或角标紧贴竖线造成硬裁切感。 */
-private val InspectorTabTrackEndInset = 8.dp
-private val InspectorTabFadeWidth = 28.dp
-private val InspectorTabLabelStart = 12.dp
-private val InspectorTabLabelGap = 6.dp
-private val InspectorTabLabelEnd = 12.dp
-private val InspectorTabInlineBadgePad = 10.dp
-private val InspectorTabLabelVerticalPadding = 8.dp
+/** 编号取自实际入口顺序，包含不可用占位，终端始终排在所有会话页之后。 */
+@Composable
+private fun InspectorHeader(
+    page: ChatPage?,
+    entries: List<PanelHubEntry>,
+    onCollapse: () -> Unit,
+    hasTerminal: Boolean = false,
+    runStatus: (@Composable () -> Unit)? = null,
+    widened: Boolean = false,
+    onToggleWiden: (() -> Unit)? = null,
+    touchLockSlot: (@Composable () -> Unit)? = null,
+    onLockTouch: (() -> Unit)? = null,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val haptics = LocalInfinityHaptics.current
+    val animate = rememberAnimationsEnabled() && !LocalInspectionMode.current
+    val large = LocalDensity.current.fontScale > 1.15f
+    val portrait = onToggleWiden == null
+    val showCount = !large && (portrait || LocalPlatformCapabilities.current.isDesktop)
+    val count = entries.size + if (hasTerminal) 1 else 0
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 49.dp).padding(start = 16.dp, end = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Crossfade(
+            page, modifier = Modifier.weight(1f),
+            animationSpec = tween(if (animate) 185 else 0), label = "检视器页头",
+        ) { shown ->
+            val index = if (shown == null) entries.size else entries.indexOfFirst { it.page == shown }
+            val number = (index + 1).toString().padStart(2, '0')
+            val entry = entries.getOrNull(index)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (index >= 0) {
+                    Text(
+                        if (showCount) "$number / ${count.toString().padStart(2, '0')}" else number,
+                        fontSize = 13.sp, fontFamily = InfinityMonospace, fontWeight = FontWeight.Bold,
+                        color = scheme.primary, maxLines = 1, softWrap = false,
+                    )
+                    VerticalDivider(Modifier.height(15.dp), color = scheme.outlineVariant)
+                }
+                InfinityHeaderTitle(
+                    text = shown?.inspectorTabLabel() ?: inspectorTerminalTabLabel(),
+                    style = InfinityTypography.titleMedium.copy(fontSize = if (large) 16.sp else 18.sp),
+                    color = scheme.onSurface, fontWeight = FontWeight.Bold,
+                )
+                if (shown == ChatPage.Run && runStatus != null) {
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) { runStatus() }
+                } else if (entry != null && shouldShowInlineInspectorBadges(entry, selected = true)) {
+                    InspectorBadges(entry)
+                }
+            }
+        }
+        if (touchLockSlot != null) {
+            touchLockSlot()
+        } else if (!portrait && defaultInspectorTouchLockAvailable()) {
+            val heldLock = rememberLastNonNull(onLockTouch, key = "inspector-card-lock")
+            val timing = if (animate) InfinityMotion.DurationShort else 0
+            AnimatedVisibility(
+                visible = onLockTouch != null && heldLock != null,
+                enter = expandHorizontally(tween(timing)) + fadeIn(tween(timing)),
+                exit = shrinkHorizontally(tween(timing)) + fadeOut(tween(timing)),
+            ) {
+                if (heldLock != null) DefaultInspectorTouchLockButton(onLock = heldLock)
+            }
+        }
+        if (onToggleWiden != null) {
+            InfinityIconButton(
+                icon = if (widened) Icons.Rounded.CloseFullscreen else Icons.Rounded.OpenInFull,
+                contentDescription = stringResource(if (widened) Res.string.chat_inspector_restore_width else Res.string.chat_inspector_widen),
+                onClick = { haptics.toggle(!widened); onToggleWiden() },
+                variant = InfinityIconButtonVariant.Ghost,
+                size = InfinityIconButtonSize.Compact,
+                modifier = Modifier.testTag(ChatInspectorTags.WIDEN),
+            )
+        }
+        InfinityIconButton(
+            icon = if (portrait) Icons.Rounded.KeyboardArrowDown else Icons.Rounded.KeyboardDoubleArrowRight,
+            contentDescription = stringResource(Res.string.chat_inspector_collapse),
+            onClick = { haptics.toggle(false); onCollapse() },
+            variant = InfinityIconButtonVariant.Ghost,
+            size = InfinityIconButtonSize.Compact,
+            modifier = Modifier.testTag(ChatInspectorTags.COLLAPSE),
+        )
+    }
+    val chrome = LocalFrostedChromeMaterial.current
+    HorizontalDivider(
+        Modifier.padding(horizontal = 16.dp), .65.dp,
+        chrome?.edgeDivider?.let { it.copy(alpha = it.alpha * 0.55f) } ?: scheme.outlineVariant.copy(alpha = .54f),
+    )
+}
 
-/** 检视器底栏选中页签是否将待审与待发送角标并列展示在短标题右侧，避免两种语义角标叠压在图标上。 */
+/** 制作页选中时把两种角标并列放在页头，保持底栏等宽。 */
 internal fun shouldShowInlineInspectorBadges(entry: PanelHubEntry, selected: Boolean): Boolean =
     selected && entry.available && (entry.secondaryPending > 0 || (entry.page == ChatPage.Production && entry.pending > 0))
 
-/** 计算自动滚动后选中页签两侧的安全留白：优先完整避开渐隐边缘，极窄视口下收敛以防震荡。 */
+@Composable
+private fun InspectorBadges(entry: PanelHubEntry) {
+    val scheme = MaterialTheme.colorScheme
+    val domain = MaterialTheme.infinityDomainColors
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (entry.pending > 0) {
+            Badge(containerColor = scheme.tertiary, contentColor = scheme.onTertiary) {
+                Text(entry.pending.toString(), maxLines = 1, softWrap = false)
+            }
+        }
+        if (entry.secondaryPending > 0) {
+            Badge(containerColor = domain.infoContainer, contentColor = domain.onInfoContainer) {
+                Text(stringResource(Res.string.chat_inspector_badge_send, entry.secondaryPending), maxLines = 1, softWrap = false)
+            }
+        }
+    }
+}
+
 internal fun inspectorTabScrollSafeEdge(viewport: Int, tabWidth: Int, fadePx: Int): Int =
     minOf(fadePx, ((viewport - tabWidth) / 2).coerceAtLeast(0))
 
 @Composable
 private fun InspectorTabRow(
     entries: List<PanelHubEntry>,
-    root: ChatPage,
+    active: ChatPage?,
     onSelect: (PanelHubEntry) -> Unit,
-    modifier: Modifier = Modifier,
-    terminalSelected: Boolean = false,
-    showTerminalTab: Boolean = false,
     onSelectTerminal: (() -> Unit)? = null,
 ) {
-    val scrollState = rememberScrollState()
-    val bounds = remember { mutableStateMapOf<String, Pair<Int, Int>>() }
-    var viewport by remember { mutableIntStateOf(0) }
+    val count = entries.size + if (onSelectTerminal != null) 1 else 0
+    if (count == 0) return
+    val labels = entries.map { it.page.inspectorTabLabel() }.toMutableList()
+    if (onSelectTerminal != null) labels += inspectorTerminalTabLabel()
+    val activeIndex = if (active == null) entries.size else entries.indexOfFirst { it.page == active }
     val density = LocalDensity.current
-    val fadePx = with(density) { InspectorTabFadeWidth.roundToPx() }
+    val scrollState = rememberScrollState()
     val animate = rememberAnimationsEnabled() && !LocalInspectionMode.current
-    val activeKey = if (showTerminalTab && terminalSelected) INSPECTOR_TERMINAL_KEY else root.token
-    val target = bounds[activeKey]
-
-    // 仅在切换页签、其布局尺寸变化或视口宽度改变时定位；不监听 scrollState.value，避免手动横滑浏览时抢回位置。
-    LaunchedEffect(activeKey, target, viewport) {
-        val (x, width) = target ?: return@LaunchedEffect
-        val safeEdge = inspectorTabScrollSafeEdge(viewport, width, fadePx)
-        val next = panelTabScrollTarget(x, x + width, scrollState.value, viewport, safeEdge) ?: return@LaunchedEffect
-        if (animate) scrollState.animateScrollTo(next) else scrollState.scrollTo(next)
+    val indicator = animateFloatAsState(
+        (activeIndex + .5f) / count, tween(if (animate) 275 else 0), label = "检视器选中位置",
+    )
+    val accent = MaterialTheme.colorScheme.primary
+    val labelStyle = InfinityTypography.labelSmall.copy(
+        fontWeight = FontWeight.Bold, fontSize = if (density.fontScale > 1.15f) 9.sp else 10.sp, lineHeight = 12.sp,
+    )
+    val measurer = rememberTextMeasurer()
+    // 以最宽的粗体标题预留等宽槽。英文和大字号只扩展横滑内容，不挤压相邻按钮。
+    val minTabWidth = remember(labels, measurer, labelStyle, density) {
+        val longest = labels.maxOf { measurer.measure(it, style = labelStyle, maxLines = 1).size.width }
+        with(density) { maxOf(39.dp, longest.toDp() + 6.dp) }
     }
-
-    Box(
-        modifier = modifier
-            .height(InspectorTabTrackHeight)
-            .onSizeChanged { viewport = it.width }
-            .horizontalFadingEdges(scrollState, length = InspectorTabFadeWidth)
-            .horizontalScroll(scrollState),
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        Row(
-            modifier = Modifier
-                .height(InspectorTabTrackHeight)
-                .selectableGroup(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(InspectorTabGap),
-        ) {
-            Spacer(Modifier.width(InspectorTabTrackInset))
-            entries.forEach { entry ->
-                InspectorTab(
-                    entry = entry,
-                    selected = !terminalSelected && entry.page == root,
-                    onClick = { onSelect(entry) },
-                    modifier = Modifier.onGloballyPositioned { coords ->
-                        bounds[entry.page.token] = coords.positionInParent().x.roundToInt() to coords.size.width
-                    },
-                )
-            }
-            if (showTerminalTab && onSelectTerminal != null) {
-                InspectorTerminalTabButton(
-                    selected = terminalSelected,
-                    onClick = onSelectTerminal,
-                    modifier = Modifier.onGloballyPositioned { coords ->
-                        bounds[INSPECTOR_TERMINAL_KEY] = coords.positionInParent().x.roundToInt() to coords.size.width
-                    },
-                )
-            }
-            Spacer(Modifier.width(InspectorTabTrackEndInset))
+    val itemHeight = with(density) { maxOf(46.dp, 29.dp + labelStyle.lineHeight.toDp()) }
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+        val width = maxOf(maxWidth, minTabWidth * count)
+        val viewport = with(density) { maxWidth.roundToPx() }
+        val itemWidth = with(density) { width.toPx() / count }
+        val fade = 16.dp
+        LaunchedEffect(activeIndex, viewport, itemWidth) {
+            if (activeIndex !in 0 until count) return@LaunchedEffect
+            val edge = inspectorTabScrollSafeEdge(viewport, itemWidth.roundToInt(), with(density) { fade.roundToPx() })
+            val next = panelTabScrollTarget(
+                (activeIndex * itemWidth).roundToInt(), ((activeIndex + 1) * itemWidth).roundToInt(),
+                scrollState.value, viewport, edge,
+            ) ?: return@LaunchedEffect
+            if (animate) scrollState.animateScrollTo(next) else scrollState.scrollTo(next)
         }
-    }
-}
-
-@Composable
-private fun InspectorTab(
-    entry: PanelHubEntry,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val scheme = MaterialTheme.colorScheme
-    val domain = MaterialTheme.infinityDomainColors
-    val animate = rememberAnimationsEnabled() && !LocalInspectionMode.current
-    val hasInlineBadges = entry.available && (entry.secondaryPending > 0 || (entry.page == ChatPage.Production && entry.pending > 0))
-    val inlineBadgesActive = shouldShowInlineInspectorBadges(entry, selected)
-    val targetTint = when {
-        !entry.available -> scheme.onSurface.copy(alpha = 0.38f)
-        selected -> scheme.onSurface
-        else -> scheme.onSurfaceVariant
-    }
-    val tint by animateColorAsState(
-        targetValue = targetTint,
-        animationSpec = tween(if (animate) InfinityMotion.effectiveDurationShort else 0),
-        label = "inspector_tab_tint",
-    )
-    val chrome = LocalFrostedChromeMaterial.current
-    val targetBg = if (selected) (chrome?.innerCard ?: scheme.surfaceContainerHigh) else Color.Transparent
-    val backgroundColor by animateColorAsState(
-        targetValue = targetBg,
-        animationSpec = tween(if (animate) InfinityMotion.effectiveDurationShort else 0),
-        label = "inspector_tab_bg",
-    )
-    val startPad by animateDpAsState(
-        targetValue = if (selected) (if (inlineBadgesActive) InspectorTabInlineBadgePad else InspectorTabLabelStart) else 13.dp,
-        animationSpec = tween(if (animate) InfinityMotion.effectiveDurationMedium else 0, easing = InfinityMotion.EmphasizedDecelerate),
-        label = "inspector_tab_start_pad",
-    )
-    val endPad by animateDpAsState(
-        targetValue = if (selected) (if (inlineBadgesActive) InspectorTabInlineBadgePad else InspectorTabLabelEnd) else 13.dp,
-        animationSpec = tween(if (animate) InfinityMotion.effectiveDurationMedium else 0, easing = InfinityMotion.EmphasizedDecelerate),
-        label = "inspector_tab_end_pad",
-    )
-    val description = entry.description()
-    // 未被 Agent 调用过的条目灰调显示、不可点按；统一单一 Row 结构，选中态水平展开短标题与底色。
-    Surface(
-        onClick = onClick,
-        enabled = entry.available,
-        shape = InfinityShapeTokens.Medium,
-        color = backgroundColor,
-        border = if (selected) chrome?.innerCardBorder else null,
-        modifier = modifier
-            .heightIn(min = 40.dp)
-            .widthIn(min = InspectorTabWidth)
-            .infinityPointerHand(entry.available)
-            .semantics {
-                role = Role.Tab
-                this.selected = selected
-                contentDescription = description
+        Box(Modifier.horizontalFadingEdges(scrollState, length = fade).horizontalScroll(scrollState)) {
+            if (activeIndex in 0 until count) {
+                val tab = width / count
+                Spacer(Modifier.offset { IntOffset((width.toPx() * indicator.value - tab.toPx() * .27f).roundToInt(), 4.dp.roundToPx()) }
+                    .size(tab * .54f, 2.25.dp).background(accent, RoundedCornerShape(1.2.dp)))
             }
-            .testTag(ChatInspectorTags.tab(entry.page)),
-    ) {
-        Row(
-            modifier = Modifier
-                .heightIn(min = 40.dp)
-                .padding(
-                    start = startPad,
-                    end = endPad,
-                    top = InspectorTabLabelVerticalPadding,
-                    bottom = InspectorTabLabelVerticalPadding,
-                ),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            PanelHubIcon(
-                entry = entry,
-                tint = tint,
-                showPending = !inlineBadgesActive,
-                reserveBadge = selected && !inlineBadgesActive,
-            )
-            AnimatedVisibility(
-                visible = selected,
-                enter = expandHorizontally(tween(if (animate) InfinityMotion.DurationMedium else 0, easing = InfinityMotion.EmphasizedDecelerate)) +
-                    fadeIn(tween(if (animate) InfinityMotion.DurationShort else 0)),
-                exit = shrinkHorizontally(tween(if (animate) InfinityMotion.DurationShort else 0)) +
-                    fadeOut(tween(if (animate) InfinityMotion.DurationFadeOut else 0)),
+            Row(
+                Modifier.width(width).height(itemHeight + 14.dp).selectableGroup().padding(top = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Spacer(Modifier.width(InspectorTabLabelGap))
-                    Text(
-                        text = entry.page.inspectorTabLabel(),
-                        style = InfinityTypography.labelLarge,
-                        color = tint,
-                        maxLines = 1,
-                        softWrap = false,
-                    )
-                    if (hasInlineBadges) {
-                        if (entry.pending > 0) {
-                            Spacer(Modifier.width(6.dp))
-                            Badge(
-                                containerColor = scheme.tertiary,
-                                contentColor = scheme.onTertiary,
-                            ) {
-                                Text(entry.pending.toString(), maxLines = 1, softWrap = false)
-                            }
-                        }
-                        if (entry.secondaryPending > 0) {
-                            Spacer(Modifier.width(if (entry.pending > 0) 4.dp else 6.dp))
-                            Badge(
-                                containerColor = domain.infoContainer,
-                                contentColor = domain.onInfoContainer,
-                            ) {
-                                Text(
-                                    text = stringResource(Res.string.chat_inspector_badge_send, entry.secondaryPending),
-                                    maxLines = 1,
-                                    softWrap = false,
-                                )
-                            }
+                labels.forEachIndexed { index, label ->
+                    val entry = entries.getOrNull(index)
+                    key(entry?.page) {
+                        InspectorTarget(
+                            entry, index == activeIndex, Modifier.weight(1f).height(itemHeight),
+                            label = label, style = labelStyle,
+                        ) {
+                            if (entry != null) onSelect(entry) else onSelectTerminal?.invoke()
                         }
                     }
                 }
@@ -596,85 +497,60 @@ private fun InspectorTab(
 }
 
 @Composable
-private fun InspectorTerminalTabButton(
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val scheme = MaterialTheme.colorScheme
-    val animate = rememberAnimationsEnabled() && !LocalInspectionMode.current
-    val label = inspectorTerminalTabLabel()
-    val tint by animateColorAsState(
-        targetValue = if (selected) scheme.onSurface else scheme.onSurfaceVariant,
-        animationSpec = tween(if (animate) InfinityMotion.effectiveDurationShort else 0),
-        label = "inspector_terminal_tab_tint",
-    )
-    val chrome = LocalFrostedChromeMaterial.current
-    val backgroundColor by animateColorAsState(
-        targetValue = if (selected) (chrome?.innerCard ?: scheme.surfaceContainerHigh) else Color.Transparent,
-        animationSpec = tween(if (animate) InfinityMotion.effectiveDurationShort else 0),
-        label = "inspector_terminal_tab_bg",
-    )
-    val startPad by animateDpAsState(
-        targetValue = if (selected) InspectorTabLabelStart else 13.dp,
-        animationSpec = tween(if (animate) InfinityMotion.effectiveDurationMedium else 0, easing = InfinityMotion.EmphasizedDecelerate),
-        label = "inspector_terminal_tab_start_pad",
-    )
-    val endPad by animateDpAsState(
-        targetValue = if (selected) InspectorTabLabelEnd else 13.dp,
-        animationSpec = tween(if (animate) InfinityMotion.effectiveDurationMedium else 0, easing = InfinityMotion.EmphasizedDecelerate),
-        label = "inspector_terminal_tab_end_pad",
-    )
-    Surface(
-        onClick = onClick,
-        shape = InfinityShapeTokens.Medium,
-        color = backgroundColor,
-        border = if (selected) chrome?.innerCardBorder else null,
-        modifier = modifier
-            .heightIn(min = 40.dp)
-            .widthIn(min = InspectorTabWidth)
-            .infinityPointerHand()
-            .semantics {
-                role = Role.Tab
-                this.selected = selected
-                contentDescription = label
-            }
-            .testTag(ChatInspectorTags.TERMINAL_TAB),
+private fun InspectorRailItem(entry: PanelHubEntry?, marked: Boolean, onClick: () -> Unit) {
+    val accent = MaterialTheme.colorScheme.primary
+    Box(
+        Modifier.width(48.dp).height(44.dp),
+        contentAlignment = Alignment.Center,
     ) {
-        Row(
-            modifier = Modifier
-                .heightIn(min = 40.dp)
-                .padding(
-                    start = startPad,
-                    end = endPad,
-                    top = InspectorTabLabelVerticalPadding,
-                    bottom = InspectorTabLabelVerticalPadding,
-                ),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                imageVector = InspectorTerminalIcon,
-                contentDescription = null,
-                tint = tint,
-                modifier = Modifier.size(20.dp),
-            )
-            AnimatedVisibility(
-                visible = selected,
-                enter = expandHorizontally(tween(if (animate) InfinityMotion.DurationMedium else 0, easing = InfinityMotion.EmphasizedDecelerate)) +
-                    fadeIn(tween(if (animate) InfinityMotion.DurationShort else 0)),
-                exit = shrinkHorizontally(tween(if (animate) InfinityMotion.DurationShort else 0)) +
-                    fadeOut(tween(if (animate) InfinityMotion.DurationFadeOut else 0)),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Spacer(Modifier.width(InspectorTabLabelGap))
-                    Text(
-                        text = label,
-                        style = InfinityTypography.labelLarge,
-                        color = tint,
-                        maxLines = 1,
-                        softWrap = false,
-                    )
-                }
+        if (marked) Spacer(Modifier.align(Alignment.CenterStart).offset(x = 1.dp)
+            .size(2.6.dp, 16.dp).background(accent, RoundedCornerShape(2.dp)))
+        InspectorTarget(entry, marked, Modifier.size(36.dp), onClick = onClick)
+    }
+}
+
+/** 横栏与收起侧栏共用选中态、角标、无障碍描述；终端单独走平台回调。 */
+@Composable
+private fun InspectorTarget(
+    entry: PanelHubEntry?,
+    chosen: Boolean,
+    modifier: Modifier,
+    label: String? = null,
+    style: androidx.compose.ui.text.TextStyle = InfinityTypography.labelSmall,
+    onClick: () -> Unit,
+) {
+    val enabled = entry?.available ?: true
+    val scheme = MaterialTheme.colorScheme
+    val emphasis by animateFloatAsState(
+        if (chosen) 1f else 0f, tween(if (rememberAnimationsEnabled() && !LocalInspectionMode.current) 210 else 0),
+        label = "检视器选中反馈",
+    )
+    val tint = if (enabled) lerp(scheme.onSurfaceVariant, scheme.primary, emphasis) else scheme.onSurface.copy(alpha = .25f)
+    val description = entry?.description() ?: inspectorTerminalTabLabel()
+    val tag = if (label == null) {
+        entry?.let { ChatInspectorTags.stripItem(it.page) } ?: ChatInspectorTags.TERMINAL_STRIP
+    } else {
+        entry?.let { ChatInspectorTags.tab(it.page) } ?: ChatInspectorTags.TERMINAL_TAB
+    }
+    Box(
+        modifier.clip(RoundedCornerShape(9.dp)).background(scheme.primary.copy(alpha = .125f * emphasis))
+            .infinityPointerHand(enabled)
+            .clickable(enabled = enabled, role = if (label != null) Role.Tab else Role.Button, onClick = onClick)
+            .semantics { contentDescription = description; selected = chosen }
+            .testTag(tag),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            if (entry != null) {
+                PanelHubIcon(entry, tint, showPending = !shouldShowInlineInspectorBadges(entry, chosen && label != null))
+            } else {
+                Icon(InspectorTerminalIcon, null, Modifier.size(18.dp), tint = tint)
+            }
+            if (label != null) {
+                Text(
+                    label, style = style, color = tint, fontWeight = if (chosen) FontWeight.Bold else FontWeight.Medium,
+                    maxLines = 1, softWrap = false,
+                )
             }
         }
     }
@@ -694,6 +570,7 @@ internal fun ChatInspectorStrip(
     touchLockSlot: (@Composable () -> Unit)? = null,
     showTerminalTab: Boolean = supportsInspectorTerminalTab(),
     onOpenTerminal: (() -> Unit)? = null,
+    lastRoot: ChatPage? = null,
 ) {
     val haptics = LocalInfinityHaptics.current
     val chrome = rememberFrostedChromeMaterial(FrostedChromeRole.FLOATING_STRIP)
@@ -713,58 +590,21 @@ internal fun ChatInspectorStrip(
                 cornerRadius = InspectorStripCornerRadius,
                 modifier = Modifier.matchParentSize(),
             )
-            Column(Modifier.padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.width(48.dp).padding(vertical = 5.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Column(
                     Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     entries.forEach { entry ->
-                        val description = entry.description()
-                        val interaction = remember { MutableInteractionSource() }
-                        val tint = if (entry.available) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-                        // 不用 IconButton：它把内容裁成 40dp 圆，伸出图标的角标会被切掉；按压圆单独一层画。
-                        Box(
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clickable(
-                                    interactionSource = interaction,
-                                    indication = null,
-                                    enabled = entry.available,
-                                    role = Role.Button,
-                                    onClick = { haptics.toggle(true); entry.onOpen() },
-                                )
-                                .semantics { contentDescription = description }
-                                .testTag(ChatInspectorTags.stripItem(entry.page)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Box(Modifier.size(40.dp).pressFeedback(interaction, CircleShape))
-                            PanelHubIcon(entry, tint)
+                        key(entry.page) {
+                            InspectorRailItem(entry, entry.page == lastRoot && entry.available) {
+                                haptics.toggle(true)
+                                entry.onOpen()
+                            }
                         }
                     }
                     if (showTerminalTab && onOpenTerminal != null) {
-                        val terminalLabel = inspectorTerminalTabLabel()
-                        val interaction = remember { MutableInteractionSource() }
-                        Box(
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clickable(
-                                    interactionSource = interaction,
-                                    indication = null,
-                                    role = Role.Button,
-                                    onClick = { haptics.toggle(true); onOpenTerminal() },
-                                )
-                                .semantics { contentDescription = terminalLabel }
-                                .testTag(ChatInspectorTags.TERMINAL_STRIP),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Box(Modifier.size(40.dp).pressFeedback(interaction, CircleShape))
-                            Icon(
-                                imageVector = InspectorTerminalIcon,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
+                        InspectorRailItem(null, false) { haptics.toggle(true); onOpenTerminal() }
                     }
                 }
                 HorizontalDivider(
@@ -981,6 +821,7 @@ internal fun ChatPortraitObsidianDrawer(
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
     showBottomBar: Boolean = true,
+    runStatus: (@Composable () -> Unit)? = null,
     backdrop: BackdropSource? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
@@ -993,6 +834,7 @@ internal fun ChatPortraitObsidianDrawer(
     val dragOffsetY = remember { Animatable(0f) }
     val dismissThresholdPx = with(density) { 110.dp.toPx() }
     val imeVisible = rememberPlatformImeVisible()
+    val barTiming = if (rememberAnimationsEnabled() && !LocalInspectionMode.current) InfinityMotion.DurationShort else 0
     val drawerShape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
 
     Surface(
@@ -1066,47 +908,22 @@ internal fun ChatPortraitObsidianDrawer(
                                 ),
                         )
                     }
+                    InspectorHeader(root, entries, onClose, runStatus = runStatus)
                     CompositionLocalProvider(LocalInfinityPanePresentation provides InfinityPanePresentation.Inspector) {
                         Box(Modifier.weight(1f).fillMaxWidth(), content = content)
                     }
                     AnimatedVisibility(
                         visible = showBottomBar && !imeVisible,
-                        enter = expandVertically(tween(InfinityMotion.DurationShort)) + fadeIn(tween(InfinityMotion.DurationShort)),
-                        exit = shrinkVertically(tween(InfinityMotion.DurationShort)) + fadeOut(tween(InfinityMotion.DurationShort)),
+                        enter = expandVertically(tween(barTiming)) + fadeIn(tween(barTiming)),
+                        exit = shrinkVertically(tween(barTiming)) + fadeOut(tween(barTiming)),
                     ) {
                         Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
                             HorizontalDivider(color = chrome.edgeDivider.copy(alpha = chrome.edgeDivider.alpha * 0.7f))
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                InspectorTabRow(
-                                    entries = entries,
-                                    root = root,
-                                    onSelect = { entry -> haptics.select(entry.page == root); entry.onOpen() },
-                                    modifier = Modifier.weight(1f),
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .padding(horizontal = 2.dp)
-                                        .width(1.dp)
-                                        .height(20.dp)
-                                        .background(chrome.edgeDivider.copy(alpha = chrome.edgeDivider.alpha * 0.55f)),
-                                )
-                                InfinityIconButton(
-                                    onClick = { haptics.toggle(false); onClose() },
-                                    variant = InfinityIconButtonVariant.Ghost,
-                                    size = InfinityIconButtonSize.Standard,
-                                    contentDescription = stringResource(Res.string.chat_inspector_collapse),
-                                    modifier = Modifier.testTag(ChatInspectorTags.COLLAPSE),
-                                ) {
-                                    Icon(
-                                        Icons.Rounded.Close,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            }
+                            InspectorTabRow(
+                                entries = entries,
+                                active = root,
+                                onSelect = { entry -> haptics.select(entry.page == root); entry.onOpen() },
+                            )
                         }
                     }
                 }

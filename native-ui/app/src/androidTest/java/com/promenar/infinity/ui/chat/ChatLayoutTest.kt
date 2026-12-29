@@ -14,6 +14,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -177,16 +178,17 @@ class ChatLayoutTest {
         rule.runOnIdle { assertThat(opened).containsExactly(ChatPage.Git) }
     }
 
-    @Test fun inspectorTabsAndActionsShareBottomBarWithCollapseAtRight() {
+    @Test fun inspectorHeaderActionsStayAboveOverviewAndExecutionTabs() {
         var collapsed = false
+        var selected by mutableStateOf(ChatPage.Run)
         rule.setContent {
             InfinityTheme {
                 ChatInspectorCard(
-                    root = ChatPage.Run,
+                    root = selected,
                     entries = chatPanelHubEntries(
                         ChatPanelHubSignals(generating = true, canvases = 2, browser = com.promenar.infinity.data.browser.BrowserMode.AGENT),
                         summary = { null },
-                        onOpen = {},
+                        onOpen = { selected = it },
                     ),
                     widened = false,
                     onToggleWiden = {},
@@ -200,12 +202,17 @@ class ChatLayoutTest {
         val collapse = rule.onNodeWithTag(ChatInspectorTags.COLLAPSE).getUnclippedBoundsInRoot()
         val widen = rule.onNodeWithTag(ChatInspectorTags.WIDEN).getUnclippedBoundsInRoot()
         val tab = rule.onNodeWithTag(ChatInspectorTags.tab(ChatPage.Run)).getUnclippedBoundsInRoot()
-        assertThat((card.bottom - collapse.bottom).value).isAtMost(8f)
+        val execution = rule.onNodeWithTag(ChatInspectorTags.tab(ChatPage.Execution)).getUnclippedBoundsInRoot()
+        assertThat((collapse.top - card.top).value).isAtMost(8f)
         assertThat((card.right - collapse.right).value).isAtMost(8f)
         assertThat(widen.right.value).isAtMost(collapse.left.value)
         assertThat(abs((widen.top - collapse.top).value)).isAtMost(1f)
         assertThat((card.bottom - tab.bottom).value).isAtMost(8f)
-        assertThat(tab.right.value).isAtMost(widen.left.value)
+        assertThat(tab.right.value).isAtMost(execution.left.value)
+        assertThat(execution.top.value).isEqualTo(tab.top.value)
+        assertThat(tab.top.value).isGreaterThan(collapse.bottom.value)
+        rule.onNodeWithTag(ChatInspectorTags.tab(ChatPage.Execution)).performClick().assertIsSelected()
+        rule.runOnIdle { assertThat(selected).isEqualTo(ChatPage.Execution) }
         rule.onNodeWithTag(ChatInspectorTags.COLLAPSE).performClick()
         assertThat(collapsed).isTrue()
     }

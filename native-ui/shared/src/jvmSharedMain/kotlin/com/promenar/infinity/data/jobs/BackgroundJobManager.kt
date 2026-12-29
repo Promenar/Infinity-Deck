@@ -396,6 +396,9 @@ class BackgroundJobManager(
         }
         return if(executionGate==null) checked() else executionGate.withNewSessionAdmission(sessionId) {checked()}
     }
+    private suspend fun callOrigin() = currentCoroutineContext()[com.promenar.infinity.data.exec.ToolCallControlContext]
+        ?: kotlin.coroutines.EmptyCoroutineContext
+
     private suspend fun reserve(sessionId:String, root:String, kind:BackgroundJobRunner, source:String, minutes:Int, action:BackgroundJobExitAction, sshControl: SshExecControl? = null, remoteHost: String? = null, transfer: SftpTransferRecord? = null, title: String? = null):BackgroundJobRecord = gate.withLock {
         com.promenar.infinity.startup.StartupWriteBarrier.requireWritable(sessionId = sessionId, rootId = root, subsystem = com.promenar.infinity.startup.StartupSubsystem.BACKGROUND_JOBS)
         executionGate?.requireSessionWritable(sessionId)
@@ -407,7 +410,9 @@ class BackgroundJobManager(
         val id="job-${UUID.randomUUID()}"
         val secretNames = try { vault?.environment(sessionId,source)?.keys?.sorted().orEmpty() }
         catch (_: IllegalStateException) { throw JobAccessException("JOB_SECRET_UNAVAILABLE", "引用的保密槽位已销毁或不能作为环境变量，任务未启动。") }
-        BackgroundJobRecord(id,sessionId,root,kind.name,ExecRunInfo.summarize(source),startedAtMillis=now(),maxRuntimeMinutes=minutes,onExit=action.wireName,logWorkspacePath=BackgroundJobLogs.reference(id),runDirectory=File(runRoot,id).path,directWorkspace=kind==BackgroundJobRunner.SSH,remoteHost=remoteHost,transfer=transfer,secretNames=secretNames,title=title).also {
+        val origin = currentCoroutineContext()[com.promenar.infinity.data.exec.ToolCallControlContext]
+            ?.takeIf { it.sessionId == sessionId }?.stepId
+        BackgroundJobRecord(id,sessionId,root,kind.name,ExecRunInfo.summarize(source),startedAtMillis=now(),maxRuntimeMinutes=minutes,onExit=action.wireName,logWorkspacePath=BackgroundJobLogs.reference(id),runDirectory=File(runRoot,id).path,directWorkspace=kind==BackgroundJobRunner.SSH,remoteHost=remoteHost,transfer=transfer,secretNames=secretNames,title=title,originStepId=origin).also {
             store.put(it); active[id]=Active().also { handle -> handle.sshControl = sshControl; handle.control.logStartedAtMillis = it.startedAtMillis }; publish()
         }
     }
@@ -415,7 +420,7 @@ class BackgroundJobManager(
         sessionId: String, workspaceRootUuid: String, kind: BackgroundJobRunner, source: String, stdin: String?,
         minutes: Int, action: BackgroundJobExitAction, expectedMode: com.promenar.infinity.domain.model.SessionRunMode? = null,
         title: String? = null, desktopSandboxMode: String? = null,
-    ): BackgroundJobRecord = scope.async(Dispatchers.IO + currentCoroutineContext().desktopCommandAccessContext()) { admitted(sessionId) {
+    ): BackgroundJobRecord = scope.async(Dispatchers.IO + currentCoroutineContext().desktopCommandAccessContext() + callOrigin()) { admitted(sessionId) {
         initialize()
         require(kind in setOf(BackgroundJobRunner.SHELL, BackgroundJobRunner.PYTHON, BackgroundJobRunner.LINUX))
         val mode = sessionMode(sessionId) ?: throw JobAccessException("EXEC_RUN_MODE_REQUIRED", messages(RunModeMessage.MODE_REQUIRED))
@@ -1150,7 +1155,7 @@ class BackgroundJobManager(
         }
     }
 
-    suspend fun startTermux(sessionId:String, workspaceRootUuid:String, source:String, workdir:String?, stdin:String?, minutes:Int, action:BackgroundJobExitAction, title:String? = null, waitForStart: Boolean = true):BackgroundJobRecord = scope.async(Dispatchers.IO) { admitted(sessionId) {
+    suspend fun startTermux(sessionId:String, workspaceRootUuid:String, source:String, workdir:String?, stdin:String?, minutes:Int, action:BackgroundJobExitAction, title:String? = null, waitForStart: Boolean = true):BackgroundJobRecord = scope.async(Dispatchers.IO + callOrigin()) { admitted(sessionId) {
         initialize()
         val backend=termux ?: throw JobAccessException("JOB_TERMUX_UNAVAILABLE","Termux 后台接入不可用，请检查工具设置。")
         backend.validate(source, workdir, stdin)

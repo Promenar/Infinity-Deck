@@ -182,6 +182,8 @@ fun DesktopChatRoute(
                 null
             },
             readAloudBackend = { readAloudBackend.value },
+            executionLedger = graph.database.toolExecutionLedgerDao(),
+            executionPreferences = graph.preferences.open("execution_history_local"),
             chatInspectorPreferenceStore = inspectorPreferenceStore,
             gitStatusCache = graph.gitStatusCache,
             embeddingSetupHint = graph.wave3.embeddingSetupHint,

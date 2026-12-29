@@ -31,6 +31,9 @@ internal class AgentActivityAccess(
     /** 系统精确闹钟授权页；渠道不支持或已授权时为 null。 */
     val onGrantExact: (() -> Unit)?,
     val liveOutput: @Composable (BackgroundJob) -> Unit = {},
+    val executionLedger: com.promenar.infinity.data.local.db.dao.ToolExecutionLedgerDao? = null,
+    val executionPreferences: com.promenar.infinity.platform.KeyValueStore? = null,
+    val executionRuns: com.promenar.infinity.data.subagent.SubagentRunStore? = null,
 )
 
 internal val LocalAgentActivity = staticCompositionLocalOf<AgentActivityAccess?> { null }

@@ -385,6 +385,8 @@ class ChatRouteHost(
     val rememberVisibleLocalModels: @Composable () -> List<ModelInfo> = { listOfNotNull(rememberActiveLocalModel()) },
     val localRuntimeProviderDisplayName: Pair<String, String>? = null,
     val readAloudBackend: () -> GeminiMediaGenerationBackend,
+    val executionLedger: com.promenar.infinity.data.local.db.dao.ToolExecutionLedgerDao? = null,
+    val executionPreferences: com.promenar.infinity.platform.KeyValueStore? = null,
     val chatInspectorPreferenceStore: ChatInspectorPreferenceStore,
     val gitStatusCache: GitStatusCache,
     val embeddingSetupHint: EmbeddingSetupHint,
@@ -1058,6 +1060,9 @@ private fun SharedChatRouteBody(
         val agentActivity = remember(host, sessionId, exactAlarmState.granted, exactAlarmState.onGrant) {
             AgentActivityAccess(
                 sessionId = sessionId,
+                executionLedger = host.executionLedger,
+                executionPreferences = host.executionPreferences,
+                executionRuns = host.subagentRunStore,
                 jobs = host.backgroundJobController,
                 schedules = host.scheduledTaskController,
                 keepAliveAvailable = host.backgroundKeepAliveAvailable,
@@ -1112,7 +1117,7 @@ private fun SharedChatRouteBody(
                         onBack = back,
                     )
                 }
-                ChatPage.Canvas, ChatPage.Production, ChatPage.Run, ChatPage.State -> Unit
+                ChatPage.Canvas, ChatPage.Production, ChatPage.Run, ChatPage.Execution, ChatPage.State -> Unit
             }
         }
         // 窗口宽度判定仍交由 InfinityAdaptivePaneHost 统一提供 LocalInfinityInspectorLayout，

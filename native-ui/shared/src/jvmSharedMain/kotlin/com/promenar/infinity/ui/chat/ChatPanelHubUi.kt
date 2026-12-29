@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.rounded.AccountTree
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.Public
@@ -56,10 +57,11 @@ import com.promenar.infinity.resources.chat_inspector_browser_needs_you
 import com.promenar.infinity.resources.chat_inspector_running
 import com.promenar.infinity.resources.chat_inspector_tab_browser
 import com.promenar.infinity.resources.chat_inspector_tab_canvas
+import com.promenar.infinity.resources.chat_inspector_tab_execution
 import com.promenar.infinity.resources.chat_inspector_tab_files
 import com.promenar.infinity.resources.chat_inspector_tab_git
+import com.promenar.infinity.resources.chat_inspector_tab_overview
 import com.promenar.infinity.resources.chat_inspector_tab_production
-import com.promenar.infinity.resources.chat_inspector_tab_run
 import com.promenar.infinity.resources.chat_inspector_tab_state
 import com.promenar.infinity.resources.linux_terminal_title
 import com.promenar.infinity.resources.panel_hub_browser_closed
@@ -68,8 +70,8 @@ import com.promenar.infinity.resources.panel_hub_git_none
 import com.promenar.infinity.resources.panel_hub_git_unavailable
 import com.promenar.infinity.resources.panel_hub_pending
 import com.promenar.infinity.resources.panel_hub_tab_state
-import com.promenar.infinity.resources.panel_hub_title
 import com.promenar.infinity.resources.panel_hub_unused
+import com.promenar.infinity.resources.workspace_title
 import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
 import com.promenar.infinity.ui.common.InfinityDropdownMenu
 import com.promenar.infinity.ui.common.InfinityMenuItem
@@ -86,11 +88,11 @@ import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 
-/** 桌面端检视器第 8 页签（Terminal）的矢量图标。 */
+/** 桌面端检视器终端页签（Terminal）的矢量图标。 */
 internal val InspectorTerminalIcon: ImageVector
     get() = Icons.Rounded.Terminal
 
-/** 桌面端检视器第 8 页签（Terminal）的短标题（中文 2 字，英文单词 Terminal）。 */
+/** 桌面端检视器终端页签（Terminal）的短标题（中文 2 字，英文单词 Terminal）。 */
 @Composable
 internal fun inspectorTerminalTabLabel(): String = stringResource(Res.string.linux_terminal_title)
 
@@ -98,6 +100,7 @@ internal fun inspectorTerminalTabLabel(): String = stringResource(Res.string.lin
 internal val ChatPage.hubIcon: ImageVector
     get() = when (this) {
         ChatPage.Run -> Icons.Rounded.Checklist
+        ChatPage.Execution -> Icons.Rounded.Bolt
         ChatPage.Explorer -> Icons.Outlined.Folder
         ChatPage.Git -> Icons.Rounded.AccountTree
         ChatPage.Browser -> Icons.Rounded.Public
@@ -110,7 +113,8 @@ internal val ChatPage.hubIcon: ImageVector
 @Composable
 internal fun ChatPage.hubLabel(): String = stringResource(
     when (this) {
-        ChatPage.Run -> Res.string.chat_inspector_tab_run
+        ChatPage.Run -> Res.string.chat_inspector_tab_overview
+        ChatPage.Execution -> Res.string.chat_inspector_tab_execution
         ChatPage.Explorer -> Res.string.chat_inspector_tab_files
         ChatPage.Git -> Res.string.chat_inspector_tab_git
         ChatPage.Browser -> Res.string.chat_inspector_tab_browser
@@ -122,7 +126,8 @@ internal fun ChatPage.hubLabel(): String = stringResource(
 
 /** 宽窗口检视器底栏页签使用的短标题资源（中文上限 3 字，避免长标题挤占横滑视口）。 */
 internal fun ChatPage.inspectorTabLabelResource(): StringResource = when (this) {
-    ChatPage.Run -> Res.string.chat_inspector_tab_run
+    ChatPage.Run -> Res.string.chat_inspector_tab_overview
+    ChatPage.Execution -> Res.string.chat_inspector_tab_execution
     ChatPage.Explorer -> Res.string.chat_inspector_tab_files
     ChatPage.Git -> Res.string.chat_inspector_tab_git
     ChatPage.Browser -> Res.string.chat_inspector_tab_browser
@@ -235,7 +240,7 @@ internal fun PanelHubButton(entries: List<PanelHubEntry>, modifier: Modifier = M
         PanelHubBadge.None -> null
     }
     val description = listOfNotNull(
-        stringResource(Res.string.panel_hub_title),
+        stringResource(Res.string.workspace_title),
         badgeDesc,
     ).joinToString(", ")
     val interaction = remember { MutableInteractionSource() }
@@ -254,9 +259,11 @@ internal fun PanelHubButton(entries: List<PanelHubEntry>, modifier: Modifier = M
                 .testTag(PanelHubTags.BUTTON),
             contentAlignment = Alignment.Center,
         ) {
+            Box(Modifier.align(Alignment.BottomCenter).offset(y = (-3).dp).size(12.dp, 2.dp)
+                .background(scheme.primary.copy(alpha = .72f), CircleShape))
             Box(Modifier.size(40.dp).pressFeedback(interaction, CircleShape))
             Box {
-                Icon(Icons.Rounded.SpaceDashboard, contentDescription = null, tint = scheme.onSurface, modifier = Modifier.size(22.dp))
+                Icon(Icons.Rounded.SpaceDashboard, contentDescription = null, tint = scheme.onSurface, modifier = Modifier.size(17.dp))
                 when (badge) {
                     is PanelHubBadge.Pending -> Badge(
                         containerColor = scheme.tertiary,
