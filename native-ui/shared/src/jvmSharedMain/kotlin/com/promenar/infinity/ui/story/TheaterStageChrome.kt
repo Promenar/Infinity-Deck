@@ -1193,6 +1193,7 @@ internal fun TheaterStageComposerDock(
             ) {
                 TheaterStageQuickChoicesBar(
                     choices = quickChoices,
+                    tight = compactToolbar,
                     enabled = !isGenerating,
                     onSelectChoice = onSelectQuickChoice,
                     onLongPressChoice = onLongPressQuickChoice,
@@ -1861,6 +1862,7 @@ private fun TheaterComposerIconToolControl(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun TheaterStageQuickChoicesBar(
+    tight: Boolean,
     choices: List<StoryQuickChoice>,
     enabled: Boolean,
     onSelectChoice: (StoryQuickChoice) -> Unit,
@@ -1873,13 +1875,14 @@ private fun TheaterStageQuickChoicesBar(
     val tileShape = RoundedCornerShape(12.dp)
     val tileFill = if (dark) scheme.surfaceContainerHigh else scheme.surfaceContainerLowest
     val tileBorder = if (dark) InfinityPureWhite.copy(alpha = 0.10f) else scheme.outlineVariant.copy(alpha = 0.55f)
+    val compact = LocalDensity.current.fontScale > 1.15f || tight
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .horizontalFadingEdges(scroll)
             .horizontalScroll(scroll)
-            .padding(horizontal = 2.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+            .padding(start = 2.dp, end = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         choices.forEach { choice ->
@@ -1904,9 +1907,9 @@ private fun TheaterStageQuickChoicesBar(
                 Row(
                     modifier = Modifier
                         .height(36.dp)
-                        .padding(start = 6.dp, end = 12.dp),
+                        .padding(start = 6.dp, end = if (compact) 9.dp else 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    horizontalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 7.dp),
                 ) {
                     Box(
                         modifier = Modifier
@@ -1915,7 +1918,7 @@ private fun TheaterStageQuickChoicesBar(
                             .clip(RoundedCornerShape(2.dp))
                             .background(scheme.primary.copy(alpha = 0.85f)),
                     )
-                    Icon(
+                    if (!compact) Icon(
                         imageVector = Icons.Rounded.AutoAwesome,
                         contentDescription = null,
                         tint = scheme.primary,

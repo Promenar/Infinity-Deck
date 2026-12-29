@@ -11,4 +11,7 @@
     <string name="theater_hud_cycle">Switch character</string>
     <string name="theater_hud_zoom">View portrait</string>
     <string name="theater_hud_scene">Open scenes</string>
+    <string name="theater_lobby_enter">Enter room</string>
+    <string name="theater_lobby_resume">Resume</string>
+    <string name="theater_lobby_stage_preview">Stage preview</string>
 </resources>

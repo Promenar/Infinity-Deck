@@ -236,7 +236,7 @@ internal fun TheaterScenesListPane(
                     horizontal = InfinitySpacing.ScreenHorizontal,
                     vertical = 8.dp,
                 ),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 items(scenes, key = { it.id }) { scene ->
                     TheaterSceneAssetCard(
@@ -304,14 +304,16 @@ private fun TheaterSceneAssetCard(
     val primaryPath = manifest.primaryImagePath()
     val viewCount = manifest.allAssets().size
 
+    val scale = androidx.compose.ui.platform.LocalDensity.current.fontScale
+    val shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp)
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .height(92.dp)
-            .clip(InfinityShapeTokens.Large)
+            .height(104.dp + 64.dp * (scale - 1f).coerceIn(0f, 1f))
+            .clip(shape)
             .infinityPointerHand()
             .clickable(onClick = onClick),
-        shape = InfinityShapeTokens.Large,
+        shape = shape,
         color = when {
             selected -> scheme.primary.copy(alpha = if (dark) 0.14f else 0.09f)
             dark -> scheme.surfaceContainerLow
@@ -329,16 +331,15 @@ private fun TheaterSceneAssetCard(
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(10.dp),
+                .padding(11.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(11.dp),
         ) {
             TheaterSceneThumbnail(
                 imagePath = primaryPath,
                 viewCount = viewCount,
                 modifier = Modifier
-                    .width(108.dp)
-                    .fillMaxHeight(),
+                    .size(82.dp),
             )
             Column(
                 modifier = Modifier.weight(1f),
@@ -346,7 +347,7 @@ private fun TheaterSceneAssetCard(
             ) {
                 Text(
                     text = scene.name,
-                    style = InfinityTypography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    style = InfinityTypography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                     color = scheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -358,47 +359,31 @@ private fun TheaterSceneAssetCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                val binding = if (boundRoomCount > 0) {
+                    stringResource(Res.string.theater_scene_bound_rooms, boundRoomCount)
+                } else {
+                    stringResource(Res.string.theater_scene_unbound_rooms)
+                }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     if (!lorebookTitle.isNullOrBlank()) {
-                        Surface(
-                            shape = InfinityShapeTokens.XSmall,
-                            color = scheme.secondary.copy(alpha = if (dark) 0.16f else 0.10f),
-                            border = BorderStroke(0.5.dp, scheme.secondary.copy(alpha = if (dark) 0.30f else 0.22f)),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(3.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.MenuBook,
-                                    contentDescription = null,
-                                    tint = scheme.secondary,
-                                    modifier = Modifier.size(11.dp),
-                                )
-                                Text(
-                                    text = lorebookTitle,
-                                    style = InfinityTypography.labelSmall,
-                                    color = scheme.secondary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
+                        Text(
+                            lorebookTitle,
+                            modifier = Modifier.weight(1f, fill = false),
+                            style = InfinityTypography.labelSmall,
+                            color = scheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
-                    InfinityMetaLine(
-                        segments = listOf(
-                            if (boundRoomCount > 0) {
-                                stringResource(Res.string.theater_scene_bound_rooms, boundRoomCount)
-                            } else {
-                                stringResource(Res.string.theater_scene_unbound_rooms)
-                            },
-                        ),
+                    Text(
+                        binding,
                         style = InfinityTypography.labelSmall,
-                        color = scheme.onSurfaceVariant.copy(alpha = 0.85f),
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }

@@ -11,6 +11,7 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -87,7 +88,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
@@ -1898,23 +1901,24 @@ private fun TheaterStageScreen(
             val freeSpan = (maxWidth - stageEndReserved).coerceAtLeast(1.dp)
             val readingWidth = minOf(maxWidth * .57f, freeSpan)
             val centeredSpan = minOf(InfinitySpacing.ChatMaxWidth, freeSpan)
-            val heroHeight = if (wideAmbientLayout) 135.dp else 148.dp
-            val headerSpan by animateDpAsState(
-                targetValue = if (ambientActive) heroHeight else 0.dp,
+            val header = theaterHeaderLayout(ambientActive, readings.isNotEmpty(), density.fontScale)
+            val presence by animateFloatAsState(
+                targetValue = if (ambientActive) 1f else 0f,
                 animationSpec = tween(if (animationsEnabled) 300 else 0),
                 label = "融景留白",
             )
-            val presence = (headerSpan.value / heroHeight.value).coerceIn(0f, 1f)
             val split = if (wideAmbientLayout) presence else 0f
-            val actorSpan = headerSpan * if (wideAmbientLayout) dock else 1f
+            val compactFraction = if (wideAmbientLayout) dock else 1f
             val textLeft = (freeSpan - centeredSpan) * .5f * (1f - split)
             val textSpan = centeredSpan * (1f - split) + (readingWidth * (1f - dock) + freeSpan * dock) * split
-            val bar by animateDpAsState(
-                targetValue = if (readings.isNotEmpty()) 64.dp else 0.dp,
-                animationSpec = tween(if (animationsEnabled) 240 else 0),
-                label = "状态留白",
+            // 检视器自身已逐帧收放，只对立绘显隐和读数高度做补间，防止二次滞后。
+            val compactHeight by animateDpAsState(
+                header.height.dp, tween(if (animationsEnabled) 300 else 0), label = "人物与读数"
             )
-            val band = actorSpan + bar
+            val bar by animateDpAsState(
+                header.meter.dp, tween(if (animationsEnabled) 300 else 0), label = "状态留白"
+            )
+            val band = header.reserved(compactFraction, compactHeight.value, bar.value).dp
 
             LaunchedEffect(canClearView) {
                 if (!canClearView && clearViewMode) clearViewMode = false
@@ -2182,11 +2186,11 @@ private fun TheaterStageScreen(
                                 modifier = if (fullSceneBackdropActive) Modifier.fillMaxSize() else Modifier.align(Alignment.TopCenter),
                             )
                         }
-                        if (sceneBackdropActive || headerSpan > 0.dp || bar > 0.dp || ambientActive || readings.isNotEmpty()) {
+                        if (sceneBackdropActive || presence > 0f || bar > 0.dp || ambientActive || readings.isNotEmpty()) {
                             // 权限或席位集合变化时销毁旧图层，避免在新视角过渡期间短暂保留上一个视角的内容。
                             androidx.compose.runtime.key(sessionId, state.isDirectorView, presentPortraitActors.map { it.id }) {
                                 FusionStage(
-                                    actor = if (headerSpan > 0.dp && ambientAsset != null &&
+                                    actor = if (presence > 0f && ambientAsset != null &&
                                         !suppressOpaqueAmbientForScene
                                     ) {
                                         FocusPortrait(
@@ -2203,7 +2207,8 @@ private fun TheaterStageScreen(
                                     wide = wideAmbientLayout,
                                     fold = dock,
                                     bar = bar,
-                                    actorSpan = actorSpan,
+                                    compactHeight = compactHeight,
+                                    band = band,
                                     readSpan = textSpan,
                                     readStart = textLeft,
                                     top = topBarInset,
@@ -2240,13 +2245,17 @@ private fun TheaterStageScreen(
                                 .padding(start = textLeft)
                                 .widthIn(min = textSpan, max = textSpan)
                                 .fillMaxHeight()
-                            val listTopPadding = if (band > 0.dp) 2.dp else topBarInset + 8.dp
+                            val listTopPadding = if (band > 0.dp) 8.dp else topBarInset + 8.dp
                             val horizontalStart = 14.dp
                             val horizontalEnd = horizontalStart + stageStripInset * (1f - split)
 
                             LazyColumn(
                                 state = listState,
                                 modifier = listAlignmentModifier
+                                    .then(
+                                        if (band > 0.dp) Modifier.stageReadingEdge(listState)
+                                        else Modifier
+                                    )
                                     .nestedScroll(userScrollConnection)
                                     .graphicsLayer {
                                         alpha = if (initialSettled || tailItemIndex < 0) 1f else 0f
@@ -3422,3 +3431,32 @@ private fun TheaterStageScreen(
         onDismiss = { stageVideoPlayerTarget = null },
     )
 }
+
+
+// 在绘制阶段取本帧布局。跟随最新消息时，上一条不足一行的残片不参与绘制，
+// 边缘只影响内容透明度，不调整滚动锚点，也不为滚动逐帧重组整个房间。
+private fun Modifier.stageReadingEdge(state: LazyListState): Modifier =
+    graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+        .drawWithCache {
+            val line = 24.dp.toPx() * fontScale.coerceIn(1f, 1.6f)
+            val feather = Brush.verticalGradient(
+                0f to Color.Transparent, .28f to Color.Transparent, 1f to Color.Black,
+                endY = line * 1.5f,
+            )
+            onDrawWithContent {
+                val layout = state.layoutInfo
+                val first = layout.visibleItemsInfo.firstOrNull()
+                if (first == null || !state.canScrollBackward) {
+                    drawContent()
+                } else {
+                    val end = (first.offset + first.size - layout.viewportStartOffset).toFloat()
+                    val crop = if (first.offset < layout.viewportStartOffset && end in 0f..line) end else 0f
+                    clipRect(top = crop) { this@onDrawWithContent.drawContent() }
+                    drawRect(
+                        brush = feather,
+                        size = androidx.compose.ui.geometry.Size(size.width, line * 1.5f),
+                        blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+                    )
+                }
+            }
+        }

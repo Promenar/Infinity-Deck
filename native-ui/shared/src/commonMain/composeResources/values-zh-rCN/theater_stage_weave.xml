@@ -11,4 +11,7 @@
     <string name="theater_hud_cycle">切换人物</string>
     <string name="theater_hud_zoom">查看立绘</string>
     <string name="theater_hud_scene">查看场景</string>
+    <string name="theater_lobby_enter">进入房间</string>
+    <string name="theater_lobby_resume">继续演绎</string>
+    <string name="theater_lobby_stage_preview">舞台预览</string>
 </resources>

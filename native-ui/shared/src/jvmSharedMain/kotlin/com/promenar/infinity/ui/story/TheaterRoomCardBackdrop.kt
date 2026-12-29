@@ -351,8 +351,8 @@ internal fun TheaterFixedWidthAvatarColumn(
 /**
  * 剧场大厅房间列表项电影级卡片映影底图：
  * - 0 图：纯净卡片基底 + 极柔主题微光；
- * - 1 图：右侧 70% 单幅电影映影 + 偏上人脸取景 + 左缘柔雾羽化；
- * - 2–4 图：右侧 72% 斜角平行四边形电影拼图 + 暗/亮发丝斜缝 + 左缘顺斜角羽化 + 全卡阅读护航遮罩。
+ * - 1 图：右侧单幅电影映影 + 偏上人脸取景 + 左缘柔雾羽化；
+ * - 2–4 图：右侧斜角平行四边形电影拼图 + 暗/亮发丝斜缝 + 左缘顺斜角羽化 + 全卡阅读护航遮罩。
  */
 @Composable
 internal fun TheaterRoomCinemaBackdrop(
@@ -399,7 +399,7 @@ internal fun TheaterRoomCinemaBackdrop(
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
                     .fillMaxHeight()
-                    .fillMaxWidth(0.70f)
+                    .fillMaxWidth(if (item.isPortrait) .51f else .67f)
                     .background(
                         Brush.verticalGradient(
                             listOf(
@@ -420,8 +420,8 @@ internal fun TheaterRoomCinemaBackdrop(
                     drawRect(
                         brush = Brush.horizontalGradient(
                             0.00f to cardBase,
-                            0.28f to cardBase.copy(alpha = if (isDark) 0.78f else 0.84f),
-                            0.62f to cardBase.copy(alpha = if (isDark) 0.24f else 0.36f),
+                            0.16f to cardBase.copy(alpha = .42f),
+                            0.40f to Color.Transparent,
                             1.00f to Color.Transparent,
                         ),
                     )
@@ -432,7 +432,7 @@ internal fun TheaterRoomCinemaBackdrop(
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
                     .fillMaxHeight()
-                    .fillMaxWidth(0.72f),
+                    .fillMaxWidth(when (shown.size) { 2 -> .53f; 3 -> .61f; else -> .68f }),
             ) {
                 val widthPx = constraints.maxWidth.toFloat()
                 val heightPx = constraints.maxHeight.toFloat()
@@ -518,31 +518,30 @@ internal fun TheaterRoomCinemaBackdrop(
                     drawRect(
                         brush = Brush.horizontalGradient(
                             0.00f to cardBase,
-                            0.18f to cardBase.copy(alpha = if (isDark) 0.78f else 0.84f),
-                            0.42f to cardBase.copy(alpha = if (isDark) 0.24f else 0.34f),
-                            0.64f to Color.Transparent,
+                            0.12f to cardBase.copy(alpha = .36f),
+                            0.26f to Color.Transparent,
                         ),
                     )
                 }
             }
         }
 
-        // 全卡左深右透阅读护航渐变 + 上下压边，浅色模式加强护航以确保右侧 2 行摘录与角标清晰可读
+        // 文字限制在左半幅。阅读区以外迅速退去遮罩，保留两侧人物的原始明暗。
         Canvas(modifier = Modifier.fillMaxSize()) {
             drawRect(
                 brush = Brush.horizontalGradient(
-                    0.00f to cardBase.copy(alpha = if (isDark) 0.99f else 1.00f),
-                    0.40f to cardBase.copy(alpha = if (isDark) 0.92f else 0.95f),
-                    0.65f to cardBase.copy(alpha = if (isDark) 0.60f else 0.76f),
-                    0.84f to cardBase.copy(alpha = if (isDark) 0.28f else 0.52f),
-                    1.00f to cardBase.copy(alpha = if (isDark) 0.18f else 0.40f),
+                    0f to cardBase,
+                    .43f to cardBase.copy(alpha = .96f),
+                    .53f to cardBase.copy(alpha = if (isDark) .76f else .80f),
+                    .63f to cardBase.copy(alpha = .23f),
+                    .77f to Color.Transparent,
                 ),
             )
             drawRect(
                 brush = Brush.verticalGradient(
                     0.00f to cardBase.copy(alpha = if (isDark) 0.18f else 0.24f),
                     0.45f to Color.Transparent,
-                    1.00f to cardBase.copy(alpha = if (isDark) 0.52f else 0.64f),
+                    1.00f to cardBase.copy(alpha = if (isDark) 0.36f else 0.42f),
                 ),
             )
         }

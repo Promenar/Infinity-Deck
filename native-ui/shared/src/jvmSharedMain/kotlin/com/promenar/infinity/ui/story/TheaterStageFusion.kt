@@ -32,9 +32,23 @@ import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import kotlin.math.*
 import org.jetbrains.compose.resources.stringResource
 
+// 独立仪表仍位于阅读列，立绘转入上方时改为共用同一片场景。
+internal data class TheaterHeaderLayout(val height: Int, val meter: Int) {
+    fun reserved(fraction: Float, sceneHeight: Float = height.toFloat(), meterHeight: Float = meter.toFloat()): Float =
+        meterHeight + (sceneHeight - meterHeight) * fraction
+}
+
+internal fun theaterHeaderLayout(visible: Boolean, readings: Boolean, fontScale: Float): TheaterHeaderLayout {
+    val extra = (64 * (fontScale - 1f).coerceIn(0f, 1f)).roundToInt()
+    val meter = if (readings) 64 else 0
+    val height = if (visible) (if (readings) 112 else 92) + extra else meter
+    return TheaterHeaderLayout(height, meter)
+}
+
 @Composable
 private fun InstrumentRow(
     all: List<TheaterHudMetric>,
+    compact: Boolean = false,
     modifier: Modifier,
     open: () -> Unit,
 ) {
@@ -68,13 +82,9 @@ private fun InstrumentRow(
                         animationSpec = tween(if (animated) 420 else 0),
                         label = value.label,
                     )
-                Row(
-                    Modifier.weight(1f).fillMaxHeight(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center,
-                ) {
+                val dial = @Composable {
                     if (value.ratio != null) {
-                        Canvas(Modifier.size(if (isLarge) 19.dp else 27.dp)) {
+                        Canvas(Modifier.size(if (compact) 18.dp else if (isLarge) 19.dp else 27.dp)) {
                             val center = size.center
                             val r = size.minDimension * .475f
                             val start = 127f
@@ -113,38 +123,65 @@ private fun InstrumentRow(
                             if (value.type == "number") Icons.Rounded.Numbers
                             else Icons.AutoMirrored.Rounded.ShortText,
                             null,
-                            modifier = Modifier.size(19.dp),
+                            modifier = Modifier.size(if (compact) 15.dp else 19.dp),
                             tint = tint,
                         )
-                    Spacer(Modifier.width(if (isLarge) 4.dp else 7.dp))
-                    Column(Modifier.widthIn(max = if (isLarge) 62.dp else 74.dp)) {
-                        Text(
-                            value.displayName(all),
-                            color = colors.onSurfaceVariant,
-                            fontSize = if (isLarge) 10.sp else 11.sp,
-                            lineHeight = 15.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            value.text,
-                            color = colors.onSurface,
-                            fontSize = if (isLarge) 13.sp else 17.sp,
-                            lineHeight = 21.sp,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis,
-                            style =
-                                MaterialTheme.typography.titleMedium.copy(
-                                    fontFeatureSettings = "tnum"
-                                ),
-                            fontWeight = FontWeight.SemiBold,
-                        )
+                }
+                val label = @Composable {
+                    Text(
+                        value.displayName(all),
+                        color = colors.onSurfaceVariant,
+                        fontSize = if (isLarge) 10.sp else 11.sp,
+                        lineHeight = 15.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                val figure = @Composable {
+                    Text(
+                        value.text,
+                        color = colors.onSurface,
+                        fontSize = if (isLarge) 13.sp else if (compact) 15.sp else 17.sp,
+                        lineHeight = if (compact) 19.sp else 21.sp,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                if (compact) {
+                    Column(
+                        Modifier.weight(1f),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            dial()
+                            figure()
+                        }
+                        label()
+                    }
+                } else {
+                    Row(
+                        Modifier.weight(1f).fillMaxHeight(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                    ) {
+                        dial()
+                        Spacer(Modifier.width(if (isLarge) 4.dp else 7.dp))
+                        Column(Modifier.widthIn(max = if (isLarge) 62.dp else 74.dp)) {
+                            label()
+                            figure()
+                        }
                     }
                 }
             }
         }
-        Icon(
+        if (!compact) Icon(
             Icons.Rounded.ChevronRight,
             null,
             modifier = Modifier.size(16.dp),
@@ -197,7 +234,7 @@ private fun CastImage(
     cycle: () -> Unit,
     zoom: () -> Unit,
 ) {
-    val t = if (rememberAnimationsEnabled()) 290 else 0
+    val t = if (rememberAnimationsEnabled()) 280 else 0
     val action =
         stringResource(
             if (actor.canCycle) Res.string.theater_hud_cycle else Res.string.theater_hud_zoom
@@ -217,7 +254,7 @@ private fun CastImage(
             )
     ) {
         val width =
-            if (compact) minOf(maxWidth, maxHeight * .762f) else minOf(maxWidth, maxHeight * .67f)
+            if (compact) minOf(maxWidth, maxHeight * .96f) else minOf(maxWidth, maxHeight * .67f)
         Crossfade(
             actor.copy(motion = true),
             Modifier.fillMaxSize(),
@@ -257,7 +294,8 @@ internal fun FusionStage(
     wide: Boolean,
     fold: Float,
     bar: Dp,
-    actorSpan: Dp,
+    compactHeight: Dp,
+    band: Dp,
     readSpan: Dp,
     readStart: Dp,
     top: Dp,
@@ -285,7 +323,6 @@ internal fun FusionStage(
     val shown = if (wide) fold else 1f
     val motion = rememberAnimationsEnabled()
     val ms = if (motion) 280 else 0
-    val dark = lerp(Color.Black, c.primary, .115f)
     BoxWithConstraints(modifier.clipToBounds()) {
         val span = maxWidth
         val read = readSpan
@@ -358,7 +395,7 @@ internal fun FusionStage(
                 scrimLevel == StorySceneScrimLevel.READABLE -> .91f
                 else -> .81f
             }
-            val start = with(LocalDensity.current) { (top + actorSpan + bar + 12.dp).toPx() }
+            val start = with(LocalDensity.current) { (top + band + 12.dp).toPx() }
             val depth = with(LocalDensity.current) { 172.dp.toPx() }
             Box(
                 Modifier.fillMaxSize().background(
@@ -370,136 +407,115 @@ internal fun FusionStage(
                 )
             )
         }
-        if (actor != null && shown > 0f) {
-            val heroHeight = if (!wide) 148.dp else 135.dp
+        val compact = if (actor != null) shown * visible else 0f
+        if (actor != null && compact > 0f) {
+            val artWidth = minOf(span * .35f, 125.dp)
             Box(
                 Modifier.align(Alignment.TopStart)
                     .padding(top = top)
                     .fillMaxWidth()
-                    .height(heroHeight + 18.dp)
-                    .graphicsLayer { alpha = shown * visible }
+                    .height(compactHeight)
+                    .graphicsLayer { alpha = compact }
                     .clipToBounds()
             ) {
-                if (scenePath != null)
-                    StaticPortraitImage(
-                        scenePath,
-                        null,
-                        false,
-                        Alignment.CenterEnd,
-                        motion,
-                        Modifier.fillMaxSize(),
-                    )
-                val front = if (sceneActive) Color.White else ink
-                val base = if (sceneActive) dark else paper
-                if (sceneActive)
+                // 只在立绘的实际高度内合成场景。下沿先于正文淡出，不给仪表另铺底色。
+                if (scenePath != null) {
                     Box(
                         Modifier.fillMaxSize()
-                            .background(
-                                Brush.horizontalGradient(
-                                    0f to base.copy(.92f),
-                                    .39f to base.copy(.50f),
-                                    .7f to base.copy(.04f),
-                                    1f to base.copy(.09f),
+                            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                            .drawWithCache {
+                                val veil = Brush.horizontalGradient(
+                                    0f to paper.copy(.97f), .42f to paper.copy(.93f),
+                                    .65f to paper.copy(.8f), 1f to paper.copy(.24f),
                                 )
-                            )
-                    )
+                                val edge = Brush.verticalGradient(
+                                    0f to Color.Transparent, .22f to Color.Black,
+                                    .62f to Color.Black, 1f to Color.Transparent,
+                                )
+                                onDrawWithContent {
+                                    drawContent()
+                                    drawRect(veil)
+                                    drawRect(edge, blendMode = BlendMode.DstIn)
+                                }
+                            }
+                    ) {
+                        StaticPortraitImage(scenePath, null, false, Alignment.CenterEnd, motion, Modifier.fillMaxSize())
+                    }
+                }
                 CastImage(
                     actor,
-                    Modifier.align(Alignment.TopEnd).fillMaxHeight().fillMaxWidth(.56f),
-                    true,
-                    cycle,
-                    zoom,
-                )
-                Box(
-                    Modifier.fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                0f to Color.Transparent,
-                                .585f to Color.Transparent,
-                                .785f to paper.copy(.39f),
-                                .955f to paper.copy(.97f),
-                                1f to paper,
+                    Modifier.align(Alignment.TopEnd).fillMaxHeight().width(artWidth)
+                        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                        .drawWithCache {
+                            val edge = Brush.verticalGradient(
+                                0f to Color.Black, .76f to Color.Black, 1f to Color.Transparent
                             )
-                        )
+                            onDrawWithContent {
+                                drawContent()
+                                drawRect(edge, blendMode = BlendMode.DstIn)
+                            }
+                        },
+                    true, cycle, zoom,
                 )
                 Column(
-                    Modifier.align(Alignment.TopStart)
-                        .padding(start = 24.dp, top = 14.dp)
-                        .fillMaxWidth(.53f),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    Modifier.align(Alignment.CenterStart).width(span - artWidth + 4.dp)
+                        .padding(start = 9.dp, end = 3.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
-                    if (sceneName != null) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(start = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
                         Row(
-                            modifier =
-                                Modifier.clip(RoundedCornerShape(6.dp))
-                                    .clickable(
-                                        role = Role.Button,
-                                        onClickLabel = stringResource(Res.string.theater_hud_scene),
-                                        onClick = studio,
-                                    )
-                                    .padding(vertical = 3.dp),
+                            Modifier.widthIn(max = (span - artWidth) * if (sceneName == null) .9f else .58f)
+                                .clip(CircleShape).background(c.primary.copy(.09f))
+                                .clickable(role = Role.Button, onClickLabel = action, onClick = cycle)
+                                .heightIn(min = 38.dp).padding(horizontal = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            Icon(
-                                Icons.Rounded.Landscape,
-                                null,
-                                tint = front.copy(.8f),
-                                modifier = Modifier.size(15.dp),
-                            )
-                            Text(
-                                sceneName,
-                                color = front.copy(.88f),
-                                fontWeight = FontWeight.Medium,
-                                fontSize = 12.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            Crossfade(actor.name, Modifier.weight(1f, fill = false), animationSpec = tween(ms), label = "人物") {
+                                Text(
+                                    it, color = ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Icon(actionIcon, null, tint = c.primary, modifier = Modifier.size(16.dp))
+                        }
+                        if (sceneName != null) {
+                            Box(
+                                Modifier.weight(1f).clip(RoundedCornerShape(8.dp))
+                                    .clickable(role = Role.Button, onClickLabel = stringResource(Res.string.theater_hud_scene), onClick = studio)
+                                    .heightIn(min = 38.dp),
+                                contentAlignment = Alignment.CenterStart,
+                            ) {
+                                Text(sceneName, color = c.onSurfaceVariant, fontSize = 12.sp, maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis)
+                            }
                         }
                     }
-                    Crossfade(actor.name, animationSpec = tween(ms), label = "人物") {
-                        Text(
-                            it,
-                            style = MaterialTheme.typography.headlineSmall,
-                            color = front,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    Row(
-                        Modifier.clip(CircleShape)
-                            .background(front.copy(.13f))
-                            .border(.55.dp, front.copy(.18f), CircleShape)
-                            .clickable(role = Role.Button, onClick = cycle)
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(actionIcon, null, tint = front, modifier = Modifier.size(15.dp))
-                        Text(
-                            action,
-                            color = front,
-                            fontSize = 11.sp,
-                            lineHeight = 16.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                    if (core.isNotEmpty()) {
+                        InstrumentRow(
+                            core, compact = true, modifier = Modifier.fillMaxWidth()
+                                .heightIn(min = 48.dp).padding(vertical = 4.dp), open = open,
                         )
                     }
                 }
             }
         }
-        if (bar > 0.dp) {
-            val topPadding = top + actorSpan
+        if (bar > 0.dp && compact < 1f) {
+            val topPadding = top
             val space = read.coerceAtMost(690.dp)
             Box(
                 Modifier.align(Alignment.TopStart)
                     .padding(top = topPadding, start = readStart + (read - space) * .5f)
                     .width(space)
                     .height(bar)
+                    .graphicsLayer { alpha = 1f - compact }
             ) {
                 Column(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
-                    InstrumentRow(core, Modifier.fillMaxWidth().weight(1f), open)
+                    InstrumentRow(core, modifier = Modifier.fillMaxWidth().weight(1f), open = open)
                     HorizontalDivider(color = c.outlineVariant.copy(.45f), thickness = .65.dp)
                 }
             }

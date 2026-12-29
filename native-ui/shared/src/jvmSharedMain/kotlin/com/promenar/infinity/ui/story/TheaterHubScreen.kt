@@ -1,6 +1,21 @@
 package com.promenar.infinity.ui.story
 
-import com.promenar.infinity.ui.theme.LocalDeckSurfaces
+import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.layout.ContentScale
+import coil3.compose.AsyncImage
+import com.promenar.infinity.ui.common.GenerationDots
+import com.promenar.infinity.ui.common.InfinityIconButton
+import com.promenar.infinity.ui.common.InfinityIconButtonSize
+import com.promenar.infinity.data.story.orchestration.StoryRoomBackdropItem
+import com.promenar.infinity.data.story.catalog.StoryPortraitMediaKind
+import com.promenar.infinity.resources.theater_lobby_enter
+import com.promenar.infinity.resources.theater_lobby_resume
+import com.promenar.infinity.resources.theater_lobby_stage_preview
 import com.promenar.infinity.ui.chat.rememberMergedProviderModels
 
 import androidx.compose.animation.AnimatedContent
@@ -9,13 +24,9 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VisibilityThreshold
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -53,7 +64,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -68,7 +78,6 @@ import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.ImageNotSupported
 import androidx.compose.material.icons.rounded.Landscape
 import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.Psychology
@@ -77,10 +86,7 @@ import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.TheaterComedy
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.rounded.MovieFilter
 import androidx.compose.material.icons.rounded.UploadFile
-import androidx.compose.material.icons.rounded.Visibility
-import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -112,8 +118,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.layout.SubcomposeLayout
-import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -159,7 +163,6 @@ import com.promenar.infinity.ui.common.InfinityMenuDivider
 import com.promenar.infinity.ui.common.InfinityMenuHeader
 import com.promenar.infinity.ui.common.InfinityMenuItem
 import com.promenar.infinity.ui.common.InfinityMetaLine
-import com.promenar.infinity.ui.common.InfinityMetaSeparator
 import com.promenar.infinity.ui.common.InfinityNoticeAction
 import com.promenar.infinity.ui.common.InfinityNoticeSeverity
 import com.promenar.infinity.ui.common.InfinitySegment
@@ -222,9 +225,7 @@ import com.promenar.infinity.resources.theater_follow_system_speech_model
 import com.promenar.infinity.resources.theater_global_chat_model
 import com.promenar.infinity.resources.theater_global_host_model
 import com.promenar.infinity.resources.theater_global_models_section
-import com.promenar.infinity.resources.theater_global_portrait_mode
 import com.promenar.infinity.resources.theater_global_speech_model
-import com.promenar.infinity.resources.theater_hub_generating_badge
 import com.promenar.infinity.resources.theater_hub_generating_generic
 import com.promenar.infinity.resources.theater_import_confirm
 import com.promenar.infinity.resources.theater_import_embed_lore_desc
@@ -490,12 +491,13 @@ internal fun TheaterHubScreen(
                 }
             }
 
-            Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+            BoxWithConstraints(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+                val showCounts = maxWidth >= 300.dp * LocalDensity.current.fontScale
                 InfinitySegmentedControl(
                     segments = listOf(
-                        InfinitySegment(TheaterHubSubTab.ROOMS, stringResource(Res.string.theater_tab_rooms), count = state.totalRoomCount),
-                        InfinitySegment(TheaterHubSubTab.CHARACTERS, stringResource(Res.string.theater_tab_characters), count = state.characters.size),
-                        InfinitySegment(TheaterHubSubTab.SCENES, stringResource(Res.string.theater_tab_scenes), count = state.totalSceneCount),
+                        InfinitySegment(TheaterHubSubTab.ROOMS, stringResource(Res.string.theater_tab_rooms), count = state.totalRoomCount.takeIf { showCounts }),
+                        InfinitySegment(TheaterHubSubTab.CHARACTERS, stringResource(Res.string.theater_tab_characters), count = state.characters.size.takeIf { showCounts }),
+                        InfinitySegment(TheaterHubSubTab.SCENES, stringResource(Res.string.theater_tab_scenes), count = state.totalSceneCount.takeIf { showCounts }),
                         InfinitySegment(TheaterHubSubTab.SETTINGS, stringResource(Res.string.theater_tab_settings)),
                     ),
                     selected = state.subTab,
@@ -568,6 +570,8 @@ internal fun TheaterHubScreen(
                     )
 
                     TheaterHubSubTab.SETTINGS -> TheaterSetupListPane(
+                        previewMedia = (state.rooms.firstOrNull { it.sessionId == selectedRoomId }
+                            ?: state.rooms.firstOrNull())?.backdropMedia.orEmpty(),
                         defaultModels = state.defaultModels,
                         providerModels = providerModels,
                         onPickDefaultChatModel = { showGlobalChatModelPicker = true },
@@ -667,6 +671,11 @@ internal fun TheaterHubScreen(
     CompositionLocalProvider(LocalTheaterCardDropImporter provides importDroppedTheaterFiles) {
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         if (widePaneMode && maxWidth >= 680.dp) {
+            val shelfWidth = when {
+                maxWidth >= 1024.dp -> 420.dp
+                maxWidth >= 712.dp -> 336.dp
+                else -> 304.dp
+            }
             val activeRoomId = selectedRoomId?.takeIf { id -> state.rooms.any { it.sessionId == id } }
                 ?: state.rooms.firstOrNull()?.sessionId
             LaunchedEffect(activeRoomId, selectedRoomId) {
@@ -692,7 +701,7 @@ internal fun TheaterHubScreen(
                     exit = if (animationsEnabled) shrinkHorizontally() + fadeOut() else ExitTransition.None,
                 ) {
                     Row(modifier = Modifier.fillMaxHeight()) {
-                        listPane(Modifier.width(304.dp))
+                        listPane(Modifier.width(shelfWidth))
                         Box(
                             modifier = Modifier
                                 .width(1.dp)
@@ -1065,18 +1074,11 @@ private fun TheaterRoomsListPane(
 ) {
     val scheme = MaterialTheme.colorScheme
     val animationsEnabled = rememberAnimationsEnabled()
-    val isDesktop = LocalPlatformCapabilities.current.isDesktop
-    val listHorizontalPadding = if (isDesktop) 12.dp else 16.dp
-    val itemSpacing = if (isDesktop) 8.dp else 10.dp
-
-    LazyColumn(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = listHorizontalPadding),
-        verticalArrangement = Arrangement.spacedBy(itemSpacing),
-    ) {
-        if (lorebookFilters.size >= 2) {
-            item(key = "rooms-lorebook-filters") {
+    BoxWithConstraints(modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+        val narrow = maxWidth < 318.dp || LocalDensity.current.fontScale > 1.1f
+        val cast = remember(rooms, narrow) { theaterLobbyCast(rooms.map { it.backdropMedia }, narrow) }
+        Column {
+            if (lorebookFilters.isNotEmpty()) {
                 val filterScroll = rememberScrollState()
                 Row(
                     modifier = Modifier
@@ -1097,83 +1099,93 @@ private fun TheaterRoomsListPane(
                             leadingIcon = {
                                 Icon(Icons.AutoMirrored.Rounded.MenuBook, contentDescription = null, modifier = Modifier.size(13.dp))
                             },
-                            label = { Text(filter.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            label = { Text(filter.title, modifier = Modifier.widthIn(max = 130.dp), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         )
                     }
                 }
             }
-        }
-        if (rooms.isEmpty()) {
-            item(key = "rooms-empty") {
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 8.dp),
-                    shape = InfinityShapeTokens.Large,
-                    color = scheme.surfaceContainerLow,
-                    border = BorderStroke(0.75.dp, scheme.outlineVariant.copy(alpha = 0.45f)),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Box(
+            LazyColumn(
+                modifier = Modifier.fillMaxWidth().weight(1f),
+                contentPadding = PaddingValues(top = 10.dp, bottom = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                if (rooms.isEmpty()) {
+                    item(key = "rooms-empty") {
+                        Surface(
                             modifier = Modifier
-                                .size(34.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(scheme.primary.copy(alpha = 0.10f))
-                                .border(
-                                    width = 0.75.dp,
-                                    color = scheme.primary.copy(alpha = 0.28f),
-                                    shape = RoundedCornerShape(10.dp),
-                                ),
-                            contentAlignment = Alignment.Center,
+                                .fillMaxWidth()
+                                .padding(top = 8.dp),
+                            shape = InfinityShapeTokens.Large,
+                            color = scheme.surfaceContainerLow,
+                            border = BorderStroke(0.75.dp, scheme.outlineVariant.copy(alpha = 0.45f)),
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.TheaterComedy,
-                                contentDescription = null,
-                                tint = scheme.primary,
-                                modifier = Modifier.size(18.dp),
+                            Column(
+                                modifier = Modifier.padding(18.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(scheme.primary.copy(alpha = 0.10f))
+                                        .border(
+                                            width = 0.75.dp,
+                                            color = scheme.primary.copy(alpha = 0.28f),
+                                            shape = RoundedCornerShape(10.dp),
+                                        ),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.TheaterComedy,
+                                        contentDescription = null,
+                                        tint = scheme.primary,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                                Text(
+                                    text = stringResource(Res.string.theater_empty_rooms_title),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = scheme.onSurface,
+                                )
+                                Text(
+                                    text = stringResource(Res.string.theater_empty_rooms_desc),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = scheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    itemsIndexed(rooms, key = { _, room -> room.sessionId }) { index, room ->
+                        Box(
+                            modifier = Modifier.animateItem(
+                                fadeInSpec = if (animationsEnabled) tween(InfinityMotion.DurationMedium) else null,
+                                placementSpec = if (animationsEnabled) spring(stiffness = Spring.StiffnessMediumLow, visibilityThreshold = IntOffset.VisibilityThreshold) else null,
+                                fadeOutSpec = if (animationsEnabled) tween(InfinityMotion.DurationShort) else null,
+                            ),
+                        ) {
+                            TheaterRoomRow(
+                                room = room,
+                                lead = index == 0,
+                                media = cast[index],
+                                selected = room.sessionId == selectedRoomId,
+                                onClick = { onOpenRoom(room.sessionId) },
+                                onCloneDraft = { onCloneRoom(room) },
                             )
                         }
-                        Text(
-                            text = stringResource(Res.string.theater_empty_rooms_title),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = scheme.onSurface,
-                        )
-                        Text(
-                            text = stringResource(Res.string.theater_empty_rooms_desc),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = scheme.onSurfaceVariant,
-                        )
                     }
                 }
-            }
-        } else {
-            items(items = rooms, key = { it.sessionId }) { room ->
-                Box(
-                    modifier = Modifier.animateItem(
-                        fadeInSpec = if (animationsEnabled) tween(InfinityMotion.DurationMedium) else null,
-                        placementSpec = if (animationsEnabled) spring(stiffness = Spring.StiffnessMediumLow, visibilityThreshold = IntOffset.VisibilityThreshold) else null,
-                        fadeOutSpec = if (animationsEnabled) tween(InfinityMotion.DurationShort) else null,
-                    ),
-                ) {
-                    TheaterRoomRow(
-                        room = room,
-                        selected = room.sessionId == selectedRoomId,
-                        onClick = { onOpenRoom(room.sessionId) },
-                        onCloneDraft = { onCloneRoom(room) },
-                    )
-                }
+                item { Spacer(Modifier.height(12.dp)) }
             }
         }
-        item { Spacer(Modifier.height(12.dp)) }
     }
 }
 
 @Composable
 private fun TheaterRoomRow(
+    lead: Boolean,
+    media: List<StoryRoomBackdropItem>,
     room: StoryRoomOverviewItem,
     selected: Boolean,
     onClick: () -> Unit,
@@ -1183,33 +1195,18 @@ private fun TheaterRoomRow(
     val domain = MaterialTheme.infinityDomainColors
     val isDesktop = LocalPlatformCapabilities.current.isDesktop
     val animationsEnabled = rememberAnimationsEnabled()
-    val inspecting = LocalInspectionMode.current
 
     var menuOpen by remember(room.sessionId) { mutableStateOf(false) }
     var menuOpenedBySecondaryClick by remember(room.sessionId) { mutableStateOf(false) }
     val menuTouch = rememberInfinityMenuTouch()
     val hoverSource = remember { MutableInteractionSource() }
     val cardInteraction = remember { MutableInteractionSource() }
-    val moreInteraction = remember { MutableInteractionSource() }
     val isHovered by hoverSource.collectIsHoveredAsState()
     val isFocused by cardInteraction.collectIsFocusedAsState()
-    val isMoreFocused by moreInteraction.collectIsFocusedAsState()
 
     val isDirectorParticipation = room.participationMode == StoryParticipationMode.DIRECTOR
     val isDirector = isDirectorParticipation || room.perspectiveMode == "DIRECTOR"
     val canCloneDraft = !(room.spoilerLocked && !isDirector) && !room.isGenerating
-    val modeIcon = when {
-        isDirectorParticipation -> Icons.Rounded.MovieFilter
-        isDirector -> Icons.Rounded.Visibility
-        room.spoilerLocked -> Icons.Rounded.Lock
-        else -> Icons.Rounded.VisibilityOff
-    }
-    val modeAccent = when {
-        isDirectorParticipation -> scheme.tertiary
-        isDirector -> scheme.primary
-        room.spoilerLocked -> domain.warning
-        else -> domain.info
-    }
     val perspectiveName = stringResource(
         when {
             isDirectorParticipation -> Res.string.theater_participation_director
@@ -1233,7 +1230,7 @@ private fun TheaterRoomRow(
 
     val isDark = scheme.background.luminance() < 0.5f
     val palette = rememberTheaterObsidianPalette()
-    val hasBackdrop = room.backdropMedia.isNotEmpty()
+    val hasBackdrop = media.isNotEmpty()
     val baseUnselected = if (isDark) scheme.surfaceContainerLow else scheme.surfaceContainerLowest
     val baseSelected = if (isDark) {
         palette.selectedBubble
@@ -1256,7 +1253,7 @@ private fun TheaterRoomRow(
         label = "theater_room_card_base",
     )
     val targetBorderColor = when {
-        selected -> scheme.primary.copy(alpha = if (isDark) 0.34f else 0.36f)
+        selected || isFocused -> scheme.primary
         room.isGenerating -> scheme.primary.copy(alpha = if (isDark) 0.38f else 0.34f)
         isDesktop && (isHovered || menuOpen) -> if (isDark) InfinityPureWhite.copy(alpha = 0.14f) else scheme.outlineVariant.copy(alpha = 0.72f)
         hasBackdrop -> if (isDark) InfinityPureWhite.copy(alpha = 0.12f) else scheme.outlineVariant.copy(alpha = 0.58f)
@@ -1276,38 +1273,15 @@ private fun TheaterRoomRow(
         },
         label = "theater_room_selected_bar",
     )
-    val showDesktopMore = isDesktop && (isHovered || isFocused || isMoreFocused || menuOpen)
-    val desktopMoreProgress by animateFloatAsState(
-        targetValue = if (showDesktopMore) 1f else 0f,
-        animationSpec = if (animationsEnabled) {
-            tween(InfinityMotion.DurationShort, easing = InfinityMotion.EmphasizedDecelerate)
-        } else {
-            snap()
-        },
-        label = "theater_room_more_swap",
-    )
-    val timePillBg = if (isDark) {
-        LocalDeckSurfaces.current.menuContainer.copy(alpha = 0.72f)
-    } else {
-        scheme.surfaceContainerLowest.copy(alpha = 0.82f)
+    val darkDrape = lead && !hasBackdrop
+    val ink = when {
+        darkDrape -> InfinityPureWhite
+        selected -> scheme.primary
+        else -> scheme.onSurface
     }
-    val moreBtnBg = when {
-        isDesktop -> if (isDark) scheme.surfaceContainerHigh else scheme.surfaceContainerLowest
-        hasBackdrop -> timePillBg
-        menuOpen -> scheme.surfaceContainerHigh.copy(alpha = 0.85f)
-        else -> scheme.surfaceContainerHigh.copy(alpha = 0.48f)
-    }
-    val moreBtnBorder = when {
-        isDesktop -> scheme.outlineVariant.copy(alpha = if (isDark) 0.65f else 0.75f)
-        hasBackdrop -> if (isDark) InfinityPureWhite.copy(alpha = 0.16f) else scheme.outlineVariant.copy(alpha = 0.65f)
-        else -> scheme.outlineVariant.copy(alpha = 0.45f)
-    }
-    val participants = remember(room.participants) {
-        room.participants.map {
-            TheaterAvatarSpec(it.id, it.name, it.avatarPath, it.avatarColor, it.kind == "GM")
-        }
-    }
-
+    val muted = if (darkDrape) InfinityPureWhite.copy(alpha = .9f) else scheme.onSurfaceVariant
+    val accent = if (darkDrape) InfinityPureWhite else scheme.primary
+    val large = LocalDensity.current.fontScale > 1.1f
     val liveStageText = if (room.isGenerating) {
         when {
             room.activeRetryAttempt > 0 && room.activeRetryMaxAttempts > 0 -> stringResource(
@@ -1331,9 +1305,9 @@ private fun TheaterRoomRow(
             .fillMaxWidth()
             .then(if (isDesktop) Modifier.hoverable(hoverSource) else Modifier)
             .testTag("theater_room_card_${room.sessionId}"),
-        shape = InfinityShapeTokens.Large,
+        shape = RoundedCornerShape(if (lead) 21.dp else 16.dp),
         color = cardBase,
-        border = BorderStroke(if (selected || room.isGenerating) 1.dp else 0.75.dp, borderColor),
+        border = BorderStroke(if (selected || isFocused) 1.4.dp else 0.75.dp, borderColor),
     ) {
         Box(
             modifier = Modifier
@@ -1354,13 +1328,11 @@ private fun TheaterRoomRow(
                     },
                 ),
         ) {
-            TheaterRoomCinemaBackdrop(
-                media = room.backdropMedia,
-                accentFallback = modeAccent,
-                isDark = isDark,
-                cardBase = cardBase,
-                modifier = Modifier.matchParentSize(),
-            )
+            if (hasBackdrop) {
+                TheaterRoomCinemaBackdrop(media, scheme.primary, isDark, cardBase, Modifier.matchParentSize())
+            } else {
+                TheaterLobbyDrape(room.sessionId, Modifier.matchParentSize(), lead)
+            }
 
             // 选中态左侧 3dp 圆角竖向主题指示条：matchParentSize 隔离测量，距上下 16dp 避开大圆角裁切
             if (selectedBarProgress > 0.01f) {
@@ -1381,340 +1353,148 @@ private fun TheaterRoomRow(
                 }
             }
 
+            val inset = if (lead) 17.dp else 16.dp
+            val textFraction = if (hasBackdrop) .56f else .82f
+            val preview = room.messagePreview?.takeIf { it.isNotBlank() }
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                modifier = Modifier.fillMaxWidth()
+                    .heightIn(min = if (lead) (if (large) 250.dp else 215.dp) else 105.dp)
+                    .padding(horizontal = inset, vertical = if (lead) 14.dp else 11.dp),
+                verticalArrangement = if (lead) Arrangement.SpaceBetween else Arrangement.SpaceEvenly,
             ) {
-                // 第 1 层（顶栏）：通栏标题 + 右侧等宽时间/演绎中胶囊 + 紧凑 24dp 更多按钮（零 48dp 行高撑爆）
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 24.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        text = room.title,
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontSize = if (isDesktop) 14.5.sp else 15.sp,
-                            lineHeight = 21.sp,
-                        ),
-                        fontWeight = FontWeight.SemiBold,
-                        color = scheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("theater_room_title_${room.sessionId}"),
-                    )
-
-                    val statusBadge: @Composable (Modifier) -> Unit = { statusMod ->
-                        if (room.isGenerating) {
-                            val pulseAlpha = if (animationsEnabled && !inspecting) {
-                                rememberInfiniteTransition(label = "theater_room_gen_dot").animateFloat(
-                                    initialValue = 1f,
-                                    targetValue = 0.42f,
-                                    animationSpec = infiniteRepeatable(tween(750), RepeatMode.Reverse),
-                                    label = "theater_room_gen_dot_alpha",
-                                ).value
-                            } else {
-                                1f
-                            }
-                            Row(
-                                modifier = statusMod
-                                    .clip(InfinityShapeTokens.Capsule)
-                                    .background(
-                                        if (hasBackdrop) {
-                                            timePillBg
-                                        } else {
-                                            scheme.primary.copy(alpha = if (isDark) 0.14f else 0.09f)
-                                        },
-                                    )
-                                    .border(
-                                        width = 0.75.dp,
-                                        color = scheme.primary.copy(alpha = 0.34f),
-                                        shape = InfinityShapeTokens.Capsule,
-                                    )
-                                    .padding(horizontal = 7.dp, vertical = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(6.dp)
-                                        .graphicsLayer { alpha = pulseAlpha }
-                                        .clip(CircleShape)
-                                        .background(scheme.primary),
-                                )
-                                Text(
-                                    text = stringResource(Res.string.theater_hub_generating_badge),
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                                    color = scheme.primary,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Clip,
-                                )
-                            }
-                        } else {
-                            Box(
-                                modifier = statusMod
-                                    .clip(InfinityShapeTokens.Capsule)
-                                    .background(if (hasBackdrop) timePillBg else Color.Transparent)
-                                    .padding(horizontal = if (hasBackdrop) 6.dp else 0.dp, vertical = 2.dp),
-                            ) {
-                                Text(
-                                    text = theaterRelativeTime(room.updatedAt),
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 11.5.sp,
-                                        fontFeatureSettings = "tnum",
-                                    ),
-                                    color = if (hasBackdrop) scheme.onSurface.copy(alpha = 0.88f) else scheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Clip,
-                                )
-                            }
-                        }
-                    }
-
-                    val roomMenu: @Composable () -> Unit = {
-                        InfinityDropdownMenu(
-                            expanded = menuOpen,
-                            onDismissRequest = {
-                                menuTouch.clear()
-                                menuOpen = false
-                                menuOpenedBySecondaryClick = false
-                            },
-                            touch = if (menuOpenedBySecondaryClick) menuTouch else null,
-                            alignToAnchorEnd = true,
-                            minWidth = 196.dp,
-                        ) {
-                            InfinityMenuItem(
-                                text = { Text(stringResource(Res.string.theater_menu_clone_draft)) },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Rounded.ContentCopy,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                },
-                                trailingIcon = {
-                                    TheaterTagBadge(
-                                        text = stringResource(Res.string.theater_menu_clone_safe_badge),
-                                        accent = domain.success,
-                                    )
-                                },
-                                enabled = canCloneDraft,
-                                onClick = {
-                                    menuTouch.clear()
-                                    menuOpen = false
-                                    menuOpenedBySecondaryClick = false
-                                    onCloneDraft()
-                                },
-                            )
-                        }
-                    }
-
-                    if (isDesktop) {
-                        Box(
-                            modifier = Modifier
-                                .widthIn(min = 24.dp)
-                                .heightIn(min = 24.dp),
-                            contentAlignment = Alignment.CenterEnd,
-                        ) {
-                            statusBadge(
-                                Modifier.graphicsLayer {
-                                    alpha = 1f - desktopMoreProgress
-                                    translationX = -4.dp.toPx() * desktopMoreProgress
-                                },
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .size(24.dp)
-                                    .graphicsLayer {
-                                        alpha = desktopMoreProgress
-                                        val s = 0.92f + 0.08f * desktopMoreProgress
-                                        scaleX = s
-                                        scaleY = s
-                                    }
-                                    .clip(CircleShape)
-                                    .background(moreBtnBg)
-                                    .border(0.75.dp, moreBtnBorder, CircleShape)
-                                    .infinityPointerHand(enabled = showDesktopMore)
-                                    .clickable(
-                                        interactionSource = moreInteraction,
-                                        indication = LocalIndication.current,
-                                        enabled = showDesktopMore,
-                                        role = Role.Button,
-                                        onClickLabel = moreCd,
-                                        onClick = {
-                                            menuTouch.clear()
-                                            menuOpenedBySecondaryClick = false
-                                            menuOpen = true
-                                        },
-                                    )
-                                    .semantics {
-                                        contentDescription = moreCd
-                                    },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.MoreVert,
-                                    contentDescription = null,
-                                    tint = scheme.onSurfaceVariant,
-                                    modifier = Modifier.size(15.dp),
-                                )
-                            }
-                            roomMenu()
-                        }
-                    } else {
+                if (lead) {
+                    Row(
+                        Modifier.fillMaxWidth(if (hasBackdrop) .67f else 1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(9.dp),
+                    ) {
                         Row(
+                            Modifier.weight(1f, fill = false).background(accent.copy(alpha = .11f), CircleShape)
+                                .padding(horizontal = 10.dp, vertical = 5.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            statusBadge(Modifier)
-                            Box(contentAlignment = Alignment.Center) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(24.dp)
-                                        .clip(CircleShape)
-                                        .background(moreBtnBg)
-                                        .border(0.75.dp, moreBtnBorder, CircleShape)
-                                        .clickable(
-                                            role = Role.Button,
-                                            onClickLabel = moreCd,
-                                            onClick = {
-                                                menuTouch.clear()
-                                                menuOpenedBySecondaryClick = false
-                                                menuOpen = true
-                                            },
-                                        )
-                                        .semantics {
-                                            contentDescription = moreCd
-                                        },
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.MoreVert,
-                                        contentDescription = null,
-                                        tint = if (hasBackdrop) scheme.onSurface else scheme.onSurfaceVariant,
-                                        modifier = Modifier.size(15.dp),
-                                    )
-                                }
-                                roomMenu()
-                            }
+                            Icon(Icons.Rounded.PlayArrow, null, Modifier.size(15.dp), tint = accent)
+                            Text(
+                                stringResource(if (preview == null) Res.string.theater_lobby_enter else Res.string.theater_lobby_resume),
+                                color = accent, fontSize = 12.sp, lineHeight = 17.sp,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            )
                         }
-                    }
-                }
-
-                Spacer(Modifier.height(5.dp))
-
-                // 第 2 层（剧情摘录）：常规 2 行最近消息预览，生成中平滑切为 1 行主色实时阶段
-                AnimatedContent(
-                    targetState = liveStageText,
-                    transitionSpec = {
-                        if (animationsEnabled) {
-                            fadeIn(tween(InfinityMotion.DurationShort)) togetherWith fadeOut(tween(InfinityMotion.DurationShort))
-                        } else {
-                            EnterTransition.None togetherWith ExitTransition.None
-                        }
-                    },
-                    label = "theater_room_excerpt",
-                ) { activeStageText ->
-                    if (activeStageText != null) {
                         Text(
-                            text = activeStageText,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = scheme.primary,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    } else {
-                        val previewText = room.messagePreview?.takeIf(String::isNotBlank)
-                        Text(
-                            text = previewText ?: stringResource(Res.string.theater_room_no_preview),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (previewText != null) scheme.onSurfaceVariant else scheme.onSurfaceVariant.copy(alpha = 0.72f),
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
+                            theaterRelativeTime(room.updatedAt), color = muted, fontSize = 11.sp,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
-
-                Spacer(Modifier.height(10.dp))
-
-                // 第 3 层（底栏）：横向紧凑叠层头像 + 无底克制元信息 + 右侧等宽在场比例
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 22.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                Column(
+                    Modifier.fillMaxWidth(textFraction).heightIn(min = if (lead) 0.dp else 83.dp),
+                    verticalArrangement = if (lead) Arrangement.spacedBy(6.dp) else Arrangement.SpaceEvenly,
                 ) {
-                    TheaterStackedAvatarStrip(
-                        items = participants,
-                        ringColor = cardBase,
-                    )
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Icon(
-                            imageVector = modeIcon,
-                            contentDescription = null,
-                            tint = modeAccent,
-                            modifier = Modifier.size(13.dp),
+                    if (lead && room.lorebooks.isNotEmpty()) {
+                        Text(
+                            metaPrimaryText, color = accent, fontSize = 12.sp, lineHeight = 17.sp,
+                            fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
-                        if (room.spoilerLocked && !isDirector) {
-                            Text(
-                                text = stringResource(Res.string.theater_badge_locked_short),
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                                fontWeight = FontWeight.SemiBold,
-                                color = domain.warning,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Clip,
-                            )
-                            Text(
-                                text = InfinityMetaSeparator,
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                                color = scheme.onSurfaceVariant,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Clip,
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text(
+                            room.title, Modifier.weight(1f, fill = false).testTag("theater_room_title_${room.sessionId}"),
+                            color = ink, fontWeight = FontWeight.SemiBold,
+                            fontSize = if (lead) 24.sp else 16.sp, lineHeight = if (lead) 34.sp else 22.sp,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                        if (room.spoilerLocked) {
+                            Icon(
+                                Icons.Rounded.Lock, stringResource(Res.string.theater_badge_locked_short),
+                                Modifier.size(14.dp), tint = muted,
                             )
                         }
-                        Text(
-                            text = metaPrimaryText,
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
-                            fontWeight = FontWeight.Medium,
-                            color = scheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
                     }
-                    Box(
-                        modifier = Modifier
-                            .clip(InfinityShapeTokens.Capsule)
-                            .background(if (hasBackdrop) timePillBg else Color.Transparent)
-                            .padding(horizontal = if (hasBackdrop) 6.dp else 0.dp, vertical = 1.dp),
+                    AnimatedContent(
+                        targetState = liveStageText,
+                        transitionSpec = {
+                            if (animationsEnabled) fadeIn(tween(InfinityMotion.DurationShort)) togetherWith fadeOut(tween(InfinityMotion.DurationShort))
+                            else EnterTransition.None togetherWith ExitTransition.None
+                        },
+                        label = "theater_room_excerpt",
+                    ) { stage ->
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            if (stage != null) GenerationDots(dotSize = 4.dp, gap = 3.dp, lift = 2.dp)
+                            val lines = if (lead && !large) 2 else 1
+                            Text(
+                                stage ?: preview ?: stringResource(Res.string.theater_room_no_preview),
+                                color = if (stage != null) accent else muted,
+                                fontSize = 13.sp, lineHeight = 18.sp,
+                                minLines = lines, maxLines = lines, overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = if (lead) 34.dp else 18.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            text = presenceText,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 11.sp,
-                                fontFeatureSettings = "tnum",
-                            ),
-                            color = if (hasBackdrop) scheme.onSurface.copy(alpha = 0.85f) else scheme.onSurfaceVariant,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Clip,
+                        if (!lead && room.lorebooks.isNotEmpty() && !large) {
+                            Text(
+                                metaPrimaryText, Modifier.weight(1f, fill = false), color = accent,
+                                fontSize = 11.sp, lineHeight = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        InfinityMetaLine(
+                            segments = listOf(perspectiveName, presenceText),
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = if (lead) 12.sp else 11.sp),
+                            color = muted, maxLines = 1,
                         )
                     }
+                }
+            }
+            Box(
+                Modifier.align(Alignment.BottomEnd).padding(end = if (lead) 14.dp else 7.dp, bottom = if (lead) 12.dp else 8.dp)
+                    .size(34.dp).background(scheme.surface.copy(alpha = .86f), CircleShape),
+            ) {
+                InfinityIconButton(
+                    icon = Icons.Rounded.MoreHoriz, contentDescription = moreCd,
+                    size = InfinityIconButtonSize.Compact, tint = scheme.onSurfaceVariant,
+                    onClick = {
+                        menuTouch.clear()
+                        menuOpenedBySecondaryClick = false
+                        menuOpen = true
+                    },
+                )
+                InfinityDropdownMenu(
+                    expanded = menuOpen,
+                    onDismissRequest = {
+                        menuTouch.clear()
+                        menuOpen = false
+                        menuOpenedBySecondaryClick = false
+                    },
+                    touch = if (menuOpenedBySecondaryClick) menuTouch else null,
+                    alignToAnchorEnd = true,
+                    minWidth = 196.dp,
+                ) {
+                    InfinityMenuItem(
+                        text = { Text(stringResource(Res.string.theater_menu_clone_draft)) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.ContentCopy,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        },
+                        trailingIcon = {
+                            TheaterTagBadge(
+                                text = stringResource(Res.string.theater_menu_clone_safe_badge),
+                                accent = domain.success,
+                            )
+                        },
+                        enabled = canCloneDraft,
+                        onClick = {
+                            menuTouch.clear()
+                            menuOpen = false
+                            menuOpenedBySecondaryClick = false
+                            onCloneDraft()
+                        },
+                    )
                 }
             }
         }
@@ -1735,14 +1515,9 @@ private fun TheaterCharactersListPane(
     val scheme = MaterialTheme.colorScheme
     val domain = MaterialTheme.infinityDomainColors
 
-    LazyColumn(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
+    val motion = rememberAnimationsEnabled()
+    Column(modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
         if (allTags.isNotEmpty()) {
-            item(key = "char-tags") {
                 val tagsScroll = rememberScrollState()
                 Row(
                     modifier = Modifier
@@ -1760,147 +1535,153 @@ private fun TheaterCharactersListPane(
                         InfinityFilterChip(
                             selected = selectedTag.equals(tag, ignoreCase = true),
                             onClick = { onSelectTag(tag) },
-                            label = { Text(tag) },
+                            label = { Text(tag, Modifier.widthIn(max = 130.dp), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         )
                     }
                 }
-            }
         }
-
-        if (characters.isEmpty()) {
-            item(key = "char-empty") {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = InfinityShapeTokens.Large,
-                    color = scheme.surfaceContainerLow,
-                    border = BorderStroke(0.75.dp, scheme.outlineVariant.copy(alpha = 0.45f)),
-                ) {
-                    Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            text = stringResource(Res.string.theater_empty_characters_title),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Text(
-                            text = stringResource(Res.string.theater_empty_characters_desc),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = scheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-        } else {
-            item(key = "char-list") {
-                val animationsEnabled = rememberAnimationsEnabled()
-                BettboxListGroup(
-                    modifier = if (animationsEnabled) {
-                        Modifier.animateContentSize(tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate))
-                    } else {
-                        Modifier
-                    },
-                ) {
-                    characters.forEachIndexed { idx, card ->
-                        if (idx > 0) InfinityGroupDivider()
-                        val tags = parseCardTags(card.tagsJson)
-                        val portraitManifest = card.portraitManifest()
-                        val exprCount = portraitManifest.configuredExpressionMoods().size
-                        val defaultPortrait = portraitManifest.default
-                        val portraitLabel = when {
-                            defaultPortrait?.isDynamicMotion() == true -> stringResource(Res.string.theater_portrait_hub_meta_dynamic)
-                            defaultPortrait != null -> stringResource(Res.string.theater_portrait_hub_meta_main)
-                            else -> null
-                        }
-                        val badges = buildList {
-                            portraitLabel?.let { add(it) }
-                            if (exprCount > 0) add(stringResource(Res.string.theater_portrait_hub_meta_expr, exprCount))
-                            card.modelId?.takeIf(String::isNotBlank)?.let {
-                                val display = resolveModelDisplayName(it, providerModels)
-                                if (display.isNotBlank()) add(display)
-                            }
-                            card.voiceId?.takeIf(String::isNotBlank)?.let { add(it) }
-                            addAll(tags.take(3))
-                        }
-                        val isSelected = selectedCharacterId != null && card.id == selectedCharacterId
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .then(if (isSelected) Modifier.background(scheme.primary.copy(alpha = 0.12f)) else Modifier)
-                                .clickable(role = Role.Button) { onEditCharacter(card.id) }
-                                .padding(horizontal = 14.dp, vertical = 11.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            TheaterActorAvatar(name = card.name, avatarPath = card.avatarPath, seed = card.id, size = 42.dp)
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    Text(
-                                        text = card.name,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = if (isSelected) scheme.primary else scheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f, fill = false),
-                                    )
-                                    if (card.secretNotes.isNotBlank()) {
-                                        Icon(
-                                            Icons.Rounded.Lock,
-                                            contentDescription = stringResource(Res.string.theater_badge_has_secret),
-                                            tint = domain.warning,
-                                            modifier = Modifier.size(13.dp),
-                                        )
-                                    }
-                                }
-                                val summary = card.descriptionShort
-                                    .ifBlank { card.description.lineSequence().firstOrNull().orEmpty() }
-                                    .ifBlank { stringResource(Res.string.theater_character_no_desc) }
-                                Text(
-                                    text = summary,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = scheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(22.dp),
-                                    contentAlignment = Alignment.CenterStart,
-                                ) {
-                                    if (badges.isNotEmpty()) {
-                                        TheaterSingleLineBadgeRow(
-                                            badges = badges,
-                                            accent = scheme.onSurfaceVariant,
-                                            modifier = Modifier.fillMaxWidth(),
-                                        )
-                                    } else {
-                                        TheaterTagBadge(
-                                            text = stringResource(Res.string.theater_badge_npc),
-                                            accent = scheme.onSurfaceVariant,
-                                        )
-                                    }
-                                }
-                            }
-                            Icon(
-                                Icons.Rounded.ChevronRight,
-                                contentDescription = null,
-                                tint = scheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp),
+        LazyColumn(
+            modifier = Modifier.fillMaxWidth().weight(1f),
+            contentPadding = PaddingValues(top = 10.dp, bottom = 26.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (characters.isEmpty()) {
+                item(key = "char-empty") {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = InfinityShapeTokens.Large,
+                        color = scheme.surfaceContainerLow,
+                        border = BorderStroke(0.75.dp, scheme.outlineVariant.copy(alpha = 0.45f)),
+                    ) {
+                        Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = stringResource(Res.string.theater_empty_characters_title),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                text = stringResource(Res.string.theater_empty_characters_desc),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = scheme.onSurfaceVariant,
                             )
                         }
                     }
                 }
+            } else {
+                itemsIndexed(characters, key = { _, card -> card.id }) { index, card ->
+                    val tags = remember(card.tagsJson) { parseCardTags(card.tagsJson) }
+                    val manifest = remember(card.rawExtensionsJson) { card.portraitManifest() }
+                    val portrait = manifest.resolveForMood(null)
+                    val art = portrait?.posterPath?.takeIf(String::isNotBlank)
+                        ?: portrait?.takeIf { it.mediaKind == StoryPortraitMediaKind.STATIC_IMAGE }?.path?.takeIf(String::isNotBlank)
+                    val hero = index == 0 && art != null
+                    val selected = card.id == selectedCharacterId
+                    val title = when {
+                        hero -> InfinityPureWhite
+                        selected -> scheme.primary
+                        else -> scheme.onSurface
+                    }
+                    val muted = if (hero) InfinityPureWhite.copy(.92f) else scheme.onSurfaceVariant
+                    val summary = card.descriptionShort.ifBlank { card.description.lineSequence().firstOrNull().orEmpty() }
+                        .ifBlank { stringResource(Res.string.theater_character_no_desc) }
+                    val model = card.modelId?.takeIf(String::isNotBlank)?.let { resolveModelDisplayName(it, providerModels) }
+                    val expressions = manifest.configuredExpressionMoods().size
+                    val metadata = listOfNotNull(
+                        model,
+                        when {
+                            portrait?.isDynamicMotion() == true -> stringResource(Res.string.theater_portrait_hub_meta_dynamic)
+                            portrait != null -> stringResource(Res.string.theater_portrait_hub_meta_main)
+                            else -> null
+                        },
+                        if (expressions > 0) stringResource(Res.string.theater_portrait_hub_meta_expr, expressions) else null,
+                        card.voiceId?.takeIf(String::isNotBlank),
+                    ) + tags.take(3)
+                    val shape = RoundedCornerShape(if (hero) 22.dp else 16.dp)
+                    Box(
+                        Modifier.fillMaxWidth().animateItem(
+                            fadeInSpec = if (motion) tween(InfinityMotion.DurationMedium) else null,
+                            placementSpec = if (motion) spring(stiffness = Spring.StiffnessMediumLow, visibilityThreshold = IntOffset.VisibilityThreshold) else null,
+                            fadeOutSpec = if (motion) tween(InfinityMotion.DurationShort) else null,
+                        ).clip(shape).background(if (selected) scheme.primaryContainer.copy(.56f) else scheme.surface.copy(.85f))
+                            .border(if (selected) 1.4.dp else .7.dp, if (selected) scheme.primary else scheme.outlineVariant.copy(.52f), shape)
+                            .infinityPointerHand().clickable(role = Role.Button) { onEditCharacter(card.id) },
+                    ) {
+                        if (hero && art != null) {
+                            TheaterLobbyDrape(card.id, Modifier.matchParentSize(), true)
+                            Box(Modifier.matchParentSize(), contentAlignment = Alignment.CenterEnd) {
+                                AsyncImage(
+                                    model = File(art), contentDescription = null, contentScale = ContentScale.Crop,
+                                    alignment = Alignment.TopCenter, modifier = Modifier.fillMaxHeight().fillMaxWidth(.51f),
+                                )
+                            }
+                            Box(Modifier.matchParentSize()
+                                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(.06f), Color.Black.copy(.84f))))
+                                .background(Brush.horizontalGradient(listOf(Color.Black.copy(.52f), Color.Transparent))))
+                        }
+                        Row(
+                            Modifier.fillMaxWidth().padding(if (hero) 17.dp else 11.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(11.dp),
+                        ) {
+                            if (!hero) {
+                                TheaterActorAvatar(
+                                    name = card.name, avatarPath = card.avatarPath?.takeIf(String::isNotBlank) ?: art,
+                                    seed = card.id, size = 61.dp,
+                                )
+                            }
+                            Column(
+                                if (hero) Modifier.fillMaxWidth(.54f).heightIn(min = 201.dp) else Modifier.weight(1f),
+                                verticalArrangement = if (hero) Arrangement.SpaceBetween else Arrangement.spacedBy(5.dp),
+                            ) {
+                                if (hero) {
+                                    Row(
+                                        Modifier.background(Color.Black.copy(.42f), CircleShape).padding(10.dp, 5.dp),
+                                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    ) {
+                                        Icon(Icons.Rounded.Person, null, Modifier.size(14.dp), tint = title)
+                                        Text(
+                                            tags.firstOrNull() ?: stringResource(Res.string.theater_tab_characters),
+                                            color = title, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text(
+                                            card.name, Modifier.weight(1f, fill = false), fontWeight = FontWeight.SemiBold,
+                                            fontSize = if (hero) 24.sp else 16.sp, lineHeight = if (hero) 34.sp else 22.sp,
+                                            color = title, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                        )
+                                        if (card.secretNotes.isNotBlank()) {
+                                            Icon(
+                                                Icons.Rounded.Lock, stringResource(Res.string.theater_badge_has_secret),
+                                                Modifier.size(13.dp), tint = if (hero) muted else domain.warning,
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        summary, color = muted, fontSize = 13.sp, lineHeight = 18.sp,
+                                        maxLines = if (hero) 2 else 1, overflow = TextOverflow.Ellipsis,
+                                    )
+                                    val fallback = stringResource(Res.string.theater_badge_npc)
+                                    InfinityMetaLine(
+                                        segments = metadata.ifEmpty { listOf(fallback) },
+                                        style = MaterialTheme.typography.labelSmall, color = muted, maxLines = 1,
+                                    )
+                                }
+                            }
+                            if (!hero) Icon(Icons.Rounded.ChevronRight, null, Modifier.size(16.dp), tint = muted)
+                        }
+                    }
+                }
             }
         }
-        item { Spacer(Modifier.height(16.dp)) }
     }
 }
 
 @Composable
 private fun TheaterSetupListPane(
+    previewMedia: List<StoryRoomBackdropItem> = emptyList(),
     defaultModels: StoryDefaultModels,
     providerModels: List<ModelInfo>,
     onPickDefaultChatModel: () -> Unit,
@@ -1931,12 +1712,13 @@ private fun TheaterSetupListPane(
         ?: stringResource(Res.string.theater_follow_system_speech_model)
 
     LazyColumn(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp),
-        contentPadding = PaddingValues(top = 6.dp, bottom = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
+        verticalArrangement = Arrangement.spacedBy(InfinitySpacing.SectionGap),
     ) {
+        item(key = "theater-global-stage-preview") {
+            TheaterLobbyStagePreview(defaultModels, previewMedia)
+        }
         item(key = "theater-global-stage-presentation") {
             TheaterStagePresentationSection(
                 portraitModeOverride = null,
@@ -2153,81 +1935,54 @@ private fun TheaterSetupListPane(
     }
 }
 
-/**
- * 按可用宽度实测的单行标签条：绝不横向裁切半个字，也不折行；
- * 剩余标签自动收敛为 `+N` 徽章，保证同类列表项严格固定等高。
- */
 @Composable
-private fun TheaterSingleLineBadgeRow(
-    badges: List<String>,
-    accent: Color,
-    modifier: Modifier = Modifier,
-) {
-    val gapPx = 5.dp
-    SubcomposeLayout(modifier = modifier) { constraints ->
-        val maxWidth = constraints.maxWidth
-        val spacing = gapPx.roundToPx()
-        val itemConstraints = constraints.copy(minWidth = 0, minHeight = 0)
-        val measured = badges.mapIndexed { idx, label ->
-            subcompose("badge-$idx") {
-                TheaterTagBadge(text = label, accent = accent)
-            }.single().measure(itemConstraints)
-        }
-        val widths = measured.map { it.width }
-        var visibleCount = 0
-        var usedWidth = 0
-        var overflowPlaceable: androidx.compose.ui.layout.Placeable? = null
-
-        for (i in widths.indices) {
-            val remainingAfter = widths.size - (i + 1)
-            val gapBefore = if (visibleCount > 0) spacing else 0
-            val nextWidth = usedWidth + gapBefore + widths[i]
-            if (remainingAfter == 0) {
-                if (nextWidth <= maxWidth || visibleCount == 0) {
-                    visibleCount = i + 1
-                    usedWidth = nextWidth
+private fun TheaterLobbyStagePreview(defaults: StoryDefaultModels, media: List<StoryRoomBackdropItem>) {
+    val scheme = MaterialTheme.colorScheme
+    val motion = rememberAnimationsEnabled()
+    val stage = media.firstOrNull { !it.isPortrait }
+    val actor = media.firstOrNull { it.isPortrait }
+    val tone = if (scheme.background.luminance() < .5f) Color.Black else Color.White
+    Crossfade(
+        targetState = Triple(defaults.portraitDisplayMode, defaults.sceneBackdropMode, defaults.sceneScrimLevel),
+        modifier = Modifier.fillMaxWidth().height(108.dp).clip(RoundedCornerShape(20.dp)).background(scheme.surfaceContainerHigh),
+        animationSpec = if (motion) tween(220) else snap(),
+        label = "theater_lobby_stage_preview",
+    ) { (mode, scene, level) ->
+        Box(Modifier.fillMaxSize()) {
+            if (scene != StorySceneBackdropMode.OFF) {
+                if (stage != null) {
+                    AsyncImage(File(stage.path), null, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
                 } else {
-                    val hidden = widths.size - visibleCount
-                    overflowPlaceable = subcompose("overflow-final-$hidden") {
-                        TheaterTagBadge(text = "+$hidden", accent = accent)
-                    }.single().measure(itemConstraints)
+                    TheaterLobbyDrape("stage", Modifier.matchParentSize(), true)
                 }
-            } else {
-                val overflowCandidate = subcompose("overflow-probe-$remainingAfter") {
-                    TheaterTagBadge(text = "+$remainingAfter", accent = accent)
-                }.single().measure(itemConstraints)
-                if (nextWidth + spacing + overflowCandidate.width <= maxWidth) {
-                    visibleCount = i + 1
-                    usedWidth = nextWidth
-                } else {
-                    val hidden = widths.size - visibleCount
-                    overflowPlaceable = subcompose("overflow-final-$hidden") {
-                        TheaterTagBadge(text = "+$hidden", accent = accent)
-                    }.single().measure(itemConstraints)
-                    break
+                val opacity = when (level) {
+                    StorySceneScrimLevel.IMMERSIVE -> .04f
+                    StorySceneScrimLevel.BALANCED -> .25f
+                    StorySceneScrimLevel.READABLE -> .57f
+                }
+                Box(Modifier.matchParentSize().background(tone.copy(alpha = opacity)))
+                if (scene == StorySceneBackdropMode.TOP_AMBIENT) {
+                    Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(Color.Transparent, scheme.surfaceContainerHigh))))
                 }
             }
-        }
-
-        val shown = measured.take(visibleCount)
-        val height = (shown + listOfNotNull(overflowPlaceable)).maxOfOrNull { it.height } ?: 0
-        val totalWidth = (shown.sumOf { it.width } +
-            (shown.size - 1).coerceAtLeast(0) * spacing +
-            (overflowPlaceable?.let { (if (shown.isNotEmpty()) spacing else 0) + it.width } ?: 0))
-            .coerceAtMost(maxWidth)
-
-        val layoutWidth = totalWidth.coerceAtLeast(constraints.minWidth)
-        layout(layoutWidth, height) {
-            var x = 0
-            shown.forEach { placeable ->
-                placeable.placeRelative(x, (height - placeable.height) / 2)
-                x += placeable.width + spacing
-            }
-            overflowPlaceable?.let { overflow ->
-                if (x + overflow.width <= maxWidth) {
-                    overflow.placeRelative(x, (height - overflow.height) / 2)
+            if (actor != null && mode != StoryPortraitDisplayMode.OFF) {
+                val width = when (mode) {
+                    StoryPortraitDisplayMode.INLINE_CARD -> 48.dp
+                    StoryPortraitDisplayMode.CARD_BACKDROP -> 99.dp
+                    else -> 78.dp
                 }
+                val card = mode != StoryPortraitDisplayMode.AMBIENT
+                AsyncImage(
+                    File(actor.path), null, Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, top = 8.dp, bottom = if (card) 8.dp else 0.dp)
+                        .width(width).fillMaxHeight().then(if (card) Modifier.clip(RoundedCornerShape(10.dp)).background(scheme.surface.copy(.74f)) else Modifier),
+                    alignment = Alignment.TopCenter, contentScale = ContentScale.Crop,
+                )
             }
+            Box(Modifier.matchParentSize().background(Brush.horizontalGradient(0f to Color.Black.copy(.74f), .60f to Color.Transparent)))
+            Text(
+                stringResource(Res.string.theater_lobby_stage_preview), Modifier.align(Alignment.CenterStart).padding(start = 20.dp).fillMaxWidth(.66f),
+                style = MaterialTheme.typography.headlineMedium, color = InfinityPureWhite, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
