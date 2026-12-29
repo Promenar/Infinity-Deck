@@ -178,7 +178,9 @@ import com.promenar.infinity.ui.common.SnackbarType
 import com.promenar.infinity.ui.common.UnifiedPromptEditor
 import com.promenar.infinity.ui.common.motion.LocalMotionPaused
 import com.promenar.infinity.ui.common.rememberInfinityWideWindow
+import com.promenar.infinity.ui.git.GitChangeRef
 import com.promenar.infinity.ui.git.GitChangesPage
+import com.promenar.infinity.ui.git.gitChangeRefs
 import com.promenar.infinity.ui.git.GitEntrySummary
 import com.promenar.infinity.ui.startup.affectsSession
 import com.promenar.infinity.ui.theme.InfinityThemePreferences
@@ -755,6 +757,13 @@ private fun SharedChatRouteBody(
     val popoverAnchors = remember { ChatPopoverAnchors() }
     val wideWindow = rememberInfinityWideWindow()
     // 媒体不可用占位请求定位的工作区目录；资源管理器打开后消费。
+    // 定位请求只在当前仓库有效，不跨工作区恢复到同名文件。
+    val repositoryKey = Triple(boundWorkspaceId, uiState.session?.worktreeDirectory, workspaceRefresh)
+    var pendingChange by remember(sessionId, repositoryKey) { mutableStateOf<GitChangeRef?>(null) }
+    var pendingFile by remember(sessionId, repositoryKey) { mutableStateOf<String?>(null) }
+    var gitSnapshot by remember(sessionId, repositoryKey) {
+        mutableStateOf<com.promenar.infinity.data.git.GitStatusSnapshot?>(null)
+    }
     var revealArtifact by rememberSaveable(sessionId) { mutableStateOf(false) }
     var workspaceLocatePath by rememberSaveable(sessionId) { mutableStateOf<String?>(null) }
     var queuedOverlayToken by rememberSaveable { mutableStateOf<String?>(null) }
@@ -788,6 +797,8 @@ private fun SharedChatRouteBody(
             gitRefresh++
         }
         if (ChatPage.Explorer !in next) workspaceLocatePath = null
+        if (next.lastOrNull() != ChatPage.Git) pendingChange = null
+        if (next.lastOrNull() != ChatPage.Explorer) pendingFile = null
     }
     val openChatPage: (ChatPage) -> Unit = { page -> setChatPages(openChatPageRoot(page)) }
     val closeTopChatPage: () -> Unit = { setChatPages(popChatPage(restoreChatPages(chatPagesToken))) }
@@ -1076,9 +1087,10 @@ private fun SharedChatRouteBody(
         // 顶栏只看分支与改动数，写入由工具结束与手动刷新失效，不靠 30 秒过期反复启动解释器。
         val lifecycleState by lifecycleOwner.lifecycle.currentStateAsState()
         val gitVisible = lifecycleState.isAtLeast(Lifecycle.State.STARTED)
-        LaunchedEffect(sessionId, boundWorkspaceId, workspaceRefresh, uiState.isGenerating, gitRefresh, gitVisible) {
+        LaunchedEffect(sessionId, repositoryKey, uiState.isGenerating, gitRefresh, gitVisible) {
             if (uiState.isGenerating || !gitVisible) return@LaunchedEffect
             host.gitStatusCache.observe(sessionId, GIT_HEADER_MAX_AGE_MILLIS).collect { snapshot ->
+                gitSnapshot = snapshot
                 snapshot.result?.let { status ->
                     val entry = GitEntrySummary.from(status)
                     gitEntry = entry
@@ -1106,10 +1118,29 @@ private fun SharedChatRouteBody(
                     chatViewModel = chatViewModel,
                     initialFolderPath = workspaceLocatePath,
                     revealArtifact = revealArtifact,
+                    onOpenArtifacts = { openChatPage(ChatPage.Canvas) },
+                    gitChanges = remember(gitSnapshot?.result) { gitChangeRefs(gitSnapshot) },
+                    onOpenChange = { ref ->
+                        pendingChange = ref
+                        openChatPage(ChatPage.Git)
+                    },
+                    repositoryPath = pendingFile,
+                    onFileConsumed = {
+                        pendingFile = null
+                        workspaceLocatePath = null
+                    },
                 )
                 ChatPage.Git -> GitChangesPage(
                     sessionId = sessionId,
                     onExit = back,
+                    isActive = chatPages.lastOrNull() == ChatPage.Git,
+                    pendingChange = pendingChange.takeIf { chatPages.lastOrNull() == ChatPage.Git },
+                    onChangeConsumed = { pendingChange = null },
+                    onLocateFile = { path ->
+                        pendingFile = path
+                        workspaceLocatePath = null
+                        openChatPage(ChatPage.Explorer)
+                    },
                 )
                 ChatPage.Browser -> if (platformCapabilities.supportsBuiltInBrowser) {
                     BrowserPage(

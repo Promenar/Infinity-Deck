@@ -21,6 +21,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -48,13 +49,17 @@ class GitPanelViewModel(
     private var detailToken = 0L
     private var fileToken = 0L
 
-    /** 打开面板：回到列表并按缓存策略读取状态。 */
-    fun open() {
+    private fun clearDetail() {
         detailToken++
         fileToken++
         detailJob?.cancel()
         fileJob?.cancel()
         _state.update { it.copy(detail = null) }
+    }
+
+    /** 打开面板：回到列表并按缓存策略读取状态。 */
+    fun open() {
+        clearDetail()
         if (statusCache == null || statusJob?.isActive != true) loadStatus()
         val current = _state.value
         if (current.tab == GitPanelTab.COMMITS || current.log != null) loadLog()
@@ -93,6 +98,25 @@ class GitPanelViewModel(
         _state.update { it.copy(tab = tab) }
         if (tab == GitPanelTab.COMMITS && _state.value.log == null) loadLog()
         if (tab == GitPanelTab.BRANCHES && _state.value.branches == null) loadBranches()
+    }
+
+    /** 预组合的面板可能停在旧详情。只在本次请求仍有效时打开对应差异。 */
+    internal suspend fun openResourceChange(request: GitChangeRef) {
+        clearDetail()
+        selectTab(GitPanelTab.CHANGES)
+        // 页面复用时，先让订阅处理仓库切换并清理上一仓库的详情。
+        val ready = state.first { it.status != GitLoad.Loading && !it.refreshing }
+        if (ready.tab != GitPanelTab.CHANGES || ready.detail != null) return
+        val token = detailToken
+        val current = if (statusCache != null) {
+            // 点击时复用同仓库的缓存与在途读取，避免把待刷新的旧快照当作最终状态。
+            (statusCache.status(sessionId) as? GitInspectResult.Success)?.value
+        } else {
+            (ready.status as? GitLoad.Ready)?.value
+        }
+        if (token != detailToken || state.value.tab != GitPanelTab.CHANGES || current == null) return
+        val change = request.resolve(current) ?: return
+        openChange(request.group, change)
     }
 
     fun openChange(group: GitChangeGroup, change: GitFileChange) {

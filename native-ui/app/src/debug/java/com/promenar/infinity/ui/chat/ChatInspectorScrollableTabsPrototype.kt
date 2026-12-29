@@ -72,7 +72,6 @@ private fun sampleEntries(generating: Boolean = true): List<PanelHubEntry> = cha
         generating = generating,
         runningJobs = if (generating) 1 else 0,
         browser = BrowserMode.IDLE,
-        canvases = 2,
         canvasCandidates = 8,
         hasStateBoard = false,
         production = ProductionEntryState(
@@ -87,7 +86,6 @@ private fun sampleEntries(generating: Boolean = true): List<PanelHubEntry> = cha
             ChatPage.Explorer,
             ChatPage.Git,
             ChatPage.Browser,
-            ChatPage.Canvas,
             ChatPage.Production,
         ),
     ),
@@ -402,7 +400,7 @@ fun inspectorTabsWidenedAndGeneratingDarkPreview() {
                     detail = "左右双侧同时渐隐提示，角标完整不被裁切",
                 )
                 PrototypeInspectorCard(
-                    root = ChatPage.Canvas,
+                    root = ChatPage.Explorer,
                     entries = entries,
                     labelMode = PrototypeTabLabelMode.SELECTED_ONLY,
                     initialScrollDp = 152.dp,

@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -438,6 +439,9 @@ internal fun FileRow(
     onToggleSelection: () -> Unit,
     modifier: Modifier = Modifier,
     location: String? = null,
+    treeRow: WorkspaceTreeRow? = null,
+    treeWidthDp: Int = 0,
+    itemStatus: (@Composable (FileItem) -> Unit)? = null,
     menu: (@Composable ColumnScope.(dismiss: () -> Unit) -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -467,76 +471,94 @@ internal fun FileRow(
                 onLongClickLabel = if (location == null && dragTools == null) toggleLabel else null,
             )
             .semantics { if (selecting) selected = checked }
-            .heightIn(min = InfinitySpacing.RowTwoLineHeight)
+            .heightIn(min = if (treeRow == null) InfinitySpacing.RowTwoLineHeight else InfinitySpacing.MinimumTouchTarget)
             .padding(start = 4.dp, end = 4.dp)
             .testTag(UiTags.fmRow(item.ref.path)),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            modifier = Modifier
-                .size(InfinitySpacing.MinimumTouchTarget)
-                .clip(CircleShape)
-                .then(
-                    if (location == null) {
-                        Modifier.clickable(role = Role.Checkbox, onClickLabel = toggleLabel, onClick = onToggleSelection)
-                    } else {
-                        Modifier
-                    },
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            Crossfade(
-                targetState = selecting,
-                animationSpec = tween(InfinityMotion.DurationShort),
-                label = "fm_row_leading",
-            ) { inSelection ->
-                if (inSelection) {
-                    Icon(
-                        imageVector = if (checked) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank,
-                        contentDescription = null,
-                        tint = if (checked) scheme.primary else scheme.onSurfaceVariant,
-                    )
-                } else {
-                    FileTypeBadge(item)
-                }
-            }
+        if (treeRow != null) {
+            WorkspaceTreeLabel(treeRow, treeWidthDp, selecting, checked, toggleLabel, onToggleSelection)
+        } else {
+            StandardFileLabel(item, location, selecting, checked, toggleLabel, onToggleSelection)
         }
-        Spacer(Modifier.width(InfinitySpacing.Small))
-        Column(Modifier.weight(1f).padding(vertical = InfinitySpacing.Small), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            val tag = item.knowledge?.collectionTag
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                FileNameText(item.name, Modifier.weight(1f, fill = false))
-                if (tag != null) FileCollectionTagChip(tag)
-            }
-            if (location != null) {
-                InfinityScrollingLine(Modifier.fillMaxWidth(), alignEnd = true) {
-                    Text(
-                        text = location,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = scheme.onSurfaceVariant,
-                        maxLines = 1,
-                        softWrap = false,
-                    )
-                }
-            } else {
-                InfinityScrollingLine(Modifier.fillMaxWidth()) {
-                    InfinityMetaLine(
-                        segments = fileMetaSegments(item),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = scheme.onSurfaceVariant,
-                        maxLines = 1,
-                    )
-                }
-            }
-        }
-        Spacer(Modifier.width(InfinitySpacing.Small))
-        FileStatusBadge(item.knowledge)
+        if (!selecting) itemStatus?.invoke(item)
+        if (treeRow == null) FileStatusBadge(item.knowledge)
         if (menu != null) {
             RowMenuButton(item, enabled = !selecting, menu = menu)
         } else {
             Spacer(Modifier.width(InfinitySpacing.Small))
         }
     }
+}
+
+@Composable
+private fun RowScope.StandardFileLabel(
+    item: FileItem,
+    location: String?,
+    selecting: Boolean,
+    checked: Boolean,
+    toggleLabel: String,
+    onToggleSelection: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Box(
+        modifier = Modifier
+            .size(InfinitySpacing.MinimumTouchTarget)
+            .clip(CircleShape)
+            .then(
+                if (location == null) {
+                    Modifier.clickable(role = Role.Checkbox, onClickLabel = toggleLabel, onClick = onToggleSelection)
+                } else {
+                    Modifier
+                },
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Crossfade(
+            targetState = selecting,
+            animationSpec = tween(InfinityMotion.DurationShort),
+            label = "fm_row_leading",
+        ) { inSelection ->
+            if (inSelection) {
+                Icon(
+                    imageVector = if (checked) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank,
+                    contentDescription = null,
+                    tint = if (checked) scheme.primary else scheme.onSurfaceVariant,
+                )
+            } else {
+                FileTypeBadge(item)
+            }
+        }
+    }
+    Spacer(Modifier.width(InfinitySpacing.Small))
+    Column(Modifier.weight(1f).padding(vertical = InfinitySpacing.Small), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        val tag = item.knowledge?.collectionTag
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FileNameText(item.name, Modifier.weight(1f, fill = false))
+            if (tag != null) FileCollectionTagChip(tag)
+        }
+        if (location != null) {
+            InfinityScrollingLine(Modifier.fillMaxWidth(), alignEnd = true) {
+                Text(
+                    text = location,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+        } else {
+            InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                InfinityMetaLine(
+                    segments = fileMetaSegments(item),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+    Spacer(Modifier.width(InfinitySpacing.Small))
 }
 
 @Composable

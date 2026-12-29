@@ -5,6 +5,13 @@ import com.promenar.infinity.data.skills.InMemoryPreferences
 import org.junit.Test
 
 class ChatInspectorPreferenceStoreTest {
+    @Test fun `旧产物偏好展开后仍能返回资源，收起时恢复资源页签`() {
+        val store = ChatInspectorPreferenceStore(InMemoryPreferences())
+        store.record("session", open = true, root = ChatPage.Canvas)
+        assertThat(store.initialPagesToken("session")).isEqualTo("explorer,canvas")
+        assertThat(store.lastRootToken("session")).isEqualTo("explorer")
+    }
+
 
     @Test
     fun `按各自会话独立持久化展开状态与根页签并跨实例恢复`() {

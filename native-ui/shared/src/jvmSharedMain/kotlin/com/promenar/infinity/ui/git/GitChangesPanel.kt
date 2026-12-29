@@ -49,6 +49,7 @@ import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Commit
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -58,6 +59,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -97,6 +100,7 @@ import com.promenar.infinity.data.git.GitStatus
 import com.promenar.infinity.data.git.GitStatusCache
 import com.promenar.infinity.domain.branch.WorktreeEntry
 import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.file_change_open_diff_action
 import com.promenar.infinity.resources.git_panel_ahead
 import com.promenar.infinity.resources.git_panel_behind
 import com.promenar.infinity.resources.git_panel_branch_current
@@ -158,6 +162,7 @@ import com.promenar.infinity.resources.git_panel_title
 import com.promenar.infinity.resources.git_panel_tracking_unknown
 import com.promenar.infinity.resources.git_panel_upstream_missing
 import com.promenar.infinity.resources.git_top_bar_changes
+import com.promenar.infinity.resources.media_action_locate
 import com.promenar.infinity.resources.shared_loading
 import com.promenar.infinity.ui.common.BettboxListGroup
 import com.promenar.infinity.ui.common.InfinityBackButton
@@ -180,6 +185,7 @@ import com.promenar.infinity.ui.common.LocalInfinityPanePresentation
 import com.promenar.infinity.ui.common.diff.FileDiffModel
 import com.promenar.infinity.ui.common.diff.FileDiffView
 import com.promenar.infinity.ui.common.horizontalFadingEdges
+import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import com.promenar.infinity.ui.common.rememberPanelTabPagerState
 import com.promenar.infinity.ui.theme.InfinityMonospace
 import com.promenar.infinity.ui.theme.InfinityMotion
@@ -192,6 +198,7 @@ import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -199,6 +206,7 @@ object GitPanelTags {
     const val ROOT = "git_panel_root"
     const val ENTRY = "git_panel_entry"
     const val REFRESH = "git_panel_refresh"
+    const val LOCATE = "git_panel_locate"
     const val STATE = "git_panel_state"
     const val CHANGES_LIST = "git_panel_changes_list"
     const val COMMITS_LIST = "git_panel_commits_list"
@@ -225,6 +233,10 @@ internal expect fun rememberPlatformGitPanelViewModelFactory(sessionId: String):
 fun GitChangesPage(
     sessionId: String,
     onExit: (() -> Unit)?,
+    pendingChange: GitChangeRef? = null,
+    onChangeConsumed: () -> Unit = {},
+    onLocateFile: ((String) -> Unit)? = null,
+    isActive: Boolean = true,
 ) {
     val factory = LocalGitPanelViewModelFactory.current?.invoke(sessionId)
         ?: rememberPlatformGitPanelViewModelFactory(sessionId)
@@ -233,7 +245,14 @@ fun GitChangesPage(
         key = "git-panel-$sessionId",
         factory = factory,
     )
-    GitChangesPage(viewModel = viewModel, onExit = onExit)
+    GitChangesPage(
+        viewModel = viewModel,
+        onExit = onExit,
+        pendingChange = pendingChange,
+        onChangeConsumed = onChangeConsumed,
+        onLocateFile = onLocateFile,
+        isActive = isActive,
+    )
 }
 
 /** 显式注入 [GitChangesService] 的跨端入口，供桌面宿主或自定义容器直接装配。 */
@@ -244,27 +263,54 @@ fun GitChangesPage(
     onExit: (() -> Unit)?,
     listWorktrees: (suspend (String) -> Result<List<WorktreeEntry>>)? = null,
     statusCache: GitStatusCache? = null,
+    pendingChange: GitChangeRef? = null,
+    onChangeConsumed: () -> Unit = {},
+    onLocateFile: ((String) -> Unit)? = null,
+    isActive: Boolean = true,
 ) {
     val viewModel: GitPanelViewModel = viewModel(
         key = "git-panel-$sessionId",
         factory = GitPanelViewModel.factory(sessionId, service, listWorktrees, statusCache),
     )
-    GitChangesPage(viewModel = viewModel, onExit = onExit)
+    GitChangesPage(
+        viewModel = viewModel,
+        onExit = onExit,
+        pendingChange = pendingChange,
+        onChangeConsumed = onChangeConsumed,
+        onLocateFile = onLocateFile,
+        isActive = isActive,
+    )
 }
 
 @Composable
 fun GitChangesPage(
     viewModel: GitPanelViewModel,
     onExit: (() -> Unit)?,
+    pendingChange: GitChangeRef? = null,
+    onChangeConsumed: () -> Unit = {},
+    onLocateFile: ((String) -> Unit)? = null,
+    isActive: Boolean = true,
 ) {
-    // 页面在前台时才观察状态缓存；切到后台或离开即停止轮询。
-    LifecycleStartEffect(viewModel) {
-        viewModel.resumeStatus()
-        onStopOrDispose { viewModel.close() }
+    // 预组合页不订阅仓库，也不消费跳转或拦截返回。先打开面板，再顺序处理外部请求。
+    if (isActive) {
+        LifecycleStartEffect(viewModel) {
+            viewModel.resumeStatus()
+            onStopOrDispose { viewModel.close() }
+        }
+        val request by rememberUpdatedState(pendingChange)
+        val consumed by rememberUpdatedState(onChangeConsumed)
+        LaunchedEffect(viewModel) {
+            viewModel.open()
+            snapshotFlow { request }.collectLatest { ref ->
+                if (ref != null) {
+                    viewModel.openResourceChange(ref)
+                    if (request == ref) consumed()
+                }
+            }
+        }
     }
-    LaunchedEffect(viewModel) { viewModel.open() }
     val state by viewModel.state.collectAsStateWithLifecycle()
-    BackHandler(enabled = state.detail != null) { viewModel.back() }
+    BackHandler(enabled = isActive && state.detail != null) { viewModel.back() }
     GitChangesPanel(
         state = state,
         actions = GitPanelActions(
@@ -275,6 +321,7 @@ fun GitChangesPage(
             onOpenCommitFile = viewModel::openCommitFile,
             onBack = { viewModel.back() },
             onExit = onExit,
+            onLocateFile = onLocateFile?.takeIf { isActive },
         ),
         modifier = gitPageModifier(),
     )
@@ -473,6 +520,27 @@ private fun GitPanelHeader(
                         HeaderTitles(title = currentDetail.summary.title, subtitle = currentDetail.summary.shortSha, identifier = false)
                     }
                 }
+            }
+        }
+        val locate = actions.onLocateFile
+        if (locate != null) {
+            val path = state.locatableChangePath()
+            val animate = rememberAnimationsEnabled()
+            AnimatedVisibility(
+                visible = path != null,
+                enter = if (animate) expandHorizontally(tween(InfinityMotion.DurationMedium)) + fadeIn()
+                else androidx.compose.animation.EnterTransition.None,
+                exit = if (animate) shrinkHorizontally(tween(InfinityMotion.DurationShort)) + fadeOut()
+                else androidx.compose.animation.ExitTransition.None,
+            ) {
+                InfinityIconButton(
+                    icon = Icons.Rounded.FolderOpen,
+                    contentDescription = stringResource(Res.string.media_action_locate),
+                    enabled = path != null,
+                    onClick = { path?.let(locate) },
+                    modifier = Modifier.size(InfinitySpacing.MinimumTouchTarget).testTag(GitPanelTags.LOCATE),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
         RefreshButton(refreshing = state.refreshing, onClick = actions.onRefresh)
@@ -1071,14 +1139,52 @@ private fun changeKindLabel(kind: GitChangeKind): String = stringResource(
     },
 )
 
+/** 资源行的单字母状态入口，和 Git 列表共用状态缩写与无障碍文案。 */
+@Composable
+fun GitChangeMark(ref: GitChangeRef, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val color = when (ref.change.kind) {
+        GitChangeKind.MODIFIED -> scheme.primary
+        GitChangeKind.DELETED -> scheme.error
+        else -> scheme.tertiary
+    }
+    val kind = if (ref.group == GitChangeGroup.UNTRACKED) {
+        stringResource(Res.string.git_panel_group_untracked)
+    } else {
+        changeKindLabel(ref.change.kind)
+    }
+    val action = stringResource(Res.string.file_change_open_diff_action)
+    InfinityIconButton(
+        onClick = onClick,
+        modifier = modifier.size(36.dp),
+        contentDescription = listOf(action, kind, ref.path).joinToString(", "),
+    ) {
+        Text(
+            text = ref.mark,
+            softWrap = false,
+            modifier = Modifier
+                .clearAndSetSemantics {}
+                .clip(RoundedCornerShape(6.dp))
+                .background(color.copy(alpha = 0.09f))
+                .padding(horizontal = 6.dp, vertical = 2.dp),
+            style = InfinityTypography.labelMedium,
+            fontFamily = InfinityMonospace,
+            fontWeight = FontWeight.Bold,
+            color = color,
+            maxLines = 1,
+        )
+    }
+}
+
 @Composable
 private fun ChangeKindBadge(kind: GitChangeKind, untracked: Boolean = false) {
     val domain = MaterialTheme.infinityDomainColors
-    val (letter, color) = if (untracked) "?" to MaterialTheme.colorScheme.onSurfaceVariant else when (kind) {
-        GitChangeKind.ADDED -> "A" to domain.success
-        GitChangeKind.MODIFIED -> "M" to domain.warning
-        GitChangeKind.DELETED -> "D" to MaterialTheme.colorScheme.error
-        GitChangeKind.RENAMED -> "R" to domain.info
+    val letter = kind.mark(untracked)
+    val color = if (untracked) MaterialTheme.colorScheme.onSurfaceVariant else when (kind) {
+        GitChangeKind.ADDED -> domain.success
+        GitChangeKind.MODIFIED -> domain.warning
+        GitChangeKind.DELETED -> MaterialTheme.colorScheme.error
+        GitChangeKind.RENAMED -> domain.info
     }
     Box(
         modifier = Modifier

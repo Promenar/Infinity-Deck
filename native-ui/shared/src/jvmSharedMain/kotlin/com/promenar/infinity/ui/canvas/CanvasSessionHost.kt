@@ -567,6 +567,7 @@ fun CanvasSessionHost(
     val canvasOverlayOpen = openedIdState.value != null || openedFileState.value != null
     CompositionLocalProvider(
         LocalCanvasSession provides access,
+        LocalShelfArtifacts provides artifactRepository,
         LocalMotionPaused provides (canvasOverlayOpen || LocalMotionPaused.current),
     ) { content() }
     val openedId = openedIdState.value

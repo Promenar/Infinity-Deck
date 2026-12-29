@@ -31,12 +31,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.promenar.infinity.platform.LocalPlatformCapabilities
+import com.promenar.infinity.ui.common.BettboxListGroup
 import com.promenar.infinity.ui.theme.InfinityPureWhite
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import com.promenar.infinity.ui.theme.isSilver
@@ -58,10 +57,27 @@ internal fun HubDirectoryGroup(
 ) {
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val compact = LocalPlatformCapabilities.current.isDesktop || maxWidth <= HubListPaneWidth
+        val margin = if (compact) 11.dp else 16.dp
+        val inset = if (compact) 3.dp else 4.dp
         CompositionLocalProvider(LocalHubCompact provides compact) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = if (compact) 11.dp else 16.dp)) {
-                HubDirectoryHeading(title, count, ordinal)
-                content()
+            Column(Modifier.fillMaxWidth()) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = margin)) {
+                    HubDirectoryHeading(title, count, ordinal)
+                }
+                if (MaterialTheme.isSilver) {
+                    // 容器向外延伸，给选中侧线和圆角之间留出净距，不挤占标题宽度。
+                    BettboxListGroup(modifier = Modifier.padding(horizontal = margin - inset)) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = inset, vertical = 3.dp),
+                            content = content,
+                        )
+                    }
+                } else {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = margin),
+                        content = content,
+                    )
+                }
             }
         }
     }
@@ -77,24 +93,26 @@ private fun HubDirectoryHeading(title: String, count: Int, ordinal: Int) {
             .semantics(mergeDescendants = true) { heading() },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            ordinal.toString().padStart(2, '0'), fontFamily = FontFamily.Monospace,
-            fontWeight = FontWeight.Bold, fontSize = 12.sp, color = colors.primary,
-        )
-        Spacer(Modifier.width(9.dp))
         Text(title, fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold, color = colors.onSurfaceVariant)
         Spacer(Modifier.width(8.dp))
         Text(
             count.toString(), style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
             color = colors.primary,
         )
-        HorizontalDivider(Modifier.weight(1f).padding(start = 10.dp), thickness = .6.dp, color = colors.outlineVariant)
+        if (!MaterialTheme.isSilver) {
+            HorizontalDivider(
+                Modifier.weight(1f).padding(start = 10.dp), thickness = .6.dp,
+                color = colors.outlineVariant.copy(alpha = .27f),
+            )
+        }
     }
 }
 
 @Composable
 internal fun HubDirectoryDivider() {
-    val line = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .8f)
+    val line = MaterialTheme.colorScheme.outlineVariant.copy(
+        alpha = if (MaterialTheme.isSilver) .46f else .38f,
+    )
     Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp).drawWithCache {
         val stroke = .55.dp.toPx()
         onDrawBehind { drawLine(line, Offset.Zero, Offset(size.width, 0f), stroke) }

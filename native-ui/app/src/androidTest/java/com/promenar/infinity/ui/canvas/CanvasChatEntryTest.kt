@@ -8,7 +8,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -18,18 +17,12 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.promenar.infinity.data.canvas.FileCanvasStore
 import com.promenar.infinity.data.model.ExecutionStep
 import com.promenar.infinity.ui.chat.CanvasInvocationCards
-import com.promenar.infinity.ui.chat.ChatPage
-import com.promenar.infinity.ui.chat.ChatScreenActions
-import com.promenar.infinity.ui.chat.ChatScreenContent
-import com.promenar.infinity.ui.chat.ChatScreenState
-import com.promenar.infinity.ui.chat.PanelHubTags
 import com.promenar.infinity.ui.testing.UiTags
 import com.promenar.infinity.ui.theme.InfinityTheme
 import com.promenar.infinity.R
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
-import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onAllNodesWithTag
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.runBlocking
@@ -45,27 +38,21 @@ class CanvasChatEntryTest {
 
     @After fun cleanup() { root.deleteRecursively() }
 
-    @Test fun panelHub_artifactsEntryUnusedUntilAgentCreatesOne_thenShowsCountAndOpensList() {
+    @Test fun resourceShelf_appearsWithFirstArtifact_andOpensAll() {
         var opened = 0
         rule.setContent {
             InfinityTheme {
-                CanvasSessionHost("session", store, onInsertText = {}, onOpenList = { opened++ }) {
-                    ChatScreenContent(ChatScreenState(), ChatScreenActions())
+                CanvasSessionHost("session", store, onInsertText = {}, onOpenList = {}) {
+                    ResourceShelf("session", onViewAll = { opened++ })
                 }
             }
         }
-        // 产物条目在功能面板入口里常驻；Agent 还没有创建产物时灰调不可点。
-        rule.onNodeWithTag(PanelHubTags.BUTTON).performClick()
-        rule.onNodeWithTag(PanelHubTags.item(ChatPage.Canvas)).assertIsDisplayed().assertIsNotEnabled()
-        androidx.test.espresso.Espresso.pressBack()
+        rule.onNodeWithTag("resource_shelf").assertDoesNotExist()
         runBlocking { store.create("session", "图表", "<p>1</p>", "message") }
-        rule.waitForIdle()
-        rule.onNodeWithTag(PanelHubTags.BUTTON).performClick()
         rule.waitUntil(5_000) {
-            rule.onAllNodesWithTag(PanelHubTags.item(ChatPage.Canvas)).fetchSemanticsNodes()
-                .any { androidx.compose.ui.semantics.SemanticsProperties.Disabled !in it.config }
+            rule.onAllNodesWithTag("resource_shelf_all").fetchSemanticsNodes().isNotEmpty()
         }
-        rule.onNodeWithTag(PanelHubTags.item(ChatPage.Canvas)).assertIsEnabled().performClick()
+        rule.onNodeWithTag("resource_shelf_all").assertIsEnabled().performClick()
         rule.runOnIdle { assertThat(opened).isEqualTo(1) }
     }
 

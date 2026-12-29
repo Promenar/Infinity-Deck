@@ -721,7 +721,11 @@ class DefaultFileManagerController(
 
     @Synchronized
     override fun extract(item: FileItem) {
-        val parent = currentRef(state.value) ?: return
+        val origin = currentRef(state.value) ?: return
+        // 展开的目录中，压缩包的父目录可能位于当前浏览位置的下一级。
+        val parent = if (origin.locationId == item.ref.locationId) {
+            item.ref.copy(path = parentFilePath(item.ref.path))
+        } else origin
         write(FileManagerNotice.Kind.EXTRACT, 1, parent, protectedRefs = listOf(parent, item.ref)) {
             FileOpOutcome(listOf(operations.extract(item.ref, parent).ref), emptyList())
         }

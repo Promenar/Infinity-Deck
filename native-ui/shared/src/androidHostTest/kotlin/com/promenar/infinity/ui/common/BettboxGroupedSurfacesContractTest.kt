@@ -66,7 +66,7 @@ class BettboxGroupedSurfacesContractTest {
     }
 
     @Test
-    fun `对话首页按经纬分组并独立于设置页容器`() {
+    fun `对话首页按主题分组并独立于设置页容器`() {
         val agentHub = source("hub/AgentHubScreen.kt")
 
         assertThat(agentHub).contains("HubDirectoryGroup(")

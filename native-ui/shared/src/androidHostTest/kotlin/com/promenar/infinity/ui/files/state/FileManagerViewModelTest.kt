@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
 import com.google.common.truth.Truth.assertThat
+import com.promenar.infinity.domain.files.FileRef
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
@@ -31,6 +32,8 @@ class FileManagerViewModelTest {
         services.locations.library.value = listOf(location("library"))
         services.locations.session.value = listOf(location("workspace"))
         services.locations.linux.value = location("linux")
+        val child = file("/src/Work.kt", "workspace")
+        services.operations.listings[FileRef("workspace", "/src")] = listOf(child, file("/src/.config", "workspace"))
         val libraryStore = ViewModelStore()
         val sessionStore = ViewModelStore()
         val linuxStore = ViewModelStore()
@@ -45,6 +48,8 @@ class FileManagerViewModelTest {
                 linux.state.first { it.location?.id == "linux" }
             }
         }
+        assertThat(session.listChildren("workspace", "/src")).containsExactly(child)
+        assertThat(session.state.value.path).isEqualTo("/")
         assertThat(services.locations.requestedSession).isEqualTo("session-example")
         services.locations.linux.value = null
         withContext(Dispatchers.Default) { withTimeout(5_000) { linux.state.first { it.location == null } } }

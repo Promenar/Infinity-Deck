@@ -56,7 +56,7 @@ class ChatInspectorPreferenceStore(
     }
 
     /** 该会话上次打开过的根页签（即使当前已收起，点击右缘条时仍可沿用）。 */
-    fun lastRootToken(sessionId: String): String? = read(sessionId)?.rootPage?.token
+    fun lastRootToken(sessionId: String): String? = read(sessionId)?.rootPage?.let { openChatPageRoot(it).first().token }
 
     /**
      * 记录宽屏检视器的开合与页签变化：

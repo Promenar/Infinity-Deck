@@ -13,7 +13,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -169,11 +169,9 @@ class ChatLayoutTest {
         }
         rule.onNodeWithTag(PanelHubTags.BUTTON_PENDING, useUnmergedTree = true).assertExists()
         rule.onNodeWithTag(PanelHubTags.BUTTON).performClick()
-        ChatPage.entries.forEach { rule.onNodeWithTag(PanelHubTags.item(it)).assertExists() }
-        rule.onNodeWithTag(PanelHubTags.item(ChatPage.Canvas)).assertIsNotEnabled()
-        val state = rule.onNodeWithTag(PanelHubTags.item(ChatPage.State)).getUnclippedBoundsInRoot()
-        val canvas = rule.onNodeWithTag(PanelHubTags.item(ChatPage.Canvas)).getUnclippedBoundsInRoot()
-        assertThat(state.top.value).isLessThan(canvas.top.value)
+        entries.forEach { rule.onNodeWithTag(PanelHubTags.item(it.page)).assertExists() }
+        rule.onNodeWithTag(PanelHubTags.item(ChatPage.Canvas)).assertDoesNotExist()
+        rule.onNodeWithTag(PanelHubTags.item(ChatPage.Explorer)).assertIsEnabled()
         rule.onNodeWithTag(PanelHubTags.item(ChatPage.Git)).performClick()
         rule.runOnIdle { assertThat(opened).containsExactly(ChatPage.Git) }
     }
@@ -186,7 +184,7 @@ class ChatLayoutTest {
                 ChatInspectorCard(
                     root = selected,
                     entries = chatPanelHubEntries(
-                        ChatPanelHubSignals(generating = true, canvases = 2, browser = com.promenar.infinity.data.browser.BrowserMode.AGENT),
+                        ChatPanelHubSignals(generating = true, canvasCandidates = 2, browser = com.promenar.infinity.data.browser.BrowserMode.AGENT),
                         summary = { null },
                         onOpen = { selected = it },
                     ),

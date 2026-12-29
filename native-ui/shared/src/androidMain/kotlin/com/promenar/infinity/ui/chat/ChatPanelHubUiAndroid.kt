@@ -6,7 +6,7 @@ import com.promenar.infinity.R
 internal fun ChatPage.inspectorTabLabelRes(): Int = when (this) {
     ChatPage.Run -> R.string.chat_inspector_tab_overview
     ChatPage.Execution -> R.string.chat_inspector_tab_execution
-    ChatPage.Explorer -> R.string.chat_inspector_tab_files
+    ChatPage.Explorer -> R.string.chat_inspector_tab_resources
     ChatPage.Git -> R.string.chat_inspector_tab_git
     ChatPage.Browser -> R.string.chat_inspector_tab_browser
     ChatPage.Canvas -> R.string.chat_inspector_tab_canvas

@@ -47,6 +47,7 @@ class FileManagerViewModel(
     override fun goUp() = controller.goUp()
     override fun goTo(path: String) = controller.goTo(path)
     override fun refresh() = controller.refresh()
+    override suspend fun listChildren(locationId: String, path: String) = controller.listChildren(locationId, path)
     override fun setSortKey(key: FileSortKey) = controller.setSortKey(key)
     override fun toggleSortDirection() = controller.toggleSortDirection()
     override fun toggleFoldersFirst() = controller.toggleFoldersFirst()

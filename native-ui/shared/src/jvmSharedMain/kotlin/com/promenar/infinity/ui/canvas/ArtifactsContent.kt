@@ -123,6 +123,7 @@ internal fun ArtifactsContent(
     onClaimAll: () -> Unit = {},
     onIgnoreAll: () -> Unit = {},
     batchBusy: Boolean = false,
+    allowBatch: Boolean = true,
 ) {
     if (artifacts.isEmpty() && candidates.isEmpty()) {
         LazyColumn(
@@ -145,7 +146,7 @@ internal fun ArtifactsContent(
                     onIgnore = onIgnore,
                     onClaimAll = onClaimAll,
                     onIgnoreAll = onIgnoreAll,
-                    batchBusy = batchBusy,
+                    batchBusy = batchBusy, allowBatch = allowBatch,
                 )
             }
         }
@@ -258,7 +259,7 @@ internal fun ArtifactsContent(
                             onIgnore = onIgnore,
                             onClaimAll = onClaimAll,
                             onIgnoreAll = onIgnoreAll,
-                            batchBusy = batchBusy,
+                            batchBusy = batchBusy, allowBatch = allowBatch,
                         )
                     }
                 }
@@ -481,6 +482,7 @@ private fun CandidatesSection(
     onClaimAll: () -> Unit,
     onIgnoreAll: () -> Unit,
     batchBusy: Boolean,
+    allowBatch: Boolean,
 ) {
     Column(Modifier.fillMaxWidth().padding(top = InfinitySpacing.SectionGap)) {
         ArtifactSectionTitleRow(
@@ -502,47 +504,55 @@ private fun CandidatesSection(
                 .padding(horizontal = InfinitySpacing.Large),
         ) {
             Column(Modifier.fillMaxWidth()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.55f)),
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = allowBatch,
+                    enter = com.promenar.infinity.ui.theme.InfinityMotion.expandIn,
+                    exit = com.promenar.infinity.ui.theme.InfinityMotion.shrinkOut,
                 ) {
-                    val batchScroll = rememberScrollState()
-                    Row(
-                        modifier = Modifier
-                            .align(Alignment.CenterEnd)
-                            .horizontalFadingEdges(batchScroll)
-                            .horizontalScroll(batchScroll)
-                            .padding(
-                                start = InfinitySpacing.Medium,
-                                end = InfinitySpacing.Small,
-                                top = InfinitySpacing.XSmall,
-                                bottom = InfinitySpacing.XSmall,
-                            ),
-                        horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        InfinityPillButton(
-                            text = stringResource(Res.string.artifact_candidates_ignore_all),
-                            onClick = onIgnoreAll,
-                            tone = InfinityPillTone.NEUTRAL,
-                            icon = Icons.Rounded.VisibilityOff,
-                            compact = true,
-                            enabled = !batchBusy && candidates.isNotEmpty(),
-                            modifier = Modifier.testTag(UiTags.ARTIFACT_CANDIDATES_IGNORE_ALL),
-                        )
-                        InfinityPillButton(
-                            text = stringResource(Res.string.artifact_candidates_claim_all),
-                            onClick = onClaimAll,
-                            tone = InfinityPillTone.PRIMARY,
-                            icon = Icons.Rounded.DoneAll,
-                            compact = true,
-                            enabled = !batchBusy && candidates.isNotEmpty(),
-                            modifier = Modifier.testTag(UiTags.ARTIFACT_CANDIDATES_CLAIM_ALL),
-                        )
+                    Column {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.55f)),
+                        ) {
+                            val batchScroll = rememberScrollState()
+                            Row(
+                                modifier = Modifier
+                                    .align(Alignment.CenterEnd)
+                                    .horizontalFadingEdges(batchScroll)
+                                    .horizontalScroll(batchScroll)
+                                    .padding(
+                                        start = InfinitySpacing.Medium,
+                                        end = InfinitySpacing.Small,
+                                        top = InfinitySpacing.XSmall,
+                                        bottom = InfinitySpacing.XSmall,
+                                    ),
+                                horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                InfinityPillButton(
+                                    text = stringResource(Res.string.artifact_candidates_ignore_all),
+                                    onClick = onIgnoreAll,
+                                    tone = InfinityPillTone.NEUTRAL,
+                                    icon = Icons.Rounded.VisibilityOff,
+                                    compact = true,
+                                    enabled = allowBatch && !batchBusy && candidates.isNotEmpty(),
+                                    modifier = Modifier.testTag(UiTags.ARTIFACT_CANDIDATES_IGNORE_ALL),
+                                )
+                                InfinityPillButton(
+                                    text = stringResource(Res.string.artifact_candidates_claim_all),
+                                    onClick = onClaimAll,
+                                    tone = InfinityPillTone.PRIMARY,
+                                    icon = Icons.Rounded.DoneAll,
+                                    compact = true,
+                                    enabled = allowBatch && !batchBusy && candidates.isNotEmpty(),
+                                    modifier = Modifier.testTag(UiTags.ARTIFACT_CANDIDATES_CLAIM_ALL),
+                                )
+                            }
+                        }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
                     }
                 }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
                 candidates.forEachIndexed { index, candidate ->
                     if (index > 0) {
                         HorizontalDivider(

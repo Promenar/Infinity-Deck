@@ -14,6 +14,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -142,7 +143,7 @@ import org.jetbrains.compose.resources.stringResource
 
 /*
  * 全站统一资源管理器。组件只看自身宽度：小于 560dp 单列（点文件在组件内推入预览页），
- * 不小于 560dp 双栏（左列表、右预览）。不做三列，不做目录树。
+ * 不小于 560dp 双栏（左列表、右预览）。会话宿主可在列表中展开目录。
  * 状态与动作全部经 FileManagerController，本文件只持有菜单、对话框与 Snackbar 等纯界面状态。
  */
 
@@ -154,13 +155,15 @@ private const val ListWidthFraction = 0.44f
 private val FabClearance = 96.dp
 
 /** 列表底部留白：有悬浮按钮时让出它的位置，设置次级页形态没有悬浮按钮。 */
-private fun FileManagerHostSpec.listBottomPadding() = if (settingsPage) InfinitySpacing.XLarge else FabClearance
+private fun FileManagerHostSpec.listBottomPadding() = if (settingsPage || workspaceTree) InfinitySpacing.XLarge else FabClearance
 
 /** 组件内部各部件共用的动作入口：控制器、宿主声明与平台系统动作。 */
 @Stable
 internal class FileManagerUiActions(
     val controller: FileManagerController,
     val host: FileManagerHostSpec,
+    val tree: WorkspaceTreeState?,
+    val selectTreeChild: (FileItem) -> Unit,
     val openDialog: (FileManagerDialog) -> Unit,
     val openWith: (FileItem) -> Unit,
     val share: (List<FileItem>) -> Unit,
@@ -211,7 +214,8 @@ fun FileManagerPane(
 
     val platformBridge = rememberFileManagerPlatformBridge(onImportUris = controller::importUris)
 
-    val actions = remember(controller, host, platformBridge, showNotice, scope) {
+    val tree = if (host.workspaceTree) remember(controller, state.location?.id, state.path) { WorkspaceTreeState() } else null
+    val actions = remember(controller, host, platformBridge, showNotice, scope, tree) {
         suspend fun uriOf(item: FileItem): String? = try {
             controller.shareUri(item)
         } catch (cancelled: CancellationException) {
@@ -233,6 +237,8 @@ fun FileManagerPane(
         FileManagerUiActions(
             controller = controller,
             host = host,
+            tree = tree,
+            selectTreeChild = { item -> scope.launch { controller.selectTreeItem(item) } },
             openDialog = { dialog = it },
             openWith = { item ->
                 scope.launch {
@@ -472,7 +478,7 @@ private fun FileListColumn(state: FileManagerUiState, actions: FileManagerUiActi
             }
         }
         AnimatedVisibility(
-            visible = !actions.host.settingsPage && !state.selecting && state.search == null && state.location != null && state.writable(),
+            visible = !actions.host.settingsPage && !actions.host.workspaceTree && !state.selecting && state.search == null && state.location != null && state.writable(),
             enter = scaleIn(tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate), initialScale = 0.8f) +
                 fadeIn(tween(InfinityMotion.DurationMedium)),
             exit = scaleOut(tween(InfinityMotion.DurationShort, easing = InfinityMotion.EmphasizedAccelerate), targetScale = 0.8f) +
@@ -637,41 +643,62 @@ private fun FileList(state: FileManagerUiState, actions: FileManagerUiActions, m
     val highlighted = state.previewItem?.ref
     val folderHeader = state.folderHeaderScope(actions)
     val animationsEnabled = rememberAnimationsEnabled()
-    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
-    Box(modifier = modifier) {
-    LazyColumn(
-        state = listState,
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = actions.host.listBottomPadding()),
-    ) {
-        if (state.showUpEntry(actions.host)) {
-            item(key = "..") { FileUpRow(parentTitle = state.parentFolderTitle(), onClick = controller::goUp, enabled = !state.selecting) }
+    // 动画退出中的旧页沿用自己的滚动与展开状态，不与新位置共用列表。
+    val tree = remember(controller, state.location?.id, state.path, actions.host.workspaceTree) { actions.tree }
+    val rows = tree?.rows(state, controller)
+    val branchMoving = tree?.animating == true
+    val listState = tree?.listState ?: androidx.compose.foundation.lazy.rememberLazyListState()
+    val content: @Composable BoxScope.(Int) -> Unit = { widthDp ->
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = actions.host.listBottomPadding()),
+        ) {
+            if (state.showUpEntry(actions.host)) {
+                item(key = "..") { FileUpRow(parentTitle = state.parentFolderTitle(), onClick = controller::goUp, enabled = !state.selecting) }
+            }
+            if (folderHeader != null) {
+                val (header, scope) = folderHeader
+                item(key = FOLDER_HEADER_KEY) { header(scope) }
+            }
+            if (state.items.isEmpty()) {
+                item(key = "empty") { EmptyFolder(state, actions) }
+            }
+            items(
+                count = rows?.size ?: state.items.size,
+                key = { index -> (rows?.get(index)?.item ?: state.items[index]).ref.listKey() },
+            ) { index ->
+                val row = rows?.get(index)
+                val item = row?.item ?: state.items[index]
+                FileRow(
+                    item = item,
+                    highlighted = item.ref == highlighted,
+                    selecting = state.selecting,
+                    checked = item.ref.path in state.selection,
+                    onClick = {
+                        if (tree != null && item.isDirectory) tree.toggle(item) else controller.openItem(item)
+                    },
+                    onToggleSelection = {
+                        if (row != null && row.depth > 0) actions.selectTreeChild(item) else controller.toggleSelection(item)
+                    },
+                    modifier = if (branchMoving && row != null) row.reveal else Modifier.animateItem(
+                        fadeInSpec = if (animationsEnabled) tween(InfinityMotion.effectiveDurationMedium) else null,
+                        placementSpec = if (animationsEnabled) spring(stiffness = Spring.StiffnessMediumLow, visibilityThreshold = IntOffset.VisibilityThreshold) else null,
+                        fadeOutSpec = if (animationsEnabled) tween(InfinityMotion.effectiveDurationShort) else null,
+                    ),
+                    treeRow = row,
+                    treeWidthDp = widthDp,
+                    itemStatus = actions.host.workspaceItemStatus,
+                    menu = { dismiss -> FileItemMenu(item, state, actions, dismiss) },
+                )
+            }
         }
-        if (folderHeader != null) {
-            val (header, scope) = folderHeader
-            item(key = FOLDER_HEADER_KEY) { header(scope) }
-        }
-        if (state.items.isEmpty()) {
-            item(key = "empty") { EmptyFolder(state, actions) }
-        }
-        items(state.items, key = { it.ref.listKey() }) { item ->
-            FileRow(
-                item = item,
-                highlighted = item.ref == highlighted,
-                selecting = state.selecting,
-                checked = item.ref.path in state.selection,
-                onClick = { controller.openItem(item) },
-                onToggleSelection = { controller.toggleSelection(item) },
-                modifier = Modifier.animateItem(
-                    fadeInSpec = if (animationsEnabled) tween(InfinityMotion.effectiveDurationMedium) else null,
-                    placementSpec = if (animationsEnabled) spring(stiffness = Spring.StiffnessMediumLow, visibilityThreshold = IntOffset.VisibilityThreshold) else null,
-                    fadeOutSpec = if (animationsEnabled) tween(InfinityMotion.effectiveDurationShort) else null,
-                ),
-                menu = { dismiss -> FileItemMenu(item, state, actions, dismiss) },
-            )
-        }
+        InfinityVerticalScrollbar(listState = listState)
     }
-    InfinityVerticalScrollbar(listState = listState)
+    if (tree == null) {
+        Box(modifier) { content(0) }
+    } else {
+        BoxWithConstraints(modifier) { content(maxWidth.value.toInt()) }
     }
 }
 
@@ -805,6 +832,7 @@ private fun SearchResults(state: FileManagerUiState, search: FileSearchState, ac
                             placementSpec = if (animationsEnabled) spring(stiffness = Spring.StiffnessMediumLow, visibilityThreshold = IntOffset.VisibilityThreshold) else null,
                             fadeOutSpec = if (animationsEnabled) tween(InfinityMotion.DurationShort) else null,
                         ),
+                        itemStatus = actions.host.workspaceItemStatus,
                         location = (listOf(locationTitle) + pathCrumbs(hit.parentPath).map { it.title }).joinToString(" › "),
                     )
                 }
@@ -839,7 +867,7 @@ private fun FileManagerFab(actions: FileManagerUiActions, modifier: Modifier) {
     }
 }
 
-/** 设置次级页形态的页头 ＋：菜单与悬浮按钮相同。 */
+/** 设置次级页和会话资源的页头 ＋：菜单与悬浮按钮相同。 */
 @Composable
 internal fun FileCreateButton(actions: FileManagerUiActions) {
     var open by remember { mutableStateOf(false) }

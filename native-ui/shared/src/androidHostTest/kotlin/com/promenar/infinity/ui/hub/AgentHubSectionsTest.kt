@@ -88,7 +88,7 @@ class AgentHubSectionsTest {
     }
 
     @Test
-    fun `只对实际出现的分组连续编号`() {
+    fun `按实际出现的分组顺序确定首组间距`() {
         val pin = session("pin", "coder", 123L, pinned = true)
         val normal = session("normal", "coder", 111L)
         fun groups(vararg rows: Session) = buildHubSections(listOf(coder), mapOf("coder" to rows.toList()), "")

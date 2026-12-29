@@ -11,14 +11,14 @@ class ChatPanelHubTest {
 
     private fun List<PanelHubEntry>.pages() = map { it.page }
 
-    @Test fun `Agent 未调用过时画布与状态面板不可用并排到队尾，制作面板与常驻条目始终可进入`() {
+    @Test fun `Agent 未调用过时状态面板不可用并排到队尾，制作面板与常驻条目始终可进入`() {
         val list = entries(ChatPanelHubSignals())
         assertThat(list.pages()).containsExactly(
-            ChatPage.Run, ChatPage.Execution, ChatPage.Explorer, ChatPage.Git, ChatPage.Browser, ChatPage.Production, ChatPage.Canvas, ChatPage.State,
+            ChatPage.Run, ChatPage.Execution, ChatPage.Explorer, ChatPage.Git, ChatPage.Browser, ChatPage.Production, ChatPage.State,
         ).inOrder()
         assertThat(list.filter { it.available }.pages())
             .containsExactly(ChatPage.Run, ChatPage.Execution, ChatPage.Explorer, ChatPage.Git, ChatPage.Browser, ChatPage.Production).inOrder()
-        assertThat(list.filterNot { it.available }.pages()).containsExactly(ChatPage.Canvas, ChatPage.State).inOrder()
+        assertThat(list.filterNot { it.available }.pages()).containsExactly(ChatPage.State).inOrder()
     }
 
     @Test fun `桌面不带浏览器时执行仍可独立打开，待审批只计入总览一次`() {
@@ -38,16 +38,13 @@ class ChatPanelHubTest {
         assertThat(panelHubBadge(entries)).isEqualTo(PanelHubBadge.Pending(3))
     }
 
-    @Test fun `只有状态面板被调用过时它排在画布之前，画布仍在队尾`() {
-        val list = entries(ChatPanelHubSignals(hasStateBoard = true))
-        assertThat(list.pages().takeLast(2)).containsExactly(ChatPage.Production, ChatPage.Canvas).inOrder()
+    @Test fun `产物与文件共用资源入口且不影响状态页可用性和排序`() {
+        val list = entries(ChatPanelHubSignals(hasStateBoard = true, canvasCandidates = 2))
+        assertThat(list.pages()).doesNotContain(ChatPage.Canvas)
+        assertThat(list.pages().takeLast(2)).containsExactly(ChatPage.State, ChatPage.Production).inOrder()
         assertThat(list.first { it.page == ChatPage.State }.available).isTrue()
-        assertThat(list.first { it.page == ChatPage.Canvas }.available).isFalse()
-    }
-
-    @Test fun `有产物或待认领产物即视为画布已被调用`() {
-        assertThat(entries(ChatPanelHubSignals(canvases = 1)).first { it.page == ChatPage.Canvas }.available).isTrue()
-        assertThat(entries(ChatPanelHubSignals(canvasCandidates = 2)).first { it.page == ChatPage.Canvas }.available).isTrue()
+        assertThat(list.first { it.page == ChatPage.Explorer }.pending).isEqualTo(2)
+        assertThat(list.pages()).isEqualTo(entries(ChatPanelHubSignals(hasStateBoard = true)).pages())
     }
 
     @Test fun `待处理数与运行状态变化不会让条目换位`() {
@@ -63,29 +60,17 @@ class ChatPanelHubTest {
         assertThat(busy).isEqualTo(quiet)
     }
 
-    @Test fun `条目只在可用性变化时换位`() {
-        val before = entries(ChatPanelHubSignals()).pages()
-        val after = entries(ChatPanelHubSignals(canvases = 1)).pages()
-        assertThat(after).containsExactly(
-            ChatPage.Run, ChatPage.Execution, ChatPage.Explorer, ChatPage.Git, ChatPage.Browser, ChatPage.Canvas, ChatPage.Production, ChatPage.State,
-        ).inOrder()
-        assertThat(before.last()).isEqualTo(ChatPage.State)
-        assertThat(entries(ChatPanelHubSignals(hasStateBoard = true)).pages().indexOf(ChatPage.State))
-            .isLessThan(entries(ChatPanelHubSignals(hasStateBoard = true)).pages().indexOf(ChatPage.Canvas))
-    }
-
     @Test fun `待处理：待批准、浏览器需要接手、待认领产物`() {
         val list = entries(
             ChatPanelHubSignals(
                 pendingApprovals = 2,
                 browser = BrowserMode.HANDOFF,
-                canvases = 1,
                 canvasCandidates = 3,
             ),
         ).associateBy { it.page }
         assertThat(list.getValue(ChatPage.Run).pending).isEqualTo(2)
         assertThat(list.getValue(ChatPage.Browser).pending).isEqualTo(1)
-        assertThat(list.getValue(ChatPage.Canvas).pending).isEqualTo(3)
+        assertThat(list.getValue(ChatPage.Explorer).pending).isEqualTo(3)
         assertThat(panelHubBadge(list.values.toList())).isEqualTo(PanelHubBadge.Pending(6))
     }
 
@@ -111,12 +96,12 @@ class ChatPanelHubTest {
     }
 
     @Test fun `Agent 调用过的条目内容清空后仍可用`() {
-        val used = panelHubUsage(emptySet(), panelHubActive(canvases = 1, canvasCandidates = 0, hasStateBoard = false))
-        assertThat(used).containsExactly(ChatPage.Canvas)
+        val used = panelHubUsage(emptySet(), panelHubActive(hasStateBoard = true))
+        assertThat(used).containsExactly(ChatPage.State)
         val later = entries(ChatPanelHubSignals(used = used))
-        assertThat(later.first { it.page == ChatPage.Canvas }.available).isTrue()
+        assertThat(later.first { it.page == ChatPage.State }.available).isTrue()
         assertThat(restorePanelHubUsage(savePanelHubUsage(setOf(ChatPage.State, ChatPage.Canvas))))
-            .containsExactly(ChatPage.Canvas, ChatPage.State)
+            .containsExactly(ChatPage.State)
         assertThat(restorePanelHubUsage("")).isEmpty()
     }
 
@@ -126,8 +111,8 @@ class ChatPanelHubTest {
         assertThat(opened).containsExactly(ChatPage.Git)
     }
 
-    @Test fun `只有画布与状态面板属于 Agent 创建后才亮起的条目`() {
-        assertThat(ChatPage.entries.filter(::panelHubAgentCreated)).containsExactly(ChatPage.Canvas, ChatPage.State)
+    @Test fun `只有状态面板属于 Agent 创建后才亮起的条目`() {
+        assertThat(ChatPage.entries.filter(::panelHubAgentCreated)).containsExactly(ChatPage.State)
     }
 
     @Test fun `制作面板：绑定后显示角标与运行点，解绑后仍可进入空面板且清零角标`() {
@@ -137,7 +122,7 @@ class ChatPanelHubTest {
         assertThat(production.available).isTrue()
         assertThat(production.pending).isEqualTo(2)
         assertThat(production.running).isTrue()
-        assertThat(list.pages().takeLast(2)).containsExactly(ChatPage.Canvas, ChatPage.State).inOrder()
+        assertThat(list.pages().takeLast(2)).containsExactly(ChatPage.Production, ChatPage.State).inOrder()
         assertThat(panelHubBadge(list)).isEqualTo(PanelHubBadge.Pending(2))
         // 解绑后项目已不在，仍可进入空面板挂载，但角标与运行点清零。
         val unbound = entries(ChatPanelHubSignals(production = bound.copy(hasProduction = false, pending = 2, running = true, title = null)))

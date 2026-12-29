@@ -19,8 +19,9 @@ enum class ChatPage(val token: String, val isPage: Boolean) {
     Production("production", isPage = false),
 }
 
-/** 从顶栏、检视器页签等会话入口打开：替换整个层级，以该页为根。 */
-internal fun openChatPageRoot(page: ChatPage): List<ChatPage> = listOf(page)
+/** 从顶栏、检视器页签等会话入口打开：替换整个层级，产物列表保留入口令牌，在资源内打开。 */
+internal fun openChatPageRoot(page: ChatPage): List<ChatPage> =
+    if (page == ChatPage.Canvas) listOf(ChatPage.Explorer, page) else listOf(page)
 
 /** 在当前最上层之上打开下一层；已在层级中的页移到最上层，不重复叠放。 */
 internal fun pushChatPage(pages: List<ChatPage>, page: ChatPage): List<ChatPage> =
@@ -31,12 +32,17 @@ internal fun popChatPage(pages: List<ChatPage>): List<ChatPage> = pages.dropLast
 
 internal fun saveChatPages(pages: List<ChatPage>): String = pages.joinToString(",") { it.token }
 
-internal fun restoreChatPages(token: String): List<ChatPage> =
+internal fun decodeChatPageTokens(token: String): List<ChatPage> =
     token.split(',').mapNotNull { part -> ChatPage.entries.firstOrNull { it.token == part } }.distinct()
+
+internal fun restoreChatPages(token: String): List<ChatPage> =
+    decodeChatPageTokens(token).let { pages ->
+        if (pages.firstOrNull() == ChatPage.Canvas) listOf(ChatPage.Explorer) + (pages - ChatPage.Explorer) else pages
+    }
 
 /**
  * 整页承载的层级：资源管理器、Git、浏览器，窄窗口另加产物与制作；总览和执行只是检视器的页签。
- * 宽窗口的产物由检视器自己的页签承载，不进整页层级。
+ * 宽窗口的产物列表在资源页内打开。
  */
 internal fun chatPageStack(pages: List<ChatPage>, wideWindow: Boolean): List<ChatPage> =
     pages.filter { it.isPage || (!wideWindow && (it == ChatPage.Canvas || it == ChatPage.Production)) }
@@ -53,7 +59,8 @@ internal fun toggleChatInspector(pages: List<ChatPage>, page: ChatPage): List<Ch
  * 上次的页签已不可用（[available] 不含它）时按没有上次处理。
  */
 internal fun defaultChatInspectorRoot(last: ChatPage?, hasRunContent: Boolean, available: Set<ChatPage>? = null): ChatPage =
-    last?.takeIf { available == null || it in available } ?: if (hasRunContent) ChatPage.Run else ChatPage.Explorer
+    last?.let { if (it == ChatPage.Canvas) ChatPage.Explorer else it }
+        ?.takeIf { available == null || it in available } ?: if (hasRunContent) ChatPage.Run else ChatPage.Explorer
 
 /** 检视器根层内容的分组：组内换页签由页面层自己过渡，跨组由外层整体过渡，页面层始终只组合一份。 */
 internal enum class InspectorContentGroup { Run, Execution, Canvas, State, Production, Pages }
@@ -85,7 +92,7 @@ internal fun inspectorRootSwitch(before: List<ChatPage>, after: List<ChatPage>):
 internal fun ChatPage.searchAliases(): String = when (this) {
     ChatPage.Run -> "总览 任务 overview tasks plan"
     ChatPage.Execution -> "执行 命令 execution commands"
-    ChatPage.Explorer -> "文件 files explorer"
+    ChatPage.Explorer -> "资源 文件 产物 画布 resources files explorer artifacts canvas"
     ChatPage.Canvas -> "产物 画布 artifacts canvas"
     ChatPage.Production -> "制作 视频 production video"
     ChatPage.State -> "状态 state"

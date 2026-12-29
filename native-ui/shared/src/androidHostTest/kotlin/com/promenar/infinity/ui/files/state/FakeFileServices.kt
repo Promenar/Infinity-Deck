@@ -66,6 +66,7 @@ internal class FakeFileOperations : FileOperations {
     var moveCalls = 0
     var createCalls = 0
     var renameCalls = 0
+    var extractTarget: FileRef? = null
     var extractCalls = 0
     var shareCalls = 0
 
@@ -102,6 +103,7 @@ internal class FakeFileOperations : FileOperations {
     override suspend fun compress(sources: List<FileRef>, targetDirectory: FileRef, archiveName: String): FileItem =
         file("/$archiveName", targetDirectory.locationId)
     override suspend fun extract(archive: FileRef, targetDirectory: FileRef): FileItem {
+        extractTarget = targetDirectory
         extractCalls++
         return file("/extract", targetDirectory.locationId, true)
     }

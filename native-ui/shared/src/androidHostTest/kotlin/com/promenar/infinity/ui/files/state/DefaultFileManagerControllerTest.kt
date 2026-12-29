@@ -2,6 +2,8 @@ package com.promenar.infinity.ui.files.state
 
 import com.google.common.truth.Truth.assertThat
 import com.promenar.infinity.domain.files.*
+import com.promenar.infinity.ui.files.selectTreeItem
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
@@ -28,6 +30,40 @@ class DefaultFileManagerControllerTest {
     ) = DefaultFileManagerController(
         backgroundScope, services, locations, initial, StandardTestDispatcher(testScheduler), preferences, remoteInvalidations,
     )
+
+    @Test fun `树中长按子项后进入同一目录选择并保持批量操作范围`() = runTest {
+        val services = FakeFileServices()
+        val child = file("/src/a")
+        val sibling = file("/src/b")
+        services.operations.listings[FileRef("library", "/src")] = listOf(child, sibling)
+        val controller = controller(services)
+        runCurrent()
+        launch { controller.selectTreeItem(child) }
+        runCurrent()
+        assertThat(controller.state.value.path).isEqualTo("/src")
+        assertThat(controller.state.value.selection).containsExactly("/src/a")
+        controller.selectAll()
+        assertThat(controller.state.value.selection).containsExactly("/src/a", "/src/b")
+    }
+
+    @Test fun `树中长按后切换目录不能误选同名文件`() = runTest {
+        val services = FakeFileServices()
+        val controller = controller(services)
+        runCurrent()
+        val pending = CompletableDeferred<Unit>()
+        services.operations.listHandler = {
+            if (it.path == "/src") pending.await()
+            listOf(file("${it.path}/a"))
+        }
+        val job = launch { controller.selectTreeItem(file("/src/a")) }
+        runCurrent()
+        controller.goTo("/next")
+        runCurrent()
+        pending.complete(Unit)
+        runCurrent()
+        assertThat(job.isCompleted).isTrue()
+        assertThat(controller.state.value.selection).isEmpty()
+    }
 
     @Test fun `远端通知防抖并静默刷新且保留预览`() = runTest {
         val services = FakeFileServices()
@@ -578,6 +614,15 @@ class DefaultFileManagerControllerTest {
         runCurrent()
         assertThat(controller.state.value.loadError).isNull()
         assertThat(controller.state.value.items).containsExactly(current)
+    }
+
+    @Test fun `展开子目录后解压到压缩包所在目录`() = runTest {
+        val services = FakeFileServices()
+        val controller = controller(services)
+        runCurrent()
+        controller.extract(file("/sub/a.zip"))
+        runCurrent()
+        assertThat(services.operations.extractTarget).isEqualTo(FileRef("library", "/sub"))
     }
 
     @Test fun `宿主移除位置后旧回调不能访问后端`() = runTest {

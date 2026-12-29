@@ -1,0 +1,5 @@
+<resources>
+    <string name="resource_shelf_title">会话产物</string>
+    <string name="resource_shelf_view_all">查看全部  %1$d</string>
+    <string name="resource_shelf_pending">待认领</string>
+</resources>

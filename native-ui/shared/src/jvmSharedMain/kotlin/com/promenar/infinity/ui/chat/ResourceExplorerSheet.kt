@@ -64,6 +64,10 @@ import com.promenar.infinity.ui.chat.components.ResourceExplorerWorkspaceMode
 import com.promenar.infinity.ui.common.InfinityLinearProgressIndicator
 import com.promenar.infinity.ui.common.InfinityRetryButton
 import com.promenar.infinity.ui.common.InfinitySearchTopBar
+import com.promenar.infinity.ui.canvas.ResourceShelf
+import com.promenar.infinity.resources.file_change_open_diff_action
+import com.promenar.infinity.ui.git.GitChangeMark
+import com.promenar.infinity.ui.git.GitChangeRef
 import com.promenar.infinity.ui.common.inspectorTopGap
 import com.promenar.infinity.ui.files.FileFolderAction
 import com.promenar.infinity.ui.files.FileManagerHostSpec
@@ -116,6 +120,27 @@ internal fun artifactLocation(path: String, locations: List<FileLocation>): File
     return if (relative.isEmpty()) null else FileRef(location.id, "/$relative")
 }
 
+/** 仓库只属于会话当前绑定的位置，外接目录及次级私有目录不继承它的变更。 */
+internal fun repositoryLocationId(
+    sessionId: String,
+    mode: ResourceExplorerWorkspaceMode,
+    locations: List<FileLocation>,
+): String? = locations.singleOrNull { location ->
+    !location.accessLost && when (mode) {
+        ResourceExplorerWorkspaceMode.Private ->
+            location.kind == FileLocationKind.SESSION_WORKSPACE && location.id == "session:$sessionId"
+        is ResourceExplorerWorkspaceMode.Directory ->
+            (location.kind == FileLocationKind.PROJECT || location.kind == FileLocationKind.BRANCH_WORKTREE) &&
+                location.id == "workspace:${mode.workspaceId}"
+        else -> false
+    }
+}?.id
+
+internal fun repositoryFileRef(locationId: String?, path: String): FileRef? {
+    if (locationId == null || path.split('/').any { it.isEmpty() || it == "." || it == ".." }) return null
+    return FileRef(locationId, "/$path")
+}
+
 /** 会话资源管理器由统一文件组件承载。 */
 @Composable
 fun ResourceExplorerPage(
@@ -126,6 +151,11 @@ fun ResourceExplorerPage(
     chatViewModel: ChatViewModel,
     initialFolderPath: String? = null,
     revealArtifact: Boolean = false,
+    onOpenArtifacts: () -> Unit,
+    gitChanges: Map<String, GitChangeRef>,
+    onOpenChange: (GitChangeRef) -> Unit,
+    repositoryPath: String?,
+    onFileConsumed: () -> Unit,
     viewModel: ResourceExplorerViewModel = rememberPlatformResourceExplorerViewModel(sessionId),
 ) {
     val platformServices = rememberPlatformResourceExplorerServices(sessionId)
@@ -140,7 +170,6 @@ fun ResourceExplorerPage(
     val loadError by viewModel.loadError.collectAsStateWithLifecycle()
     val chatState by chatViewModel.uiState.collectAsStateWithLifecycle()
     var managerOpen by rememberSaveable(sessionId) { mutableStateOf(false) }
-    var initialPathHandled by rememberSaveable(sessionId, initialFolderPath, revealArtifact) { mutableStateOf(false) }
 
     DisposableEffect(sessionId, viewModel) {
         viewModel.loadSession(sessionId)
@@ -159,27 +188,31 @@ fun ResourceExplorerPage(
     LaunchedEffect(gitRefreshKey) { controller.refresh() }
     val notice = LocalInfinityNoticeController.current
     val unavailable = inspectorWords("原文件已移动或当前工作区不可用", "Source moved or workspace unavailable")
-    LaunchedEffect(sessionId, initialFolderPath, revealArtifact, fileState.location?.id, fileState.locations, workspaceMode) {
-        val path = initialFolderPath?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
-        val location = fileState.location ?: return@LaunchedEffect
-        if (!initialPathHandled && workspaceMode != ResourceExplorerWorkspaceMode.Resolving &&
-            workspaceMode !is ResourceExplorerWorkspaceMode.Unavailable
-        ) {
-            if (revealArtifact) {
-                val ref = artifactLocation(path, fileState.locations)
-                val item = ref?.let {
-                    try {
-                        withContext(Dispatchers.IO) { platformServices.fileManagerServices.operations.stat(it) }
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (_: Exception) { null }
-                }
-                if (item != null && item.ref == ref && !item.isDirectory) {
-                    controller.reveal(FileSearchHit(item, item.ref.path.substringBeforeLast('/').ifEmpty { "/" }))
-                } else notice?.show(InfinityNoticeSeverity.WARNING, unavailable)
-            } else controller.openLocation(location.id, path)
-            initialPathHandled = true
+    val repositoryId = remember(sessionId, workspaceMode, fileState.locations) {
+        repositoryLocationId(sessionId, workspaceMode, fileState.locations)
+    }
+    LaunchedEffect(sessionId, initialFolderPath, revealArtifact, repositoryPath, fileState.location?.id, fileState.locations, workspaceMode) {
+        val path = (repositoryPath ?: initialFolderPath)?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
+        if (workspaceMode == ResourceExplorerWorkspaceMode.Resolving) return@LaunchedEffect
+        if (workspaceMode is ResourceExplorerWorkspaceMode.Unavailable) {
+            onFileConsumed()
+            return@LaunchedEffect
         }
+        val location = fileState.location ?: return@LaunchedEffect
+        if (repositoryPath != null || revealArtifact) {
+            val ref = if (repositoryPath != null) repositoryFileRef(repositoryId, path) else artifactLocation(path, fileState.locations)
+            val item = ref?.let {
+                try {
+                    withContext(Dispatchers.IO) { platformServices.fileManagerServices.operations.stat(it) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) { null }
+            }
+            if (item != null && item.ref == ref && !item.isDirectory) {
+                controller.reveal(FileSearchHit(item, item.ref.path.substringBeforeLast('/').ifEmpty { "/" }))
+            } else notice?.show(InfinityNoticeSeverity.WARNING, unavailable)
+        } else controller.openLocation(location.id, path)
+        onFileConsumed()
     }
     // 导入统一走文件组件“新建 → 从设备导入…”：写入会话空间的文档由工作区索引事件自动解析，这里不再另设导入入口。
     val externalLabel = stringResource(Res.string.mount_title)
@@ -207,18 +240,38 @@ fun ResourceExplorerPage(
             },
         ),
     )
+    fun changeFor(item: com.promenar.infinity.domain.files.FileItem): GitChangeRef? =
+        if (item.isDirectory || item.ref.locationId != repositoryId) null
+        else gitChanges[item.ref.path.removePrefix("/")]
+    val diffActions = if (gitChanges.isEmpty() || repositoryId == null) emptyList() else listOf(
+        FileHostAction(
+            id = "workspace_diff", icon = ChatPage.Git.hubIcon,
+            label = stringResource(Res.string.file_change_open_diff_action),
+            appliesTo = setOf(FileHostActionScope.FILE),
+            prominent = true,
+            visibleFor = { changeFor(it.single()) != null },
+            onInvoke = { changeFor(it.single())?.let(onOpenChange) },
+        ),
+    )
     ResourceExplorerBody(
         workspaceMode = workspaceMode,
         isLoading = isLoading,
         hasLoadError = loadError != null,
         onRetryLoad = viewModel::retryLoadSession,
+        unavailableHeader = { ResourceShelf(sessionId, onOpenArtifacts) },
         onBack = onBack,
         // 整页覆盖时避开完整系统安全区（含底部导航栏）；检视器与竖屏上滑抽屉由内层统一 56dp 页头承担 4dp 顶距。
         modifier = if (onBack == null) Modifier else Modifier.windowInsetsPadding(WindowInsets.safeDrawing),
     ) {
         FileManagerPane(
             controller = controller,
-            host = resourceExplorerHost(onBack, onOpenGit, actions).copy(hostActions = draftActions),
+            host = resourceExplorerHost(onBack, onOpenGit, actions).copy(
+                hostActions = draftActions + diffActions,
+                folderHeader = { ResourceShelf(sessionId, onOpenArtifacts) },
+                workspaceItemStatus = { item ->
+                    changeFor(item)?.let { ref -> GitChangeMark(ref) { onOpenChange(ref) } }
+                },
+            ),
             modifier = Modifier.fillMaxSize(),
         )
     }
@@ -241,6 +294,7 @@ internal fun resourceExplorerHost(
 ): FileManagerHostSpec = FileManagerHostSpec(
     leading = onBack?.let { FileManagerLeading.Leave(it) } ?: FileManagerLeading.None,
     allowLocationSwitch = true,
+    workspaceTree = true,
     onOpenGit = onOpenGit,
     folderActions = actions,
 )
@@ -253,6 +307,7 @@ internal fun ResourceExplorerBody(
     onRetryLoad: () -> Unit,
     onBack: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
+    unavailableHeader: @Composable () -> Unit = {},
     filesContent: @Composable () -> Unit,
 ) {
     Column(modifier.fillMaxSize().testTag(UiTags.RESOURCE_EXPLORER_ROOT)) {
@@ -262,7 +317,10 @@ internal fun ResourceExplorerBody(
             InfinitySearchTopBar(title = stringResource(Res.string.resource_explorer_title), search = null, onBack = onBack)
         }
         when (workspaceMode) {
-            is ResourceExplorerWorkspaceMode.Unavailable -> WorkspaceUnavailableState(workspaceMode, onRetryLoad)
+            is ResourceExplorerWorkspaceMode.Unavailable -> {
+                unavailableHeader()
+                WorkspaceUnavailableState(workspaceMode, onRetryLoad)
+            }
             ResourceExplorerWorkspaceMode.Resolving -> ResourceExplorerSessionState(isLoading, onRetryLoad.takeIf { hasLoadError })
             else -> Box(Modifier.weight(1f).fillMaxWidth()) { filesContent() }
         }

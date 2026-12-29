@@ -96,6 +96,10 @@ data class FileManagerHostSpec(
     val headerActions: (@Composable androidx.compose.foundation.layout.RowScope.() -> Unit)? = null,
     val onOpenTransfers: (() -> Unit)? = null,
     val settingsPage: Boolean = false,
+    /** 会话工作区可在列表中就地展开目录；其它宿主保留逐页导航。 */
+    val workspaceTree: Boolean = false,
+    /** 宿主按位置和路径提供行尾状态，例如 Git 文件变更或会话产物。 */
+    val workspaceItemStatus: (@Composable (FileItem) -> Unit)? = null,
 )
 
 /** 宿主给当前文件夹的页头小标签：[text] 为短文字，[description] 为读屏全文；[onClick] 非 null 时可点，[onClickLabel] 为无障碍动作名。 */

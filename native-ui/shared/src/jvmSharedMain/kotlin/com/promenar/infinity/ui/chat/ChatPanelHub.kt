@@ -49,8 +49,8 @@ internal sealed interface PanelHubBadge {
 
 /** 由 Agent 创建内容的条目：本会话中 Agent 从未调用过时不可用。制作面板支持空态挂载/建项，始终可进入。 */
 internal fun panelHubAgentCreated(page: ChatPage): Boolean = when (page) {
-    ChatPage.Canvas, ChatPage.State -> true
-    ChatPage.Run, ChatPage.Execution, ChatPage.Explorer, ChatPage.Git, ChatPage.Browser, ChatPage.Production -> false
+    ChatPage.State -> true
+    ChatPage.Canvas, ChatPage.Run, ChatPage.Execution, ChatPage.Explorer, ChatPage.Git, ChatPage.Browser, ChatPage.Production -> false
 }
 
 /**
@@ -79,7 +79,7 @@ internal fun panelHubUsage(used: Set<ChatPage>, active: Set<ChatPage>): Set<Chat
 
 internal fun savePanelHubUsage(used: Set<ChatPage>): String = saveChatPages(used.sortedBy { it.ordinal })
 
-internal fun restorePanelHubUsage(token: String): Set<ChatPage> = restoreChatPages(token).toSet()
+internal fun restorePanelHubUsage(token: String): Set<ChatPage> = decodeChatPageTokens(token).toSet() - ChatPage.Canvas
 
 /** 会话页汇总给入口的状态；与界面文字无关，摘要由界面层另行给出。 */
 internal data class ChatPanelHubSignals(
@@ -87,7 +87,6 @@ internal data class ChatPanelHubSignals(
     val pendingApprovals: Int = 0,
     val runningJobs: Int = 0,
     val browser: BrowserMode? = null,
-    val canvases: Int = 0,
     /** Agent 写出、等待用户认领或忽略的产物。 */
     val canvasCandidates: Int = 0,
     val hasStateBoard: Boolean = false,
@@ -98,10 +97,8 @@ internal data class ChatPanelHubSignals(
 )
 
 /** 当前状态下 Agent 已在使用的条目，并入 [ChatPanelHubSignals.used]。 */
-internal fun panelHubActive(canvases: Int, canvasCandidates: Int, hasStateBoard: Boolean, productionBound: Boolean = false): Set<ChatPage> = buildSet {
-    if (canvases > 0 || canvasCandidates > 0) add(ChatPage.Canvas)
+internal fun panelHubActive(hasStateBoard: Boolean): Set<ChatPage> = buildSet {
     if (hasStateBoard) add(ChatPage.State)
-    if (productionBound) add(ChatPage.Production)
 }
 
 /**
@@ -114,17 +111,17 @@ internal fun chatPanelHubEntries(
     onOpen: (ChatPage) -> Unit,
     includeBrowser: Boolean = true,
 ): List<PanelHubEntry> {
-    val used = panelHubUsage(signals.used, panelHubActive(signals.canvases, signals.canvasCandidates, signals.hasStateBoard, signals.production.enabled))
+    val used = panelHubUsage(signals.used, panelHubActive(signals.hasStateBoard))
     return panelHubOrder(
         ChatPage.entries
-            .filter { includeBrowser || it != ChatPage.Browser }
+            .filter { it != ChatPage.Canvas && (includeBrowser || it != ChatPage.Browser) }
             .map { page ->
             val pending = when (page) {
                 ChatPage.Run -> signals.pendingApprovals
                 ChatPage.Browser -> if (signals.browser == BrowserMode.HANDOFF) 1 else 0
-                ChatPage.Canvas -> signals.canvasCandidates
+                ChatPage.Explorer -> signals.canvasCandidates
                 ChatPage.Production -> if (signals.production.hasProduction) signals.production.pending else 0
-                ChatPage.Execution, ChatPage.Explorer, ChatPage.Git, ChatPage.State -> 0
+                ChatPage.Execution, ChatPage.Canvas, ChatPage.Git, ChatPage.State -> 0
             }
             val secondaryPending = when (page) {
                 ChatPage.Production -> if (signals.production.hasProduction) signals.production.unsent else 0

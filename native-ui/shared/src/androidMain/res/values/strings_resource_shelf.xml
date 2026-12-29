@@ -1,0 +1,5 @@
+<resources>
+    <string name="resource_shelf_title">Session artifacts</string>
+    <string name="resource_shelf_view_all">View all  %1$d</string>
+    <string name="resource_shelf_pending">Pending</string>
+</resources>

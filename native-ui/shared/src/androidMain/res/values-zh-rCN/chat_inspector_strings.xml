@@ -2,7 +2,7 @@
 <resources>
     <string name="chat_inspector_label">检视器</string>
     <string name="chat_inspector_tab_run">任务</string>
-    <string name="chat_inspector_tab_files">文件</string>
+    <string name="chat_inspector_tab_resources">资源</string>
     <string name="chat_inspector_tab_git">Git</string>
     <string name="chat_inspector_tab_canvas">产物</string>
     <string name="chat_inspector_tab_state">状态</string>

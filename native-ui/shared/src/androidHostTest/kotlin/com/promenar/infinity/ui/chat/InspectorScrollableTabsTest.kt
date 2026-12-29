@@ -62,7 +62,7 @@ class InspectorScrollableTabsTest {
             .isEqualTo(130)
     }
 
-    @Test fun `底栏全部 8 个页签均有映射，且中英文短标题受长度门禁约束`() {
+    @Test fun `底栏及产物子页均有映射，且中英文短标题受长度门禁约束`() {
         val hubUi = resolveSharedSource(nativeUiRoot, "ui/chat/ChatPanelHubUi.kt").readText()
         val block = hubUi
             .substringAfter("internal fun ChatPage.inspectorTabLabelResource(): StringResource = when (this) {")
@@ -80,7 +80,7 @@ class InspectorScrollableTabsTest {
         val expectedZh = mapOf(
             "Run" to "总览",
             "Execution" to "执行",
-            "Explorer" to "文件",
+            "Explorer" to "资源",
             "Git" to "Git",
             "Browser" to "浏览器",
             "Canvas" to "产物",
@@ -90,7 +90,7 @@ class InspectorScrollableTabsTest {
         val expectedEn = mapOf(
             "Run" to "Overview",
             "Execution" to "Execution",
-            "Explorer" to "Files",
+            "Explorer" to "Resources",
             "Git" to "Git",
             "Browser" to "Browser",
             "Canvas" to "Artifacts",

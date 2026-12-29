@@ -24,6 +24,8 @@ import com.promenar.infinity.ui.common.diff.FileChangeKind
 import com.promenar.infinity.ui.common.diff.FileDiffContent
 import com.promenar.infinity.ui.common.diff.FileDiffSummaryReason
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.job
@@ -31,6 +33,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -135,6 +138,54 @@ class GitPanelViewModelTest {
         viewModel.refresh()
         awaitState(viewModel) { !it.refreshing && runner.operations().count { op -> op == "branches" } == 2 }
         assertThat(runner.operations()).doesNotContain("log")
+    }
+
+    @Test fun `资源请求使已打开的面板返回变更页并替换旧详情，过期请求回到列表`() {
+        File(root, "notes.txt").writeText("工作区内容")
+        val viewModel = track(GitPanelViewModel("s", service))
+        viewModel.open()
+        val status = (awaitState(viewModel) { it.status is GitLoad.Ready }.status as GitLoad.Ready).value
+        val request = gitChangeRefs(GitStatusSnapshot(GitInspectResult.Success(status), 1, false)).getValue("notes.txt")
+        viewModel.selectTab(GitPanelTab.COMMITS)
+        val log = awaitState(viewModel) { it.log is GitLoad.Ready }.log as GitLoad.Ready
+        viewModel.openCommit(log.value.commits.first())
+        runBlocking { viewModel.openResourceChange(request) }
+        val opened = awaitState(viewModel) { (it.detail as? GitPanelDetail.Change)?.diff is GitLoad.Ready }
+        assertThat(opened.tab).isEqualTo(GitPanelTab.CHANGES)
+        assertThat((opened.detail as GitPanelDetail.Change).change.path).isEqualTo("notes.txt")
+        val stale = gitChangeRefs(GitStatusSnapshot(GitInspectResult.Success(status.copy(branch = "other")), 2, false))
+        runBlocking { viewModel.openResourceChange(stale.getValue("notes.txt")) }
+        assertThat(viewModel.state.value.detail).isNull()
+        assertThat(runner.operations().count { it == "status" }).isEqualTo(1)
+    }
+
+    @Test fun `资源请求等待缓存时用户另选文件不会被迟到的结果覆盖`() = runBlocking {
+        val status = GitStatus(
+            branch = "main", detached = false, head = InspectFixtures.SHA_A, unborn = false,
+            staged = GitChangeList.Empty, unstaged = GitChangeList.Empty,
+            untracked = GitChangeList(listOf(GitFileChange("notes.txt", GitChangeKind.ADDED))),
+        )
+        val snapshot = GitStatusSnapshot(GitInspectResult.Success(status), 1, false)
+        val ready = CompletableDeferred<Unit>()
+        val cache = object : GitStatusCache {
+            override fun observe(sessionId: String, maxAgeMillis: Long) = MutableStateFlow(snapshot)
+            override suspend fun status(sessionId: String, maxAgeMillis: Long): GitInspectResult<GitStatus> {
+                ready.await()
+                return GitInspectResult.Success(status)
+            }
+            override fun invalidate(sessionId: String) = Unit
+            override fun invalidateAll() = Unit
+        }
+        val viewModel = track(GitPanelViewModel("s", service, statusCache = cache))
+        viewModel.open()
+        val pending = launch(start = CoroutineStart.UNDISPATCHED) {
+            viewModel.openResourceChange(gitChangeRefs(snapshot).getValue("notes.txt"))
+        }
+        viewModel.openChange(GitChangeGroup.UNTRACKED, GitFileChange("other.txt", GitChangeKind.ADDED))
+        ready.complete(Unit)
+        pending.join()
+        assertThat((viewModel.state.value.detail as GitPanelDetail.Change).change.path).isEqualTo("other.txt")
+        Unit
     }
 
     @Test fun `未跟踪文件差异在后台构建为新建文件，返回后回到列表`() {

@@ -1539,7 +1539,7 @@ private fun ChatScreenContentBody(
         val chatStripInset = com.promenar.infinity.ui.common.infinityInspectorStripInset(
             maxWidth, bodyMaxWidth, InfinitySpacing.ChatHorizontal,
         ) * stripVisibility
-        val canvasSession = com.promenar.infinity.ui.canvas.LocalCanvasSession.current
+        val canvasSession = com.promenar.infinity.ui.canvas.LocalCanvasSession.current?.takeIf { it.sessionId == activeSessionId }
         // 工作台可回看已完成的清单。运行坞按原有节奏自动收起。
         val sidePlan = taskPanel?.takeIf { planBarVisible && it.totalCount > 0 }
         val desktopLayout = LocalInspectorLayout.current.takeIf { inspectorMode }
@@ -1572,12 +1572,12 @@ private fun ChatScreenContentBody(
         // 任务面板完整展示本会话持久保留的任务与定时记录，不受 RunDock 10 分钟静默窗口隐藏。
         val hasRunContent = taskSections.hasContent
         // 功能面板统一入口：窄窗口顶栏按钮与宽窗口检视器页签、边缘条共用这一份条目，排序与可用性一致。
-        // 画布与状态面板在本会话被 Agent 调用过后保持可用，内容清空也不再回到“未使用”。
+        // 状态面板在本会话被 Agent 调用过后保持可用，内容清空也不再回到“未使用”。
         var hubUsedToken by rememberSaveable(activeSessionId) { mutableStateOf("") }
-        val hubUsed = remember(hubUsedToken, sideArtifacts.size, sideCandidates.size, sideBoard != null, state.production.enabled) {
+        val hubUsed = remember(hubUsedToken, sideBoard != null) {
             panelHubUsage(
                 restorePanelHubUsage(hubUsedToken),
-                panelHubActive(sideArtifacts.size, sideCandidates.size, sideBoard != null, state.production.enabled),
+                panelHubActive(sideBoard != null),
             )
         }
         SideEffect { savePanelHubUsage(hubUsed).let { if (it != hubUsedToken) hubUsedToken = it } }
@@ -1601,10 +1601,9 @@ private fun ChatScreenContentBody(
         } else null
         val hubSummaries = mapOf(
             ChatPage.Run to runSummary,
-            ChatPage.Explorer to workspaceSummary,
+            ChatPage.Explorer to panelHubJoin(listOf(workspaceSummary, artifactCountLabel, candidateCountLabel)),
             ChatPage.Git to panelHubGitSummary(state.gitEntry ?: state.gitSummary),
             ChatPage.Browser to panelHubBrowserSummary(state.browser),
-            ChatPage.Canvas to panelHubJoin(listOf(artifactCountLabel, candidateCountLabel)),
             ChatPage.State to boardTitle,
             ChatPage.Production to state.production.title,
         )
@@ -1628,7 +1627,6 @@ private fun ChatScreenContentBody(
                 pendingApprovals = pendingApprovals,
                 runningJobs = activitySummary?.runningJobs ?: 0,
                 browser = if (hubCapabilities.supportsBuiltInBrowser) state.browser?.mode else null,
-                canvases = sideArtifacts.size,
                 canvasCandidates = sideCandidates.size,
                 hasStateBoard = sideBoard != null,
                 production = state.production,
@@ -1651,19 +1649,26 @@ private fun ChatScreenContentBody(
         } else {
             null
         }
+        // 快速查找仍可直达产物列表，兼容外接键盘原有的 Alt+4。
+        val shortcutEntries = if (sideArtifacts.isEmpty() && sideCandidates.isEmpty()) stripEntries else {
+            stripEntries + PanelHubEntry(ChatPage.Canvas, null, 0, false, true, onOpen = {
+                inspectorTerminalSelected = false
+                openHubPage(ChatPage.Canvas)
+            })
+        }
         if (desktopLayout != null && activeSessionId != null) {
-            desktopLayout.BindPanelShortcuts(activeSessionId, stripEntries, openTerminalOnDesktop)
+            desktopLayout.BindPanelShortcuts(activeSessionId, shortcutEntries, openTerminalOnDesktop)
         } else if (activeSessionId != null) {
             val finder = com.promenar.infinity.ui.common.LocalTouchQuickFind.current
             if (finder != null) {
-                val shortcuts = stripEntries.filter { it.available }.sortedBy { it.page.ordinal }.map {
+                val shortcuts = shortcutEntries.filter { it.available }.sortedBy { it.page.ordinal }.map {
                     com.promenar.infinity.ui.common.QuickItem(
                         it.page.token, it.page.inspectorTabLabel(), inspectorWords("当前会话", "This chat"),
                         com.promenar.infinity.ui.common.QuickKind.Panel, it.page.searchAliases(), it.page.hubIcon,
                     )
                 }
                 finder.BindPanels(activeSessionId, shortcuts) { id ->
-                    stripEntries.firstOrNull { it.available && it.page.token == id }?.onOpen?.invoke()
+                    shortcutEntries.firstOrNull { it.available && it.page.token == id }?.onOpen?.invoke()
                 }
             }
         }
@@ -1765,21 +1770,7 @@ private fun ChatScreenContentBody(
                                     Box(Modifier.weight(1f).fillMaxWidth()) { taskSections.tasks() }
                                 }
                             }
-                            ChatPage.Canvas -> if (sideArtifacts.isEmpty() && sideCandidates.isEmpty()) {
-                                ChatInspectorCanvasEmpty()
-                            } else {
-                                com.promenar.infinity.ui.canvas.ArtifactsContent(
-                                    artifacts = sideArtifacts,
-                                    candidates = sideCandidates,
-                                    onOpen = { artifact -> canvasSession?.openArtifact?.invoke(artifact) },
-                                    onClaim = { candidate -> canvasSession?.claimCandidate?.invoke(candidate) },
-                                    onIgnore = { candidate -> canvasSession?.ignoreCandidate?.invoke(candidate) },
-                                    onClaimAll = { canvasSession?.claimAllCandidates?.invoke() },
-                                    onIgnoreAll = { canvasSession?.ignoreAllCandidates?.invoke() },
-                                    batchBusy = canvasSession?.batchActionInProgress == true,
-                                    modifier = Modifier.fillMaxSize(),
-                                )
-                            }
+                            ChatPage.Canvas -> Unit // 产物列表在资源层级内渲染。
                             ChatPage.State -> if (sideBoard == null) {
                                 ChatInspectorStateEmpty()
                             } else {
@@ -1837,8 +1828,12 @@ private fun ChatScreenContentBody(
                     if (activeStacked != null) {
                         val chrome = com.promenar.infinity.ui.common.LocalFrostedChromeMaterial.current
                         Surface(
-                            color = chrome?.let { it.frostedTint?.copy(alpha = 0.96f) ?: it.container }
-                                ?: MaterialTheme.colorScheme.background,
+                            color = if (activeStacked == ChatPage.Canvas) {
+                                MaterialTheme.colorScheme.background.copy(alpha = 1f)
+                            } else {
+                                chrome?.let { it.frostedTint?.copy(alpha = 0.96f) ?: it.container }
+                                    ?: MaterialTheme.colorScheme.background
+                            },
                             modifier = Modifier.fillMaxSize(),
                         ) {
                             Box(Modifier.fillMaxSize()) {
@@ -1847,8 +1842,12 @@ private fun ChatScreenContentBody(
                                 CompositionLocalProvider(
                                     com.promenar.infinity.ui.browser.LocalBrowserWindowCaptureAllowed provides allowCapture,
                                 ) {
-                                    if (inspectorPageSlot != null) inspectorPageSlot(activeStacked, actions.onInspectorBack)
-                                    else inspectorPageContent()
+                                    if (activeStacked == ChatPage.Canvas) {
+                                        BackHandler(enabled = stackedInspectorPage == ChatPage.Canvas, onBack = actions.onInspectorBack)
+                                        com.promenar.infinity.ui.canvas.ResourceArtifactsPage(canvasSession, actions.onInspectorBack)
+                                    } else if (inspectorPageSlot != null) {
+                                        inspectorPageSlot(activeStacked, actions.onInspectorBack)
+                                    } else inspectorPageContent()
                                 }
                             }
                         }

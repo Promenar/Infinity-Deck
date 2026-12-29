@@ -31,7 +31,7 @@ class AgentHubScreenContractTest {
     }
 
     @Test
-    fun `对话目录使用页签顶栏和经纬编号，不引入悬浮按钮或卡片`() {
+    fun `对话目录保留页签顶栏和分组标题，不引入悬浮按钮或单行卡片`() {
         val source = hubSource.readText()
         val content = source.substringAfter("internal fun AgentHubScreenContent(")
 
@@ -47,6 +47,21 @@ class AgentHubScreenContractTest {
         assertThat(source).doesNotContain("FloatingActionButton")
         assertThat(source).doesNotContain("AgentExpandableCard")
         assertThat(source).doesNotContain("HorizontalDivider")
+    }
+
+    @Test
+    fun `目录标题只报组名和数量，经典保留余线，云银按整组使用主题表面`() {
+        val source = resolveSharedSource(nativeUiRoot, "ui/hub/HubAppearance.kt").readText()
+        val group = source.substringAfter("fun HubDirectoryGroup(").substringBefore("private fun HubDirectoryHeading(")
+        val heading = source.substringAfter("private fun HubDirectoryHeading(").substringBefore("fun HubDirectoryDivider(")
+        assertThat(heading).contains("ordinal == 1")
+        assertThat(heading).doesNotContain("ordinal.toString()")
+        assertThat(heading).doesNotContain("FontFamily.Monospace")
+        assertThat(heading).contains("count.toString()")
+        assertThat(heading).contains("fontFeatureSettings = \"tnum\"")
+        assertThat(heading.substringAfter("if (!MaterialTheme.isSilver) {", "")).contains("HorizontalDivider(")
+        assertThat(group.substringAfter("if (MaterialTheme.isSilver) {", "").substringBefore("} else {"))
+            .contains("BettboxListGroup(")
     }
 
     @Test

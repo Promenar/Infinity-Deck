@@ -157,6 +157,8 @@ data class GitPanelActions(
     val onBack: () -> Unit = {},
     /** 作为二级页面时离开 Git 的入口；非空时根层也显示返回按钮。检视器根层由页签与收起按钮离开，为空。 */
     val onExit: (() -> Unit)? = null,
+    /** 按仓库相对路径回到当前工作区的资源树。 */
+    val onLocateFile: ((String) -> Unit)? = null,
 )
 
 /** 抓取时间按分钟取整，页头每隔这么久重算一次。 */

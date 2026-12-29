@@ -58,7 +58,7 @@ import com.promenar.infinity.resources.chat_inspector_running
 import com.promenar.infinity.resources.chat_inspector_tab_browser
 import com.promenar.infinity.resources.chat_inspector_tab_canvas
 import com.promenar.infinity.resources.chat_inspector_tab_execution
-import com.promenar.infinity.resources.chat_inspector_tab_files
+import com.promenar.infinity.resources.chat_inspector_tab_resources
 import com.promenar.infinity.resources.chat_inspector_tab_git
 import com.promenar.infinity.resources.chat_inspector_tab_overview
 import com.promenar.infinity.resources.chat_inspector_tab_production
@@ -115,7 +115,7 @@ internal fun ChatPage.hubLabel(): String = stringResource(
     when (this) {
         ChatPage.Run -> Res.string.chat_inspector_tab_overview
         ChatPage.Execution -> Res.string.chat_inspector_tab_execution
-        ChatPage.Explorer -> Res.string.chat_inspector_tab_files
+        ChatPage.Explorer -> Res.string.chat_inspector_tab_resources
         ChatPage.Git -> Res.string.chat_inspector_tab_git
         ChatPage.Browser -> Res.string.chat_inspector_tab_browser
         ChatPage.Canvas -> Res.string.chat_inspector_tab_canvas
@@ -128,7 +128,7 @@ internal fun ChatPage.hubLabel(): String = stringResource(
 internal fun ChatPage.inspectorTabLabelResource(): StringResource = when (this) {
     ChatPage.Run -> Res.string.chat_inspector_tab_overview
     ChatPage.Execution -> Res.string.chat_inspector_tab_execution
-    ChatPage.Explorer -> Res.string.chat_inspector_tab_files
+    ChatPage.Explorer -> Res.string.chat_inspector_tab_resources
     ChatPage.Git -> Res.string.chat_inspector_tab_git
     ChatPage.Browser -> Res.string.chat_inspector_tab_browser
     ChatPage.Canvas -> Res.string.chat_inspector_tab_canvas

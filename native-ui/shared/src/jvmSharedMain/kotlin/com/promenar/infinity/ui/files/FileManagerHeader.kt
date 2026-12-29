@@ -338,6 +338,7 @@ private fun FileBrowseBar(state: FileManagerUiState, actions: FileManagerUiActio
                 onClick = actions.controller::startSearch,
                 modifier = Modifier.testTag(UiTags.FM_SEARCH),
             )
+            if (host.workspaceTree && state.location != null && state.writable()) FileCreateButton(actions)
             var open by remember { mutableStateOf(false) }
             Box {
                 InfinityIconButton(

@@ -276,3 +276,20 @@ fun fileManagerTargetPickerDarkPreview() = TargetPickerSample(InfinityThemeMode.
 @Preview(name = "资源管理器 目标选择 浅英360 大字", widthDp = 360, heightDp = 760, locale = "en", fontScale = 1.3f)
 @Composable
 fun fileManagerTargetPickerLightPreview() = TargetPickerSample(InfinityThemeMode.LIGHT, english = true)
+
+// 会话工作区单独启用展开箭头与同层图标槽，资料库等通用列表保持原布局。
+@PreviewTest
+@Preview(name = "会话资源 同层目录与文件 经典", widthDp = 390, heightDp = 760, locale = "zh-rCN")
+@Composable
+fun workspaceTreeDayPreview() = PaneSample(
+    InfinityThemeMode.LIGHT,
+    FileManagerHostSpec(workspaceTree = true, onOpenGit = {}),
+) { FileManagerSamples.controller(english = false, locationId = FileManagerSamples.PROJECT_ID) }
+
+@PreviewTest
+@Preview(name = "会话资源 深色窄栏大字", widthDp = 320, heightDp = 760, locale = "en", fontScale = 1.3f)
+@Composable
+fun workspaceTreeNarrowPreview() = PaneSample(
+    InfinityThemeMode.DARK,
+    FileManagerHostSpec(workspaceTree = true),
+) { FileManagerSamples.controller(english = true) }
