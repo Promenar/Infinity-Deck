@@ -639,6 +639,8 @@ internal fun TheaterStateBoardTab(
                 ) {
                     Text(
                         text = stringResource(Res.string.theater_state_board_title),
+                        modifier = Modifier.weight(1f),
+                        overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = scheme.onSurface,
@@ -1607,13 +1609,7 @@ private fun StateEditCompactFieldRow(
         StoryStateFieldVisibility.ACTOR_SECRET -> domain.warning
         StoryStateFieldVisibility.GM_ONLY -> scheme.error
     }
-    val rowBg = if (dragging) {
-        if (palette.isDark) palette.chrome else scheme.surfaceContainerHigh
-    } else {
-        palette.card
-    }
-    val borderColor = if (dragging) scheme.primary else palette.hairline
-    val borderWidth = if (dragging) 1.5.dp else 0.75.dp
+    val dragBackground = if (palette.isDark) palette.chrome else scheme.surfaceContainerHigh
 
     val latestStart by rememberUpdatedState(onDragStart)
     val latestDelta by rememberUpdatedState(onDragDelta)
@@ -1633,10 +1629,14 @@ private fun StateEditCompactFieldRow(
             .onGloballyPositioned { coords ->
                 onMeasured(coords.positionInWindow().y, coords.size.height.toFloat())
             }
-            .then(if (dragging) Modifier.shadow(10.dp, shape) else Modifier)
+            .then(
+                if (dragging) {
+                    Modifier.shadow(10.dp, shape).background(dragBackground, shape).border(1.5.dp, scheme.primary, shape)
+                } else {
+                    Modifier
+                },
+            )
             .clip(shape)
-            .background(rowBg)
-            .border(borderWidth, borderColor, shape)
             .padding(start = 4.dp, end = 6.dp, top = 7.dp, bottom = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1898,14 +1898,8 @@ private fun WorldPublicStateCard(
     }
     val publicVisLabel = stringResource(Res.string.theater_state_perm_public)
     val gmVisLabel = stringResource(Res.string.theater_state_perm_gm)
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = InfinityShapeTokens.Large,
-        color = palette.card,
-        border = BorderStroke(0.75.dp, palette.hairline),
-    ) {
+    InspectorLedgerSection {
         Column(
-            modifier = Modifier.padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(
@@ -2041,14 +2035,8 @@ private fun PlayerPrivateStateCard(
         }
     }
 
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = InfinityShapeTokens.Large,
-        color = palette.card,
-        border = BorderStroke(0.75.dp, scheme.primary.copy(alpha = 0.34f)),
-    ) {
+    InspectorLedgerSection {
         Column(
-            modifier = Modifier.padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(
@@ -2212,14 +2200,8 @@ private fun ActorTieredStateCard(
     }
     val scopeTint = if (!isGm && !isDirectorView && actorPlayerFields.isNotEmpty()) scheme.primary else scheme.onSurfaceVariant
 
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = InfinityShapeTokens.Large,
-        color = palette.card,
-        border = BorderStroke(0.75.dp, palette.hairline),
-    ) {
+    InspectorLedgerSection {
         Column(
-            modifier = Modifier.padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(

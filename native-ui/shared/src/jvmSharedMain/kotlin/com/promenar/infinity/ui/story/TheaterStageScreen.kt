@@ -2931,6 +2931,7 @@ private fun TheaterStageScreen(
                                         ),
                                 ) {
                                     TheaterStageInspectorStrip(
+                                        activeTab = effectiveInspectorTab,
                                         onOpenTab = { tab -> updateInspectorState(true, tab) },
                                         onExpand = { updateInspectorState(true, null) },
                                         backgroundSignal = backgroundSignal,

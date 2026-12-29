@@ -6,11 +6,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -33,6 +31,8 @@ import com.promenar.infinity.data.story.catalog.manifest
 import com.promenar.infinity.data.story.catalog.profile
 import com.promenar.infinity.data.story.storage.SessionParticipantEntity
 import com.promenar.infinity.data.story.storage.SessionSceneAssetEntity
+import com.promenar.infinity.ui.theme.InfinityPureBlack
+import com.promenar.infinity.ui.theme.InfinityPureWhite
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import java.io.File
@@ -77,47 +77,32 @@ internal fun InspectorCastFace(
     }
 }
 
-/** 缩影和名单共用当前分支可见的演员集合。 */
+/** 头像与同一行的名单来自当前分支中可见的演员。 */
 @Composable
-internal fun InspectorSceneRow(
-    imagePath: String?,
-    linkedActors: List<SessionParticipantEntity>,
-    content: @Composable RowScope.() -> Unit,
-) {
-    val scheme = MaterialTheme.colorScheme
-    val ground = if (MaterialTheme.infinityDomainColors.isDark) scheme.surfaceContainerLow else scheme.surfaceContainerLowest
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Box(Modifier.size(72.dp, 64.dp)) {
-            TheaterSceneThumbnail(imagePath = imagePath, modifier = Modifier.fillMaxSize().clip(InfinityShapeTokens.Small))
-            if (linkedActors.isNotEmpty()) {
-                Row(
-                    modifier = Modifier.align(Alignment.BottomStart).padding(3.dp),
-                    horizontalArrangement = Arrangement.spacedBy((-4).dp),
-                ) {
-                    linkedActors.take(3).forEach { seat ->
-                        TheaterActorAvatar(
-                            name = seat.displayName,
-                            seed = seat.id,
-                            avatarPath = seat.avatarPath,
-                            avatarColor = remember(seat.characterSnapshotJson) { seat.profile().avatarColor },
-                            size = 20.dp,
-                            modifier = Modifier.background(ground, CircleShape).padding(1.dp),
-                        )
-                    }
-                }
-            }
+internal fun InspectorSceneFaces(linkedActors: List<SessionParticipantEntity>) {
+    Row(horizontalArrangement = Arrangement.spacedBy((-5).dp)) {
+        linkedActors.take(3).forEach { seat ->
+            TheaterActorAvatar(
+                name = seat.displayName,
+                seed = seat.id,
+                avatarPath = seat.avatarPath,
+                avatarColor = remember(seat.characterSnapshotJson) { seat.profile().avatarColor },
+                size = 24.dp,
+                cutoutRingColor = InfinityPureWhite.copy(alpha = 0.65f),
+                cutoutRingWidth = 0.8.dp,
+            )
         }
-        content()
     }
 }
 
 /** 使用已解码图片的实际比例。横图居中裁切，竖图固定上边缘，保留肩线渐隐。 */
 @Composable
-internal fun InspectorGalleryArt(file: File, caption: String, fallback: @Composable () -> Unit) {
+internal fun InspectorGalleryArt(
+    file: File,
+    caption: String,
+    scene: SessionSceneAssetEntity?,
+    fallback: @Composable () -> Unit,
+) {
     val scheme = MaterialTheme.colorScheme
     SubcomposeAsyncImage(
         model = file,
@@ -141,6 +126,19 @@ internal fun InspectorGalleryArt(file: File, caption: String, fallback: @Composa
                     ),
                     contentAlignment = Alignment.TopCenter,
                 ) {
+                    val backdrop = remember(scene?.manifestJson, file) {
+                        scene?.manifest()?.primaryImagePath()?.takeIf(String::isNotBlank)
+                            ?.let(::File)?.takeUnless { it == file }
+                    }
+                    if (backdrop != null) {
+                        AsyncImage(
+                            model = backdrop,
+                            contentDescription = null,
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop,
+                        )
+                        Box(Modifier.fillMaxSize().background(InfinityPureBlack.copy(alpha = 0.45f)))
+                    }
                     Image(
                         painter = state.painter,
                         contentDescription = caption,

@@ -39,6 +39,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -210,6 +211,7 @@ import com.promenar.infinity.ui.theme.InfinityObsidianGlassTint
 import com.promenar.infinity.ui.theme.InfinityPureWhite
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.InfinitySpacing
+import com.promenar.infinity.ui.theme.InfinityMonospace
 import com.promenar.infinity.ui.theme.InfinityTypography
 import com.promenar.infinity.ui.theme.TouchLockUnlock
 import com.promenar.infinity.ui.theme.infinityDomainColors
@@ -893,17 +895,16 @@ internal fun TheaterStageTopBar(
                                         .semantics { contentDescription = hubCd },
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    Box(Modifier.size(40.dp).pressFeedback(hubInteraction, CircleShape))
+                                    Box(
+                                        Modifier.size(36.dp)
+                                            .background(scheme.primary.copy(alpha = 0.065f), CircleShape)
+                                            .pressFeedback(hubInteraction, CircleShape),
+                                    )
                                     Box {
-                                        val hubIconTint by animateColorAsState(
-                                            targetValue = if (isDirectorView) scheme.primary else scheme.onSurface,
-                                            animationSpec = tween(InfinityMotion.DurationShort),
-                                            label = "theater_hub_director_tint",
-                                        )
                                         Icon(
                                             imageVector = Icons.Rounded.SpaceDashboard,
                                             contentDescription = null,
-                                            tint = hubIconTint,
+                                            tint = scheme.primary,
                                             modifier = Modifier.size(22.dp),
                                         )
                                         when {
@@ -2307,34 +2308,7 @@ internal fun TheaterStageInspectorCard(
             )
             CompositionLocalProvider(LocalFrostedChromeMaterial provides chrome) {
                 Column(Modifier.fillMaxSize()) {
-                    CompositionLocalProvider(LocalInfinityPanePresentation provides InfinityPanePresentation.Inspector) {
-                        Box(Modifier.weight(1f).fillMaxWidth(), content = content)
-                    }
-                    HorizontalDivider(
-                        color = chrome.edgeDivider.copy(alpha = chrome.edgeDivider.alpha * 0.7f),
-                    )
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 6.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        TheaterStageInspectorTabRow(
-                            activeTab = activeTab,
-                            backgroundSignal = backgroundSignal,
-                            onSelectTab = { tab ->
-                                haptics.select(tab == activeTab)
-                                onSelectTab(tab)
-                            },
-                            modifier = Modifier.weight(1f),
-                        )
-                        Box(
-                            modifier = Modifier
-                                .padding(horizontal = 2.dp)
-                                .width(1.dp)
-                                .height(18.dp)
-                                .background(chrome.edgeDivider.copy(alpha = chrome.edgeDivider.alpha * 0.55f)),
-                        )
+                    TheaterInspectorHeading(activeTab) {
                         val heldLock = rememberLastNonNull(onLockTouch, key = "theater-inspector-lock")
                         AnimatedVisibility(
                             visible = onLockTouch != null && heldLock != null,
@@ -2384,6 +2358,28 @@ internal fun TheaterStageInspectorCard(
                             )
                         }
                     }
+                    CompositionLocalProvider(LocalInfinityPanePresentation provides InfinityPanePresentation.Inspector) {
+                        Box(Modifier.weight(1f).fillMaxWidth(), content = content)
+                    }
+                    HorizontalDivider(
+                        color = chrome.edgeDivider.copy(alpha = chrome.edgeDivider.alpha * 0.7f),
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        TheaterStageInspectorTabRow(
+                            activeTab = activeTab,
+                            backgroundSignal = backgroundSignal,
+                            onSelectTab = { tab ->
+                                haptics.select(tab == activeTab)
+                                onSelectTab(tab)
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                 }
             }
         }
@@ -2392,6 +2388,7 @@ internal fun TheaterStageInspectorCard(
 
 @Composable
 internal fun TheaterStageInspectorStrip(
+    activeTab: TheaterInspectorTab,
     onOpenTab: (TheaterInspectorTab) -> Unit,
     onExpand: () -> Unit,
     backgroundSignal: TheaterBackgroundSignal,
@@ -2402,6 +2399,7 @@ internal fun TheaterStageInspectorStrip(
 ) {
     val haptics = LocalInfinityHaptics.current
     val scheme = MaterialTheme.colorScheme
+    val motion = rememberAnimationsEnabled() && !LocalInspectionMode.current
     val chrome = rememberFrostedChromeMaterial(FrostedChromeRole.FLOATING_STRIP)
 
     Surface(
@@ -2436,9 +2434,15 @@ internal fun TheaterStageInspectorStrip(
                         val showGraphSpinner = tab == TheaterInspectorTab.GRAPH && backgroundSignal.running
                         val showGraphError = tab == TheaterInspectorTab.GRAPH && backgroundSignal.failed
                         val showDirectorIndicator = tab == TheaterInspectorTab.STATE && isDirectorView
+                        val selected = tab == activeTab
+                        val marker by animateFloatAsState(
+                            targetValue = if (selected) 1f else 0f,
+                            animationSpec = tween(if (motion) 180 else 0),
+                            label = "上次停留的剧场页签",
+                        )
                         val tabIconTint by animateColorAsState(
-                            targetValue = if (showDirectorIndicator) scheme.primary else scheme.onSurfaceVariant,
-                            animationSpec = tween(InfinityMotion.DurationShort),
+                            targetValue = if (showDirectorIndicator || selected) scheme.primary else scheme.onSurfaceVariant,
+                            animationSpec = tween(if (motion) InfinityMotion.DurationShort else 0),
                             label = "theater_strip_tab_tint",
                         )
                         Box(
@@ -2456,6 +2460,13 @@ internal fun TheaterStageInspectorStrip(
                                 .semantics { contentDescription = label },
                             contentAlignment = Alignment.Center,
                         ) {
+                            Box(
+                                Modifier.align(Alignment.CenterStart)
+                                    .padding(start = 3.dp)
+                                    .width(2.5.dp)
+                                    .height(19.dp * marker)
+                                    .background(scheme.primary, CircleShape),
+                            )
                             Box(Modifier.size(40.dp).pressFeedback(interaction, CircleShape))
                             Box {
                                 if (showGraphSpinner) {
@@ -2607,7 +2618,7 @@ internal fun TheaterStagePortraitDrawer(
                                     },
                                 )
                             }
-                            .padding(top = 10.dp, bottom = 6.dp),
+                            .padding(top = 8.dp, bottom = 6.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         Box(
@@ -2619,6 +2630,23 @@ internal fun TheaterStagePortraitDrawer(
                                     CircleShape,
                                 ),
                         )
+                    }
+                    TheaterInspectorHeading(activeTab) {
+                        InfinityIconButton(
+                            onClick = {
+                                haptics.toggle(false)
+                                onClose()
+                            },
+                            variant = InfinityIconButtonVariant.Ghost,
+                            size = InfinityIconButtonSize.Standard,
+                            contentDescription = stringResource(Res.string.chat_inspector_collapse),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                     CompositionLocalProvider(LocalInfinityPanePresentation provides InfinityPanePresentation.Inspector) {
                         Box(Modifier.weight(1f).fillMaxWidth(), content = content)
@@ -2651,34 +2679,66 @@ internal fun TheaterStagePortraitDrawer(
                                     },
                                     modifier = Modifier.weight(1f),
                                 )
-                                Box(
-                                    modifier = Modifier
-                                        .padding(horizontal = 2.dp)
-                                        .width(1.dp)
-                                        .height(20.dp)
-                                        .background(chrome.edgeDivider.copy(alpha = chrome.edgeDivider.alpha * 0.55f)),
-                                )
-                                InfinityIconButton(
-                                    onClick = {
-                                        haptics.toggle(false)
-                                        onClose()
-                                    },
-                                    variant = InfinityIconButtonVariant.Ghost,
-                                    size = InfinityIconButtonSize.Standard,
-                                    contentDescription = stringResource(Res.string.chat_inspector_collapse),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Close,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
                             }
                         }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun TheaterInspectorHeading(
+    activeTab: TheaterInspectorTab,
+    actions: @Composable RowScope.() -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val motion = rememberAnimationsEnabled() && !LocalInspectionMode.current
+    Box(Modifier.fillMaxWidth().heightIn(min = 46.dp)) {
+        Row(
+            modifier = Modifier.align(Alignment.CenterStart).fillMaxWidth().padding(start = 15.dp, end = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Crossfade(
+                targetState = activeTab,
+                animationSpec = tween(if (motion) 150 else 0),
+                modifier = Modifier.weight(1f),
+                label = "剧场检视器标题",
+            ) { tab ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = (tab.ordinal + 1).toString().padStart(2, '0'),
+                        style = InfinityTypography.labelLarge,
+                        fontFamily = InfinityMonospace,
+                        fontWeight = FontWeight.Bold,
+                        color = scheme.primary,
+                    )
+                    Text(
+                        text = " / " + TheaterInspectorTab.entries.size.toString().padStart(2, '0'),
+                        style = InfinityTypography.labelMedium,
+                        fontFamily = InfinityMonospace,
+                        color = scheme.onSurfaceVariant,
+                    )
+                    Box(Modifier.padding(horizontal = 10.dp).size(1.dp, 14.dp).background(scheme.outlineVariant))
+                    Text(
+                        text = stringResource(tab.stageLabelRes()),
+                        fontSize = 16.sp,
+                        lineHeight = 21.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = scheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            actions()
+        }
+        HorizontalDivider(
+            modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 13.dp),
+            thickness = 0.6.dp,
+            color = scheme.outlineVariant.copy(alpha = 0.55f),
+        )
     }
 }
 
@@ -2703,7 +2763,7 @@ private fun TheaterStageInspectorTabRow(
                 animationSpec = tween(if (animate) 205 else 0),
                 label = "剧场页签",
             )
-            val tint = lerp(scheme.onSurfaceVariant, scheme.tertiary, progress)
+            val tint = lerp(scheme.onSurfaceVariant, scheme.primary, progress)
             val label = stringResource(tab.stageLabelRes())
             val taskState = when {
                 graph && backgroundSignal.running -> stringResource(Res.string.theater_background_task_running)
@@ -2728,7 +2788,7 @@ private fun TheaterStageInspectorTabRow(
                         .height(27.dp)
                         .fillMaxWidth(0.87f)
                         .clip(CircleShape)
-                        .background(scheme.tertiary.copy(alpha = 0.13f * progress)),
+                        .background(scheme.primary.copy(alpha = 0.12f * progress), RoundedCornerShape(10.dp)),
                     contentAlignment = Alignment.Center,
                 ) {
                     if (graph && backgroundSignal.running) {

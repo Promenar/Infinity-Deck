@@ -3,7 +3,6 @@ package com.promenar.infinity.ui.story
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -29,10 +28,12 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.promenar.infinity.data.story.orchestration.StoryChapterBookmarkItem
 import com.promenar.infinity.data.story.relation.StoryRelationEdge
+import com.promenar.infinity.ui.theme.InfinityMonospace
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import kotlin.math.abs
 
@@ -52,46 +53,37 @@ internal fun InspectorMeter(
     track: Color,
 ) {
     val scheme = MaterialTheme.colorScheme
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Text(
-                text = label,
-                modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.bodySmall,
-                color = scheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = value,
-                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                fontWeight = FontWeight.SemiBold,
-                color = tone,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(9.dp),
+    ) {
+        Text(
+            text = label,
+            modifier = Modifier.weight(0.9f),
+            style = MaterialTheme.typography.bodySmall,
+            color = scheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        // 语义始终读出目标值，只有画布订阅动画帧。
+        Canvas(Modifier.weight(1.2f).height(9.dp).progressSemantics(target)) {
+            val stroke = 1.5.dp.toPx()
+            val width = (size.width - stroke).coerceAtLeast(0f)
+            val start = Offset(stroke / 2f, center.y)
+            drawLine(track, start, start + Offset(width, 0f), stroke, StrokeCap.Round)
+            drawLine(tone, start, start + Offset(progress() * width, 0f), stroke, StrokeCap.Round)
         }
-        // 辅助功能读出目标值，只有画布订阅动画帧。
-        Canvas(Modifier.fillMaxWidth().height(12.dp).progressSemantics(target)) {
-            val pad = 3.dp.toPx()
-            val width = (size.width - pad * 2).coerceAtLeast(0f)
-            val at = Offset(pad + width * progress(), center.y)
-            drawLine(track, Offset(pad, center.y), Offset(pad + width, center.y), 2.dp.toPx(), StrokeCap.Round)
-            drawLine(tone, Offset(pad, center.y), at, 2.dp.toPx(), StrokeCap.Round)
-            for (i in 0..10) {
-                val x = pad + i / 10f * width
-                val h = (if (i % 5 == 0) 4.dp else 2.dp).toPx()
-                drawLine(
-                    if (x <= at.x) tone.copy(alpha = 0.6f) else track,
-                    Offset(x, center.y - h), Offset(x, center.y + h), 0.8.dp.toPx(),
-                )
-            }
-            inspectorPin(at, tone)
-        }
+        Text(
+            text = value,
+            modifier = Modifier.weight(1f),
+            textAlign = TextAlign.End,
+            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+            fontWeight = FontWeight.SemiBold,
+            color = tone,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -124,35 +116,52 @@ internal fun InspectorChapterThread(saves: List<StoryChapterBookmarkItem>, modif
 }
 
 @Composable
-internal fun InspectorChronology(
-    first: Boolean,
-    last: Boolean,
-    bookmark: StoryChapterBookmarkItem? = null,
+internal fun InspectorLedgerSection(
+    modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
-    val scheme = MaterialTheme.colorScheme
-    val rail = scheme.primary.copy(alpha = 0.33f)
-    val ink = scheme.primary
-    val detached = bookmark != null && !bookmark.isOnActiveBranch && !bookmark.isCurrentHead
-    Box(Modifier.fillMaxWidth().drawBehind {
-        val x = 6.dp.toPx()
-        val y = 22.dp.toPx().coerceAtMost(center.y)
-        val anchor = Offset(x, y)
-        drawLine(rail, Offset(x, if (first) y else 0f), Offset(x, if (last) y else size.height), 0.9.dp.toPx())
-        when {
-            detached -> {
-                val stop = Offset(x + 9.dp.toPx(), y)
-                drawLine(rail, anchor, stop, 1.dp.toPx())
-                drawCircle(ink, 2.4.dp.toPx(), stop, style = Stroke(1.dp.toPx()))
-            }
-            bookmark?.isCurrentHead == true -> {
-                drawCircle(ink.copy(alpha = 0.6f), 5.dp.toPx(), anchor, style = Stroke(0.75.dp.toPx()))
-                inspectorPin(anchor, ink)
-            }
-            else -> drawCircle(ink, 2.dp.toPx(), anchor)
-        }
-    }.padding(start = if (bookmark != null) 22.dp else 16.dp, bottom = 8.dp)) {
+    val rule = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
+    Box(
+        modifier.fillMaxWidth().drawBehind {
+            drawLine(rule, Offset.Zero, Offset(size.width, 0f), 0.6.dp.toPx())
+        }.padding(vertical = 10.dp),
+    ) {
         content()
+    }
+}
+
+@Composable
+internal fun InspectorLedgerNumber(number: Int, modifier: Modifier = Modifier) {
+    Text(
+        text = number.toString().padStart(2, '0'),
+        modifier = modifier,
+        style = MaterialTheme.typography.labelMedium.copy(fontFamily = InfinityMonospace, fontFeatureSettings = "tnum"),
+        color = MaterialTheme.colorScheme.primary,
+        maxLines = 1,
+        softWrap = false,
+        fontWeight = FontWeight.Medium,
+    )
+}
+
+@Composable
+internal fun InspectorChronology(number: Int, content: @Composable () -> Unit) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+        InspectorLedgerNumber(number, Modifier.padding(top = 12.dp))
+        Box(Modifier.weight(1f)) { content() }
+    }
+}
+
+@Composable
+internal fun InspectorGraphArrow() {
+    val ink = MaterialTheme.colorScheme.primary
+    Canvas(Modifier.padding(horizontal = 6.dp).size(width = 21.dp, height = 12.dp)) {
+        val start = Offset(0f, center.y)
+        val end = Offset(size.width, center.y)
+        val stroke = 1.dp.toPx()
+        drawLine(ink, start, end, stroke)
+        drawCircle(ink, 1.8.dp.toPx(), start)
+        drawLine(ink, end, end - Offset(4.dp.toPx(), 3.dp.toPx()), stroke)
+        drawLine(ink, end, end - Offset(4.dp.toPx(), -3.dp.toPx()), stroke)
     }
 }
 

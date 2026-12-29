@@ -371,11 +371,14 @@ internal fun TheaterDiceLogSubTab(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Row(
+                modifier = Modifier.weight(1f),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text(
                     text = stringResource(Res.string.theater_dice_log_title),
+                    modifier = Modifier.weight(1f, fill = false),
+                    overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = scheme.onSurface,
@@ -466,8 +469,8 @@ internal fun TheaterDiceLogSubTab(
                 }
             } else {
                 itemsIndexed(filteredRolls, key = { _, roll -> roll.id }) { index, roll ->
-                    InspectorChronology(index == 0, index == filteredRolls.lastIndex) {
-                        TheaterDiceLogCard(item = roll, palette = palette)
+                    InspectorChronology(filteredRolls.size - index) {
+                        TheaterDiceLogCard(item = roll)
                     }
                 }
             }
@@ -478,7 +481,6 @@ internal fun TheaterDiceLogSubTab(
 @Composable
 internal fun TheaterDiceLogCard(
     item: StoryDiceLogItem,
-    palette: TheaterObsidianPalette,
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -511,19 +513,9 @@ internal fun TheaterDiceLogCard(
     }
     val reasonText = item.reason?.takeIf(String::isNotBlank)
         ?: stringResource(Res.string.theater_dice_default_reason)
-    val borderAccent = if (item.isSecret) domain.warning.copy(alpha = 0.42f) else palette.hairline
 
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = InfinityShapeTokens.Large,
-        color = palette.card,
-        contentColor = scheme.onSurface,
-        border = BorderStroke(0.75.dp, borderAccent),
-    ) {
+    InspectorLedgerSection(modifier) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(10.dp),
             horizontalArrangement = Arrangement.spacedBy(9.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -623,13 +615,12 @@ internal fun TheaterBookmarksSubTab(
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Row(
+        Column(
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Row(
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
@@ -648,24 +639,29 @@ internal fun TheaterBookmarksSubTab(
                     accent = scheme.primary,
                 )
             }
-            if (onCompileChapter != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+            ) {
+                if (onCompileChapter != null) {
+                    TheaterEvolutionPillButton(
+                        label = stringResource(Res.string.theater_chapter_compile_btn),
+                        icon = Icons.Rounded.AutoStories,
+                        accent = scheme.primary,
+                        filled = false,
+                        enabled = canCreateBookmark,
+                        onClick = onCompileChapter,
+                    )
+                }
                 TheaterEvolutionPillButton(
-                    label = stringResource(Res.string.theater_chapter_compile_btn),
-                    icon = Icons.Rounded.AutoStories,
+                    label = stringResource(Res.string.theater_bookmarks_new_btn),
+                    icon = Icons.Rounded.BookmarkAdd,
                     accent = scheme.primary,
-                    filled = false,
+                    filled = true,
                     enabled = canCreateBookmark,
-                    onClick = onCompileChapter,
+                    onClick = onCreateBookmark,
                 )
             }
-            TheaterEvolutionPillButton(
-                label = stringResource(Res.string.theater_bookmarks_new_btn),
-                icon = Icons.Rounded.BookmarkAdd,
-                accent = scheme.primary,
-                filled = true,
-                enabled = canCreateBookmark,
-                onClick = onCreateBookmark,
-            )
         }
 
         LazyColumn(
@@ -703,7 +699,7 @@ internal fun TheaterBookmarksSubTab(
                 }
             } else {
                 itemsIndexed(sorted, key = { _, save -> save.id }) { index, bookmark ->
-                    InspectorChronology(index == 0, index == sorted.lastIndex, bookmark) {
+                    InspectorChronology(sorted.size - index) {
                         TheaterBookmarkCard(
                             bookmark = bookmark,
                             palette = palette,
@@ -751,18 +747,8 @@ internal fun TheaterBookmarkCard(
         ?: bookmark.messagePreview.takeIf(String::isNotBlank)
         ?: "—"
 
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = InfinityShapeTokens.Large,
-        color = palette.card,
-        contentColor = scheme.onSurface,
-        border = BorderStroke(
-            0.75.dp,
-            if (bookmark.isCurrentHead) scheme.primary.copy(alpha = 0.52f) else palette.hairline,
-        ),
-    ) {
+    InspectorLedgerSection(modifier) {
         Column(
-            modifier = Modifier.padding(11.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Row(
@@ -970,15 +956,8 @@ internal fun TheaterRelationsSection(
 
         if (useMatrix) {
             val edgeMap = remember(edges) { edges.associateBy { it.fromId to it.toId } }
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = InfinityShapeTokens.Large,
-                color = palette.card,
-                contentColor = scheme.onSurface,
-                border = BorderStroke(0.75.dp, palette.hairline),
-            ) {
+            InspectorLedgerSection {
                 Column(
-                    modifier = Modifier.padding(11.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     // 列头
@@ -1094,15 +1073,8 @@ internal fun TheaterRelationsSection(
                     val actorA = actors[activePair.first]
                     val actorB = actors[activePair.second]
                     val (forward, reverse) = resolveRelationPair(edges, actorA.id, actorB.id)
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = InfinityShapeTokens.Large,
-                        color = palette.card,
-                        contentColor = scheme.onSurface,
-                        border = BorderStroke(0.75.dp, scheme.primary.copy(alpha = 0.48f)),
-                    ) {
+                    InspectorLedgerSection {
                         Column(
-                            modifier = Modifier.padding(12.dp),
                             verticalArrangement = Arrangement.spacedBy(9.dp),
                         ) {
                             InspectorPairHeading(actorA, actorB, forward, reverse) {
@@ -1189,23 +1161,24 @@ private fun TheaterMatrixScoreTile(
         else -> scheme.onSurfaceVariant
     }
     val bg = when {
+        !isSelected -> toneColor.copy(alpha = if (score == null) 0f else 0.065f)
         score == null -> palette.chip.copy(alpha = if (isDiagonal) 0.45f else 0.60f)
-        score >= 50 || score >= 15 || score <= -15 -> toneColor.copy(alpha = if (palette.isDark) 0.18f else 0.13f)
+        abs(score) >= 15 -> toneColor.copy(alpha = if (palette.isDark) 0.18f else 0.13f)
         else -> palette.chip
     }
-    val border = when {
-        isPrimarySelected -> BorderStroke(1.5.dp, scheme.primary)
-        isSelected -> BorderStroke(1.dp, scheme.primary.copy(alpha = 0.52f))
-        score != null -> BorderStroke(0.5.dp, toneColor.copy(alpha = 0.28f))
-        else -> BorderStroke(0.5.dp, palette.hairline.copy(alpha = 0.5f))
-    }
-    val shape = RoundedCornerShape(9.dp)
+    val shape = RoundedCornerShape(4.dp)
     Box(
         modifier = modifier
             .height(40.dp)
             .clip(shape)
             .background(bg)
-            .border(border, shape)
+            .then(
+                when {
+                    isPrimarySelected -> Modifier.border(1.5.dp, scheme.primary, shape)
+                    isSelected -> Modifier.border(1.dp, scheme.primary.copy(alpha = 0.52f), shape)
+                    else -> Modifier
+                },
+            )
             .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier),
         contentAlignment = Alignment.Center,
     ) {
@@ -1341,18 +1314,12 @@ private fun TheaterPairedRelationCard(
     onClick: (() -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
-    Surface(
+    InspectorLedgerSection(
         modifier = Modifier
-            .fillMaxWidth()
             .clip(InfinityShapeTokens.Large)
             .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier),
-        shape = InfinityShapeTokens.Large,
-        color = palette.card,
-        contentColor = scheme.onSurface,
-        border = BorderStroke(0.75.dp, palette.hairline),
     ) {
         Column(
-            modifier = Modifier.padding(11.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(
