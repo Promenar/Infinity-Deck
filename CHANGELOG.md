@@ -14,6 +14,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.158.0-beta] - 2026-12-29
+
 - 对话目录跟随主题。经典以轻分隔线组织会话，云银用整组底色区分区域，两种风格均保留组名、数量与实时状态。
 - 智能体会话的「资源」合并文件与产物入口。目录可逐层展开，文件和文件夹图标按层级对齐。点击文件旁的变更标记直达 Git 差异，从当前变更可定位工作区文件。
 
