@@ -35,6 +35,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
+import com.promenar.infinity.platform.LocalPlatformCapabilities
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.common_btn_cancel
 import com.promenar.infinity.resources.common_search_placeholder
@@ -71,6 +72,9 @@ fun InfinitySearchTopBar(
     val focusManager = LocalFocusManager.current
     val placeholder = search?.placeholder ?: stringResource(Res.string.common_search_placeholder)
     val searching = search?.active == true
+    // 桌面根页没有常驻返回键，临时返回键随输入框一同淡入，避免退场标题横移。
+    val inlineReturn = LocalPlatformCapabilities.current.isDesktop &&
+        LocalInfinitySettingsPaneRoot.current && LocalInfinitySettingsLeading.current == null
     val exitSearch: () -> Unit = {
         focusManager.clearFocus()
         search?.onQueryChange?.invoke("")
@@ -100,16 +104,26 @@ fun InfinitySearchTopBar(
                 label = "infinity-search-top-bar",
             ) { active ->
                 if (active && search != null) {
-                    InfinitySearchBar(
-                        value = search.query,
-                        onValueChange = search.onQueryChange,
-                        placeholder = placeholder,
-                        onSearch = { focusManager.clearFocus() },
-                        onEscape = exitSearch,
-                        modifier = Modifier.padding(end = InfinitySpacing.Small)
-                            .then(search.fieldTag?.let { Modifier.testTag(it) } ?: Modifier),
-                        fieldModifier = Modifier.focusRequester(focusRequester),
-                    )
+                    val input: @Composable (Modifier) -> Unit = { field ->
+                        InfinitySearchBar(
+                            value = search.query,
+                            onValueChange = search.onQueryChange,
+                            placeholder = placeholder,
+                            onSearch = { focusManager.clearFocus() },
+                            onEscape = exitSearch,
+                            modifier = field.padding(end = InfinitySpacing.Small)
+                                .then(search.fieldTag?.let { Modifier.testTag(it) } ?: Modifier),
+                            fieldModifier = Modifier.focusRequester(focusRequester),
+                        )
+                    }
+                    if (inlineReturn) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            InfinityBackButton(onClick = exitSearch)
+                            input(Modifier.weight(1f))
+                        }
+                    } else {
+                        input(Modifier)
+                    }
                 } else {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.weight(1f)) {
@@ -137,7 +151,7 @@ fun InfinitySearchTopBar(
         navigationIcon = {
             val leading = LocalInfinitySettingsLeading.current
             when {
-                searching -> InfinityBackButton(onClick = exitSearch)
+                searching && !inlineReturn -> InfinityBackButton(onClick = exitSearch)
                 leading != null -> leading()
                 onBack != null && !LocalInfinitySettingsPaneRoot.current -> InfinityBackButton(onClick = onBack)
             }

@@ -23,11 +23,16 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.promenar.infinity.platform.LocalPlatformCapabilities
 import com.promenar.infinity.ui.theme.ComposerSurfaceStyle
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.LocalInfinityMotionStyles
@@ -51,7 +56,7 @@ val LocalInfinitySettingsLeading = compositionLocalOf<(@Composable () -> Unit)?>
 internal val LocalSettingsMasterSidebarCompact = compositionLocalOf { false }
 
 /**
- * 计算宽屏设置页水平居中收束的额外外边距：
+ * 计算非桌面根页与专用宽度页面的对称额外外边距：
  * - 窄屏或 [maxContentWidth] 为 [Dp.Unspecified] 时返回 `0.dp`，移动端像素级零变化；
  * - 宽屏下使正文分组卡片宽度稳定收敛至 [maxContentWidth]（默认 `780.dp`），
  *   无论子页使用默认 `16.dp` 还是 `0.dp` 外边距均严格落于同一中轴线。
@@ -124,10 +129,15 @@ fun InfinitySettingsPageLayout(
         LocalInfinityMotionStyles.current.surface == ComposerSurfaceStyle.FROSTED
     val backdrop = rememberBackdropSource(enabled = frosted)
     val effectiveMaxWidth = if (header != null || inInspector) Dp.Unspecified else maxContentWidth
+    val desktopRoot = LocalPlatformCapabilities.current.isDesktop && LocalInfinitySettingsPaneRoot.current
+    val anchor = if (desktopRoot && effectiveMaxWidth == InfinitySpacing.SettingsMaxWidth) {
+        remember { SettingsSectionAnchor() }
+    } else null
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        val extraHorizontal = settingsCenteredExtraHorizontalPadding(
+        val insets = settingsDetailInsets(
             availableWidth = maxWidth,
             maxContentWidth = effectiveMaxWidth,
+            desktopRoot = desktopRoot,
         )
         Scaffold(
             modifier = Modifier.fillMaxSize(),
@@ -137,8 +147,8 @@ fun InfinitySettingsPageLayout(
                 if (header != null) {
                     if (headerFrosted) FrostedTopBar(backdrop, bottomEdgeAlpha = 1f) { header() } else header()
                 } else if (showTopBar) FrostedTopBar(backdrop, bottomEdgeAlpha = 1f) {
-                    val topBarModifier = if (extraHorizontal > 0.dp) {
-                        Modifier.fillMaxWidth().padding(horizontal = extraHorizontal)
+                    val topBarModifier = if (insets.start > 0.dp || insets.end > 0.dp) {
+                        Modifier.fillMaxWidth().padding(start = insets.start, end = insets.end)
                     } else {
                         Modifier
                     }
@@ -199,15 +209,22 @@ fun InfinitySettingsPageLayout(
                 }
             },
         ) { scaffoldPadding ->
-            Box(Modifier.fillMaxSize().backdropSource(backdrop)) {
-                content(
-                    PaddingValues(
-                        start = horizontalContentPadding + extraHorizontal,
-                        top = scaffoldPadding.calculateTopPadding() + topContentPadding,
-                        end = horizontalContentPadding + extraHorizontal,
-                        bottom = scaffoldPadding.calculateBottomPadding() + InfinitySpacing.XLarge,
-                    ),
-                )
+            val body = Modifier.fillMaxSize().backdropSource(backdrop)
+            val positioned = if (anchor == null) body else {
+                val topPx = with(LocalDensity.current) { scaffoldPadding.calculateTopPadding().toPx() }
+                body.onGloballyPositioned { anchor.topPx.floatValue = it.positionInRoot().y + topPx }
+            }
+            Box(positioned) {
+                CompositionLocalProvider(LocalSettingsSectionAnchor provides anchor) {
+                    content(
+                        PaddingValues(
+                            start = horizontalContentPadding + insets.start,
+                            top = scaffoldPadding.calculateTopPadding() + topContentPadding,
+                            end = horizontalContentPadding + insets.end,
+                            bottom = scaffoldPadding.calculateBottomPadding() + InfinitySpacing.XLarge,
+                        ),
+                    )
+                }
             }
         }
     }

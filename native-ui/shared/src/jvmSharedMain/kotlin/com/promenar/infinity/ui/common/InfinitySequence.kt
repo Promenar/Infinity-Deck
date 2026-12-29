@@ -33,9 +33,12 @@ import androidx.compose.ui.unit.sp
 import com.promenar.infinity.ui.theme.InfinityMonospace
 
 /** 以正文可用宽度判断，分屏和大字号下自动收回侧栏。 */
-internal fun sequenceRailWidth(width: Dp, fontScale: Float): Dp {
+internal fun sequenceRailWidth(width: Dp, fontScale: Float, desktopDetail: Boolean = false): Dp {
     val scale = fontScale.coerceAtLeast(1f)
-    return if (width >= 640.dp * scale) 174.dp * scale else 0.dp
+    if (width < 640.dp * scale) return 0.dp
+    if (!desktopDetail) return 174.dp * scale
+    val progress = ((width / scale - 640.dp) / 400.dp).coerceIn(0f, 1f)
+    return (152.dp + 52.dp * progress) * scale
 }
 
 internal val LocalCompactSequence = staticCompositionLocalOf { false }
@@ -152,7 +155,8 @@ internal fun SequenceSection(
     val colors = MaterialTheme.colorScheme
     val scale = LocalDensity.current.fontScale
     BoxWithConstraints(modifier.fillMaxWidth()) {
-        val rail = sequenceRailWidth(maxWidth, scale)
+        val anchor = LocalSettingsSectionAnchor.current
+        val rail = sequenceRailWidth(maxWidth, scale, desktopDetail = anchor != null)
         val compact = maxWidth - rail < 440.dp * scale.coerceAtLeast(1f)
         Column {
             if (rail > 0.dp) {
@@ -163,7 +167,7 @@ internal fun SequenceSection(
             }
             Row(Modifier.fillMaxWidth()) {
                 if (rail > 0.dp) {
-                    Column(Modifier.width(rail).padding(top = 15.dp, end = 6.dp)) {
+                    Column(Modifier.followSettingsSection(anchor).width(rail).padding(top = 15.dp, end = 6.dp)) {
                         SequenceNumber(ordinal, side = true)
                         Spacer(Modifier.height(6.dp))
                         Text(title, Modifier.semantics { heading() }, color = colors.onSurface,

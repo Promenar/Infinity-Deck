@@ -68,7 +68,9 @@ Infinity Deck 的全站视觉气质定义为**「神秘、深邃、精致的星�
 2. **交互零高度抖动（`+0px` 布局稳定）**：交互中出现或消失的额外控件必须成对过渡并尊重 `rememberAnimationsEnabled()` / 系统减少动效设置；严禁通过增删外挂临时通知条或展开区域撑高已渲染浮窗、卡片或列表，瞬时反馈必须原地复用既有副标、加载态、常驻徽章位或顶部悬浮胶囊（`LocalInfinityNoticeController`）。
 3. **字号层级严禁倒挂**：同一卡片或列表行内，说明/副标题字号严禁大于主标题字号（卡片标题下限为 `titleSmall 14sp`）。
 4. **四档文本溢出归类（严禁 `TextOverflow.Clip` 硬腰斩）**：焦点状态槽用 `InfinityMarqueeLine`（T1，同屏 `≤ 2` 处）；高密度列表与行尾取值用 `InfinityScrollingLine` / `InfinityMetaLine`（T2）；单值输入框与实时等宽数字用 `singleLine = true` / `tnum` / `MiddleEllipsis`（T3）；仅白名单 6 类内容允许有界多行（T4）。标签行默认严格单行并自动收敛为 `+N`。
-5. **禁止双重留白**：二级设置根页采用行序。按可见顺序编号，组间距为 `InfinitySpacing.SequenceGap`（`17dp`）。可用宽度达到 `640dp` 时将组名放入左侧 `174dp` 栏，两项尺寸随大字号同比增加。独立懒列表保留通栏组头与逐行加载。首页及其他普通分组间距为 `InfinitySpacing.SectionGap`（移动端 `24dp` / 桌面端 `20dp`），严禁上下容器叠加制造 `40–48dp` 双重空白；宽屏设置页正文统一居中约束最大阅读宽 `InfinitySpacing.SettingsMaxWidth`（`780dp`）。
+5. **禁止双重留白**。二级设置根页按可见顺序编号，组间距为 `InfinitySpacing.SequenceGap`（17dp）。可用宽度达到 640dp 时把组名放入左栏，移动端左栏宽 174dp。阈值与栏宽随大字号同比增加。独立懒列表保留通栏组头和逐行加载。首页及其他普通分组间距为 `InfinitySpacing.SectionGap`（移动端 24dp / 桌面端 20dp），避免上下容器重复留白。
+   - 桌面设置双栏中的标准根页采用舒展。页头与分组使用同一组边距，额外空间向右侧多留，正文随窗口扩展至 1040dp，超宽时最多 1080dp。标题列从 152dp 渐增至 204dp，长组标题跟随滚动至组尾。搜索返回键与输入框同步过渡。
+   - 普通单栏、移动端及下钻页保留 780dp 居中上限。专用宽度、全画布、检视器和嵌入页遵循各自宿主。
 
 ### 1.5 原型自检与自动化防退化门禁
 
@@ -84,7 +86,7 @@ Infinity Deck 的视觉定位是 **「黑曜石光学工作台（Obsidian Optica
 - **产品名称**：`Infinity Deck`（中文语境统一保持英文产品名 `Infinity Deck`，不拼写为历史曾用名）。
 - **核心图形**：深黑曜石圆角方砖承载无限环（`∞`）光学标志（Web 与发行资产位于 `website/public/icon.png`）。
 - **默认视觉识别态**：暗色模式（`InfinityThemeMode.DARK`）+ 纯黑背景（`pureBlack = true`）+ **冰蓝默认主色种子**（`#3D9BE9`，`InfinitySchemeStyle.TONAL_SPOT`）+ 熏黑透视玻璃材质（`ComposerSurfaceStyle.FROSTED`）。
-- **跨端视觉协同（Android / macOS + 官网）**：桌面端与移动端共享同一套 `jvmSharedMain` 组件原语，通过 `LocalPlatformCapabilities.current.isDesktop` 精准收紧桌面圆角（`14dp` + `0.5dp` 细描边）、行高（`44dp / 56dp`）与居中阅读列宽（`780dp`），绝不分叉两套布局；官网 [website/src/styles/global.css](../../website/src/styles/global.css) 共享黑曜石底色阶梯、冰蓝强调色与毛玻璃质感。
+- **跨端视觉协同（Android / macOS + 官网）**：桌面端与移动端共享同一套 `jvmSharedMain` 组件原语，通过 `LocalPlatformCapabilities.current.isDesktop` 精准收紧桌面圆角（`14dp` + `0.5dp` 细描边）、行高（`44dp / 56dp`）与设置详情栏的可用宽度；官网 [website/src/styles/global.css](../../website/src/styles/global.css) 共享黑曜石底色阶梯、冰蓝强调色与毛玻璃质感。
 
 ---
 
@@ -203,7 +205,7 @@ Infinity Deck 的视觉定位是 **「黑曜石光学工作台（Obsidian Optica
 | :--- | :--- | :--- |
 | `XSmall` / `Small` / `Medium` | `4dp` / `8dp` / `12dp` | 图标与文字间距、下拉菜单贴合锚点间距、卡片内小块间距 |
 | `Large` / `ScreenHorizontal` / `RowHorizontal` | `16dp` | 标准页面左右边距、列表行左右内边距、常规块内边距 |
-| `ChatHorizontal` / `ChatMaxWidth` / `SettingsMaxWidth` | `20dp` / `720dp` / `780dp` | 聊天水平呼吸距、宽屏阅读最大行宽、宽屏设置页居中最大列宽 |
+| `ChatHorizontal` / `ChatMaxWidth` / `SettingsMaxWidth` | `20dp` / `720dp` / `780dp` | 聊天水平呼吸距、宽屏阅读最大行宽、普通设置页居中最大列宽 |
 | `SectionGap` / `XLarge` | `24dp`（桌面 `20dp`） | 普通分组间距 |
 | `SequenceGap` | `17dp` | 二级设置行序分组间距 |
 | `RowSingleLineHeight` / `RowTwoLineHeight` / `RowMultiLineSubtitleHeight` | `48dp` / `64dp` / `84dp`（桌面 `44dp / 56dp`） | 单行/双行/明确 T4 多行副标题列表行标准最小高度 |

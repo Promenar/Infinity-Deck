@@ -1,5 +1,8 @@
 package com.promenar.infinity.ui.settings
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.withInfiniteAnimationFrameNanos
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -59,6 +62,7 @@ import com.promenar.infinity.ui.common.motion.slowBlink
 import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import com.promenar.infinity.ui.theme.ComposerGlowStyle
 import com.promenar.infinity.ui.theme.ComposerSurfaceStyle
+import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.LocalDesktopReduceMotion
 import com.promenar.infinity.ui.theme.LocalInfinityMotionStyles
 import kotlin.math.cos
@@ -106,7 +110,16 @@ internal actual fun MotionComposerPreview(
     val frosted = styles.surface == ComposerSurfaceStyle.FROSTED
     val infiltration = frosted && styles.glassLightInfiltration
     val phase = LocalGenerationMotion.current.displayed ?: GenerationMotionPhase.STREAM
-    val accent = palette.phaseAccent(phase)
+    val targetAccent = palette.phaseAccent(phase)
+    val accent = if (shouldAnimate) {
+        animateColorAsState(
+            targetValue = targetAccent,
+            animationSpec = tween(InfinityMotion.DurationMedium, easing = LinearEasing),
+            label = "输入框预览阶段光色",
+        ).value
+    } else {
+        targetAccent
+    }
 
     var timeSeconds by remember(style, generating, shouldAnimate) {
         mutableFloatStateOf(STATIC_PREVIEW_TIME_SECONDS)
