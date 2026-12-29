@@ -57,16 +57,16 @@
       "linux_sha256": "04b1bca782089168e7606125ade3004a06f14b6ff35e84b8d56e5ef851bce9cb"
     },
     "com/promenar/infinity/ui/ReleasePreviewScreenshotTestKt/agentHubExpandedEmptyAgentLargeFontReleasePreview_Agent hub expanded empty agent Chinese font scale 2_20f5e8fe_0.png": {
-      "base_sha256": "4f101b9799291a302f95a5a11c08d32e004a0afa0819f223788547553e1b36a7",
-      "linux_sha256": "4f101b9799291a302f95a5a11c08d32e004a0afa0819f223788547553e1b36a7"
+      "base_sha256": "62adda06dd4d65724ff20662372fd421d582f778688cbfdff17d93c92332c63f",
+      "linux_sha256": "62adda06dd4d65724ff20662372fd421d582f778688cbfdff17d93c92332c63f"
     },
     "com/promenar/infinity/ui/ReleasePreviewScreenshotTestKt/agentHubExpandedLongTitlesReleasePreview_Agent hub expanded long titles English_730613ae_0.png": {
-      "base_sha256": "06c99380f81eee69207c6ae2f0a7f1cf9c59f2c88f5f7e94c85f2bc897985207",
-      "linux_sha256": "06c99380f81eee69207c6ae2f0a7f1cf9c59f2c88f5f7e94c85f2bc897985207"
+      "base_sha256": "396c949e8cd3c3aa20628c9cf9a10fb0f4720a2c2e8c731d18981f471c1fda07",
+      "linux_sha256": "396c949e8cd3c3aa20628c9cf9a10fb0f4720a2c2e8c731d18981f471c1fda07"
     },
     "com/promenar/infinity/ui/ReleasePreviewScreenshotTestKt/agentHubReleasePreview_Agent hub English_83d3189d_0.png": {
-      "base_sha256": "34e2074a0d77fba333fc2ac781b219ce93e500ee666720ac45ce0b2992518aea",
-      "linux_sha256": "34e2074a0d77fba333fc2ac781b219ce93e500ee666720ac45ce0b2992518aea"
+      "base_sha256": "26fcb6ac97297ca93d2e4a7abb94e0614fd0f0b42a06d53bdf4664d61971fe9a",
+      "linux_sha256": "26fcb6ac97297ca93d2e4a7abb94e0614fd0f0b42a06d53bdf4664d61971fe9a"
     },
     "com/promenar/infinity/ui/ReleasePreviewScreenshotTestKt/agentKnowledgeEnglishLightLargeFontReleasePreview_Agent knowledge English light large font_03eaaf8e_0.png": {
       "base_sha256": "e9c84b17fe3ee94daef6fe94b980cfdef390b0d46e1437c95276f4d9cdcf5edb",
@@ -513,16 +513,16 @@
       "linux_sha256": "a8aa9cffb62c9bdaa777fecf5dc289331faee9297ce09b76da734457000dd8c2"
     },
     "com/promenar/infinity/ui/hub/HubThreePaneScreenshotTestKt/hubThreePaneDarkPreview_首页三列 深中814_c4cece90_0.png": {
-      "base_sha256": "bc3db0deee715fdbe7e432d5c2983addc57943d8f16ade0279fea9a38774af38",
-      "linux_sha256": "bc3db0deee715fdbe7e432d5c2983addc57943d8f16ade0279fea9a38774af38"
+      "base_sha256": "95bba184706181f8aa4ccdc3fb25fe5ea5efff6e050db33712e2709b2aaf28a4",
+      "linux_sha256": "95bba184706181f8aa4ccdc3fb25fe5ea5efff6e050db33712e2709b2aaf28a4"
     },
     "com/promenar/infinity/ui/hub/HubThreePaneScreenshotTestKt/hubThreePaneDrawerPreview_首页三列 展开窄列表 浅中814_7de76039_0.png": {
-      "base_sha256": "9f23e787f0852815b177f470ae4a422eada913074263ea76296f58862c90bac5",
-      "linux_sha256": "9f23e787f0852815b177f470ae4a422eada913074263ea76296f58862c90bac5"
+      "base_sha256": "7f509ff9924bf8f16810ea97d4444e4f309f8eb414622d2aa0e91782c52f8a98",
+      "linux_sha256": "7f509ff9924bf8f16810ea97d4444e4f309f8eb414622d2aa0e91782c52f8a98"
     },
     "com/promenar/infinity/ui/hub/HubThreePaneScreenshotTestKt/hubThreePaneLargeFontPreview_首页三列 浅中814 字号130_3bfac5dc_0.png": {
-      "base_sha256": "884fd410fa4a5eae8f4e4f78c37ad9917455bc2d5cca66e1273262b403bb9870",
-      "linux_sha256": "884fd410fa4a5eae8f4e4f78c37ad9917455bc2d5cca66e1273262b403bb9870"
+      "base_sha256": "9910766660bd4817921a0ee8cb4224bb866800e0642c9e4ca3e23afb6c332a4c",
+      "linux_sha256": "9910766660bd4817921a0ee8cb4224bb866800e0642c9e4ca3e23afb6c332a4c"
     },
     "com/promenar/infinity/ui/keychain/KeychainScreenshotTestKt/keychainDetailSshKeyPreview_钥匙串 SSH 密钥页 浅色英文 字号130_69153020_0.png": {
       "base_sha256": "af2b83a13a7f78b7fbee0191feba336fdd9ffcf01ae70087dcff7401d90a81c2",

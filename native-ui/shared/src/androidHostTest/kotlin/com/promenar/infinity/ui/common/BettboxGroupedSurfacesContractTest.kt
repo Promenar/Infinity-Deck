@@ -66,15 +66,15 @@ class BettboxGroupedSurfacesContractTest {
     }
 
     @Test
-    fun `智能体页面按设置页的分组面组织`() {
+    fun `对话首页按经纬分组并独立于设置页容器`() {
         val agentHub = source("hub/AgentHubScreen.kt")
 
         assertThat(agentHub).contains("HubDirectoryGroup(")
         val appearance = source("hub/HubAppearance.kt")
-        assertThat(appearance).contains("ThemedListGroup(")
-        assertThat(appearance).contains("SettingsSectionHeader(")
+        assertThat(appearance).doesNotContain("ThemedListGroup(")
+        assertThat(appearance).contains("HubDirectoryHeading(")
         assertThat(source("common/BettboxListGroup.kt")).contains("ThemedListGroup(")
-        assertThat(agentHub).contains("headerStartPadding = InfinitySpacing.ScreenHorizontal")
+        assertThat(agentHub).contains("visibleSections.agentsOrdinal")
     }
 
     @Test

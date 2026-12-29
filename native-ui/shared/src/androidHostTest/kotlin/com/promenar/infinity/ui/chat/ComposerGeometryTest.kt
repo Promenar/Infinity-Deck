@@ -30,4 +30,15 @@ class ComposerGeometryTest {
         // 8dp 工具行留白 + (40 - 22) / 2 图标留白 + 22 × 5/24 起笔留白。
         assertThat(ComposerTextInset.value).isWithin(1e-3f).of(8f + 9f + 22f * 5f / 24f)
     }
+
+    @Test
+    fun `等待光点从一端进入并完全离开后才开始下一轮`() {
+        for (columns in listOf(8, 108, 220)) {
+            val positions = (0..164).map { waitStripHead(it / 100f, columns) }
+            assertThat(positions).isInStrictOrder()
+            assertThat(positions.first()).isLessThan(-2.5f)
+            assertThat(positions.last()).isGreaterThan(columns + 2.5f)
+            assertThat(waitStripHead(1.65f, columns)).isEqualTo(positions.first())
+        }
+    }
 }

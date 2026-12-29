@@ -126,4 +126,17 @@ class HubThreePaneTest {
         assertThat(safeClusters[1].root.session.id).isEqualTo("cyc-a")
         assertThat(safeClusters[1].branches.map { it.session.id }).containsExactly("cyc-b")
     }
+
+    @Test
+    fun `收放中途反向时详情和工具栏保持同一位置和可见宽度`() {
+        for (width in listOf(814.dp, 1440.dp)) {
+            val open = hubPaneGeometry(width, 80.dp, true)
+            val close = hubPaneGeometry(width, 80.dp, false)
+            for (i in 0..100) {
+                val left = open.detailLeft(i / 100f)
+                assertThat(left.value).isWithin(.001f).of(close.detailLeft(i / 100f).value)
+                assertThat((width - left).value).isWithin(.001f).of((width - 376.dp).value + 336 * i / 100f)
+            }
+        }
+    }
 }

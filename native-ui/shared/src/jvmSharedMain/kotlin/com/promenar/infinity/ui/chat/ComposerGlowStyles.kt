@@ -345,6 +345,13 @@ private fun DrawScope.drawBottomStrip(canvas: ComposeCanvas, phase: GenerationMo
     )
 }
 
+/** 等待首字时，光点单向通过灯带。头尾留出完整光晕，避免在端点突然折返。 */
+internal fun waitStripHead(seconds: Float, columns: Int): Float {
+    val progress = fract(seconds / 1.65f)
+    val eased = progress * progress * (3f - 2f * progress)
+    return -3f + (columns + 6f) * eased
+}
+
 /**
  * 一到两排细灯的数据流，底沿数据流与运行坞细灯带共用：第 0 排在 [yTop]，往下每排隔 [rowGap]。
  * [phase] 为 null 时只画熄灭的灯珠（不在生成时的分隔线）。
@@ -371,7 +378,7 @@ private fun drawLedStrip(
     val gz = 3.8f * k
     val cols = max(8, ((x1 - x0) / pitch).toInt())
     val span = cols * pitch
-    val sweep = 1 + pingPong(t / 2.4f) * (cols - 2)
+    val sweep = waitStripHead(t, cols)
     val flow = state.stripPhase
     val packetCount = if (act < 0.02f) 0 else 1 + (4 * act).roundToInt()
     val segments = 4

@@ -95,7 +95,8 @@ Infinity Deck 的视觉定位是 **「黑曜石光学工作台（Obsidian Optica
 通过 [InfinitySurfaceMood.kt](../../native-ui/shared/src/jvmSharedMain/kotlin/com/promenar/infinity/ui/common/InfinitySurfaceMood.kt)（`LocalInfinitySurfaceMood`）自动区分两大视觉语境，避免熏黑强立体浮层在密集列表页制造视觉噪点：
 
 - **会话域（`InfinitySurfaceMood.Obsidian`，由 `ChatRoute` / `ChatScreenContent` 根注入）**：聊天画布、毛玻璃浮岛、检视器、工具/审批卡及会话内弹层/对话框/弹出菜单使用 **4 级黑曜石纵深基底 + 细白描边 + `obsidianTopGlint` 顶缘镜面高光**。
-- **非会话域（`InfinitySurfaceMood.Standard`，默认，覆盖对话列表首页 / 资料库 / 设置与管理页）**：连续列表使用填色分组（`BettboxListGroup`，移动端无描边 `20dp`、桌面端 `14dp` + `0.5dp` 细描边）；底部弹层、确认弹窗、弹出气泡、下拉菜单与独立表单输入框保持柔灰阶精修质感（深色采用 `surfaceContainer` / `surfaceContainerHigh` / `surfaceContainerHighest` + `0.5dp` 柔和描边），全站按钮与芯片统一采用精密微边扁平（零拟物渐变、零顶缘反光弧）。
+- **非会话域（`InfinitySurfaceMood.Standard`，默认，覆盖对话列表首页 / 资料库 / 设置与管理页）**：常规连续列表使用填色分组（`BettboxListGroup`，移动端无描边 `20dp`、桌面端 `14dp` + `0.5dp` 细描边）；底部弹层、确认弹窗、弹出气泡、下拉菜单与独立表单输入框保持柔灰阶精修质感（深色采用 `surfaceContainer` / `surfaceContainerHigh` / `surfaceContainerHighest` + `0.5dp` 柔和描边），全站按钮与芯片统一采用精密微边扁平（零拟物渐变、零顶缘反光弧）。
+- **对话首页与分栏目录**采用经纬布局。置顶、最近或搜索命中、智能体按实际显示顺序编号，组名后标数量，细线分隔会话。使用圆形头像、单行渐隐横滑、行尾真实状态和选中侧线。窄栏收紧间距，收放时会话区的右缘固定。
 
 ### 3.1 会话域四级黑曜石纵深阶梯（暗色模式）
 

@@ -55,6 +55,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
@@ -167,13 +168,15 @@ internal data class HubPaneGeometry(
     val listStart: Dp,
     /** 三列时会话列的左缘。 */
     val threePaneDetailStart: Dp,
-    /** 会话列按目标形态布局的左缘与宽度：动画全程不变，只做平移。 */
+    /** 会话列在目标形态的左缘与宽度。 */
     val detailStart: Dp,
     val detailWidth: Dp,
     val shift: Dp,
 ) {
     /** 展开进度 [progress]（0 为三列，1 为展开）时会话列相对布局位置的平移。 */
     fun detailTranslation(progress: Float): Dp = threePaneDetailStart - shift * progress - detailStart
+
+    fun detailLeft(progress: Float): Dp = detailStart + detailTranslation(progress.coerceIn(0f, 1f))
 }
 
 internal fun hubPaneGeometry(windowWidth: Dp, railWidth: Dp, expanded: Boolean, listWidth: Dp = HubListPaneWidth): HubPaneGeometry {
@@ -486,11 +489,15 @@ internal fun HubThreePaneLayout(
 
             Box(
                 Modifier
-                    .offset(x = geometry.detailStart)
-                    .width(geometry.detailWidth)
+                    .layout { measurable, constraints ->
+                        // 同一帧内计算左缘和剩余宽度，右侧操作始终贴合可见区域。
+                        val left = geometry.detailLeft(expansion()).roundToPx().coerceIn(0, constraints.maxWidth)
+                        val width = constraints.maxWidth - left
+                        val child = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
+                        layout(constraints.maxWidth, child.height) { child.placeRelative(left, 0) }
+                    }
                     .fillMaxHeight()
                     .zIndex(2f)
-                    .graphicsLayer { translationX = geometry.detailTranslation(expansion()).toPx() }
                     .background(background)
                     .drawWithContent {
                         drawContent()

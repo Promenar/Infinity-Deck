@@ -31,16 +31,17 @@ class AgentHubScreenContractTest {
     }
 
     @Test
-    fun `hub uses tab header and settings style grouped sections instead of fab and cards`() {
+    fun `对话目录使用页签顶栏和经纬编号，不引入悬浮按钮或卡片`() {
         val source = hubSource.readText()
         val content = source.substringAfter("internal fun AgentHubScreenContent(")
 
         assertThat(content).contains("InfinityTabHeader(")
         assertThat(content).contains("HubDirectoryGroup(")
         val groups = resolveSharedSource(nativeUiRoot, "ui/hub/HubAppearance.kt").readText()
-        assertThat(groups).contains("SettingsSectionHeader(")
-        assertThat(groups).contains("ThemedListGroup(")
-        assertThat(groups).contains("HubRowText(")
+        assertThat(groups).contains("HubDirectoryHeading(")
+        assertThat(groups).doesNotContain("ThemedListGroup(")
+        assertThat(groups).contains("heading()")
+        assertThat(groups).contains("HubDirectoryDivider(")
         assertThat(content).contains("Res.string.hub_section_recent")
         assertThat(content).contains("Res.string.hub_section_agents")
         assertThat(source).doesNotContain("FloatingActionButton")
@@ -199,9 +200,8 @@ class AgentHubScreenContractTest {
         val row = source.substringAfter("private fun HubSessionRow(").substringBefore("trailingContent = {")
         assertThat(row).contains("SessionDirectoryLine(")
         val directory = source.substringAfter("private fun SessionDirectoryLine(").substringBefore("private fun HubSessionRow(")
-        val mobile = directory.substringAfter("LocalInspectorLayout.current == null) {").substringBefore("return")
-        assertThat(mobile).contains("InfinitySettingsRowLayout(")
-        assertThat(mobile).contains("singleLineTitle = true")
+        assertThat(directory).contains("HubRowText(subtitle,")
+        assertThat(directory).contains("Modifier.weight(1f)")
         assertThat(directory).contains("HubRowText(title,")
         val desktopTitle = source.substringAfter("internal fun HubRowText(").substringBefore("@Composable")
         assertThat(desktopTitle).contains("InfinityScrollingLine(")
@@ -222,10 +222,19 @@ class AgentHubScreenContractTest {
         val expandedArea = source.substringAfter("private fun HubAgentSessions(").substringBefore("/** 带头像的列表行")
         val row = source.substringAfter("private fun HubSessionRow(").substringBefore("private fun HubAgentRow(")
 
-        assertThat(expandedArea).contains(".padding(start = 46.dp, end = 8.dp, bottom = 6.dp)")
+        assertThat(expandedArea).contains(".padding(start = HubChildInset, end = 4.dp, bottom = 6.dp)")
         assertThat(expandedArea).contains("rowShape = RoundedCornerShape(10.dp)")
-        assertThat(expandedArea).contains("horizontalPadding = 12.dp")
-        assertThat(row).contains(".then(if (rowShape != RectangleShape) Modifier.clip(rowShape) else Modifier)")
-        assertThat(row.indexOf("Modifier.clip(rowShape)")).isLessThan(row.indexOf("Modifier.background("))
+        assertThat(expandedArea).contains("horizontalPadding = 7.dp")
+        assertThat(row).contains(".clip(rowShape)")
+        assertThat(row.indexOf(".clip(rowShape)")).isLessThan(row.indexOf("Modifier.background("))
+    }
+
+    @Test
+    fun `搜索结果与目录各自保留分组和滚动状态`() {
+        val content = hubSource.readText().substringAfter("internal fun AgentHubScreenContent(")
+        assertThat(content).contains("targetState = page to sections")
+        assertThat(content).contains("contentKey = { it.first }")
+        assertThat(content).contains("state = if (phase == 3) rememberLazyListState() else listState")
+        assertThat(content).contains("entries = visibleSections.sessions")
     }
 }

@@ -86,4 +86,17 @@ class AgentHubSectionsTest {
         assertThat(formatHubSessionTime(millis("2026-10-21T23:59:00"), now, zone, Locale.CHINA)).isEqualTo("10/21")
         assertThat(formatHubSessionTime(millis("2025-12-31T12:00:00"), now, zone, Locale.CHINA)).isEqualTo("2025/12/31")
     }
+
+    @Test
+    fun `只对实际出现的分组连续编号`() {
+        val pin = session("pin", "coder", 123L, pinned = true)
+        val normal = session("normal", "coder", 111L)
+        fun groups(vararg rows: Session) = buildHubSections(listOf(coder), mapOf("coder" to rows.toList()), "")
+        assertThat(groups().agentsOrdinal).isEqualTo(1)
+        assertThat(groups(pin).agentsOrdinal).isEqualTo(2)
+        assertThat(groups(normal).sessionsOrdinal).isEqualTo(1)
+        assertThat(groups(normal).agentsOrdinal).isEqualTo(2)
+        assertThat(groups(pin, normal).sessionsOrdinal).isEqualTo(2)
+        assertThat(groups(pin, normal).agentsOrdinal).isEqualTo(3)
+    }
 }

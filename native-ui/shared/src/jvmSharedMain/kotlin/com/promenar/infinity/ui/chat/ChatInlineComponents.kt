@@ -1351,7 +1351,6 @@ fun ApprovalCard(
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = InfinitySpacing.Small)
-            .animateContentSize()
             .testTag(UiTags.CHAT_APPROVAL_CARD),
         shape = InfinityShapeTokens.ListGroup,
         color = if (dark) LocalDeckSurfaces.current.dialogContainer else MaterialTheme.colorScheme.surfaceContainerLowest,
@@ -1384,8 +1383,10 @@ fun ApprovalCard(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 // “需要审批 / 已执行”进入无障碍状态与标题措辞；已执行时紧随其下给出状态行，动作按钮始终贴近当前待批调用。
+                // 分栏收放时正文会重新换行，尺寸过渡仅包住正文，保证下方审批操作完整可见。
                 Box(
                     modifier = Modifier
+                        .animateContentSize(InfinityMotion.contentSizeSpec())
                         .semantics(mergeDescendants = false) { stateDescription = statusLabel }
                         .testTag(if (isExecuted) UiTags.CHAT_APPROVAL_EXECUTED else UiTags.CHAT_APPROVAL_REQUIRED),
                 ) {

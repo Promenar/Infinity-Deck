@@ -1508,13 +1508,15 @@ private fun ChatScreenContentBody(
         } else {
             animatedChatEndReserved
         }
-        val chatStripInset by animateDpAsState(
-            targetValue = if (inspectorMode && !inspectorDockedOpen) {
-                com.promenar.infinity.ui.common.infinityInspectorStripInset(maxWidth, bodyMaxWidth, InfinitySpacing.ChatHorizontal)
-            } else 0.dp,
+        // 仅在工具条显隐时做过渡。窗口收放过程中按当帧实际边距为工具条留位。
+        val stripVisibility by animateFloatAsState(
+            targetValue = if (inspectorMode && !inspectorDockedOpen) 1f else 0f,
             animationSpec = tween(InfinityMotion.effectiveDurationMedium, easing = InfinityMotion.EmphasizedDecelerate),
             label = "chat_strip_inset",
         )
+        val chatStripInset = com.promenar.infinity.ui.common.infinityInspectorStripInset(
+            maxWidth, bodyMaxWidth, InfinitySpacing.ChatHorizontal,
+        ) * stripVisibility
         val canvasSession = com.promenar.infinity.ui.canvas.LocalCanvasSession.current
         // 工作台可回看已完成的清单。运行坞按原有节奏自动收起。
         val sidePlan = taskPanel?.takeIf { planBarVisible && it.totalCount > 0 }
