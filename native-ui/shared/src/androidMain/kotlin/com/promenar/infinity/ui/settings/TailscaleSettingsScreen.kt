@@ -94,6 +94,7 @@ import com.promenar.infinity.ui.common.UnavailableReasons
 import com.promenar.infinity.ui.common.InfinitySettingsPageLayout
 import com.promenar.infinity.ui.common.InfinitySettingsRowLayout
 import com.promenar.infinity.ui.common.InfinitySettingsSection
+import com.promenar.infinity.ui.common.LocalInfinitySettingsEmbedded
 import com.promenar.infinity.ui.common.InfinityTextField
 import com.promenar.infinity.ui.common.SecretField
 import com.promenar.infinity.ui.common.SettingsToggle
@@ -169,10 +170,12 @@ fun TailscaleSettingsScreen(
         }
     }
 
+    val useSequence = LocalInfinitySettingsEmbedded.current == null
     InfinitySettingsPageLayout(title = stringResource(R.string.tailscale_title), onBack = onBack) { contentPadding ->
         Box(Modifier.fillMaxSize()) {
             TailscaleSettingsContent(
                 state = state,
+                useSequence = useSequence,
                 actions = TailscaleSettingsActions(
                     onEnabledChange = viewModel::setEnabled,
                     onLogin = viewModel::login,
@@ -259,11 +262,22 @@ internal fun TailscaleSettingsContent(
     onAddSshHost: ((TailnetPeer) -> Unit)? = null,
     /** 进入页面时已打开的设备面板（按设备名）；视觉实验室用它定格面板画面。 */
     initialOpenPeer: String? = null,
+    useSequence: Boolean = true,
 ) {
     val settings = state.settings
     val tailnet = state.tailnet
     val summary = tailnet.summary
     val enabled = state.available && settings.enabled
+    val health = summary?.health.orEmpty()
+    val showHealth = enabled && health.isNotEmpty()
+    val showPeers = enabled && tailnet.phase == TailnetPhase.RUNNING
+    val peersOrdinal = if (showHealth) 4 else 3
+    val loginOrdinal = when {
+        !enabled -> 2
+        showPeers -> peersOrdinal + 1
+        else -> peersOrdinal
+    }
+    val sectionTop = if (useSequence) 0.dp else InfinitySpacing.Large
     var editor by remember { mutableStateOf(initialEditor) }
     // 设备面板按名称跟随节点列表刷新；设备从列表消失时面板随之关闭。
     var openPeer by remember { mutableStateOf(initialOpenPeer) }
@@ -283,6 +297,7 @@ internal fun TailscaleSettingsContent(
     ) {
         item(key = "node") {
             InfinitySettingsSection(
+                ordinal = if (useSequence) 1 else null,
                 title = stringResource(R.string.tailscale_section_node),
                 footer = stringResource(if (state.available) R.string.tailscale_node_footer else R.string.tailscale_unavailable_desc),
             ) {
@@ -303,22 +318,24 @@ internal fun TailscaleSettingsContent(
                 enter = InfinityMotion.expandIn,
                 exit = InfinityMotion.shrinkOut,
             ) {
-                Box(Modifier.padding(top = InfinitySpacing.Large)) {
-                    TailscaleStatusSection(state, actions)
+                Box(Modifier.padding(top = sectionTop)) {
+                    TailscaleStatusSection(state, actions, ordinal = if (useSequence) 2 else null)
                 }
             }
         }
-        val health = summary?.health.orEmpty()
         item(key = "health") {
-            val shownHealth = rememberLastNonNull(health.takeIf { enabled && it.isNotEmpty() })
+            val shownHealth = rememberLastNonNull(health.takeIf { showHealth })
             AnimatedVisibility(
-                visible = enabled && health.isNotEmpty(),
+                visible = showHealth,
                 enter = InfinityMotion.expandIn,
                 exit = InfinityMotion.shrinkOut,
             ) {
                 shownHealth?.let { items ->
-                    Box(Modifier.padding(top = InfinitySpacing.Large)) {
-                        InfinitySettingsSection(title = stringResource(R.string.tailscale_health_title)) {
+                    Box(Modifier.padding(top = sectionTop)) {
+                        InfinitySettingsSection(
+                            title = stringResource(R.string.tailscale_health_title),
+                            ordinal = if (useSequence) 3 else null,
+                        ) {
                             items.take(5).forEach { message -> TailscaleHealthRow(message) }
                         }
                     }
@@ -326,7 +343,6 @@ internal fun TailscaleSettingsContent(
             }
         }
         item(key = "peers") {
-            val showPeers = enabled && tailnet.phase == TailnetPhase.RUNNING
             val shownPeers = rememberLastNonNull(tailnet.peers.takeIf { showPeers })
             AnimatedVisibility(
                 visible = showPeers,
@@ -334,8 +350,14 @@ internal fun TailscaleSettingsContent(
                 exit = InfinityMotion.shrinkOut,
             ) {
                 shownPeers?.let { peers ->
-                    Box(Modifier.padding(top = InfinitySpacing.Large)) {
-                        TailscalePeersSection(peers, sshHosts, onAddSshHost, state.lastPing) { peer ->
+                    Box(Modifier.padding(top = sectionTop)) {
+                        TailscalePeersSection(
+                            peers = peers,
+                            sshHosts = sshHosts,
+                            onAddSshHost = onAddSshHost,
+                            ordinal = if (useSequence) peersOrdinal else null,
+                            lastPing = state.lastPing,
+                        ) { peer ->
                             openPeer = peer.name
                             actions.onStartPing(peer)
                         }
@@ -344,8 +366,11 @@ internal fun TailscaleSettingsContent(
             }
         }
         item(key = "login") {
-            Box(Modifier.padding(top = InfinitySpacing.Large)) {
-                InfinitySettingsSection(title = stringResource(R.string.tailscale_section_login)) {
+            Box(Modifier.padding(top = sectionTop)) {
+                InfinitySettingsSection(
+                    title = stringResource(R.string.tailscale_section_login),
+                    ordinal = if (useSequence) loginOrdinal else null,
+                ) {
                     InfinityValueRow(
                         title = stringResource(R.string.tailscale_auth_key),
                         value = stringResource(if (settings.hasAuthKey) R.string.tailscale_value_saved else R.string.tailscale_value_not_set),
@@ -419,10 +444,14 @@ internal fun TailscaleSettingsContent(
 }
 
 @Composable
-private fun TailscaleStatusSection(state: TailscaleSettingsUiState, actions: TailscaleSettingsActions) {
+private fun TailscaleStatusSection(
+    state: TailscaleSettingsUiState,
+    actions: TailscaleSettingsActions,
+    ordinal: Int?,
+) {
     val tailnet = state.tailnet
     val summary = tailnet.summary?.takeIf { tailnet.phase == TailnetPhase.RUNNING }
-    InfinitySettingsSection(title = stringResource(R.string.tailscale_section_status)) {
+    InfinitySettingsSection(title = stringResource(R.string.tailscale_section_status), ordinal = ordinal) {
         InfinitySettingsRowLayout(
             title = stringResource(tailscalePhaseText(tailnet)),
             subtitle = summary?.tailnetName?.takeIf(String::isNotBlank),
@@ -479,6 +508,7 @@ private fun TailscaleStatusSection(state: TailscaleSettingsUiState, actions: Tai
 
 @Composable
 private fun TailscalePeersSection(
+    ordinal: Int?,
     peers: List<TailnetPeer>,
     sshHosts: List<SshHost>,
     onAddSshHost: ((TailnetPeer) -> Unit)?,
@@ -491,6 +521,7 @@ private fun TailscalePeersSection(
         if (onAddSshHost == null) emptyMap() else sshTailnetCandidates(peers, sshHosts).associateBy { it.peer }
     }
     InfinitySettingsSection(
+        ordinal = ordinal,
         title = stringResource(R.string.tailscale_section_peers),
         footer = if (peers.isEmpty()) {
             stringResource(R.string.tailscale_peers_empty)

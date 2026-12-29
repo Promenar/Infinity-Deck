@@ -26,6 +26,12 @@ internal data class ProviderListSummary(val total: Int, val enabled: Int)
 internal fun providerListSummary(providers: List<ProviderListItem>, unsupportedCount: Int): ProviderListSummary =
     ProviderListSummary(total = providers.size + unsupportedCount, enabled = providers.count { it.enabled })
 
+/** 搜索限定在可见名称、主机和协议，地址中的其他内容不参与匹配。 */
+internal fun ProviderListItem.matchesProviderQuery(keyword: String, displayName: String): Boolean =
+    keyword.isEmpty() || displayName.contains(keyword, ignoreCase = true) ||
+        providerHostLabel(baseUrl).contains(keyword, ignoreCase = true) ||
+        providerShortProtocolTag(protocolType).contains(keyword, ignoreCase = true)
+
 /**
  * 列表行只显示主机名（含非默认端口），去掉协议、路径与凭据；无法解析时退回去掉协议头的原文。
  */

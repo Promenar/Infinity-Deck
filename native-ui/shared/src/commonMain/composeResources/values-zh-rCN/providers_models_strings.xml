@@ -151,4 +151,6 @@
     <!-- wrap-check: allow sentence: 模型编辑页未识别警示条，合法多行安全引导说明 -->
     <string name="model_editor_unknown_notice_auto_enable">该模型未识别（可能较新或非标准命名），当前无法调用且不会出现在模型选择器中。请先选择下方分类（选定后自动启用）并核对规格。</string>
     <string name="model_editor_classified_enabled">已归类为“%1$s”并启用</string>
+    <string name="provider_list_short_count">%1$d 家</string>
+    <string name="provider_list_short_enabled">启用 %1$d 个模型</string>
 </resources>

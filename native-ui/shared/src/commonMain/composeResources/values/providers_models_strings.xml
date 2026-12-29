@@ -155,4 +155,6 @@
     <!-- wrap-check: allow sentence: Multi-line warning notice for unrecognized model -->
     <string name="model_editor_unknown_notice_auto_enable">Unrecognized model (possibly newly released or custom-named). It cannot be called or shown in model pickers until you choose a type below (auto-enables once set) and review its specs.</string>
     <string name="model_editor_classified_enabled">Classified as %1$s and enabled</string>
+    <string name="provider_list_short_count">%1$d providers</string>
+    <string name="provider_list_short_enabled">%1$d enabled</string>
 </resources>

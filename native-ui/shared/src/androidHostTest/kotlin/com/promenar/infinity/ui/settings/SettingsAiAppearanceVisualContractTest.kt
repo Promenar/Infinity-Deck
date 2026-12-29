@@ -39,7 +39,9 @@ class SettingsAiAppearanceVisualContractTest {
         val models = source("ProviderModelsScreen.kt")
 
         assertThat(list).contains("InfinitySettingsPageLayout(")
-        assertThat(list).contains("BettboxListGroup(")
+        assertThat(list).contains("InfinitySettingsSection(")
+        assertThat(list).contains("InfinityPageSearch(")
+        assertThat(list).contains("ordinal = if (local == null) 1 else 2")
         assertThat(list).doesNotContain("ListItem(")
         assertThat(list).doesNotContain("leadingContent = leadingContent")
         assertThat(list).doesNotContain("val providerIcon")

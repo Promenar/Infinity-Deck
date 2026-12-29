@@ -55,6 +55,8 @@ fun backupLayersDarkPreview() = BackupLayersTheme(dark = true) {
 }
 
 @PreviewTest
+@Preview(name = "密钥强制加密 内屏 840", widthDp = 840, heightDp = 960, locale = "zh-rCN")
+@Preview(name = "密钥强制加密 窄屏 320", widthDp = 320, heightDp = 960, locale = "zh-rCN", fontScale = 1.3f)
 @Preview(name = "备份分层 浅色英文 360 字号130", widthDp = 360, heightDp = 1600, locale = "en", fontScale = 1.3f)
 @Composable
 fun backupLayersLightPreview() = BackupLayersTheme(dark = false) {

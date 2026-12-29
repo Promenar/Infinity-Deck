@@ -255,8 +255,11 @@ internal fun RecordingSettingsScreen(
         onQuickModels = onQuickModels,
         onLocalModels = onLocalModels,
         localInferenceAvailable = app.localInferenceRuntimeGate.isAvailable,
-        shortcutsSection = {
-            InfinitySettingsSection(title = stringResource(Res.string.recording_shortcuts)) {
+        shortcutsSection = { ordinal ->
+            InfinitySettingsSection(
+                title = stringResource(Res.string.recording_shortcuts),
+                ordinal = ordinal,
+            ) {
                 if (Build.VERSION.SDK_INT >= 33) {
                     InfinitySettingsItem(
                         title = stringResource(Res.string.recording_add_tile),

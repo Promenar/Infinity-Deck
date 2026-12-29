@@ -44,7 +44,6 @@ import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.TimerOff
 import androidx.compose.material.icons.rounded.VerticalAlignTop
 import androidx.compose.material.icons.rounded.Visibility
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -189,8 +188,8 @@ import com.promenar.infinity.resources.local_models_unassigned
 import com.promenar.infinity.resources.local_models_unload
 import com.promenar.infinity.resources.local_models_unpin
 import com.promenar.infinity.resources.local_models_vision_size_segment
+import com.promenar.infinity.resources.settings_section_general
 import com.promenar.infinity.resources.shared_loading
-import com.promenar.infinity.ui.common.BettboxListGroup
 import com.promenar.infinity.ui.common.InfinityBottomSheet
 import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonGroup
@@ -211,7 +210,8 @@ import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillTone
 import com.promenar.infinity.ui.common.InfinityPopoverAnchor
 import com.promenar.infinity.ui.common.InfinityPopoverSpec
-import com.promenar.infinity.ui.common.InfinitySettingsGroup
+import com.promenar.infinity.ui.common.InfinitySequenceBody
+import com.promenar.infinity.ui.common.InfinitySequenceHeader
 import com.promenar.infinity.ui.common.InfinitySettingsItem
 import com.promenar.infinity.ui.common.InfinitySettingsPageLayout
 import com.promenar.infinity.ui.common.InfinitySettingsRowLayout
@@ -220,9 +220,7 @@ import com.promenar.infinity.ui.common.InfinitySheetHeight
 import com.promenar.infinity.ui.common.InfinitySwitch
 import com.promenar.infinity.ui.common.ModelBrandResolver
 import com.promenar.infinity.ui.common.ModelBrandTile
-import com.promenar.infinity.ui.common.SettingsSectionHeader
 import com.promenar.infinity.ui.common.SettingsToggle
-import com.promenar.infinity.ui.common.bettboxListGroupItem
 import com.promenar.infinity.ui.common.brandAccentColor
 import com.promenar.infinity.ui.common.infinityMenuHost
 import com.promenar.infinity.ui.common.infinityPopoverAnchor
@@ -331,8 +329,6 @@ internal fun LocalModelsScreenContent(
         modelsLoaded &&
         onInstall != null &&
         availableModels.none { it.fileName == RecordingModelPackage.filename }
-    val legacyDownloadRows = if (showLegacyDownload) 1 else 0
-    val ownedRows = availableModels.size + legacyDownloadRows
     val filteredRecommendations = remember(platformRecommendations, selectedFilter) {
         platformRecommendations.filter { rec ->
             when (selectedFilter) {
@@ -540,7 +536,7 @@ internal fun LocalModelsScreenContent(
                 onBack = onNavigateBack,
             ) { padding ->
                 LazyColumn(state = listState, modifier = Modifier.fillMaxWidth(), contentPadding = padding) {
-                    // Section 1: 本地推理引擎
+                    // 本地推理引擎
                     item(key = "engine") {
                         var idleMenuOpen by remember { mutableStateOf(false) }
                         LaunchedEffect(engineEnabled) {
@@ -561,7 +557,10 @@ internal fun LocalModelsScreenContent(
                                 Res.string.local_models_idle_unload_subtitle_timed
                             },
                         )
-                        InfinitySettingsGroup {
+                        InfinitySettingsSection(
+                            ordinal = 1,
+                            title = stringResource(Res.string.settings_section_general),
+                        ) {
                             SettingsToggle(
                                 title = stringResource(Res.string.local_models_inference),
                                 description = engineDescription,
@@ -569,7 +568,7 @@ internal fun LocalModelsScreenContent(
                                 checked = engineEnabled,
                                 onCheckedChange = onEngineEnabledChange,
                             )
-                            HorizontalDivider()
+                            InfinityGroupDivider()
                             SettingsToggle(
                                 title = stringResource(Res.string.local_models_auto_load_on_startup),
                                 description = stringResource(
@@ -582,7 +581,7 @@ internal fun LocalModelsScreenContent(
                                 descriptionMaxLines = 1,
                                 onCheckedChange = onAutoLoadOnStartupChange,
                             )
-                            HorizontalDivider()
+                            InfinityGroupDivider()
                             // 空闲自动卸载使用行尾紧贴下拉选单，点选即生效关闭。
                             InfinitySettingsItem(
                                 icon = Icons.Rounded.TimerOff,
@@ -671,68 +670,62 @@ internal fun LocalModelsScreenContent(
                         }
                     }
 
-                    // Section 2: 本机模型（点击进入统一 ModelEditorScreen，右侧开关开放至对话与剧场）
+                    // 模型库标题保持为第二个懒列表项，供槽位选择器定位。
                     item(key = "owned_header") {
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(start = InfinitySpacing.RowHorizontal, bottom = InfinitySpacing.SectionHeaderBottom),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            SettingsSectionHeader(
-                                title = stringResource(Res.string.local_models_section_installed),
-                                modifier = Modifier.weight(1f),
-                            )
-                            InfinityButton(
-                                onClick = onImport,
-                                variant = InfinityButtonVariant.Surface,
-                                size = InfinityButtonSize.Compact,
-                                enabled = !isImporting,
-                                modifier = Modifier.padding(end = InfinitySpacing.Small),
-                            ) {
-                                val contentColor = LocalContentColor.current
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.XSmall),
+                        InfinitySequenceHeader(
+                            ordinal = 2,
+                            title = stringResource(Res.string.local_models_section_installed),
+                            headerActions = {
+                                InfinityButton(
+                                    onClick = onImport,
+                                    variant = InfinityButtonVariant.Surface,
+                                    size = InfinityButtonSize.Compact,
+                                    enabled = !isImporting,
                                 ) {
-                                    if (isImporting) {
-                                        InfinityCircularProgressIndicator(
-                                            modifier = Modifier.size(16.dp),
-                                            strokeWidth = 2.dp,
+                                    val contentColor = LocalContentColor.current
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.XSmall),
+                                    ) {
+                                        if (isImporting) {
+                                            InfinityCircularProgressIndicator(
+                                                modifier = Modifier.size(16.dp),
+                                                strokeWidth = 2.dp,
+                                                color = contentColor,
+                                                trackColor = contentColor.copy(alpha = 0.28f),
+                                            )
+                                        } else {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Add,
+                                                contentDescription = null,
+                                                tint = contentColor,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                        }
+                                        Text(
+                                            text = stringResource(
+                                                when {
+                                                    isImporting -> Res.string.local_models_importing
+                                                    isDesktopSurface -> Res.string.local_models_import_gguf
+                                                    else -> Res.string.local_models_import_short
+                                                },
+                                            ),
+                                            style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
+                                            fontWeight = FontWeight.Medium,
                                             color = contentColor,
-                                            trackColor = contentColor.copy(alpha = 0.28f),
-                                        )
-                                    } else {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Add,
-                                            contentDescription = null,
-                                            tint = contentColor,
-                                            modifier = Modifier.size(16.dp),
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis,
                                         )
                                     }
-                                    Text(
-                                        text = stringResource(
-                                            when {
-                                                isImporting -> Res.string.local_models_importing
-                                                isDesktopSurface -> Res.string.local_models_import_gguf
-                                                else -> Res.string.local_models_import_short
-                                            },
-                                        ),
-                                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
-                                        fontWeight = FontWeight.Medium,
-                                        color = contentColor,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
                                 }
-                            }
-                        }
+                            },
+                        )
                     }
 
                     if (showLegacyDownload) {
                         item(key = "download") {
-                            Column(Modifier.bettboxListGroupItem(0, ownedRows.coerceAtLeast(1))) {
+                            InfinitySequenceBody {
                                 RecordingModelDownloadRow(downloadProgress, !isImporting, formatFileSize, onInstall ?: {}, onCancelInstall)
                             }
                         }
@@ -772,8 +765,8 @@ internal fun LocalModelsScreenContent(
                         }
                         val fallbackIcon = localTypeIcon(info.type)
 
-                        Column(Modifier.bettboxListGroupItem(index + legacyDownloadRows, ownedRows)) {
-                            if (showLegacyDownload || index > 0) HorizontalDivider()
+                        InfinitySequenceBody {
+                            if (showLegacyDownload || index > 0) InfinityGroupDivider()
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -856,7 +849,7 @@ internal fun LocalModelsScreenContent(
 
                     item(key = "library_footer") {
                         val lastError = rememberLastNonNull(modelErrorMessage)
-                        Column(Modifier.fillMaxWidth()) {
+                        InfinitySequenceBody {
                             AnimatedVisibility(
                                 visible = modelErrorMessage != null,
                                 enter = InfinityMotion.expandIn,
@@ -878,32 +871,24 @@ internal fun LocalModelsScreenContent(
                                 enter = InfinityMotion.expandIn,
                                 exit = InfinityMotion.shrinkOut,
                             ) {
-                                BettboxListGroup(modifier = Modifier.padding(top = 4.dp)) {
-                                    InfinitySettingsRowLayout(
-                                        title = stringResource(Res.string.local_models_empty_library),
-                                        icon = Icons.Rounded.FolderOpen,
-                                        titleMaxLines = 3,
-                                    )
-                                }
+                                InfinitySettingsRowLayout(
+                                    title = stringResource(Res.string.local_models_empty_library),
+                                    icon = Icons.Rounded.FolderOpen,
+                                    titleMaxLines = 3,
+                                    modifier = Modifier.padding(top = 4.dp),
+                                )
                             }
-                            Spacer(Modifier.height(InfinitySpacing.SectionGap))
+                            Spacer(Modifier.height(if (isDesktopSurface) 20.dp else InfinitySpacing.SectionGap))
                         }
                     }
 
-                    // Section 3: 推荐下载（热更新签名目录 + 全部 / 对话 / 向量 / 重排 筛选）
+                    // 推荐目录和筛选器共用一组，目录不可用时槽位组前移。
                     if (useCatalogRecommendations) {
                         item(key = "recommended_section") {
-                            Column(Modifier.fillMaxWidth()) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(start = InfinitySpacing.RowHorizontal, end = InfinitySpacing.Small, bottom = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    SettingsSectionHeader(
-                                        title = stringResource(Res.string.local_models_section_recommended),
-                                        modifier = Modifier.weight(1f),
-                                    )
+                            InfinitySettingsSection(
+                                ordinal = 3,
+                                title = stringResource(Res.string.local_models_section_recommended),
+                                headerActions = {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -932,8 +917,8 @@ internal fun LocalModelsScreenContent(
                                             }
                                         }
                                     }
-                                }
-
+                                },
+                            ) {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -957,74 +942,66 @@ internal fun LocalModelsScreenContent(
                                     }
                                 }
 
-                                InfinitySettingsGroup {
-                                    filteredRecommendations.forEachIndexed { idx, rec ->
-                                        if (idx > 0) HorizontalDivider()
-                                        val installedModel = installedByFileName[rec.filename.lowercase()]
-                                        val isInstalled = installedModel != null
-                                        val projectorInstalled = installedModel?.hasVisionProjector == true
-                                        val recDownload = downloadsState[rec.id]
-                                        val projectorDownload = rec.mmproj?.let { spec ->
-                                            projectorDownloadsState[spec.filename]
-                                                ?: projectorDownloadsState.entries.firstOrNull { (key, _) ->
-                                                    key.equals(spec.filename, ignoreCase = true)
-                                                }?.value
-                                        }
-                                        val isDownloading = recDownload?.isDownloading == true
-                                        val isProjectorDownloading = !isDownloading && projectorDownload?.isDownloading == true
-                                        val activeDownload = when {
-                                            isDownloading -> recDownload
-                                            isProjectorDownloading -> projectorDownload
-                                            else -> null
-                                        }
-                                        val progressFraction = if (activeDownload != null && activeDownload.totalBytes > 0L) {
-                                            (activeDownload.downloadedBytes.toFloat() / activeDownload.totalBytes.toFloat()).coerceIn(0f, 1f)
-                                        } else {
-                                            null
-                                        }
-                                        RecommendedLocalModelRow(
-                                            recommendation = rec,
-                                            installed = isInstalled,
-                                            projectorInstalled = projectorInstalled,
-                                            downloading = isDownloading,
-                                            projectorDownloading = isProjectorDownloading,
-                                            downloadedBytes = activeDownload?.downloadedBytes ?: 0L,
-                                            totalDownloadBytes = activeDownload?.totalBytes ?: rec.bytes,
-                                            progress = progressFraction,
-                                            actionEnabled = !isImporting,
-                                            formatFileSize = formatFileSize,
-                                            hardwareRamGb = hardwareRamGb,
-                                            isDesktopSurface = isDesktopSurface,
-                                            onDownload = { onDownloadRecommendation?.invoke(rec) },
-                                            onDownloadProjector = { onDownloadProjector?.invoke(rec) },
-                                            onCancel = {
-                                                if (isDownloading) {
-                                                    onCancelRecommendation(rec.id)
-                                                } else {
-                                                    rec.mmproj?.filename?.let(onCancelProjector)
-                                                }
-                                            },
-                                        )
+                                filteredRecommendations.forEachIndexed { idx, rec ->
+                                    if (idx > 0) InfinityGroupDivider()
+                                    val installedModel = installedByFileName[rec.filename.lowercase()]
+                                    val isInstalled = installedModel != null
+                                    val projectorInstalled = installedModel?.hasVisionProjector == true
+                                    val recDownload = downloadsState[rec.id]
+                                    val projectorDownload = rec.mmproj?.let { spec ->
+                                        projectorDownloadsState[spec.filename]
+                                            ?: projectorDownloadsState.entries.firstOrNull { (key, _) ->
+                                                key.equals(spec.filename, ignoreCase = true)
+                                            }?.value
                                     }
+                                    val isDownloading = recDownload?.isDownloading == true
+                                    val isProjectorDownloading = !isDownloading && projectorDownload?.isDownloading == true
+                                    val activeDownload = when {
+                                        isDownloading -> recDownload
+                                        isProjectorDownloading -> projectorDownload
+                                        else -> null
+                                    }
+                                    val progressFraction = if (activeDownload != null && activeDownload.totalBytes > 0L) {
+                                        (activeDownload.downloadedBytes.toFloat() / activeDownload.totalBytes.toFloat()).coerceIn(0f, 1f)
+                                    } else {
+                                        null
+                                    }
+                                    RecommendedLocalModelRow(
+                                        recommendation = rec,
+                                        installed = isInstalled,
+                                        projectorInstalled = projectorInstalled,
+                                        downloading = isDownloading,
+                                        projectorDownloading = isProjectorDownloading,
+                                        downloadedBytes = activeDownload?.downloadedBytes ?: 0L,
+                                        totalDownloadBytes = activeDownload?.totalBytes ?: rec.bytes,
+                                        progress = progressFraction,
+                                        actionEnabled = !isImporting,
+                                        formatFileSize = formatFileSize,
+                                        hardwareRamGb = hardwareRamGb,
+                                        isDesktopSurface = isDesktopSurface,
+                                        onDownload = { onDownloadRecommendation?.invoke(rec) },
+                                        onDownloadProjector = { onDownloadProjector?.invoke(rec) },
+                                        onCancel = {
+                                            if (isDownloading) {
+                                                onCancelRecommendation(rec.id)
+                                            } else {
+                                                rec.mmproj?.filename?.let(onCancelProjector)
+                                            }
+                                        },
+                                    )
                                 }
                             }
                         }
                     }
 
-                    // Section 4: 运行槽位（对话 / 向量 / 重排）
                     item(key = "slots") {
-                        SettingsSectionHeader(
-                            stringResource(Res.string.local_models_section_slots),
-                            modifier = Modifier.padding(
-                                start = InfinitySpacing.RowHorizontal,
-                                bottom = InfinitySpacing.SectionHeaderBottom,
-                            ),
-                        )
-                        InfinitySettingsGroup(
+                        InfinitySettingsSection(
+                            ordinal = if (useCatalogRecommendations) 4 else 3,
+                            title = stringResource(Res.string.local_models_section_slots),
                             footer = if (!engineEnabled) stringResource(Res.string.local_models_engine_disabled) else null,
                         ) {
                             slots.entries.forEachIndexed { index, (role, state) ->
-                                if (index > 0) HorizontalDivider()
+                                if (index > 0) InfinityGroupDivider()
                                 val savedPath = savedSlotPaths[role]
                                 val slotAnchor = slotAnchors.getValue(role)
                                 val assignedStored = modelByPath[state.modelPath]

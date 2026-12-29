@@ -59,4 +59,9 @@
         <item quantity="one">%1$d citation record points to an unavailable document</item>
         <item quantity="other">%1$d citation records point to unavailable documents</item>
     </plurals>
+    <string name="backup_selected_count">%1$d selected</string>
+    <string name="backup_short_knowledge">Docs and tags</string>
+    <string name="backup_short_sessions">Messages and outputs</string>
+    <string name="backup_short_recordings">Transcripts and audio</string>
+    <string name="backup_short_files">No external folders</string>
 </resources>

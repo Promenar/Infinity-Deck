@@ -21,6 +21,7 @@ object InfinitySpacing {
     val RowIconSize = 20.dp
     val RowIconGap = 16.dp
     val SectionGap = 24.dp
+    val SequenceGap = 17.dp
     val SectionHeaderBottom = 8.dp
     val FooterTop = 8.dp
     val ChatHorizontal = 20.dp

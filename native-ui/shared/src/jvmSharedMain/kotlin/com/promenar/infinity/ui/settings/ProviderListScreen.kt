@@ -17,7 +17,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -42,6 +44,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,6 +52,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -61,6 +65,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.promenar.infinity.data.local.ProviderConnectionOutcome
 import com.promenar.infinity.data.local.ProviderStatus
 import com.promenar.infinity.data.model.ModelInfo
 import com.promenar.infinity.data.model.ProviderListItem
@@ -68,19 +73,22 @@ import com.promenar.infinity.data.model.UnsupportedProviderListItem
 import com.promenar.infinity.data.remote.protocol.ProtocolType
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.common_cd_edit
+import com.promenar.infinity.resources.common_search_no_results
 import com.promenar.infinity.resources.provider_cloud_section_title
 import com.promenar.infinity.resources.provider_list_add_short
-import com.promenar.infinity.resources.provider_local_enabled_count
-import com.promenar.infinity.resources.provider_local_entry_title
-import com.promenar.infinity.resources.provider_local_installed_count
-import com.promenar.infinity.resources.provider_local_section_title
 import com.promenar.infinity.resources.provider_list_empty_title
 import com.promenar.infinity.resources.provider_list_enabled_models_count
 import com.promenar.infinity.resources.provider_list_missing_key_tag
 import com.promenar.infinity.resources.provider_list_providers_count
 import com.promenar.infinity.resources.provider_list_proxy_tag
+import com.promenar.infinity.resources.provider_list_short_count
+import com.promenar.infinity.resources.provider_list_short_enabled
 import com.promenar.infinity.resources.provider_list_tailnet_tag
 import com.promenar.infinity.resources.provider_list_unsupported_hint
+import com.promenar.infinity.resources.provider_local_enabled_count
+import com.promenar.infinity.resources.provider_local_entry_title
+import com.promenar.infinity.resources.provider_local_installed_count
+import com.promenar.infinity.resources.provider_local_section_title
 import com.promenar.infinity.resources.settings_add_provider
 import com.promenar.infinity.resources.settings_btn_delete
 import com.promenar.infinity.resources.settings_delete_provider_message
@@ -98,7 +106,6 @@ import com.promenar.infinity.resources.settings_provider_vertex_credentials_conf
 import com.promenar.infinity.resources.settings_provider_vertex_credentials_not_configured
 import com.promenar.infinity.resources.shared_btn_delete
 import com.promenar.infinity.resources.shared_btn_edit
-import com.promenar.infinity.ui.common.BettboxListGroup
 import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonSize
 import com.promenar.infinity.ui.common.InfinityButtonVariant
@@ -110,13 +117,17 @@ import com.promenar.infinity.ui.common.InfinityIconButtonVariant
 import com.promenar.infinity.ui.common.InfinityMenuDivider
 import com.promenar.infinity.ui.common.InfinityMenuItem
 import com.promenar.infinity.ui.common.InfinityMetaLine
-import com.promenar.infinity.ui.common.InfinitySettingsGroup
+import com.promenar.infinity.ui.common.InfinityPageSearch
+import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.common.InfinitySettingsPageLayout
+import com.promenar.infinity.ui.common.InfinitySettingsSection
+import com.promenar.infinity.ui.common.LocalCompactSequence
 import com.promenar.infinity.ui.common.ModelBrandIcon
 import com.promenar.infinity.ui.common.ModelBrandResolver
 import com.promenar.infinity.ui.common.ModelBrandTile
-import com.promenar.infinity.ui.common.SettingsSectionHeader
 import com.promenar.infinity.ui.common.brandAccentColor
+import com.promenar.infinity.ui.common.infinityMenuHost
+import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import com.promenar.infinity.ui.common.providerDisplayName
 import com.promenar.infinity.ui.testing.UiTags
 import com.promenar.infinity.ui.theme.InfinityMonospace
@@ -253,14 +264,49 @@ internal fun ProviderListScreenContent(
     state: ProviderListScreenState,
     actions: ProviderListScreenActions,
 ) {
+    var searching by rememberSaveable { mutableStateOf(false) }
+    var query by rememberSaveable { mutableStateOf("") }
+    val keyword = query.trim()
+    val list = rememberLazyListState()
+    val animate = rememberAnimationsEnabled()
+    val localTitle = stringResource(Res.string.provider_local_entry_title)
+    val local = state.localEntry?.takeIf { entry ->
+        localTitle.contains(keyword, true) || entry.engineLabel.contains(keyword, true)
+    }
+    val providers = if (keyword.isEmpty()) state.providers else state.providers.filter { provider ->
+        provider.matchesProviderQuery(keyword, providerDisplayName(provider.name, provider.protocolType))
+    }
+    val unsupported = if (keyword.isEmpty()) state.unsupportedProviders else state.unsupportedProviders.filter { provider ->
+        providerDisplayName(provider.name, null).contains(keyword, ignoreCase = true) ||
+            provider.rawProtocolId.contains(keyword, ignoreCase = true)
+    }
+    val total = providerListSummary(providers, unsupported.size).total
+    val enabled = providers.sumOf { state.modelCounts[it.id]?.enabled ?: 0 }
     InfinitySettingsPageLayout(
         title = stringResource(Res.string.settings_provider_management),
         onBack = actions.onNavigateBack,
-        horizontalContentPadding = 0.dp,
         modifier = Modifier.testTag(UiTags.SETTINGS_PROVIDER_LIST),
+        search = InfinityPageSearch(
+            query = query,
+            active = searching,
+            onQueryChange = {
+                if (it != query) list.requestScrollToItem(0)
+                query = it
+            },
+            onActiveChange = { searching = it },
+            fieldTag = "settings-provider-search",
+        ),
         actions = {
             val addProviderDesc = stringResource(Res.string.settings_add_provider)
-            InfinityButton(
+            if (LocalDensity.current.fontScale > 1.12f) {
+                InfinityIconButton(
+                    icon = Icons.Rounded.Add,
+                    contentDescription = addProviderDesc,
+                    onClick = actions.onAddProvider,
+                    modifier = Modifier.padding(end = 8.dp).testTag(UiTags.SETTINGS_ADD_PROVIDER),
+                    variant = InfinityIconButtonVariant.Surface,
+                )
+            } else InfinityButton(
                 text = stringResource(Res.string.provider_list_add_short),
                 onClick = actions.onAddProvider,
                 variant = InfinityButtonVariant.AccentSurface,
@@ -274,122 +320,88 @@ internal fun ProviderListScreenContent(
         },
     ) { contentPadding ->
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val compact = maxWidth < 480.dp || LocalDensity.current.fontScale > 1.1f
             val compactHeightEmptyState = maxHeight < 480.dp
-
             LazyColumn(
+                state = list,
+                verticalArrangement = Arrangement.spacedBy(0.dp),
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = contentPadding,
-                verticalArrangement = Arrangement.spacedBy(0.dp),
             ) {
-                state.localEntry?.let { local ->
-                    item("provider-local-section") {
-                        Column(
-                            modifier = Modifier
-                                .animateItem()
-                                .padding(horizontal = 16.dp),
-                        ) {
-                            SettingsSectionHeader(
-                                title = stringResource(Res.string.provider_local_section_title),
-                                modifier = Modifier.padding(bottom = InfinitySpacing.SectionHeaderBottom),
-                            )
-                            InfinitySettingsGroup {
-                                LocalInferenceProviderCard(
-                                    entry = local,
-                                    onClick = actions.onOpenLocalModels,
-                                )
-                            }
-                        }
+                if (local != null) item("provider-local-section") {
+                    InfinitySettingsSection(
+                        ordinal = 1,
+                        title = stringResource(Res.string.provider_local_section_title),
+                        modifier = if (animate) Modifier.animateItem() else Modifier,
+                    ) {
+                        LocalInferenceProviderCard(local, actions.onOpenLocalModels)
                     }
                 }
-                if (state.providers.isEmpty() && state.unsupportedProviders.isEmpty()) {
-                    item("provider-empty") {
-                        Box(Modifier.animateItem()) {
-                            ProviderEmptyState(compactHeight = compactHeightEmptyState, onAdd = actions.onAddProvider)
-                        }
-                    }
-                } else {
-                    item("provider-summary") {
-                        val summary = providerListSummary(state.providers, state.unsupportedProviders.size)
-                        val enabledModelTotal = remember(state.modelCounts) {
-                            state.modelCounts.values.sumOf { it.enabled }
-                        }
-                        if (state.localEntry != null) {
-                            Row(
-                                modifier = Modifier
-                                    .animateItem()
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 20.dp)
-                                    .padding(bottom = InfinitySpacing.SectionHeaderBottom),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
-                            ) {
-                                SettingsSectionHeader(
-                                    title = stringResource(Res.string.provider_cloud_section_title),
-                                    modifier = Modifier.weight(1f),
-                                )
-                                InfinityMetaLine(
-                                    segments = listOf(
-                                        stringResource(Res.string.provider_list_providers_count, summary.total),
-                                        stringResource(Res.string.provider_list_enabled_models_count, enabledModelTotal),
-                                    ),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    modifier = Modifier.testTag(UiTags.PROVIDER_LIST_SUMMARY),
-                                )
-                            }
-                        } else {
+                if (total > 0) item("provider-group") {
+                    InfinitySettingsSection(
+                        ordinal = if (local == null) 1 else 2,
+                        title = stringResource(Res.string.provider_cloud_section_title),
+                        headerActions = {
                             InfinityMetaLine(
                                 segments = listOf(
-                                    stringResource(Res.string.provider_list_providers_count, summary.total),
-                                    stringResource(Res.string.provider_list_enabled_models_count, enabledModelTotal),
+                                    stringResource(
+                                        if (compact) Res.string.provider_list_short_count else Res.string.provider_list_providers_count,
+                                        total,
+                                    ),
+                                    stringResource(
+                                        if (compact) Res.string.provider_list_short_enabled else Res.string.provider_list_enabled_models_count,
+                                        enabled,
+                                    ),
                                 ),
-                                style = MaterialTheme.typography.labelMedium,
+                                modifier = Modifier.widthIn(max = 184.dp).padding(top = 2.dp),
+                                style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier
-                                    .animateItem()
-                                    .padding(horizontal = 20.dp)
-                                    .padding(bottom = InfinitySpacing.SectionHeaderBottom)
-                                    .testTag(UiTags.PROVIDER_LIST_SUMMARY),
                             )
-                        }
-                    }
-                    if (state.providers.isNotEmpty() || state.unsupportedProviders.isNotEmpty()) item("provider-group") {
-                        // 全部提供商在一张连续分组卡片里；新增或删除时卡片高度平滑过渡，空态与分组之间淡入淡出。
-                        BettboxListGroup(
-                            modifier = Modifier
-                                .animateItem()
-                                .padding(horizontal = 16.dp)
-                                .animateContentSize(tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate)),
-                        ) {
-                            val rowCount = state.providers.size + state.unsupportedProviders.size
-                            state.providers.forEachIndexed { index, provider ->
-                                key(provider.id) {
-                                    ProviderCard(
-                                        provider = provider,
-                                        counts = state.modelCounts[provider.id] ?: ProviderModelCount(0, 0),
-                                        onTailnet = provider.id in state.tailnetProviderIds,
-                                        onClick = { actions.onProviderModels(provider.id) },
-                                        onEdit = { actions.onEditProvider(provider.id) },
-                                        onDelete = { actions.onRequestDeleteProvider(provider.id) },
-                                    )
-                                    if (index < rowCount - 1) InfinityGroupDivider(startInset = ProviderDividerInset)
-                                }
+                        },
+                        modifier = Modifier.testTag(UiTags.PROVIDER_LIST_SUMMARY).then(
+                            if (animate) Modifier.animateItem().animateContentSize(
+                                tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate),
+                            ) else Modifier,
+                        ),
+                    ) {
+                        providers.forEachIndexed { index, provider ->
+                            key(provider.id) {
+                                if (index > 0) InfinityGroupDivider(startInset = ProviderDividerInset)
+                                ProviderCard(
+                                    provider = provider,
+                                    counts = state.modelCounts[provider.id] ?: ProviderModelCount(0, 0),
+                                    status = state.statuses[provider.id],
+                                    onTailnet = provider.id in state.tailnetProviderIds,
+                                    onClick = { actions.onProviderModels(provider.id) },
+                                    onEdit = { actions.onEditProvider(provider.id) },
+                                    onDelete = { actions.onRequestDeleteProvider(provider.id) },
+                                )
                             }
-                            state.unsupportedProviders.forEachIndexed { index, provider ->
-                                key(provider.id) {
-                                    UnsupportedProviderCard(
-                                        provider = provider,
-                                        onEdit = { actions.onEditProvider(provider.id) },
-                                        onDelete = { actions.onRequestDeleteProvider(provider.id) },
-                                    )
-                                    if (state.providers.size + index < rowCount - 1) {
-                                        InfinityGroupDivider(startInset = ProviderDividerInset)
-                                    }
-                                }
+                        }
+                        unsupported.forEachIndexed { index, provider ->
+                            key(provider.id) {
+                                if (providers.isNotEmpty() || index > 0) InfinityGroupDivider(startInset = ProviderDividerInset)
+                                UnsupportedProviderCard(
+                                    provider = provider,
+                                    onEdit = { actions.onEditProvider(provider.id) },
+                                    onDelete = { actions.onRequestDeleteProvider(provider.id) },
+                                )
                             }
                         }
                     }
+                } else if (keyword.isEmpty()) item("provider-empty") {
+                    Box(if (animate) Modifier.animateItem() else Modifier) {
+                        ProviderEmptyState(compactHeightEmptyState, actions.onAddProvider)
+                    }
+                } else if (local == null) item("provider-no-results") {
+                    Text(
+                        text = stringResource(Res.string.common_search_no_results),
+                        modifier = (if (animate) Modifier.animateItem() else Modifier)
+                            .fillMaxWidth().padding(vertical = InfinitySpacing.XXLarge),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
                 }
             }
         }
@@ -485,6 +497,7 @@ private fun UnsupportedProviderCard(
     val deleteDescription = stringResource(Res.string.shared_btn_delete)
     ProviderRowFrame(
         modifier = Modifier
+            .infinityMenuHost(menuExpanded)
             .testTag(UiTags.settingsProviderCard(provider.id))
             .semantics { stateDescription = unsupportedDescription },
         onClick = onEdit,
@@ -512,6 +525,7 @@ private fun UnsupportedProviderCard(
                 )
                 InfinityDropdownMenu(
                     expanded = menuExpanded,
+                    alignToAnchorEnd = true,
                     onDismissRequest = { menuExpanded = false },
                 ) {
                     InfinityMenuItem(
@@ -530,30 +544,25 @@ private fun UnsupportedProviderCard(
             }
         },
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        InfinityScrollingLine(Modifier.fillMaxWidth()) {
             Text(
                 providerName,
-                style = MaterialTheme.typography.bodyLarge,
+                style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.5.sp, fontWeight = FontWeight.SemiBold),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
+                softWrap = false,
             )
-            Spacer(Modifier.width(6.dp))
-            ProviderStateChip(unsupportedDescription, warning = true)
         }
-        Text(
-            provider.rawProtocolId,
-            style = MaterialTheme.typography.bodySmall.copy(fontFamily = InfinityMonospace),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Text(
-            stringResource(Res.string.provider_list_unsupported_hint),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        InfinityScrollingLine(Modifier.fillMaxWidth()) {
+            ProviderStateChip(unsupportedDescription, warning = true)
+            Spacer(Modifier.width(6.dp))
+            InfinityMetaLine(
+                segments = listOf(provider.rawProtocolId, stringResource(Res.string.provider_list_unsupported_hint)),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+            )
+        }
     }
 }
 
@@ -626,18 +635,21 @@ private fun ProviderEmptyIcon(size: Dp) {
 }
 
 /**
- * 提供商精炼两行卡片：名称与语义微标（内网/代理/缺密钥/停用，常态密钥静默） / 协议短标与主机名；
- * 右侧展示等宽已启用/总模型数胶囊、右箭头与 ⋮ 动作菜单。
+ * 名称行保留内网和代理标记。异常信息排在协议和主机名前，窄屏可横滑查看完整内容。
+ * 右侧展示等宽已启用/总模型数胶囊、右箭头与动作菜单。
  */
 @Composable
 private fun ProviderCard(
     provider: ProviderListItem,
     counts: ProviderModelCount,
+    status: ProviderStatus?,
     onTailnet: Boolean,
     onClick: () -> Unit,
     onEdit: () -> Unit,
     onDelete: (() -> Unit)?,
 ) {
+    val crowded = LocalCompactSequence.current
+    val enlarged = crowded && LocalDensity.current.fontScale > 1.1f
     val providerName = providerDisplayName(provider.name, provider.protocolType)
     var menuExpanded by remember(provider.id) { mutableStateOf(false) }
     val manageDescription = stringResource(Res.string.settings_manage_models)
@@ -652,19 +664,31 @@ private fun ProviderCard(
         if (provider.enabled) Res.string.settings_provider_state_enabled else Res.string.settings_provider_state_disabled,
     )
     val credentialStatus = providerCredentialStatus(provider)
+    val connection = status?.lastConnection
+    val probeLabel = connection?.outcomeLabel()
     val providerStateDescription = stringResource(
         Res.string.settings_provider_status_summary,
         enabledStatus,
         credentialStatus,
-    )
+    ) + probeLabel?.let { ", $it" }.orEmpty()
     val protocolShort = remember(provider.protocolType) { providerShortProtocolTag(provider.protocolType) }
     val host = remember(provider.baseUrl) { providerHostLabel(provider.baseUrl) }
     val missingCredential = providerCredentialMissing(provider)
     val scheme = MaterialTheme.colorScheme
     val domain = MaterialTheme.infinityDomainColors
 
+    val viaProxy = com.promenar.infinity.platform.LocalPlatformCapabilities.current.supportsBuiltInProxy && provider.useBuiltInProxy
+    val routeBadge: @Composable () -> Unit = {
+        ProviderMicroBadge(
+            label = stringResource(if (onTailnet) Res.string.provider_list_tailnet_tag else Res.string.provider_list_proxy_tag),
+            containerColor = if (onTailnet) scheme.secondaryContainer else scheme.primaryContainer.copy(alpha = .7f),
+            contentColor = if (onTailnet) scheme.onSecondaryContainer else scheme.onPrimaryContainer,
+            icon = if (onTailnet) Icons.Rounded.Lan else Icons.Rounded.Shield,
+        )
+    }
     ProviderRowFrame(
         modifier = Modifier
+            .infinityMenuHost(menuExpanded)
             .testTag(UiTags.settingsProviderCard(provider.id))
             .semantics { stateDescription = providerStateDescription },
         onClick = onClick,
@@ -694,15 +718,15 @@ private fun ProviderCard(
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontFamily = InfinityMonospace,
                             fontWeight = FontWeight.Medium,
-                            fontSize = 11.5.sp,
+                            fontSize = if (enlarged) 10.5.sp else 11.5.sp,
                         ),
                         color = if (countActive) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
                         maxLines = 1,
                         softWrap = false,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                        modifier = Modifier.padding(horizontal = if(enlarged) 4.dp else 8.dp, vertical = 3.dp),
                     )
                 }
-                Icon(
+                if (!crowded) Icon(
                     imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                     contentDescription = null,
                     tint = scheme.onSurfaceVariant.copy(alpha = 0.55f),
@@ -721,6 +745,7 @@ private fun ProviderCard(
                     )
                     InfinityDropdownMenu(
                         expanded = menuExpanded,
+                        alignToAnchorEnd = true,
                         onDismissRequest = { menuExpanded = false },
                     ) {
                         InfinityMenuItem(
@@ -765,53 +790,42 @@ private fun ProviderCard(
             }
         },
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
+        InfinityScrollingLine(Modifier.fillMaxWidth()) {
             Text(
                 providerName,
-                style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.5.sp, fontWeight = FontWeight.SemiBold),
+                style = MaterialTheme.typography.titleMedium.copy(fontSize = if (enlarged) 14.sp else 15.5.sp, fontWeight = FontWeight.SemiBold),
                 color = if (provider.enabled) scheme.onSurface else scheme.onSurfaceVariant,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
+                softWrap = false,
             )
-            if (onTailnet) {
-                ProviderMicroBadge(
-                    label = stringResource(Res.string.provider_list_tailnet_tag),
-                    containerColor = scheme.secondaryContainer,
-                    contentColor = scheme.onSecondaryContainer,
-                    icon = Icons.Rounded.Lan,
-                )
-            } else if (com.promenar.infinity.platform.LocalPlatformCapabilities.current.supportsBuiltInProxy && provider.useBuiltInProxy) {
-                ProviderMicroBadge(
-                    label = stringResource(Res.string.provider_list_proxy_tag),
-                    containerColor = scheme.primaryContainer.copy(alpha = 0.7f),
-                    contentColor = scheme.onPrimaryContainer,
-                    icon = Icons.Rounded.Shield,
-                )
-            }
-            if (!provider.enabled) {
-                ProviderMicroBadge(
-                    label = enabledStatus,
-                    containerColor = scheme.surfaceContainerHighest,
-                    contentColor = scheme.onSurfaceVariant,
-                )
-            } else if (missingCredential) {
-                ProviderMicroBadge(
-                    label = stringResource(Res.string.provider_list_missing_key_tag),
-                    containerColor = domain.warningContainer,
-                    contentColor = domain.warning,
-                    icon = Icons.Rounded.WarningAmber,
-                )
+            if (!enlarged && (onTailnet || viaProxy)) {
+                Spacer(Modifier.width(6.dp))
+                routeBadge()
             }
         }
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-        ) {
-            Text(
+        InfinityScrollingLine(Modifier.fillMaxWidth()) {
+            val issue = when {
+                !provider.enabled -> enabledStatus
+                missingCredential -> stringResource(Res.string.provider_list_missing_key_tag)
+                connection?.outcome != ProviderConnectionOutcome.SUCCESS -> probeLabel
+                else -> null
+            }
+            if (issue != null) {
+                val warning = provider.enabled &&
+                    (missingCredential || connection?.outcome == ProviderConnectionOutcome.FAILED)
+                ProviderMicroBadge(
+                    label = issue,
+                    containerColor = if (warning) domain.warningContainer else scheme.surfaceContainerHighest,
+                    contentColor = if (warning) domain.onWarningContainer else scheme.onSurfaceVariant,
+                    icon = if (warning) Icons.Rounded.WarningAmber else null,
+                )
+                Spacer(Modifier.width(5.dp))
+            }
+            if (enlarged && (onTailnet || viaProxy)) {
+                routeBadge()
+                Spacer(Modifier.width(5.dp))
+            }
+            if (!crowded || host.isEmpty()) Text(
                 text = protocolShort,
                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, fontWeight = FontWeight.Medium),
                 color = scheme.onSurfaceVariant,
@@ -823,12 +837,13 @@ private fun ProviderCard(
                     .padding(horizontal = 5.dp, vertical = 1.dp),
             )
             if (host.isNotEmpty()) {
+                if (!crowded) Spacer(Modifier.width(5.dp))
                 Text(
                     text = host,
                     style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
                     color = scheme.onSurfaceVariant.copy(alpha = 0.85f),
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    softWrap = false,
                 )
             }
         }
@@ -872,7 +887,7 @@ private fun ProviderMicroBadge(
         modifier = Modifier
             .clip(RoundedCornerShape(6.dp))
             .background(containerColor)
-            .padding(horizontal = 6.dp, vertical = 2.dp),
+            .padding(horizontal = 6.dp, vertical = 1.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(3.dp),
     ) {

@@ -23,9 +23,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.rounded.Alarm
@@ -180,15 +179,14 @@ import com.promenar.infinity.ui.common.InfinityIconButtonSize
 import com.promenar.infinity.ui.common.InfinityIconButtonVariant
 import com.promenar.infinity.ui.common.InfinityLinearProgressIndicator
 import com.promenar.infinity.ui.common.InfinityMetaLine
+import com.promenar.infinity.ui.common.InfinitySequenceBody
+import com.promenar.infinity.ui.common.InfinitySequenceHeader
 import com.promenar.infinity.ui.common.InfinitySettingsItem
 import com.promenar.infinity.ui.common.InfinitySettingsPageLayout
 import com.promenar.infinity.ui.common.InfinitySettingsRowLayout
 import com.promenar.infinity.ui.common.InfinitySettingsSection
 import com.promenar.infinity.ui.common.InfinityTypographicFootnote
-import com.promenar.infinity.ui.common.LocalFrostedChromeMaterial
-import com.promenar.infinity.ui.common.ProvideGroupedPress
 import com.promenar.infinity.ui.common.ProvideUniformRowHeight
-import com.promenar.infinity.ui.common.SettingsSectionHeader
 import com.promenar.infinity.ui.testing.UiTags
 import com.promenar.infinity.ui.theme.InfinityMonospace
 import com.promenar.infinity.ui.theme.InfinityMotion
@@ -345,18 +343,8 @@ internal fun BackgroundActivitySettingsHost(
     }
 }
 
-private val GroupCardRadius = 20.dp
-private val GroupCardShapeAll = RoundedCornerShape(GroupCardRadius)
-private val GroupCardShapeTop = RoundedCornerShape(topStart = GroupCardRadius, topEnd = GroupCardRadius)
-private val GroupCardShapeBottom = RoundedCornerShape(bottomStart = GroupCardRadius, bottomEnd = GroupCardRadius)
-private val GroupCardShapeMiddle = RoundedCornerShape(0.dp)
-
-internal fun lazyGroupCardShape(index: Int, count: Int): RoundedCornerShape = when {
-    count <= 1 -> GroupCardShapeAll
-    index == 0 -> GroupCardShapeTop
-    index == count - 1 -> GroupCardShapeBottom
-    else -> GroupCardShapeMiddle
-}
+internal fun backgroundJobsOrdinal(desktopKeepAliveVisible: Boolean, foregroundConditionsVisible: Boolean): Int =
+    1 + (if (desktopKeepAliveVisible) 1 else 0) + (if (foregroundConditionsVisible) 1 else 0)
 
 /** 运行条件在上（经平台前台服务能力门控），跨会话的后台任务与定时任务在下；渠道差异只用行尾限制标签表达。 */
 @Composable
@@ -372,6 +360,7 @@ internal fun BackgroundActivitySettingsContent(
     desktopKeepAliveSlot: (@Composable () -> Unit)? = null,
 ) {
     val supportsAndroidForegroundService = LocalPlatformCapabilities.current.supportsAndroidForegroundService
+    val jobsOrdinal = backgroundJobsOrdinal(desktopKeepAliveSlot != null, supportsAndroidForegroundService)
     var deleting by remember { mutableStateOf<ScheduledTask?>(null) }
     val untitled = stringResource(Res.string.settings_background_untitled_session)
     // 列表各项等高：按全部任务算出是否有运行中任务、运行中传输。
@@ -389,7 +378,10 @@ internal fun BackgroundActivitySettingsContent(
         }
         if (supportsAndroidForegroundService) {
             item(key = "conditions", contentType = "conditions") {
-                InfinitySettingsSection(stringResource(Res.string.settings_background_conditions)) {
+                InfinitySettingsSection(
+                    title = stringResource(Res.string.settings_background_conditions),
+                    ordinal = if (desktopKeepAliveSlot != null) 2 else 1,
+                ) {
                     // 锁定双行 64dp 等高：Play 与 Sideload 渠道四项高度严格一致。
                     ProvideUniformRowHeight(twoLine = true) {
                         // 渠道能力不可更改，只读展示；Play 版用行尾限制标签说明差异，不再在副标题重复展开。
@@ -464,21 +456,21 @@ internal fun BackgroundActivitySettingsContent(
         }
 
         item(key = "jobs_header", contentType = "section_header") {
-            LazySettingsSectionHeader(stringResource(Res.string.agent_jobs_title))
+            InfinitySequenceHeader(ordinal = jobsOrdinal, title = stringResource(Res.string.agent_jobs_title))
         }
         if (jobs.isEmpty()) {
             item(key = "jobs_empty", contentType = "empty_row") {
-                LazyGroupCardItem(index = 0, count = 1) {
+                InfinitySequenceBody {
                     EmptyRow(stringResource(Res.string.settings_background_jobs_empty))
                 }
             }
         } else {
-            itemsIndexed(
+            items(
                 items = jobs,
-                key = { _, job -> "job:${job.id}" },
-                contentType = { _, _ -> "job" },
-            ) { index, job ->
-                LazyGroupCardItem(index = index, count = jobs.size) {
+                key = { job -> "job:${job.id}" },
+                contentType = { "job" },
+            ) { job ->
+                InfinitySequenceBody {
                     BackgroundSettingsJobRow(
                         job = job,
                         nowMillis = nowMillis,
@@ -498,22 +490,22 @@ internal fun BackgroundActivitySettingsContent(
         }
 
         item(key = "schedules_header", contentType = "section_header") {
-            LazySettingsSectionHeader(stringResource(Res.string.agent_schedules_title))
+            InfinitySequenceHeader(ordinal = jobsOrdinal + 1, title = stringResource(Res.string.agent_schedules_title))
         }
         if (schedules.isEmpty()) {
             item(key = "schedules_empty", contentType = "empty_row") {
-                LazyGroupCardItem(index = 0, count = 1) {
+                InfinitySequenceBody {
                     EmptyRow(stringResource(Res.string.settings_background_schedules_empty))
                 }
             }
         } else {
             // 精确闹钟授权由本页上方的“精确闹钟”设置项提供，任务行保持等高。
-            itemsIndexed(
+            items(
                 items = schedules,
-                key = { _, task -> "schedule:${task.id}" },
-                contentType = { _, _ -> "schedule" },
-            ) { index, task ->
-                LazyGroupCardItem(index = index, count = schedules.size) {
+                key = { task -> "schedule:${task.id}" },
+                contentType = { "schedule" },
+            ) { task ->
+                InfinitySequenceBody {
                     BackgroundSettingsScheduledTaskRow(
                         task = task,
                         nowMillis = nowMillis,
@@ -908,41 +900,12 @@ private fun BackgroundSettingsSmallTag(
 }
 
 @Composable
-private fun LazySettingsSectionHeader(title: String) {
-    SettingsSectionHeader(
-        title = title,
-        titleStyle = MaterialTheme.typography.labelMedium,
-        modifier = Modifier.padding(
-            start = InfinitySpacing.RowHorizontal,
-            end = InfinitySpacing.RowHorizontal,
-            bottom = InfinitySpacing.SectionHeaderBottom,
-        ),
-    )
-}
-
-@Composable
 private fun LazySettingsSectionFooter(text: String) {
-    Column(modifier = Modifier.fillMaxWidth().padding(bottom = InfinitySpacing.SectionGap)) {
+    InfinitySequenceBody(modifier = Modifier.padding(bottom = InfinitySpacing.SequenceGap)) {
         InfinityTypographicFootnote(
             text = text,
             modifier = Modifier.padding(top = 2.dp),
         )
-    }
-}
-
-@Composable
-private fun LazyGroupCardItem(
-    index: Int,
-    count: Int,
-    content: @Composable () -> Unit,
-) {
-    val chrome = LocalFrostedChromeMaterial.current
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = lazyGroupCardShape(index, count),
-        color = chrome?.innerCard ?: MaterialTheme.colorScheme.surfaceContainerLow,
-    ) {
-        ProvideGroupedPress(content = content)
     }
 }
 

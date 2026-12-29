@@ -72,7 +72,7 @@ import com.promenar.infinity.ui.theme.InfinitySpacing
 import org.jetbrains.compose.resources.stringResource
 
 /**
- * 内置工具按类别分组，每组一张卡片；说明写在行内，不再逐个工具拆成卡片加脚注。
+ * 内置工具按可见类别连续编号，说明写在工具行内。
  * 知识检索没有全局开关，是否提供由智能体的检索方式决定，在文件分组末尾以说明行列出（T1）。
  */
 @Composable
@@ -84,8 +84,8 @@ internal fun BuiltinToolsSections(
     val grouped = tools.groupedByToolCategory().toMap()
     val categories = BuiltinToolCategory.entries.filter { it in grouped || it == BuiltinToolCategory.FILES }
     Column {
-        categories.forEach { category ->
-            InfinitySettingsSection(title = stringResource(category.titleResource)) {
+        categories.forEachIndexed { index, category ->
+            InfinitySettingsSection(title = stringResource(category.titleResource), ordinal = index + 1) {
                 // 统一 64dp 等高，确保无说明工具行与带说明工具行、知识检索信息行严格齐平。
                 ProvideUniformRowHeight(twoLine = true) {
                     grouped[category].orEmpty().forEach { tool ->
@@ -155,7 +155,7 @@ internal fun McpServersSection(
     onSync: (String) -> Unit,
     onAdd: () -> Unit,
 ) {
-    InfinitySettingsSection(title = stringResource(Res.string.tools_section_mcp_servers)) {
+    InfinitySettingsSection(title = stringResource(Res.string.tools_section_mcp_servers), ordinal = 1) {
         if (servers.isEmpty()) {
             SkillsEmptyState(icon = Icons.Rounded.Hub, message = stringResource(Res.string.skills_mcp_empty))
         }

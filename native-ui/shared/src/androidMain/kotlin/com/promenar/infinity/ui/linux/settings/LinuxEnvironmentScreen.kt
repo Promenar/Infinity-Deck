@@ -73,7 +73,6 @@ import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.common.InfinityNoticeSeverity
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillRow
-import com.promenar.infinity.ui.common.InfinitySettingsGroup
 import com.promenar.infinity.ui.common.InfinitySettingsItem
 import com.promenar.infinity.ui.common.InfinitySettingsPageLayout
 import com.promenar.infinity.ui.common.InfinitySettingsSection
@@ -259,6 +258,7 @@ private fun LinuxUnavailableContent(reason: LinuxUnavailableReason, actions: Lin
     ) {
         LinuxHeroCard(title = stringResource(title), body = stringResource(body))
         InfinitySettingsSection(
+            ordinal = 1,
             title = stringResource(R.string.settings_local_remote),
             bottomSpacing = 0.dp,
         ) {
@@ -322,6 +322,7 @@ private fun LinuxInstallGuideContent(
         LinuxStatusLine(stringResource(R.string.linux_status_not_installed))
         LinuxHeroCard(stringResource(R.string.linux_install_hero_title), stringResource(R.string.linux_install_hero_body))
         InfinitySettingsSection(
+            ordinal = 1,
             title = stringResource(R.string.linux_install_contents),
             bottomSpacing = InfinitySpacing.Medium,
         ) {
@@ -347,7 +348,11 @@ private fun LinuxInstallGuideContent(
                 }
             }
         }
-        InfinitySettingsGroup(bottomSpacing = InfinitySpacing.Medium) {
+        InfinitySettingsSection(
+            ordinal = 2,
+            title = stringResource(R.string.linux_section_storage_loading),
+            bottomSpacing = 0.dp,
+        ) {
             ProvideUniformRowHeight(twoLine = true) {
                 InfinitySettingsRowLayout(
                     icon = Icons.Rounded.SdStorage,
@@ -367,16 +372,11 @@ private fun LinuxInstallGuideContent(
         }
         LinuxCallout(stringResource(R.string.linux_install_warning))
         // 低频备选方案置于可滚动内容底部，固定底栏仅保留主安装按钮。
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(top = InfinitySpacing.XSmall),
-            verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
-            horizontalAlignment = Alignment.CenterHorizontally,
+        InfinitySettingsSection(
+            ordinal = 3,
+            title = stringResource(R.string.linux_install_alternatives),
+            bottomSpacing = 0.dp,
         ) {
-            Text(
-                stringResource(R.string.linux_install_alternatives),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
             InfinityPillRow(Modifier.fillMaxWidth(), reverseWhenStacked = false) {
                 InfinityPillButton(text = stringResource(R.string.linux_open_termux), onClick = actions.onOpenTermux)
                 InfinityPillButton(text = stringResource(R.string.linux_open_ssh), onClick = actions.onOpenSsh)
@@ -653,11 +653,17 @@ private fun LinuxBrokenContent(
     ) {
         LinuxStatusLine(stringResource(R.string.linux_status_broken), dot = MaterialTheme.colorScheme.error)
         LinuxFailureCard(failure)
-        LinuxDangerRows(
-            uninstallSubtitle = stringResource(R.string.linux_uninstall_subtitle_plain),
-            busy = busy,
-            onRequest = { confirm = it },
-        )
+        InfinitySettingsSection(
+            ordinal = 1,
+            title = stringResource(R.string.linux_section_maintenance),
+            bottomSpacing = 0.dp,
+        ) {
+            LinuxDangerRows(
+                uninstallSubtitle = stringResource(R.string.linux_uninstall_subtitle_plain),
+                busy = busy,
+                onRequest = { confirm = it },
+            )
+        }
     }
     LinuxDangerConfirm(confirm, onDismiss = { confirm = null }, actions = actions)
 }

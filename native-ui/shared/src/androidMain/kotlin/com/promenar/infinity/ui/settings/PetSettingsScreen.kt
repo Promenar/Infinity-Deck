@@ -42,7 +42,6 @@ import com.promenar.infinity.domain.pet.PetIssue
 import com.promenar.infinity.domain.pet.PetIssueCode
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.common.InfinityGroupDivider
-import com.promenar.infinity.ui.common.InfinitySettingsGroup
 import com.promenar.infinity.ui.common.InfinitySettingsItem
 import com.promenar.infinity.ui.common.InfinitySettingsPageLayout
 import com.promenar.infinity.ui.common.InfinitySettingsSection
@@ -134,7 +133,10 @@ fun PetSettingsScreen(onBack: () -> Unit) {
                 .verticalScroll(rememberScrollState())
                 .padding(padding),
         ) {
-            InfinitySettingsGroup {
+            InfinitySettingsSection(
+                title = stringResource(R.string.settings_section_general),
+                ordinal = 1,
+            ) {
                 SettingsToggle(
                     title = stringResource(R.string.pet_settings_enabled),
                     checked = enabled,
@@ -172,6 +174,7 @@ fun PetSettingsScreen(onBack: () -> Unit) {
             )
             InfinitySettingsSection(
                 title = stringResource(R.string.pet_settings_lines_section),
+                ordinal = 4,
                 footer = stringResource(R.string.pet_settings_lines_footer),
             ) {
                 SettingsToggle(
@@ -189,6 +192,7 @@ fun PetSettingsScreen(onBack: () -> Unit) {
             }
             InfinitySettingsSection(
                 title = stringResource(R.string.pet_settings_play_section),
+                ordinal = 5,
             ) {
                 SettingsToggle(
                     title = stringResource(R.string.pet_settings_fling),
@@ -211,6 +215,7 @@ fun PetSettingsScreen(onBack: () -> Unit) {
             }
             InfinitySettingsSection(
                 title = stringResource(R.string.pet_settings_perch_section),
+                ordinal = 6,
             ) {
                 InfinitySettingsItem(
                     title = stringResource(R.string.pet_settings_perch_cloud),
@@ -238,7 +243,10 @@ fun PetSettingsScreen(onBack: () -> Unit) {
                     },
                 )
             }
-            InfinitySettingsGroup {
+            InfinitySettingsSection(
+                title = stringResource(R.string.media_settings_video),
+                ordinal = 7,
+            ) {
                 SettingsToggle(
                     title = stringResource(R.string.pet_settings_video_enabled),
                     checked = videoEnabled,
@@ -306,6 +314,7 @@ private fun PetPackagesSection(
 ) {
     InfinitySettingsSection(
         title = stringResource(R.string.pet_settings_packages_section),
+        ordinal = 2,
     ) {
         pets.forEach { pet ->
             var menu by remember(pet.id) { mutableStateOf(false) }
@@ -377,6 +386,7 @@ private fun PetAssociationsSection(
 ) {
     InfinitySettingsSection(
         title = stringResource(R.string.pet_settings_association_section),
+        ordinal = 3,
     ) {
         associations.entries.sortedBy { it.key }.forEach { (modelId, petId) ->
             var menu by remember(modelId) { mutableStateOf(false) }

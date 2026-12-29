@@ -16,10 +16,10 @@
     <string name="termux_not_available">Unavailable</string>
     <string name="termux_run_diagnostic">Run diagnostic test</string>
     <string name="termux_refresh">Refresh status</string>
-    <string name="termux_step_install">1 · Install Termux</string>
-    <string name="termux_step_external_apps">2 · Allow external apps</string>
-    <string name="termux_step_permission">3 · Grant command permission</string>
-    <string name="termux_step_ssh">4 · SSH and public keys</string>
+    <string name="termux_step_install">Install Termux</string>
+    <string name="termux_step_external_apps">Allow external apps</string>
+    <string name="termux_step_permission">Grant command permission</string>
+    <string name="termux_step_ssh">SSH and public keys</string>
     <string name="termux_step_complete">Complete</string>
     <string name="termux_step_pending">Setup required</string>
     <string name="termux_step_optional">Optional</string>

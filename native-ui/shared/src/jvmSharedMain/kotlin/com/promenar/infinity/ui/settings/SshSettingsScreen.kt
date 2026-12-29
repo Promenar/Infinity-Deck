@@ -115,6 +115,7 @@ import com.promenar.infinity.resources.keychain_ssh_import_name_default
 import com.promenar.infinity.resources.keychain_ssh_import_title
 import com.promenar.infinity.resources.keychain_ssh_passphrase_required
 import com.promenar.infinity.resources.keychain_ssh_pick_title
+import com.promenar.infinity.resources.keychain_title
 import com.promenar.infinity.resources.settings_batch1_network_forwarding
 import com.promenar.infinity.resources.settings_batch1_ssh_forward_running_summary
 import com.promenar.infinity.resources.settings_batch1_ssh_forward_summary
@@ -205,6 +206,7 @@ import com.promenar.infinity.ui.common.InfinitySettingsItem
 import com.promenar.infinity.ui.common.InfinitySettingsPageLayout
 import com.promenar.infinity.ui.common.InfinitySettingsRowLayout
 import com.promenar.infinity.ui.common.InfinitySettingsSection
+import com.promenar.infinity.ui.common.LocalInfinitySettingsEmbedded
 import com.promenar.infinity.ui.common.InfinitySheetHeight
 import com.promenar.infinity.ui.common.InfinitySnackbar
 import com.promenar.infinity.ui.common.InfinitySnackbarData
@@ -413,10 +415,9 @@ fun SshSettingsScreen(
                 activeConnections = activity.connections,
                 terminalIdlePolicy = idlePolicy,
             ),
-            leadingContent = {
-                leadingContent?.invoke(this)
-                if (onOpenSshKeys != null) item("ssh_keys") { SshKeysEntryRow(sshKeyCount, onOpenSshKeys) }
-            },
+            leadingContent = leadingContent,
+            sshKeyCount = sshKeyCount,
+            onOpenSshKeys = onOpenSshKeys,
             actions = SshSettingsVisualActions(
                 onOpenConnectedTerminal = onOpenTerminal,
                 onDisconnect = { connection ->
@@ -594,7 +595,10 @@ internal fun SshSettingsContent(
     actions: SshSettingsVisualActions,
     modifier: Modifier = Modifier,
     leadingContent: (LazyListScope.() -> Unit)? = null,
+    sshKeyCount: Int? = null,
+    onOpenSshKeys: (() -> Unit)? = null,
 ) {
+    val useSequence = LocalInfinitySettingsEmbedded.current == null
     InfinitySettingsPageLayout(
         title = stringResource(Res.string.ssh_settings_title),
         onBack = actions.onBack,
@@ -605,7 +609,20 @@ internal fun SshSettingsContent(
             contentPadding = contentPadding,
         ) {
             leadingContent?.invoke(this)
+            if (onOpenSshKeys != null) {
+                item("ssh_keys") {
+                    if (useSequence) {
+                        InfinitySettingsSection(title = stringResource(Res.string.keychain_title), ordinal = 1) {
+                            SshKeysEntryRow(sshKeyCount, onOpenSshKeys)
+                        }
+                    } else {
+                        InfinitySettingsGroup { SshKeysEntryRow(sshKeyCount, onOpenSshKeys) }
+                    }
+                }
+            }
             val activeList = sortedActiveConnections(state.activeConnections)
+            val activeOrdinal = if (!useSequence) null else if (onOpenSshKeys == null) 1 else 2
+            val manageOrdinal = if (activeList.isEmpty()) activeOrdinal else activeOrdinal?.plus(1)
             item("active") {
                 val shownActive = rememberLastNonNull(activeList.takeIf { it.isNotEmpty() })
                 AnimatedVisibility(
@@ -615,6 +632,7 @@ internal fun SshSettingsContent(
                 ) {
                     if (shownActive != null) {
                         SshActiveConnectionsSection(
+                            ordinal = activeOrdinal,
                             connections = shownActive,
                             enabled = !state.busy,
                             onOpenTerminal = actions.onOpenConnectedTerminal,
@@ -626,6 +644,7 @@ internal fun SshSettingsContent(
             item("manage") {
                 // 主机列表：每台主机一行，点击整行直接打开终端，其余动作收进紧贴行尾 ⋮ 的下拉菜单。
                 InfinitySettingsSection(
+                    ordinal = manageOrdinal,
                     title = stringResource(Res.string.ssh_visual_manage_section),
                     footer = stringResource(Res.string.ssh_settings_description),
                 ) {
@@ -656,10 +675,16 @@ internal fun SshSettingsContent(
                 }
             }
             item("terminal") {
-                SshTerminalIdleSection(state.terminalIdlePolicy, enabled = !state.busy, onChange = actions.onTerminalIdlePolicyChange)
+                SshTerminalIdleSection(
+                    policy = state.terminalIdlePolicy,
+                    enabled = !state.busy,
+                    onChange = actions.onTerminalIdlePolicyChange,
+                    ordinal = manageOrdinal?.plus(1),
+                )
             }
             item("agent") {
                 InfinitySettingsSection(
+                    ordinal = manageOrdinal?.plus(2),
                     title = stringResource(Res.string.ssh_agent_section),
                     footer = stringResource(Res.string.ssh_agent_manage_description),
                 ) {
@@ -685,7 +710,10 @@ internal fun SshSettingsContent(
                     enter = InfinityMotion.expandIn,
                     exit = InfinityMotion.shrinkOut,
                 ) {
-                    InfinitySettingsSection(title = stringResource(Res.string.ssh_visual_status_section)) {
+                    InfinitySettingsSection(
+                        ordinal = manageOrdinal?.plus(3),
+                        title = stringResource(Res.string.ssh_visual_status_section),
+                    ) {
                         AnimatedVisibility(
                             visible = state.busy,
                             enter = InfinityMotion.expandIn,
@@ -1524,11 +1552,17 @@ private fun SshTailnetPickButton(enabled: Boolean, onClick: () -> Unit) {
 
 /** “终端会话”分区：全局空闲自动断开，只作用于用户自己的终端。 */
 @Composable
-internal fun SshTerminalIdleSection(policy: SshTerminalIdlePolicy, enabled: Boolean, onChange: (SshTerminalIdlePolicy) -> Unit) {
+internal fun SshTerminalIdleSection(
+    policy: SshTerminalIdlePolicy,
+    enabled: Boolean,
+    onChange: (SshTerminalIdlePolicy) -> Unit,
+    ordinal: Int? = null,
+) {
     var menuOpen by remember { mutableStateOf(false) }
     val activeMenu = menuOpen && enabled
     val currentLabel = stringResource(policy.labelResource)
     InfinitySettingsSection(
+        ordinal = ordinal,
         title = stringResource(Res.string.ssh_visual_terminal_section),
     ) {
         InfinitySettingsItem(
@@ -1613,17 +1647,15 @@ private enum class SshHostEditorPage(val depth: Int) {
 /** SSH 主机页顶部进入钥匙串的 SSH 密钥列表。 */
 @Composable
 private fun SshKeysEntryRow(count: Int?, onClick: () -> Unit) {
-    InfinitySettingsGroup {
-        InfinitySettingsItem(
-            icon = Icons.Rounded.VpnKey,
-            title = stringResource(Res.string.ssh_keys_entry),
-            subtitle = if (count != null) {
-                if (count == 0) stringResource(Res.string.keychain_settings_entry_count_zero)
-                else pluralStringResource(Res.plurals.keychain_settings_entry_count, count, count)
-            } else null,
-            onClick = onClick,
-            showChevron = true,
-            modifier = Modifier.testTag("ssh_keys_entry"),
-        )
-    }
+    InfinitySettingsItem(
+        icon = Icons.Rounded.VpnKey,
+        title = stringResource(Res.string.ssh_keys_entry),
+        subtitle = if (count != null) {
+            if (count == 0) stringResource(Res.string.keychain_settings_entry_count_zero)
+            else pluralStringResource(Res.plurals.keychain_settings_entry_count, count, count)
+        } else null,
+        onClick = onClick,
+        showChevron = true,
+        modifier = Modifier.testTag("ssh_keys_entry"),
+    )
 }

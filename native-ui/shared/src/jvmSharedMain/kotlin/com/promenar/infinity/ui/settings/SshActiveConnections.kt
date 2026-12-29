@@ -68,8 +68,10 @@ internal fun SshActiveConnectionsSection(
     enabled: Boolean,
     onOpenTerminal: (String) -> Unit,
     onDisconnect: (SshActiveConnection) -> Unit,
+    ordinal: Int? = null,
 ) {
     InfinitySettingsSection(
+        ordinal = ordinal,
         title = stringResource(Res.string.remote_conn_section),
         footer = stringResource(Res.string.remote_conn_footer),
     ) {

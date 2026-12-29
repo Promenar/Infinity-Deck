@@ -1,6 +1,9 @@
 package com.promenar.infinity.ui.common
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.draw.clipToBounds
+import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -80,12 +83,20 @@ fun InfinitySearchTopBar(
         if (searching) focusRequester.requestFocus()
     }
 
+    val motion = rememberAnimationsEnabled()
     TopAppBar(
         modifier = modifier,
         title = {
             AnimatedContent(
                 targetState = searching,
-                transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },
+                // 标题和操作共享固定宽度，退出搜索时不挤占返回键。
+                modifier = Modifier.fillMaxWidth().clipToBounds(),
+                contentAlignment = Alignment.CenterStart,
+                transitionSpec = {
+                    val out = if (motion) 90 else 0
+                    (fadeIn(tween(if (motion) 120 else 0, delayMillis = out)) togetherWith
+                        fadeOut(tween(out))).using(null)
+                },
                 label = "infinity-search-top-bar",
             ) { active ->
                 if (active && search != null) {
@@ -100,12 +111,25 @@ fun InfinitySearchTopBar(
                         fieldModifier = Modifier.focusRequester(focusRequester),
                     )
                 } else {
-                    title?.takeIf(String::isNotBlank)?.let {
-                        InfinityHeaderTitle(
-                            text = it,
-                            style = MaterialTheme.typography.titleLarge,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.weight(1f)) {
+                            title?.takeIf(String::isNotBlank)?.let {
+                                InfinityHeaderTitle(
+                                    text = it,
+                                    style = MaterialTheme.typography.titleLarge,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                        }
+                        if (search != null) {
+                            InfinityIconButton(
+                                icon = Icons.Rounded.Search,
+                                contentDescription = placeholder,
+                                onClick = { search.onActiveChange(true) },
+                                modifier = Modifier.size(InfinitySpacing.MinimumTouchTarget),
+                            )
+                        }
+                        actions()
                     }
                 }
             }
@@ -116,19 +140,6 @@ fun InfinitySearchTopBar(
                 searching -> InfinityBackButton(onClick = exitSearch)
                 leading != null -> leading()
                 onBack != null && !LocalInfinitySettingsPaneRoot.current -> InfinityBackButton(onClick = onBack)
-            }
-        },
-        actions = {
-            if (!searching) {
-                if (search != null) {
-                    InfinityIconButton(
-                        icon = Icons.Rounded.Search,
-                        contentDescription = placeholder,
-                        onClick = { search.onActiveChange(true) },
-                        modifier = Modifier.size(InfinitySpacing.MinimumTouchTarget),
-                    )
-                }
-                actions()
             }
         },
         windowInsets = windowInsets,

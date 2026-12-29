@@ -317,6 +317,8 @@ fun localModelsBatch1() = Batch1PagesTheme {
 }
 
 @PreviewTest
+@Preview(name = "主题设置 内屏 840", widthDp = 840, heightDp = 960, locale = "zh-rCN")
+@Preview(name = "主题设置 窄屏 320", widthDp = 320, heightDp = 960, locale = "zh-rCN", fontScale = 1.3f)
 @Preview(name = "主题文字缩放开启 深色中文 411", widthDp = 411, heightDp = 914, locale = "zh-rCN")
 @Preview(name = "主题文字缩放开启 深色中文 360", widthDp = 360, heightDp = 914, locale = "zh-rCN")
 @Composable

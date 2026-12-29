@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
@@ -95,6 +94,7 @@ import com.promenar.infinity.ui.common.InfinityPillTone
 import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.common.InfinitySettingsItem
 import com.promenar.infinity.ui.common.InfinitySettingsPageLayout
+import com.promenar.infinity.ui.common.InfinityGroupDivider
 import com.promenar.infinity.ui.common.InfinitySettingsSection
 import com.promenar.infinity.ui.common.InfinitySheetHeight
 import com.promenar.infinity.ui.common.LocalInfinityNoticeController
@@ -332,9 +332,12 @@ fun DeveloperScreen(
             contentAlignment = Alignment.TopCenter,
         ) {
             Column(
-                modifier = Modifier.fillMaxWidth().widthIn(max = 560.dp),
+                modifier = Modifier.fillMaxWidth(),
             ) {
-                InfinitySettingsSection(title = stringResource(Res.string.devmode_section_tools)) {
+                InfinitySettingsSection(
+                    title = stringResource(Res.string.devmode_section_tools),
+                    ordinal = 1,
+                ) {
                     InfinitySettingsItem(
                         icon = Icons.Rounded.Science,
                         title = stringResource(Res.string.lab_title),
@@ -345,7 +348,10 @@ fun DeveloperScreen(
                     )
                 }
 
-                InfinitySettingsSection(title = stringResource(Res.string.devmode_section_diagnostics)) {
+                InfinitySettingsSection(
+                    title = stringResource(Res.string.devmode_section_diagnostics),
+                    ordinal = 2,
+                ) {
                     InfinitySettingsItem(
                         icon = Icons.Rounded.Timeline,
                         title = stringResource(Res.string.devmode_trace_title),
@@ -360,7 +366,7 @@ fun DeveloperScreen(
                         showChevron = true,
                         modifier = Modifier.testTag("developer_export_trace"),
                     )
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                    InfinityGroupDivider()
                     InfinitySettingsItem(
                         icon = Icons.Rounded.BugReport,
                         title = stringResource(Res.string.devmode_diag_pack_title),
@@ -387,7 +393,7 @@ fun DeveloperScreen(
                         modifier = Modifier.testTag("developer_export_global"),
                     )
                     if (capabilities.isDesktop) {
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                        InfinityGroupDivider()
                         val quickExportLabel = if (latest != null) {
                             "${stringResource(Res.string.devmode_trace_chooser)} (NDJSON)"
                         } else {
@@ -420,7 +426,7 @@ fun DeveloperScreen(
                             )
                         }
                     } else {
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                        InfinityGroupDivider()
                         SettingsToggle(
                             title = stringResource(Res.string.devmode_adb_bridge_title),
                             description = stringResource(Res.string.devmode_adb_bridge_desc),
@@ -429,7 +435,7 @@ fun DeveloperScreen(
                             icon = Icons.Rounded.Terminal,
                             modifier = Modifier.testTag("developer_adb_bridge_toggle"),
                         )
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                        InfinityGroupDivider()
                         val copyAdbLabel = stringResource(Res.string.devmode_adb_copy_cmd_title)
                         val copiedAdbToast = stringResource(Res.string.devmode_adb_copy_cmd_copied)
                         InfinitySettingsItem(
@@ -453,7 +459,10 @@ fun DeveloperScreen(
                     }
                 }
 
-                InfinitySettingsSection(title = stringResource(Res.string.devmode_section_mode)) {
+                InfinitySettingsSection(
+                    title = stringResource(Res.string.devmode_section_mode),
+                    ordinal = 3,
+                ) {
                     SettingsToggle(
                         title = stringResource(Res.string.devmode_toggle_title),
                         description = stringResource(Res.string.devmode_toggle_desc),

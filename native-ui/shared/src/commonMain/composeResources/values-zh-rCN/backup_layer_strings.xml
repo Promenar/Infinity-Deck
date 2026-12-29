@@ -50,4 +50,9 @@
     <plurals name="backup_degraded_citation_document">
         <item quantity="other">%1$d 条引用记录对应的文档不可用</item>
     </plurals>
+    <string name="backup_selected_count">已选 %1$d 项</string>
+    <string name="backup_short_knowledge">文档与标签</string>
+    <string name="backup_short_sessions">消息与产物</string>
+    <string name="backup_short_recordings">逐字稿与音频</string>
+    <string name="backup_short_files">不含外部目录</string>
 </resources>

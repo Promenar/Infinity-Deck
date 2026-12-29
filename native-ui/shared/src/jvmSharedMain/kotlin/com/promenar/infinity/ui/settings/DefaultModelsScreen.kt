@@ -260,6 +260,7 @@ internal fun DefaultModelsScreenContent(
             item("models") {
                 InfinitySettingsSection(
                     title = stringResource(Res.string.settings_default_text_section),
+                    ordinal = 1,
                     footer = stringResource(Res.string.settings_model_quick_description),
                     footerModifier = Modifier.testTag("default_model_quick_description"),
                 ) {
@@ -283,6 +284,7 @@ internal fun DefaultModelsScreenContent(
             item("cloud-media-models") {
                 InfinitySettingsSection(
                     title = stringResource(Res.string.settings_default_media_section),
+                    ordinal = 2,
                 ) {
                     listOf(DefaultModelRole.IMAGE, DefaultModelRole.VIDEO, DefaultModelRole.SPEECH, DefaultModelRole.MUSIC).forEach { role ->
                         val (selectedModelName, providerName) = when (role) {
@@ -318,6 +320,7 @@ private fun ModelTimeoutSection(
     val unit = stringResource(Res.string.settings_model_timeout_unit)
     InfinitySettingsSection(
         title = stringResource(Res.string.settings_model_timeout_section),
+        ordinal = 3,
     ) {
         ModelTimeoutKind.entries.forEach { kind ->
             val spec = remember(kind, unit) { modelTimeoutSpec(kind, unit) }

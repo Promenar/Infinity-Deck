@@ -16,10 +16,10 @@
     <string name="termux_not_available">未获取</string>
     <string name="termux_run_diagnostic">运行诊断测试</string>
     <string name="termux_refresh">刷新状态</string>
-    <string name="termux_step_install">1 · 安装 Termux</string>
-    <string name="termux_step_external_apps">2 · 允许外部应用运行命令</string>
-    <string name="termux_step_permission">3 · 授予运行命令权限</string>
-    <string name="termux_step_ssh">4 · SSH 与公钥</string>
+    <string name="termux_step_install">安装 Termux</string>
+    <string name="termux_step_external_apps">允许外部应用运行命令</string>
+    <string name="termux_step_permission">授予运行命令权限</string>
+    <string name="termux_step_ssh">SSH 与公钥</string>
     <string name="termux_step_complete">已完成</string>
     <string name="termux_step_pending">待配置</string>
     <string name="termux_step_optional">可选</string>

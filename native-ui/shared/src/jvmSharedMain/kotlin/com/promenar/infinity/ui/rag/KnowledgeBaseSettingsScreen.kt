@@ -163,6 +163,7 @@ internal fun KnowledgeBaseSettingsContent(
         ) {
             InfinitySettingsSection(
                 title = stringResource(Res.string.settings_ia_new_session_section),
+                ordinal = 1,
             ) {
                 SettingsToggle(
                     title = stringResource(Res.string.sheet_settings_memory),
@@ -199,6 +200,7 @@ internal fun KnowledgeBaseSettingsContent(
             val custom = selectedRetrievalDepthChoice(config) == RetrievalDepthChoice.Custom
             InfinitySettingsSection(
                 title = stringResource(Res.string.settings_ia_retrieval_section),
+                ordinal = 2,
                 footer = if (custom) stringResource(Res.string.settings_ia_retrieval_footer_custom) else null,
             ) {
                 RetrievalDepthControl(config, actions.onDepthSelected)
@@ -224,6 +226,7 @@ internal fun KnowledgeBaseSettingsContent(
 
             InfinitySettingsSection(
                 title = stringResource(Res.string.settings_ia_section_models),
+                ordinal = 3,
             ) {
                 val unset = stringResource(Res.string.settings_ia_model_unset)
                 InfinityValueRow(
@@ -261,6 +264,7 @@ internal fun KnowledgeBaseSettingsContent(
 
             InfinitySettingsSection(
                 title = stringResource(Res.string.settings_ia_extraction_section),
+                ordinal = 4,
                 footer = stringResource(Res.string.settings_ia_extraction_footer),
             ) {
                 SettingsToggle(

@@ -294,7 +294,10 @@ fun ThemeScreenContent(
     ) { contentPadding ->
         LazyColumn(modifier = Modifier.fillMaxWidth(), contentPadding = contentPadding) {
             item("mode") {
-                InfinitySettingsSection(title = stringResource(Res.string.settings_batch1_display_style)) {
+                InfinitySettingsSection(
+                    ordinal = 1,
+                    title = stringResource(Res.string.settings_batch1_display_style),
+                ) {
                     ThemeAppearanceSelector(preferences.appearance, onAppearanceSelect)
                     ThemeModeSelector(
                         selectedMode = preferences.mode,
@@ -309,6 +312,7 @@ fun ThemeScreenContent(
 
             item("color") {
                 InfinitySettingsSection(
+                    ordinal = 2,
                     title = stringResource(Res.string.theme_accent_color),
                 ) {
                     ColorPaletteRow(
@@ -345,6 +349,7 @@ fun ThemeScreenContent(
 
             item("motion") {
                 InfinitySettingsSection(
+                    ordinal = 3,
                     title = stringResource(Res.string.motion_section_title),
                 ) {
                     MotionStyleRows(
@@ -365,6 +370,7 @@ fun ThemeScreenContent(
             item("pure-black") {
                 val pureBlackReason = UnavailableReasons.pureBlackResource(preferences.mode)
                 InfinitySettingsSection(
+                    ordinal = 4,
                     title = stringResource(Res.string.theme_dark_mode),
                 ) {
                     SettingsToggle(
@@ -379,6 +385,7 @@ fun ThemeScreenContent(
 
             item("text-scale") {
                 InfinitySettingsSection(
+                    ordinal = 5,
                     title = stringResource(Res.string.theme_text),
                 ) {
                     SettingsToggle(
@@ -400,6 +407,7 @@ fun ThemeScreenContent(
             }
             item("chat") {
                 InfinitySettingsSection(
+                    ordinal = 6,
                     title = stringResource(Res.string.turn_collapse_settings_section),
                 ) {
                     SettingsToggle(
@@ -431,6 +439,7 @@ fun ThemeScreenContent(
             if (!capabilities.isDesktop) {
                 item("touch-lock") {
                     InfinitySettingsSection(
+                        ordinal = 7,
                         title = stringResource(Res.string.touch_lock_setting_title),
                     ) {
                         TouchLockUnlockSelector(preferences.touchLockUnlock, onTouchLockUnlockChange)
@@ -454,6 +463,7 @@ fun ThemeScreenContent(
             if (capabilities.supportsHaptics) {
                 item("haptics") {
                     InfinitySettingsSection(
+                        ordinal = if (capabilities.isDesktop) 8 else 9,
                         title = stringResource(Res.string.haptics_settings_section),
                     ) {
                         val haptics = LocalInfinityHaptics.current
@@ -515,6 +525,7 @@ private fun OledScreensaverSettingsSection(
     val uniformRow = Modifier.heightIn(min = 48.dp)
 
     InfinitySettingsSection(
+        ordinal = if (isDesktop) 7 else 8,
         title = stringResource(Res.string.screensaver_section_title),
     ) {
         SettingsToggle(

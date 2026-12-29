@@ -77,6 +77,9 @@ fun InfinitySettingsSection(
     typographicFooter: Boolean = true,
     /** 分组底部留白；若外层列表已设组间间距可传 0.dp 避免双倍沟壑。 */
     bottomSpacing: Dp = InfinitySpacing.SectionGap,
+    /** 二级设置按实际可见顺序传入，其他场景保持原有分组。 */
+    ordinal: Int? = null,
+    headerActions: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val compactSidebar = LocalSettingsMasterSidebarCompact.current
@@ -94,6 +97,21 @@ fun InfinitySettingsSection(
                 content = content,
             )
         }
+        return
+    }
+    if (ordinal != null) {
+        val spacing = if (bottomSpacing == InfinitySpacing.SectionGap) InfinitySpacing.SequenceGap else bottomSpacing
+        val frame = if (groupBorder == null) Modifier else Modifier.border(groupBorder, InfinityShapeTokens.ListGroup)
+        SequenceSection(
+            ordinal = ordinal,
+            title = title,
+            modifier = modifier.padding(horizontal = headerStartPadding).padding(bottom = spacing).then(frame),
+            trailingHeader = trailingHeader,
+            trailingHeaderColor = trailingHeaderColor,
+            headerActions = headerActions,
+            footer = { SettingsFooter(footer, footerModifier, linkedFooter, typographicFooter) },
+            content = content,
+        )
         return
     }
     val isDesktop = LocalPlatformCapabilities.current.isDesktop
@@ -181,32 +199,42 @@ fun InfinitySettingsGroup(
                 ),
             content = content,
         )
-        if (linkedFooter != null) {
-            if (typographicFooter) {
-                InfinityTypographicFootnote(
-                    text = linkedFooter,
-                    modifier = footerModifier.padding(top = 2.dp),
-                )
-            } else {
-                InfinitySectionFooterCard(
-                    text = linkedFooter,
-                    modifier = Modifier.padding(top = InfinitySpacing.FooterTop),
-                    textModifier = footerModifier,
-                )
-            }
-        } else if (!footer.isNullOrBlank()) {
-            if (typographicFooter) {
-                InfinityTypographicFootnote(
-                    text = footer,
-                    modifier = footerModifier.padding(top = 2.dp),
-                )
-            } else {
-                InfinitySectionFooterCard(
-                    text = footer,
-                    modifier = Modifier.padding(top = InfinitySpacing.FooterTop),
-                    textModifier = footerModifier,
-                )
-            }
+        SettingsFooter(footer, footerModifier, linkedFooter, typographicFooter)
+    }
+}
+
+@Composable
+private fun SettingsFooter(
+    footer: String?,
+    footerModifier: Modifier,
+    linkedFooter: AnnotatedString?,
+    typographicFooter: Boolean,
+) {
+    if (linkedFooter != null) {
+        if (typographicFooter) {
+            InfinityTypographicFootnote(
+                text = linkedFooter,
+                modifier = footerModifier.padding(top = 2.dp),
+            )
+        } else {
+            InfinitySectionFooterCard(
+                text = linkedFooter,
+                modifier = Modifier.padding(top = InfinitySpacing.FooterTop),
+                textModifier = footerModifier,
+            )
+        }
+    } else if (!footer.isNullOrBlank()) {
+        if (typographicFooter) {
+            InfinityTypographicFootnote(
+                text = footer,
+                modifier = footerModifier.padding(top = 2.dp),
+            )
+        } else {
+            InfinitySectionFooterCard(
+                text = footer,
+                modifier = Modifier.padding(top = InfinitySpacing.FooterTop),
+                textModifier = footerModifier,
+            )
         }
     }
 }

@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -77,7 +76,6 @@ import com.promenar.infinity.ui.common.InfinityTypographicFootnote
 import com.promenar.infinity.ui.common.ProvideUniformRowHeight
 import com.promenar.infinity.ui.common.SettingsToggle
 import com.promenar.infinity.ui.theme.InfinityMonospace
-import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.forInput
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import kotlinx.coroutines.Dispatchers
@@ -103,7 +101,7 @@ fun DesktopKeepAliveSettingsSection(
         }
     }
 
-    InfinitySettingsSection("桌面后台保活") {
+    InfinitySettingsSection(title = "桌面后台保活", ordinal = 1) {
         ProvideUniformRowHeight(twoLine = true) {
             SettingsToggle(
                 icon = Icons.Rounded.DesktopMac,
@@ -176,7 +174,6 @@ fun DesktopKeepAliveSettingsSection(
             )
         }
     }
-    Spacer(Modifier.height(16.dp))
 }
 
 /** 「设置 → 桌面沙箱」：11 项默认安全开发缓存分组与自定义授权目录管理。 */
@@ -201,31 +198,23 @@ fun DesktopSandboxSettingsScreen(
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
-                start = padding.calculateStartPadding(layoutDirection) + 20.dp,
+                start = padding.calculateStartPadding(layoutDirection),
                 top = padding.calculateTopPadding() + 16.dp,
-                end = padding.calculateEndPadding(layoutDirection) + 20.dp,
+                end = padding.calculateEndPadding(layoutDirection),
                 bottom = padding.calculateBottomPadding() + 28.dp,
             ),
-            verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
             item(key = "cache_groups") {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            text = "开发构建缓存白名单（默认勾选）",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.primary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                InfinitySettingsSection(
+                    ordinal = 1,
+                    title = "构建缓存白名单（默认全选）",
+                    headerActions = {
+                        Row(
+                            modifier = Modifier.padding(vertical = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
                             InfinityButton(
-                                text = "全部启用",
+                                text = "全选",
                                 onClick = {
                                     scope.launch {
                                         DEFAULT_DESKTOP_CACHE_GROUP_IDS.forEach { id ->
@@ -237,7 +226,7 @@ fun DesktopSandboxSettingsScreen(
                                 size = InfinityButtonSize.Compact,
                             )
                             InfinityButton(
-                                text = "全部取消",
+                                text = "全不选",
                                 onClick = {
                                     scope.launch {
                                         DEFAULT_DESKTOP_CACHE_GROUP_IDS.forEach { id ->
@@ -249,10 +238,13 @@ fun DesktopSandboxSettingsScreen(
                                 size = InfinityButtonSize.Compact,
                             )
                         }
-                    }
-
+                    },
+                ) {
                     val rows = remember { DESKTOP_CACHE_GROUPS.chunked(2) }
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(
+                        modifier = Modifier.padding(top = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
                         rows.forEach { pair ->
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -280,175 +272,162 @@ fun DesktopSandboxSettingsScreen(
             }
 
             item(key = "custom_paths") {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "自定义授权目录（读写直通，优先于默认隔离）",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.primary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = InfinityShapeTokens.ListGroup,
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
-                    ) {
-                        Column {
-                            val customPaths = settings.customWritablePaths
-                            if (customPaths.isEmpty()) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Shield,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(18.dp),
+                InfinitySettingsSection(
+                    ordinal = 2,
+                    title = "自定义授权目录",
+                    footer = "目录可读写，优先于默认隔离",
+                ) {
+                    val customPaths = settings.customWritablePaths
+                    if (customPaths.isEmpty()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Shield,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(
+                                text = stringResource(Res.string.desktop_sandbox_empty_dirs),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    } else {
+                        customPaths.forEachIndexed { index, path ->
+                            if (index > 0) {
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Folder,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = path,
+                                        style = MaterialTheme.typography.bodyMedium.copy(fontFamily = InfinityMonospace),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
                                     Text(
-                                        text = stringResource(Res.string.desktop_sandbox_empty_dirs),
-                                        style = MaterialTheme.typography.bodyMedium,
+                                        text = stringResource(Res.string.desktop_sandbox_rw_badge),
+                                        style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                 }
-                            } else {
-                                customPaths.forEachIndexed { index, path ->
-                                    if (index > 0) {
-                                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                                    }
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Folder,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = path,
-                                                style = MaterialTheme.typography.bodyMedium.copy(fontFamily = InfinityMonospace),
-                                                color = MaterialTheme.colorScheme.onSurface,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                            Text(
-                                                text = stringResource(Res.string.desktop_sandbox_rw_badge),
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                        }
-                                        InfinityButton(
-                                            text = "移除",
-                                            onClick = {
-                                                scope.launch {
-                                                    runCatching { graph.settingsStore.removeCustomWritablePath(path) }
-                                                }
-                                            },
-                                            variant = InfinityButtonVariant.Surface,
-                                            size = InfinityButtonSize.Compact,
-                                        )
-                                    }
-                                }
-                            }
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                InfinityTextField(
-                                    value = draftPath,
-                                    onValueChange = {
-                                        draftPath = it
-                                        pathError = null
-                                    },
-                                    modifier = Modifier.weight(1f),
-                                    singleLine = true,
-                                    compact = true,
-                                    shape = RoundedCornerShape(12.dp),
-                                    isError = pathError != null,
-                                    placeholder = {
-                                        Text(
-                                            text = "/Users/username/Projects 或任意绝对路径",
-                                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = InfinityMonospace),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    },
-                                    textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = InfinityMonospace).forInput(),
-                                )
                                 InfinityButton(
-                                    text = "选择",
-                                    icon = Icons.Rounded.FolderOpen,
+                                    text = "移除",
                                     onClick = {
                                         scope.launch {
-                                            val picked = withContext(Dispatchers.IO) {
-                                                uiActions.pickDirectory(draftPath.trim().takeIf { it.startsWith("/") })
-                                            } ?: return@launch
-                                            val result = runCatching { graph.settingsStore.addCustomWritablePath(picked) }
-                                            if (result.isSuccess) {
-                                                draftPath = ""
-                                                pathError = null
-                                                onNotify("已添加自定义授权目录")
-                                            } else {
-                                                pathError = result.exceptionOrNull()?.message ?: "路径无效"
-                                            }
+                                            runCatching { graph.settingsStore.removeCustomWritablePath(path) }
                                         }
                                     },
                                     variant = InfinityButtonVariant.Surface,
                                     size = InfinityButtonSize.Compact,
                                 )
-                                InfinityButton(
-                                    text = "添加目录",
-                                    icon = Icons.Rounded.Add,
-                                    onClick = {
-                                        val clean = draftPath.trim()
-                                        if (!clean.startsWith("/")) {
-                                            pathError = "请输入以 / 开头的绝对路径"
-                                            return@InfinityButton
-                                        }
-                                        scope.launch {
-                                            val result = runCatching { graph.settingsStore.addCustomWritablePath(clean) }
-                                            if (result.isSuccess) {
-                                                draftPath = ""
-                                                pathError = null
-                                                onNotify("已添加自定义授权目录")
-                                            } else {
-                                                pathError = result.exceptionOrNull()?.message ?: "路径无效"
-                                            }
-                                        }
-                                    },
-                                    variant = InfinityButtonVariant.Primary,
-                                    size = InfinityButtonSize.Compact,
-                                )
                             }
-                            pathError?.let { err ->
+                        }
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        InfinityTextField(
+                            value = draftPath,
+                            onValueChange = {
+                                draftPath = it
+                                pathError = null
+                            },
+                            modifier = Modifier.weight(1f),
+                            singleLine = true,
+                            compact = true,
+                            shape = RoundedCornerShape(12.dp),
+                            isError = pathError != null,
+                            placeholder = {
                                 Text(
-                                    text = err,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.error,
-                                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
+                                    text = "/Users/username/Projects 或任意绝对路径",
+                                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = InfinityMonospace),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
-                            }
-                        }
+                            },
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = InfinityMonospace).forInput(),
+                        )
+                        InfinityButton(
+                            text = "选择",
+                            icon = Icons.Rounded.FolderOpen,
+                            onClick = {
+                                scope.launch {
+                                    val picked = withContext(Dispatchers.IO) {
+                                        uiActions.pickDirectory(draftPath.trim().takeIf { it.startsWith("/") })
+                                    } ?: return@launch
+                                    val result = runCatching { graph.settingsStore.addCustomWritablePath(picked) }
+                                    if (result.isSuccess) {
+                                        draftPath = ""
+                                        pathError = null
+                                        onNotify("已添加自定义授权目录")
+                                    } else {
+                                        pathError = result.exceptionOrNull()?.message ?: "路径无效"
+                                    }
+                                }
+                            },
+                            variant = InfinityButtonVariant.Surface,
+                            size = InfinityButtonSize.Compact,
+                        )
+                        InfinityButton(
+                            text = "添加目录",
+                            icon = Icons.Rounded.Add,
+                            onClick = {
+                                val clean = draftPath.trim()
+                                if (!clean.startsWith("/")) {
+                                    pathError = "请输入以 / 开头的绝对路径"
+                                    return@InfinityButton
+                                }
+                                scope.launch {
+                                    val result = runCatching { graph.settingsStore.addCustomWritablePath(clean) }
+                                    if (result.isSuccess) {
+                                        draftPath = ""
+                                        pathError = null
+                                        onNotify("已添加自定义授权目录")
+                                    } else {
+                                        pathError = result.exceptionOrNull()?.message ?: "路径无效"
+                                    }
+                                }
+                            },
+                            variant = InfinityButtonVariant.Primary,
+                            size = InfinityButtonSize.Compact,
+                        )
+                    }
+                    pathError?.let { err ->
+                        Text(
+                            text = err,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
             }

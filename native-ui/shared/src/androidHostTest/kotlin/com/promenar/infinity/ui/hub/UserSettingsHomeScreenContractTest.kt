@@ -287,7 +287,9 @@ class UserSettingsHomeScreenContractTest {
     @Test
     fun `提供商同处一个分组且主机名凭证模型数写在行内而不展示过时连接测试`() {
         assertThat(providerListSource).contains("verticalArrangement = Arrangement.spacedBy(0.dp)")
-        assertThat(providerListSource).contains("BettboxListGroup(")
+        assertThat(providerListSource).contains("InfinitySettingsSection(")
+        assertThat(providerListSource).contains("InfinityPageSearch(")
+        assertThat(providerListSource).contains("ordinal = if (local == null) 1 else 2")
         assertThat(providerListSource).doesNotContain("footer = provider.baseUrl")
         assertThat(providerListSource).contains("Res.string.settings_provider_status_summary")
         assertThat(providerListSource).contains("\"\${counts.enabled}/\${counts.total}\"")

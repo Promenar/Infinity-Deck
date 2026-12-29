@@ -5,7 +5,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -52,7 +51,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -433,6 +431,7 @@ internal fun ProxySettingsContent(
     ) {
         item("service") {
             InfinitySettingsSection(
+                ordinal = 1,
                 title = stringResource(R.string.proxy_section_service),
                 footer = stringResource(R.string.proxy_service_footer),
             ) {
@@ -445,21 +444,18 @@ internal fun ProxySettingsContent(
                     icon = Icons.Rounded.Public,
                     modifier = Modifier.testTag(ProxyTags.ENABLE_SWITCH),
                 )
+                ProxyStatusContent(
+                    state = state,
+                    enabledCount = enabledNodes.size,
+                    onTestAllLatency = actions.onTestAllLatency,
+                    onOpenAdvancedYaml = actions.onOpenAdvancedYaml,
+                )
             }
-        }
-
-        item("status_card") {
-            ProxyStatusCard(
-                state = state,
-                enabledCount = enabledNodes.size,
-                onTestAllLatency = actions.onTestAllLatency,
-                onOpenAdvancedYaml = actions.onOpenAdvancedYaml,
-                modifier = Modifier.padding(bottom = InfinitySpacing.SectionGap),
-            )
         }
 
         item("mode") {
             InfinitySettingsSection(
+                ordinal = 2,
                 title = stringResource(R.string.proxy_section_mode),
                 footer = stringResource(
                     if (fallbackMode) R.string.proxy_mode_fallback_footer else R.string.proxy_mode_single_footer,
@@ -480,7 +476,7 @@ internal fun ProxySettingsContent(
         }
 
         item("subscriptions") {
-            InfinitySettingsSection(title = stringResource(R.string.proxy_section_subscriptions)) {
+            InfinitySettingsSection(title = stringResource(R.string.proxy_section_subscriptions), ordinal = 3) {
                 if (settings.hasAdvancedYaml) {
                     ProxyAdvancedModeBanner(onSyncManaged = actions.onSyncAdvancedYaml)
                     InfinityGroupDivider()
@@ -511,7 +507,7 @@ internal fun ProxySettingsContent(
                 if (fallbackMode) R.string.proxy_section_nodes_fallback else R.string.proxy_section_nodes_single,
                 enabledNodes.size,
             )
-            InfinitySettingsSection(title = sectionTitle) {
+            InfinitySettingsSection(title = sectionTitle, ordinal = 4) {
                 if (settings.nodes.isEmpty()) {
                     ProxyEmptyNodesCard(onImport = actions.onOpenImport)
                 } else {
@@ -639,12 +635,11 @@ internal fun ProxySettingsContent(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ProxyStatusCard(
+private fun ProxyStatusContent(
     state: ProxySettingsUiState,
     enabledCount: Int,
     onTestAllLatency: () -> Unit,
     onOpenAdvancedYaml: () -> Unit,
-    modifier: Modifier = Modifier,
 ) {
     val domain = MaterialTheme.infinityDomainColors
     val scheme = MaterialTheme.colorScheme
@@ -689,76 +684,71 @@ private fun ProxyStatusCard(
         else -> stringResource(R.string.proxy_status_empty_hint)
     }
 
-    Surface(
-        shape = InfinityShapeTokens.ListGroup,
-        color = scheme.surfaceContainerLow,
-        border = BorderStroke(0.75.dp, scheme.outlineVariant.copy(alpha = 0.4f)),
-        modifier = modifier
-            .fillMaxWidth()
-            .testTag(ProxyTags.STATUS_CARD),
+    Column(
+        modifier = Modifier.fillMaxWidth().testTag(ProxyTags.STATUS_CARD)
+            .padding(horizontal = InfinitySpacing.RowHorizontal, vertical = InfinitySpacing.Medium),
+        verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Medium),
     ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Box(Modifier.size(9.dp).clip(CircleShape).background(dotColor))
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                        itemVerticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(statusLabel, style = MaterialTheme.typography.titleSmall, color = scheme.onSurface)
-                        ProductionStatusChip(modeLabel, ProductionTone.INFO)
-                        if (proxyState.running && settings.mode == ProxyMode.FALLBACK && proxyState.healthyNodeCount > 0) {
-                            ProductionStatusChip(
-                                stringResource(R.string.proxy_healthy_count, proxyState.healthyNodeCount),
-                                ProductionTone.SUCCESS,
-                            )
-                        }
-                    }
-                    if (detailSegments != null) {
-                        InfinityMarqueeLine(Modifier.fillMaxWidth()) {
-                            InfinityMetaLine(
-                                segments = detailSegments,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = scheme.onSurfaceVariant,
-                                maxLines = 1,
-                            )
-                        }
-                    } else {
-                        Text(
-                            text = detailText,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (proxyState.error != null) scheme.error else scheme.onSurfaceVariant,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Box(Modifier.size(9.dp).clip(CircleShape).background(dotColor))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(statusLabel, style = MaterialTheme.typography.titleSmall, color = scheme.onSurface)
+                    ProductionStatusChip(modeLabel, ProductionTone.INFO)
+                    if (proxyState.running && settings.mode == ProxyMode.FALLBACK && proxyState.healthyNodeCount > 0) {
+                        ProductionStatusChip(
+                            stringResource(R.string.proxy_healthy_count, proxyState.healthyNodeCount),
+                            ProductionTone.SUCCESS,
                         )
                     }
                 }
+                if (detailSegments != null) {
+                    InfinityMarqueeLine(Modifier.fillMaxWidth()) {
+                        InfinityMetaLine(
+                            segments = detailSegments,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onSurfaceVariant,
+                            maxLines = 1,
+                        )
+                    }
+                } else {
+                    Text(
+                        text = detailText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (proxyState.error != null) scheme.error else scheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
+        }
 
-            InfinityPillRow {
-                InfinityPillButton(
-                    text = stringResource(
-                        if (state.testingLatency) R.string.proxy_action_testing else R.string.proxy_action_test_latency,
-                    ),
-                    onClick = onTestAllLatency,
-                    icon = Icons.Rounded.Speed,
-                    compact = true,
-                    enabled = enabledCount > 0 && !state.testingLatency,
-                    modifier = Modifier.testTag(ProxyTags.BTN_TEST_LATENCY),
-                )
-                InfinityPillButton(
-                    text = stringResource(R.string.proxy_action_advanced_yaml),
-                    onClick = onOpenAdvancedYaml,
-                    icon = Icons.Rounded.Code,
-                    compact = true,
-                    modifier = Modifier.testTag(ProxyTags.BTN_ADVANCED_YAML),
-                )
-            }
+        InfinityPillRow {
+            InfinityPillButton(
+                text = stringResource(
+                    if (state.testingLatency) R.string.proxy_action_testing else R.string.proxy_action_test_latency,
+                ),
+                onClick = onTestAllLatency,
+                icon = Icons.Rounded.Speed,
+                compact = true,
+                enabled = enabledCount > 0 && !state.testingLatency,
+                modifier = Modifier.testTag(ProxyTags.BTN_TEST_LATENCY),
+            )
+            InfinityPillButton(
+                text = stringResource(R.string.proxy_action_advanced_yaml),
+                onClick = onOpenAdvancedYaml,
+                icon = Icons.Rounded.Code,
+                compact = true,
+                modifier = Modifier.testTag(ProxyTags.BTN_ADVANCED_YAML),
+            )
         }
     }
 }

@@ -40,6 +40,7 @@ import com.promenar.infinity.resources.agent_skills_edit
 import com.promenar.infinity.resources.agent_skills_empty
 import com.promenar.infinity.resources.agent_skills_name_hint
 import com.promenar.infinity.resources.agent_skills_name_rule
+import com.promenar.infinity.resources.settings_ia_skills_section
 import com.promenar.infinity.resources.shared_btn_save
 import com.promenar.infinity.resources.skills_group_always_on
 import com.promenar.infinity.resources.skills_group_builtin
@@ -57,6 +58,7 @@ import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityModalSheet
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinitySettingsItem
+import com.promenar.infinity.ui.common.InfinitySettingsSection
 import com.promenar.infinity.ui.common.InfinitySheetHeight
 import com.promenar.infinity.ui.common.InfinityTextField
 import com.promenar.infinity.ui.skills.SkillCatalogActions
@@ -83,17 +85,27 @@ fun AgentSkillsSection(
     /** 非 null 时页首显示商店入口；[storeUpdateCount] 为可更新的商店技能数。 */
     onOpenStore: (() -> Unit)? = null,
     storeUpdateCount: Int = 0,
+    /** 设置根页启用行序，智能体编辑器内嵌时沿用宿主分组。 */
+    useSequence: Boolean = false,
 ) {
-    val builtin = groups.firstOrNull { it.scope == SkillScope.BUILTIN }
+    val builtin = groups.firstOrNull { it.scope == SkillScope.BUILTIN && it.skills.isNotEmpty() }
     val user = groups.firstOrNull { it.scope == SkillScope.USER }
-    Column(verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Large)) {
+    val firstScopeOrdinal = if (onOpenStore != null) 2 else 1
+    Column(verticalArrangement = if (useSequence) Arrangement.Top else Arrangement.spacedBy(InfinitySpacing.Large)) {
         if (onOpenStore != null) {
-            BettboxListGroup(Modifier.fillMaxWidth()) {
-                SkillStoreEntryRow(updateCount = storeUpdateCount, onOpen = onOpenStore)
+            if (useSequence) {
+                InfinitySettingsSection(title = stringResource(Res.string.settings_ia_skills_section), ordinal = 1) {
+                    SkillStoreEntryRow(updateCount = storeUpdateCount, onOpen = onOpenStore)
+                }
+            } else {
+                BettboxListGroup(Modifier.fillMaxWidth()) {
+                    SkillStoreEntryRow(updateCount = storeUpdateCount, onOpen = onOpenStore)
+                }
             }
         }
-        if (builtin != null && builtin.skills.isNotEmpty()) {
+        if (builtin != null) {
             SkillScopeSection(
+                ordinal = firstScopeOrdinal.takeIf { useSequence },
                 title = stringResource(Res.string.skills_group_builtin),
                 footer = null,
                 skills = builtin.skills,
@@ -104,22 +116,26 @@ fun AgentSkillsSection(
         }
         val userSkills = user?.skills.orEmpty()
         val userTitle = stringResource(Res.string.skills_group_user)
+        val enabledCount = user?.takeIf { it.canToggle && it.skills.isNotEmpty() }?.enabledCount
+        val toggleActions: @Composable () -> Unit = {
+            SkillGroupToggleActions(
+                onEnableAll = { onSetGroupEnabled(SkillScope.USER, true) },
+                onDisableAll = { onSetGroupEnabled(SkillScope.USER, false) },
+            )
+        }
         SkillScopeSection(
+            ordinal = if (useSequence) firstScopeOrdinal + (if (builtin != null) 1 else 0) else null,
             title = userTitle,
             footer = stringResource(Res.string.skills_runtime_user_footer),
             skills = userSkills,
             emptyMessage = stringResource(Res.string.agent_skills_empty),
             actions = actions,
-            header = if (user != null && user.canToggle && userSkills.isNotEmpty()) {
-                {
-                    SkillGroupToggleHeader(
-                        title = userTitle,
-                        enabledCount = user.enabledCount,
-                        total = userSkills.size,
-                        onEnableAll = { onSetGroupEnabled(SkillScope.USER, true) },
-                        onDisableAll = { onSetGroupEnabled(SkillScope.USER, false) },
-                    )
-                }
+            trailingHeader = if (useSequence && enabledCount != null) {
+                stringResource(Res.string.skills_group_enabled_count, enabledCount, userSkills.size)
+            } else null,
+            headerActions = if (useSequence && enabledCount != null) toggleActions else null,
+            header = if (!useSequence && enabledCount != null) {
+                { SkillGroupToggleHeader(userTitle, enabledCount, userSkills.size, toggleActions) }
             } else null,
             trailingRows = {
                 // 导入与新建作为分组末尾的操作行，和 MCP 的“添加服务器”保持同一形态。
@@ -150,8 +166,7 @@ private fun SkillGroupToggleHeader(
     title: String,
     enabledCount: Int,
     total: Int,
-    onEnableAll: () -> Unit,
-    onDisableAll: () -> Unit,
+    actions: @Composable () -> Unit,
 ) {
     val titleStyle = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium)
     FlowRow(
@@ -169,22 +184,29 @@ private fun SkillGroupToggleHeader(
                 .padding(end = InfinitySpacing.Small)
                 .semantics(mergeDescendants = true) { heading() },
         )
-        Row(
-            modifier = Modifier.align(Alignment.CenterVertically),
-            horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            InfinityPillButton(
-                text = stringResource(Res.string.skills_group_enable_all),
-                onClick = onEnableAll,
-                compact = true,
-            )
-            InfinityPillButton(
-                text = stringResource(Res.string.skills_group_disable_all),
-                onClick = onDisableAll,
-                compact = true,
-            )
-        }
+        Row(modifier = Modifier.align(Alignment.CenterVertically)) { actions() }
+    }
+}
+
+@Composable
+private fun SkillGroupToggleActions(
+    onEnableAll: () -> Unit,
+    onDisableAll: () -> Unit,
+) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        InfinityPillButton(
+            text = stringResource(Res.string.skills_group_enable_all),
+            onClick = onEnableAll,
+            compact = true,
+        )
+        InfinityPillButton(
+            text = stringResource(Res.string.skills_group_disable_all),
+            onClick = onDisableAll,
+            compact = true,
+        )
     }
 }
 

@@ -61,6 +61,7 @@ import com.promenar.infinity.resources.keychain_ssh_import_menu
 import com.promenar.infinity.resources.keychain_ssh_imported
 import com.promenar.infinity.resources.keychain_ssh_imported_clipboard
 import com.promenar.infinity.resources.keychain_title
+import com.promenar.infinity.resources.settings_section_account
 import com.promenar.infinity.ui.common.InfinityDropdownMenu
 import com.promenar.infinity.ui.common.InfinityFilterChip
 import com.promenar.infinity.ui.common.InfinityFloatingActionButton
@@ -237,6 +238,8 @@ private fun KeychainList(state: KeychainListState, actions: KeychainListActions,
     val items = state.items
     val groups = remember(items, state.filter, state.query) { groupKeychainItems(items.orEmpty(), state.filter, state.query) }
     val counts = remember(items) { keychainCounts(items.orEmpty()) }
+    val showGitHubLogin = state.filter == KeychainCategory.GIT && state.githubLoginAvailable
+    val firstCategoryOrdinal = if (showGitHubLogin) 2 else 1
     LazyColumn(
         modifier = Modifier.fillMaxSize().testTag("keychain_list"),
         contentPadding = padding,
@@ -247,9 +250,9 @@ private fun KeychainList(state: KeychainListState, actions: KeychainListActions,
                 Spacer(Modifier.height(InfinitySpacing.Large))
             }
         }
-        if (state.filter == KeychainCategory.GIT && state.githubLoginAvailable) {
+        if (showGitHubLogin) {
             item(key = "github") {
-                InfinitySettingsGroup {
+                val login: @Composable () -> Unit = {
                     InfinitySettingsItem(
                         icon = Icons.AutoMirrored.Rounded.Login,
                         title = stringResource(Res.string.keychain_github_login),
@@ -257,6 +260,14 @@ private fun KeychainList(state: KeychainListState, actions: KeychainListActions,
                         showChevron = true,
                         modifier = Modifier.testTag("keychain_github_login"),
                     )
+                }
+                if (state.filterLocked) {
+                    InfinitySettingsGroup { login() }
+                } else {
+                    InfinitySettingsSection(
+                        title = stringResource(Res.string.settings_section_account),
+                        ordinal = 1,
+                    ) { login() }
                 }
             }
         }
@@ -270,9 +281,13 @@ private fun KeychainList(state: KeychainListState, actions: KeychainListActions,
                 )
             }
         }
-        groups.forEach { group ->
+        // 远程工作区与 SSH 密钥子页锁定分类，沿用其原有分组。
+        groups.forEachIndexed { index, group ->
             item(key = "group-${group.category.name}") {
-                InfinitySettingsSection(title = keychainCategoryName(group.category)) {
+                InfinitySettingsSection(
+                    title = keychainCategoryName(group.category),
+                    ordinal = if (state.filterLocked) null else firstCategoryOrdinal + index,
+                ) {
                     group.items.forEach { item -> KeychainRow(item, onClick = { actions.onOpen(item) }) }
                 }
             }

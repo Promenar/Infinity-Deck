@@ -167,6 +167,8 @@ private fun ProviderListPreviewContent() {
 fun providerListProvidersModels() = ProvidersModelsTheme(dark = true) { ProviderListPreviewContent() }
 
 @PreviewTest
+@Preview(name = "提供商列表含端侧入口 内屏 840", widthDp = 840, heightDp = 960, locale = "zh-rCN")
+@Preview(name = "提供商列表含端侧入口 窄屏 320", widthDp = 320, heightDp = 960, locale = "zh-rCN", fontScale = 1.3f)
 @Preview(name = "提供商列表 含端侧入口 深色中文 411", widthDp = 411, heightDp = 914, locale = "zh-rCN")
 @Preview(name = "提供商列表 含端侧入口 英文 360", widthDp = 360, heightDp = 914, locale = "en")
 @Composable

@@ -85,6 +85,7 @@ internal fun LinuxManageContent(
         LinuxOptionalPackagesSection(state, onToggle = actions.onSetOptionalPackage, onInstall = actions.onInstallOptionalPackages)
         LinuxStorageSection(state.usage, busy = state.busy, onClearCache = actions.onClearCache)
         InfinitySettingsSection(
+            ordinal = 4,
             title = stringResource(R.string.linux_section_maintenance),
             footer = stringResource(R.string.linux_phantom_procs_footer),
         ) {
@@ -154,7 +155,7 @@ private fun LinuxQuickAction(icon: ImageVector, label: String, onClick: () -> Un
 private fun LinuxStorageSection(usage: LinuxStorageUsage?, busy: LinuxBusyAction?, onClearCache: () -> Unit) {
     val title = usage?.let { stringResource(R.string.linux_section_storage, linuxBytes(it.totalBytes)) }
         ?: stringResource(R.string.linux_section_storage_loading)
-    InfinitySettingsSection(title = title) {
+    InfinitySettingsSection(title = title, ordinal = 3) {
         Column(
             Modifier.fillMaxWidth().padding(horizontal = InfinitySpacing.Large, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),

@@ -182,7 +182,7 @@ internal fun RecordingSettingsScreen(
     onQuickModels: () -> Unit,
     onLocalModels: () -> Unit,
     localInferenceAvailable: Boolean = AppBuildInfo.localInferenceAvailable,
-    shortcutsSection: (@Composable () -> Unit)? = null,
+    shortcutsSection: (@Composable (ordinal: Int) -> Unit)? = null,
 ) {
     val state by controller.state.collectAsStateWithLifecycle()
     LaunchedEffect(controller, localInferenceAvailable) {
@@ -263,7 +263,10 @@ internal fun RecordingSettingsScreen(
                             )
                             else -> listOf(notConfigured)
                         }
-                        InfinitySettingsSection(title = stringResource(Res.string.recording_models)) {
+                        InfinitySettingsSection(
+                            title = stringResource(Res.string.recording_models),
+                            ordinal = 1,
+                        ) {
                             InfinitySettingsItem(
                                 title = stringResource(Res.string.recording_cloud_model_title),
                                 subtitleSegments = cloudSubtitleSegments,
@@ -290,6 +293,7 @@ internal fun RecordingSettingsScreen(
                     }
                     item {
                         RecordingArchivePolicySection(
+                            ordinal = 2,
                             policy = state.archivePolicy,
                             onSelect = controller::setArchivePolicy,
                         )
@@ -297,6 +301,7 @@ internal fun RecordingSettingsScreen(
                     item {
                         InfinitySettingsSection(
                             title = stringResource(Res.string.recording_asr_section),
+                            ordinal = 3,
                         ) {
                             InfinitySettingsItem(
                                 title = stringResource(Res.string.recording_setup_title),
@@ -309,13 +314,16 @@ internal fun RecordingSettingsScreen(
                         }
                     }
                     item {
-                        InfinitySettingsSection(title = stringResource(Res.string.recording_speaker_recognition_settings)) {
+                        InfinitySettingsSection(
+                            title = stringResource(Res.string.recording_speaker_recognition_settings),
+                            ordinal = 4,
+                        ) {
                             RecordingModelSettings(controller, onHotwords = { showHotwords = true }, onVoice = { showVoice = true })
                         }
                     }
                     if (shortcutsSection != null) {
                         item {
-                            shortcutsSection()
+                            shortcutsSection(5)
                         }
                     }
                 }
@@ -564,6 +572,7 @@ internal fun RecordingModelDownloads(
 @Composable
 internal fun RecordingArchivePolicySection(
     policy: RecordingArchivePolicy,
+    ordinal: Int? = null,
     onSelect: (RecordingArchivePolicy) -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -597,7 +606,10 @@ internal fun RecordingArchivePolicySection(
             Res.string.recording_archive_disabled_sub,
         ),
     )
-    InfinitySettingsSection(title = stringResource(Res.string.recording_archive_section)) {
+    InfinitySettingsSection(
+        title = stringResource(Res.string.recording_archive_section),
+        ordinal = ordinal,
+    ) {
         InfinitySettingsItem(
             title = stringResource(Res.string.recording_archive_policy_title),
             subtitle = stringResource(estimateRes),

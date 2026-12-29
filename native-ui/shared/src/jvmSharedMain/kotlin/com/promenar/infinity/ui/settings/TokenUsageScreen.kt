@@ -312,6 +312,7 @@ private fun UsageList(
             item("manage") {
                 InfinitySettingsSection(
                     title = stringResource(Res.string.usage_data),
+                    ordinal = 1,
                     modifier = usageItem().padding(top = 26.dp),
                     bottomSpacing = 0.dp,
                 ) {

@@ -8,6 +8,8 @@ Infinity Deck 采用 **BYOK（自带密钥）** 架构，所有云端请求均�
 
 ## 支持的云端接入方式
 
+在提供商管理的顶栏点搜索，可按显示名、主机名、端口或协议标签筛选。云端分组显示匹配的提供商数与已启用模型数。返回一次可清空搜索并恢复全部列表。
+
 在 **设置 → 模型 → 提供商管理** 中可管理多个提供商，并在不同智能体或单次会话中随时切换：
 
 - **主流协议预设**：原生支持 OpenAI（Chat Completions / Responses）、Anthropic Messages、Google Gemini、DeepSeek、智谱 GLM、MiniMax、OpenRouter 等主流协议与区域端点变体。

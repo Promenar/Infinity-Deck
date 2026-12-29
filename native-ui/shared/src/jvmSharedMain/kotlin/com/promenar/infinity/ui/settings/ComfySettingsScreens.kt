@@ -239,6 +239,7 @@ internal fun ComfyHubScreenContent(
 
             InfinitySettingsSection(
                 title = stringResource(Res.string.media_settings_hosts),
+                ordinal = 1,
             ) {
                 if (hosts.isEmpty()) {
                     MediaNotice(stringResource(Res.string.media_settings_hosts_empty))
@@ -303,7 +304,7 @@ internal fun ComfyHubScreenContent(
                 }
             }
 
-            InfinitySettingsSection(title = stringResource(Res.string.media_settings_actions_section)) {
+            InfinitySettingsSection(title = stringResource(Res.string.media_settings_actions_section), ordinal = 2) {
                 InfinitySettingsItem(
                     icon = Icons.Rounded.Add,
                     title = stringResource(Res.string.media_settings_add_host),

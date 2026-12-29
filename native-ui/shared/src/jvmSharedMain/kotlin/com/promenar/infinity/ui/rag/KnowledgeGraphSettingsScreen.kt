@@ -31,7 +31,7 @@ import com.promenar.infinity.resources.settings_ia_kg_more
 import com.promenar.infinity.resources.settings_ia_kg_title
 import com.promenar.infinity.resources.settings_ia_kg_window_footer
 import com.promenar.infinity.resources.settings_ia_kg_window_section
-import com.promenar.infinity.ui.common.InfinitySettingsGroup
+import com.promenar.infinity.resources.settings_section_general
 import com.promenar.infinity.ui.common.InfinitySettingsItem
 import com.promenar.infinity.ui.common.InfinitySettingsPageLayout
 import com.promenar.infinity.ui.common.InfinitySettingsSection
@@ -115,7 +115,10 @@ internal fun KnowledgeGraphSettingsContent(
                 .testTag("kg_settings_content"),
             verticalArrangement = Arrangement.spacedBy(0.dp),
         ) {
-            InfinitySettingsGroup {
+            InfinitySettingsSection(
+                title = stringResource(Res.string.settings_section_general),
+                ordinal = 1,
+            ) {
                 InfinityValueRow(
                     title = stringResource(Res.string.rag_advanced_view_graph),
                     value = pluralStringResource(Res.plurals.settings_ia_kg_entities, state.entityCount, state.entityCount),
@@ -135,6 +138,7 @@ internal fun KnowledgeGraphSettingsContent(
 
             InfinitySettingsSection(
                 title = stringResource(Res.string.settings_ia_kg_window_section),
+                ordinal = 2,
                 footer = stringResource(Res.string.settings_ia_kg_window_footer),
             ) {
                 KgWindowRows(config, actions.onConfigChanged)
@@ -142,12 +146,16 @@ internal fun KnowledgeGraphSettingsContent(
 
             InfinitySettingsSection(
                 title = stringResource(Res.string.settings_ia_kg_budget_section),
+                ordinal = 3,
                 footer = stringResource(Res.string.settings_ia_kg_budget_footer),
             ) {
                 KgBudgetRows(config, actions.onConfigChanged)
             }
 
-            InfinitySettingsSection(title = stringResource(Res.string.settings_ia_debug_title)) {
+            InfinitySettingsSection(
+                title = stringResource(Res.string.settings_ia_debug_title),
+                ordinal = 4,
+            ) {
                 InfinitySettingsItem(
                     icon = Icons.Rounded.Tune,
                     title = stringResource(Res.string.settings_ia_kg_more),

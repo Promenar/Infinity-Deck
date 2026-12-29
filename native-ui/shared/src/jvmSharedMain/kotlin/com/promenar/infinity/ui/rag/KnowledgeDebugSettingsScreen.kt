@@ -95,6 +95,7 @@ import com.promenar.infinity.resources.settings_ia_reindex_submitted
 import com.promenar.infinity.resources.settings_ia_rerank_batch
 import com.promenar.infinity.resources.settings_ia_rerank_candidates
 import com.promenar.infinity.resources.settings_ia_rerank_no_model
+import com.promenar.infinity.resources.settings_ia_retrieval_section
 import com.promenar.infinity.resources.settings_ia_rewrite_variants
 import com.promenar.infinity.resources.settings_ia_rewrite_variants_desc
 import com.promenar.infinity.resources.settings_ia_summary_prompt
@@ -105,7 +106,6 @@ import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.common.InfinityNoticeSeverity
 import com.promenar.infinity.ui.common.InfinityNumericSetting
 import com.promenar.infinity.ui.common.InfinitySettingsExpandableRow
-import com.promenar.infinity.ui.common.InfinitySettingsGroup
 import com.promenar.infinity.ui.common.InfinitySettingsItem
 import com.promenar.infinity.ui.common.InfinitySettingsPageLayout
 import com.promenar.infinity.ui.common.InfinitySettingsSection
@@ -254,6 +254,7 @@ internal fun KnowledgeDebugSettingsContent(
 
             InfinitySettingsSection(
                 title = stringResource(Res.string.settings_ia_index_section),
+                ordinal = 1,
             ) {
                 InfinityValueRow(
                     title = stringResource(Res.string.settings_ia_vector_stats),
@@ -278,7 +279,11 @@ internal fun KnowledgeDebugSettingsContent(
                 )
             }
 
-            InfinitySettingsGroup(footer = stringResource(Res.string.settings_ia_advanced_footer)) {
+            InfinitySettingsSection(
+                title = stringResource(Res.string.settings_ia_retrieval_section),
+                ordinal = 2,
+                footer = stringResource(Res.string.settings_ia_advanced_footer),
+            ) {
                 InfinitySettingsExpandableRow(
                     title = stringResource(Res.string.settings_ia_advanced_params),
                     subtitle = if (expanded) null else stringResource(Res.string.settings_ia_advanced_collapsed_desc),

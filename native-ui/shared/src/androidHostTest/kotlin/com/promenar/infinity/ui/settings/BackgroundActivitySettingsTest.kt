@@ -1,7 +1,5 @@
 package com.promenar.infinity.ui.settings
 
-import androidx.compose.foundation.shape.CornerSize
-import androidx.compose.ui.unit.dp
 import com.google.common.truth.Truth.assertThat
 import com.promenar.infinity.distribution.DistributionCapabilities
 import com.promenar.infinity.util.findNativeUiRoot
@@ -80,35 +78,11 @@ class BackgroundActivitySettingsTest {
     }
 
     @Test
-    fun `惰性分组卡片圆角按位置准确分配并复用常量实例`() {
-        val single = lazyGroupCardShape(index = 0, count = 1)
-        assertThat(single.topStart).isEqualTo(CornerSize(20.dp))
-        assertThat(single.topEnd).isEqualTo(CornerSize(20.dp))
-        assertThat(single.bottomStart).isEqualTo(CornerSize(20.dp))
-        assertThat(single.bottomEnd).isEqualTo(CornerSize(20.dp))
-
-        val top = lazyGroupCardShape(index = 0, count = 3)
-        assertThat(top.topStart).isEqualTo(CornerSize(20.dp))
-        assertThat(top.topEnd).isEqualTo(CornerSize(20.dp))
-        assertThat(top.bottomStart).isEqualTo(CornerSize(0.dp))
-        assertThat(top.bottomEnd).isEqualTo(CornerSize(0.dp))
-
-        val middle = lazyGroupCardShape(index = 1, count = 3)
-        assertThat(middle.topStart).isEqualTo(CornerSize(0.dp))
-        assertThat(middle.topEnd).isEqualTo(CornerSize(0.dp))
-        assertThat(middle.bottomStart).isEqualTo(CornerSize(0.dp))
-        assertThat(middle.bottomEnd).isEqualTo(CornerSize(0.dp))
-
-        val bottom = lazyGroupCardShape(index = 2, count = 3)
-        assertThat(bottom.topStart).isEqualTo(CornerSize(0.dp))
-        assertThat(bottom.topEnd).isEqualTo(CornerSize(0.dp))
-        assertThat(bottom.bottomStart).isEqualTo(CornerSize(20.dp))
-        assertThat(bottom.bottomEnd).isEqualTo(CornerSize(20.dp))
-
-        // 相同形态直接返回文件级只读常量，滚列表零分配。
-        assertThat(lazyGroupCardShape(index = 0, count = 5)).isSameInstanceAs(top)
-        assertThat(lazyGroupCardShape(index = 2, count = 5)).isSameInstanceAs(middle)
-        assertThat(lazyGroupCardShape(index = 4, count = 5)).isSameInstanceAs(bottom)
+    fun `后台任务组序号只计算平台实际可见的前置组`() {
+        assertThat(backgroundJobsOrdinal(false, false)).isEqualTo(1)
+        assertThat(backgroundJobsOrdinal(false, true)).isEqualTo(2)
+        assertThat(backgroundJobsOrdinal(true, false)).isEqualTo(2)
+        assertThat(backgroundJobsOrdinal(true, true)).isEqualTo(3)
     }
 
     @Test
@@ -119,7 +93,8 @@ class BackgroundActivitySettingsTest {
         ).readText()
 
         assertThat(source).contains("LazyColumn(")
-        assertThat(source).contains("itemsIndexed(")
+        assertThat(source).contains("items(")
+        assertThat(source).contains("InfinitySequenceHeader(")
         assertThat(source).doesNotContain("verticalScroll(")
         assertThat(source).doesNotContain("jobs.forEach")
         assertThat(source).doesNotContain("schedules.forEach")

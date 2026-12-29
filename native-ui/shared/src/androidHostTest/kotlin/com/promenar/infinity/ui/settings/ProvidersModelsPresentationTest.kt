@@ -37,6 +37,17 @@ class ProvidersModelsPresentationTest {
     )
 
     @Test
+    fun `提供商按显示名主机协议匹配，地址路径不进入搜索`() {
+        val entry = provider("示例", true).copy(baseUrl = "https://edge.example.org:8443/private-path")
+        assertThat(entry.matchesProviderQuery("示例", "示例")).isTrue()
+        assertThat(entry.matchesProviderQuery("EDGE.example", "示例")).isTrue()
+        assertThat(entry.matchesProviderQuery("8443", "示例")).isTrue()
+        assertThat(entry.matchesProviderQuery(providerShortProtocolTag(entry.protocolType), "示例")).isTrue()
+        assertThat(entry.matchesProviderQuery("private-path", "示例")).isFalse()
+        assertThat(entry.matchesProviderQuery("", "示例")).isTrue()
+    }
+
+    @Test
     fun `模型数按 providerId 分组统计已启用与全部`() {
         val counts = providerModelCounts(
             listOf(

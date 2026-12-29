@@ -38,7 +38,12 @@ class BackupContentUiContractTest {
         // 核心层开关常亮且不可关，密钥开启时加密锁定。
         assertThat(layers).contains("if (layer == BackupLayer.CORE)")
         assertThat(layers).contains("Icons.Rounded.Lock")
-        assertThat(layers).contains("enabled = !state.keysChecked")
+        assertThat(layers).contains("BackupEncryptionRow(state, onEncryptBackupChange)")
+        val encryption = readSource("ui/settings/BackupEncryptionRow.kt")
+        assertThat(encryption).contains("enabled = !state.keysChecked")
+        assertThat(encryption).contains("state.encryptBackup || state.keysChecked")
+        assertThat(encryption).contains("Icons.Rounded.Lock")
+        assertThat(encryption).contains("Res.string.backup_encrypt_required")
     }
 
     @Test

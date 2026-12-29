@@ -45,7 +45,7 @@ internal fun AgentRuntimeSettingsCard(
     state: SkillsSettingsVisualState,
     actions: SkillsSettingsVisualActions,
 ) {
-    InfinitySettingsSection(title = stringResource(Res.string.settings_execution_limits_section)) {
+    InfinitySettingsSection(title = stringResource(Res.string.settings_execution_limits_section), ordinal = 1) {
         LoopLimitCard(state.loopLimit, actions.onLoopLimitChange, icon = Icons.Rounded.Loop)
         InfinityNumericSetting(
             icon = Icons.Rounded.DataUsage,

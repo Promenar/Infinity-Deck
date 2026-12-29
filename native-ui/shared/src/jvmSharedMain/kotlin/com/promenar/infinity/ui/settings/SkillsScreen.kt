@@ -258,6 +258,7 @@ fun SkillsScreenHost(
                         onConfigureSearch = { showSearchConfig = true },
                     )
                     AgentRuntimeSection.SkillPacks -> AgentSkillsSection(
+                        useSequence = true,
                         groups = skillGroups,
                         onSetGroupEnabled = { skillScope, enabled -> agentSkillsViewModel.setGroupEnabled(skillScope, enabled) },
                         actions = SkillCatalogActions(

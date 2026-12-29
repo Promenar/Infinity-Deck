@@ -25,7 +25,7 @@ class SettingsToolsDataVisualContractTest {
     }
 
     @Test
-    fun `数据和孤立配置页使用小号分组标题`() {
+    fun `数据页与本地模型列表使用行序，懒列表保留独立分组与行`() {
         listOf(
             "TokenUsageScreen.kt",
             "BackupSettingsScreen.kt",
@@ -33,8 +33,9 @@ class SettingsToolsDataVisualContractTest {
             assertThat(source(fileName)).contains("InfinitySettingsSection(")
         }
         val models = source("LocalModelsScreen.kt")
-        assertThat(models).contains("SettingsSectionHeader(")
-        assertThat(models).contains("InfinitySettingsGroup(")
+        assertThat(models).contains("InfinitySequenceHeader(")
+        assertThat(models).contains("InfinitySequenceBody {")
+        assertThat(models).contains("InfinitySettingsSection(")
         assertThat(models).doesNotContain("local_models_active_slots")
         assertThat(models).doesNotContain("local_models_engine_status")
     }

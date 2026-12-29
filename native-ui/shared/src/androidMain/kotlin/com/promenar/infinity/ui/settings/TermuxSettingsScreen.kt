@@ -340,6 +340,7 @@ internal fun TermuxSettingsContent(
     ) {
         item {
             InfinitySettingsSection(
+                ordinal = 1,
                 title = stringResource(R.string.termux_integration_section),
                 footer = when (state.availability?.errorCode) {
                     "TERMUX_NOT_INSTALLED", "TERMUX_VERSION_UNSUPPORTED", "TERMUX_PERMISSION_DENIED",
@@ -411,6 +412,7 @@ internal fun TermuxSettingsContent(
         }
         item {
             InfinitySettingsSection(
+                ordinal = 2,
                 title = stringResource(R.string.termux_step_install),
                 footer = stringResource(R.string.termux_install_description),
             ) {
@@ -425,6 +427,7 @@ internal fun TermuxSettingsContent(
         }
         item {
             InfinitySettingsSection(
+                ordinal = 3,
                 title = stringResource(R.string.termux_step_external_apps),
                 footer = listOf(
                     stringResource(R.string.termux_external_apps_description),
@@ -438,6 +441,7 @@ internal fun TermuxSettingsContent(
         }
         item {
             InfinitySettingsSection(
+                ordinal = 4,
                 title = stringResource(R.string.termux_step_permission),
                 footer = stringResource(R.string.settings_batch1_termux_permission_footer),
             ) {
@@ -457,6 +461,7 @@ internal fun TermuxSettingsContent(
         }
         item {
             InfinitySettingsSection(
+                ordinal = 5,
                 title = stringResource(R.string.termux_step_ssh),
                 footer = stringResource(R.string.settings_batch1_termux_ssh_setup_footer),
             ) {
@@ -467,6 +472,7 @@ internal fun TermuxSettingsContent(
                 }
             }
             InfinitySettingsSection(
+                ordinal = 6,
                 title = stringResource(R.string.settings_local_remote),
                 footer = stringResource(R.string.settings_batch1_termux_ssh_host_footer),
             ) {
@@ -479,6 +485,7 @@ internal fun TermuxSettingsContent(
                 )
             }
             InfinitySettingsSection(
+                ordinal = 7,
                 title = stringResource(R.string.settings_batch1_termux_key_section),
             ) {
                 // 没有可复用的 SSH 主机时保留这三项并灰显，第一行写明原因。
@@ -522,6 +529,7 @@ internal fun TermuxSettingsContent(
         }
         item {
             InfinitySettingsSection(
+                ordinal = 8,
                 title = stringResource(R.string.termux_background_section),
                 footer = stringResource(R.string.termux_background_description),
             ) {

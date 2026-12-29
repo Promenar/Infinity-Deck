@@ -552,6 +552,7 @@ internal fun BackupSettingsScreenContent(
             }
             item {
                 InfinitySettingsSection(
+                    ordinal = 1,
                     title = stringResource(Res.string.settings_batch1_backup_options),
                     footer = backupLayersFooter(uiState),
                 ) {
@@ -581,6 +582,7 @@ internal fun BackupSettingsScreenContent(
             }
             item {
                 InfinitySettingsSection(
+                    ordinal = 2,
                     title = stringResource(Res.string.backup_section_local),
                 ) {
                     ExportButton(
@@ -605,6 +607,7 @@ internal fun BackupSettingsScreenContent(
                 val webDavOffRes = UnavailableReasons.webDavActionsResource(uiState.webdavEnabled)
                 val webDavOffReason = if (webDavOffRes != null) stringResource(webDavOffRes) else null
                 InfinitySettingsSection(
+                    ordinal = 3,
                     title = stringResource(Res.string.backup_section_webdav),
                     footer = webDavOffReason,
                 ) {

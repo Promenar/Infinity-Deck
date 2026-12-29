@@ -36,6 +36,7 @@ import com.promenar.infinity.ui.common.InfinitySettingsItem
 import com.promenar.infinity.ui.common.InfinitySettingsPageLayout
 import com.promenar.infinity.ui.common.InfinitySettingsRowLayout
 import com.promenar.infinity.ui.common.InfinitySettingsSection
+import com.promenar.infinity.ui.common.LocalInfinitySettingsEmbedded
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import org.jetbrains.compose.resources.stringResource
 
@@ -63,6 +64,7 @@ internal fun NetworkAccessSettingsHost(
     onOpenTailscale: () -> Unit,
     onOpenBuiltInProxy: (() -> Unit)? = null,
 ) {
+    val useSequence = LocalInfinitySettingsEmbedded.current == null
     InfinitySettingsPageLayout(
         title = stringResource(Res.string.network_access_title),
         onBack = onBack,
@@ -73,6 +75,7 @@ internal fun NetworkAccessSettingsHost(
             onOpenTailscale = onOpenTailscale,
             onOpenBuiltInProxy = onOpenBuiltInProxy,
             modifier = Modifier.padding(padding),
+            useSequence = useSequence,
         )
     }
 }
@@ -110,15 +113,18 @@ internal fun NetworkAccessSettingsContent(
     onOpenTailscale: () -> Unit,
     onOpenBuiltInProxy: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
+    useSequence: Boolean = true,
 ) {
     val capabilities = LocalPlatformCapabilities.current
     val showTailscale = capabilities.supportsBuiltInTailscale
     val showProxy = capabilities.supportsBuiltInProxy
+    val showControls = showTailscale || showProxy
     Column(
         modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = InfinitySpacing.Large),
     ) {
-        if (showTailscale || showProxy) {
+        if (showControls) {
             InfinitySettingsSection(
+                ordinal = if (useSequence) 1 else null,
                 title = stringResource(Res.string.network_section_controls),
                 footer = stringResource(Res.string.network_section_controls_footer),
             ) {
@@ -157,6 +163,11 @@ internal fun NetworkAccessSettingsContent(
             }
         }
         InfinitySettingsSection(
+            ordinal = when {
+                !useSequence -> null
+                showControls -> 2
+                else -> 1
+            },
             title = stringResource(Res.string.network_section_matrix),
         ) {
             NetworkAccessRows(snapshot)

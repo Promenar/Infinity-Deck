@@ -68,7 +68,7 @@ Infinity Deck 的全站视觉气质定义为**「神秘、深邃、精致的星�
 2. **交互零高度抖动（`+0px` 布局稳定）**：交互中出现或消失的额外控件必须成对过渡并尊重 `rememberAnimationsEnabled()` / 系统减少动效设置；严禁通过增删外挂临时通知条或展开区域撑高已渲染浮窗、卡片或列表，瞬时反馈必须原地复用既有副标、加载态、常驻徽章位或顶部悬浮胶囊（`LocalInfinityNoticeController`）。
 3. **字号层级严禁倒挂**：同一卡片或列表行内，说明/副标题字号严禁大于主标题字号（卡片标题下限为 `titleSmall 14sp`）。
 4. **四档文本溢出归类（严禁 `TextOverflow.Clip` 硬腰斩）**：焦点状态槽用 `InfinityMarqueeLine`（T1，同屏 `≤ 2` 处）；高密度列表与行尾取值用 `InfinityScrollingLine` / `InfinityMetaLine`（T2）；单值输入框与实时等宽数字用 `singleLine = true` / `tnum` / `MiddleEllipsis`（T3）；仅白名单 6 类内容允许有界多行（T4）。标签行默认严格单行并自动收敛为 `+N`。
-5. **禁止双重留白**：相邻设置分组唯一标准间距为 `InfinitySpacing.SectionGap`（移动端 `24dp` / 桌面端 `20dp`），严禁上下容器叠加制造 `40–48dp` 双重空白；宽屏设置页正文统一居中约束最大阅读宽 `InfinitySpacing.SettingsMaxWidth`（`780dp`）。
+5. **禁止双重留白**：二级设置根页采用行序。按可见顺序编号，组间距为 `InfinitySpacing.SequenceGap`（`17dp`）。可用宽度达到 `640dp` 时将组名放入左侧 `174dp` 栏，两项尺寸随大字号同比增加。独立懒列表保留通栏组头与逐行加载。首页及其他普通分组间距为 `InfinitySpacing.SectionGap`（移动端 `24dp` / 桌面端 `20dp`），严禁上下容器叠加制造 `40–48dp` 双重空白；宽屏设置页正文统一居中约束最大阅读宽 `InfinitySpacing.SettingsMaxWidth`（`780dp`）。
 
 ### 1.5 原型自检与自动化防退化门禁
 
@@ -204,7 +204,8 @@ Infinity Deck 的视觉定位是 **「黑曜石光学工作台（Obsidian Optica
 | `XSmall` / `Small` / `Medium` | `4dp` / `8dp` / `12dp` | 图标与文字间距、下拉菜单贴合锚点间距、卡片内小块间距 |
 | `Large` / `ScreenHorizontal` / `RowHorizontal` | `16dp` | 标准页面左右边距、列表行左右内边距、常规块内边距 |
 | `ChatHorizontal` / `ChatMaxWidth` / `SettingsMaxWidth` | `20dp` / `720dp` / `780dp` | 聊天水平呼吸距、宽屏阅读最大行宽、宽屏设置页居中最大列宽 |
-| `SectionGap` / `XLarge` | `24dp`（桌面 `20dp`） | 相邻设置分组之间的唯一标准间距 |
+| `SectionGap` / `XLarge` | `24dp`（桌面 `20dp`） | 普通分组间距 |
+| `SequenceGap` | `17dp` | 二级设置行序分组间距 |
 | `RowSingleLineHeight` / `RowTwoLineHeight` / `RowMultiLineSubtitleHeight` | `48dp` / `64dp` / `84dp`（桌面 `44dp / 56dp`） | 单行/双行/明确 T4 多行副标题列表行标准最小高度 |
 | `MinimumTouchTarget` | `48dp` | 全站移动端可点击控件的无障碍最小触控热区 |
 
@@ -234,7 +235,7 @@ Infinity Deck 的视觉定位是 **「黑曜石光学工作台（Obsidian Optica
 | 表单输入框 | `InfinityTextField`、`InfinityFieldRow`、`InfinitySearchBar` | 原生 MD3 `OutlinedTextField` |
 | 筛选芯片 | `InfinityFilterChip` / `InfinityChip` | 原生 MD3 `FilterChip`、`InputChip` |
 | 进度与加载指示器 | `InfinityLinearProgressIndicator`、`InfinityCircularProgressIndicator`、`InfinityLoadingIndicator` | 原生 MD3 `LinearProgressIndicator`、`CircularProgressIndicator` |
-| 设置分组与列表行 | `InfinitySettingsSection`（`footer` 默认留空）+ `InfinitySettingsItem` / `SettingsToggle` / `InfinityValueRow` | 零散手绘套盒卡片、多余小灰字脚注 |
+| 设置分组与列表行 | `InfinitySettingsSection`（二级根页显式传 `ordinal`，`footer` 默认留空）+ `InfinitySettingsItem` / `SettingsToggle` / `InfinityValueRow` | 零散手绘套盒卡片、多余小灰字脚注 |
 | 闭合单选枚举（2–7 项）与所有 `⋯`/行级纯动作菜单 | `InfinityDropdownMenu` + `InfinityMenuItem`（行尾配 `ExpandMore` `⌄`，贴合展开） | 裸 MD3 `DropdownMenu`、越级 `InfinityBottomSheet` / `RecordingDialog` / 居中弹窗 / 浮动面板、页面或弹窗内多行平铺单选列表 |
 | 富交互 / 动态长列表 / 多选弹出面板 | `InfinityBottomSheet` / `InfinityMultiChoiceSheet` / `InfinityValuePickerSheet`（仅限 100% 必要白名单） | 裸 MD3 `ModalBottomSheet`、弹层套弹层、用弹层冒充动作菜单或闭合单选 |
 | 破坏性确认与全屏查看/编辑弹窗 | `InfinityConfirmDialog` / `InfinityFullscreenDialog` | 已退役 `ConfirmDialog`、裸 MD3 `AlertDialog`、业务层裸 `Dialog(`、用居中弹窗承载动作菜单或设置项平铺 |

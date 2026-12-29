@@ -501,6 +501,7 @@ private fun LongTermMemorySwitchPage(
             item(key = "toggle") {
                 InfinitySettingsSection(
                     title = stringResource(Res.string.ltm_section_switch),
+                    ordinal = 1,
                     footer = stringResource(Res.string.ltm_switch_footer),
                 ) {
                     SettingsToggle(
@@ -514,7 +515,10 @@ private fun LongTermMemorySwitchPage(
                 }
             }
             item(key = "manage") {
-                InfinitySettingsSection(title = stringResource(Res.string.library_memory_manage_section)) {
+                InfinitySettingsSection(
+                    title = stringResource(Res.string.library_memory_manage_section),
+                    ordinal = 2,
+                ) {
                     InfinitySettingsItem(
                         title = stringResource(Res.string.library_memory_manage),
                         subtitle = stringResource(Res.string.library_memory_manage_desc),

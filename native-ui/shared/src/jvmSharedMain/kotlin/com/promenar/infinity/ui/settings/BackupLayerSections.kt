@@ -32,6 +32,12 @@ import com.promenar.infinity.data.backup.BackupResultSummary
 import com.promenar.infinity.data.backup.BackupSkippedItem
 import com.promenar.infinity.platform.formatPlatformShortFileSize
 import com.promenar.infinity.resources.Res
+import com.promenar.infinity.ui.common.LocalCompactSequence
+import com.promenar.infinity.resources.backup_selected_count
+import com.promenar.infinity.resources.backup_short_knowledge
+import com.promenar.infinity.resources.backup_short_sessions
+import com.promenar.infinity.resources.backup_short_recordings
+import com.promenar.infinity.resources.backup_short_files
 import com.promenar.infinity.resources.backup_content_keys
 import com.promenar.infinity.resources.backup_content_library
 import com.promenar.infinity.resources.backup_content_sessions
@@ -117,7 +123,9 @@ internal fun selectedEstimateBytes(state: BackupUiState): Long? =
 /** 收起时的副标题：“核心、资料、会话 · 约 47.4 MB”；没有估算时只列层名。 */
 @Composable
 internal fun backupLayerSummary(state: BackupUiState): String {
-    val names = backupLayerNames(state.selectedLayers)
+    val names = if (LocalCompactSequence.current) {
+        stringResource(Res.string.backup_selected_count, state.selectedLayers.size)
+    } else backupLayerNames(state.selectedLayers)
     val estimate = selectedEstimateBytes(state)
     return if (estimate != null) {
         stringResource(Res.string.backup_layer_summary, names, formatBackupBytes(estimate))
@@ -138,7 +146,16 @@ private fun layerDescriptionSegments(state: BackupUiState, layer: BackupLayer, d
         else -> null
     }
     val always = if (layer == BackupLayer.CORE) stringResource(Res.string.backup_layer_always) else null
-    return listOfNotNull(size, always, description)
+    if (!LocalCompactSequence.current) return listOfNotNull(size, always, description)
+    val compact = when (layer) {
+        BackupLayer.CORE -> always
+        BackupLayer.KNOWLEDGE -> stringResource(Res.string.backup_short_knowledge)
+        BackupLayer.SESSIONS -> stringResource(Res.string.backup_short_sessions)
+        BackupLayer.RECORDINGS -> stringResource(Res.string.backup_short_recordings)
+        BackupLayer.WORKSPACE_FILES -> stringResource(Res.string.backup_short_files)
+        BackupLayer.SECRETS -> description
+    }
+    return listOfNotNull(size, compact)
 }
 
 /** “备份内容”卡片展开后的分层开关。核心层常开不可关；密钥开启时加密锁定为开。 */
@@ -200,14 +217,7 @@ internal fun ColumnScope.BackupLayerToggles(
             onCheckedChange = onIncludeKeysChange,
             descriptionMaxLines = 1,
         )
-        SettingsToggle(
-            title = stringResource(Res.string.backup_encrypt_package),
-            description = if (state.keysChecked) stringResource(Res.string.backup_encrypt_required) else null,
-            checked = state.encryptBackup || state.keysChecked,
-            onCheckedChange = onEncryptBackupChange,
-            enabled = !state.keysChecked,
-            descriptionMaxLines = 1,
-        )
+        BackupEncryptionRow(state, onEncryptBackupChange)
     }
 }
 

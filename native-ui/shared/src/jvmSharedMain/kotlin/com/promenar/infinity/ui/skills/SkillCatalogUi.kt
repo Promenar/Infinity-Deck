@@ -111,6 +111,9 @@ fun SkillScopeSection(
     modifier: Modifier = Modifier,
     header: (@Composable () -> Unit)? = null,
     builtinTrailingLabel: String? = null,
+    ordinal: Int? = null,
+    trailingHeader: String? = null,
+    headerActions: (@Composable () -> Unit)? = null,
     trailingRows: @Composable () -> Unit = {},
 ) {
     var opened by remember { mutableStateOf<DiscoveredSkill?>(null) }
@@ -132,7 +135,15 @@ fun SkillScopeSection(
         }
     }
     if (header == null) {
-        InfinitySettingsSection(title = title, footer = sectionFooter, modifier = modifier, content = rows)
+        InfinitySettingsSection(
+            title = title,
+            footer = sectionFooter,
+            modifier = modifier,
+            ordinal = ordinal,
+            trailingHeader = trailingHeader,
+            headerActions = headerActions,
+            content = rows,
+        )
     } else {
         // 与 InfinitySettingsSection 相同的标题内边距与分组面，只把标题换成调用方提供的内容。
         Column(modifier = modifier.fillMaxWidth()) {

@@ -38,6 +38,7 @@ import com.promenar.infinity.ui.theme.infinityDomainColors
 @Composable
 internal fun LinuxDefaultModeSection(selected: SessionRunMode, onSelect: (SessionRunMode) -> Unit, modifier: Modifier = Modifier) {
     InfinitySettingsSection(
+        ordinal = 1,
         title = stringResource(R.string.linux_run_mode_default_title),
         modifier = modifier,
     ) {
@@ -62,7 +63,7 @@ internal fun LinuxOptionalPackagesSection(
     onInstall: () -> Unit,
 ) {
     val installed = state.optionalInstalled
-    InfinitySettingsSection(title = stringResource(R.string.linux_run_mode_optional_title)) {
+    InfinitySettingsSection(title = stringResource(R.string.linux_run_mode_optional_title), ordinal = 2) {
         // 统一锁定 64dp 双行高，确保已安装与待安装软件包行首帧即严格等高。
         ProvideUniformRowHeight(twoLine = true) {
             LinuxOptionalPackage.entries.forEach { item ->

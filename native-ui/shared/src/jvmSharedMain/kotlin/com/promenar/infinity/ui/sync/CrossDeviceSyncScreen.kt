@@ -537,6 +537,7 @@ private fun SyncIdleContent(
 
     InfinitySettingsSection(
         title = stringResource(Res.string.sync_section_connection),
+        ordinal = 1,
         footer = if (supportsHotspot) stringResource(Res.string.sync_connection_footer) else null,
         bottomSpacing = 0.dp,
     ) {
@@ -626,6 +627,7 @@ private fun SyncIdleContent(
 
     InfinitySettingsSection(
         title = stringResource(Res.string.sync_section_scope),
+        ordinal = 2,
         trailingHeader = trailingHeader,
         footer = stringResource(if (overLimit) Res.string.sync_scope_over_limit_hint else Res.string.sync_scope_footer),
         bottomSpacing = 0.dp,
