@@ -2113,6 +2113,17 @@ private fun ChatScreenContentBody(
                             markedQuestion == questionId || (activeInspectorRoot == ChatPage.Execution && selectedQuestion == questionId),
                             onOpen = { showExecutions(questionId, ExecutionFilter.ALL) },
                         ) {
+                        if (idx == pipelineGroups.lastIndex && !group.isUser && !group.isNotice &&
+                            activeSessionId != null && uiState.session?.id == activeSessionId
+                        ) {
+                            key(activeSessionId, questionId) {
+                                ExecutionProgress(
+                                    activeSessionId, group,
+                                    taskPanel?.takeIf { isTaskPlanBarVisible(it, hiddenPlanSignature) },
+                                    isGeneratingGroup && !hasPendingApproval && blockingPendingQuestion == null && visiblePendingSecretInput == null,
+                                )
+                            }
+                        }
                         PipelineBubble(
                             hasRagContent = hasRagContent,
                             modifier = Modifier,

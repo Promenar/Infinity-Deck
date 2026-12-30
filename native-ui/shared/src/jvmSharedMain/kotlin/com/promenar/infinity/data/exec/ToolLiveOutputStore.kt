@@ -88,9 +88,28 @@ class ToolLiveOutputStore(
         .distinctUntilChanged()
         .flowOn(dispatcher)
 
+    // 进度与终端文本分开订阅，纯进度不能激活终端面板。关闭和替换都从当前登记重新取值。
+    internal fun batch(key: String, sessionId: String, owner: String): BatchSnapshot? =
+        entries[key]?.progress?.snapshot(sessionId, owner)
+
+    internal fun observeBatch(key: String, sessionId: String, owner: String): Flow<BatchSnapshot?> = version
+        .transform { emit(it); delay(throttleMillis) }
+        .map { batch(key, sessionId, owner) }
+        .distinctUntilChanged()
+        .flowOn(dispatcher)
+
     private fun bump() = version.update { it + 1 }
 
-    private inner class Entry(private val key: String, private val inferOutputEvents: Boolean) : ToolLiveOutputSink {
+    private inner class Entry(private val key: String, private val inferOutputEvents: Boolean) : ToolLiveOutputSink, ToolBatchChannel {
+        @Volatile var progress: ToolBatchProgress? = null
+            private set
+
+        override fun begin(sessionId: String, owner: String, kind: ToolBatchKind, count: Int): ToolBatchProgress =
+            ToolBatchProgress(sessionId, owner, kind, count, ::bump).also {
+                progress = it
+                bump()
+            }
+
         private val buffer = StringBuilder()
         private var dropped = false
         // 增量游标独立于界面的 16 KiB 尾部；终端快照可保留更多文字。

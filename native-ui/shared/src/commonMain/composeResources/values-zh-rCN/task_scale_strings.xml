@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="task_scale_batch">批次</string>
+    <string name="task_scale_per_mark">每格 %1$s 项</string>
+    <string name="task_scale_previous">上一组</string>
+    <string name="task_scale_next">下一组</string>
+    <string name="task_scale_current">定位当前步骤</string>
+    <string name="task_scale_skip_count">跳过 %1$s</string>
+    <string name="task_scale_progress">已完成 %1$s 项，共 %2$s 项</string>
+    <string name="task_scale_failed">失败</string>
+    <string name="task_scale_search">文件扫描</string>
+    <string name="task_scale_media">媒体准备</string>
+    <string name="task_scale_save">保存图片</string>
+    <string name="task_scale_entry">第 %1$d 项</string>
+</resources>

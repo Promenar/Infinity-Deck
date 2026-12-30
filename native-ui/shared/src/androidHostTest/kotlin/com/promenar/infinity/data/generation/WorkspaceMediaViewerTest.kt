@@ -1,6 +1,7 @@
 package com.promenar.infinity.data.generation
 
 import com.google.common.truth.Truth.assertThat
+import com.promenar.infinity.data.exec.*
 import com.promenar.infinity.data.model.*
 import com.promenar.infinity.data.remote.protocol.*
 import com.promenar.infinity.domain.media.*
@@ -26,6 +27,21 @@ class WorkspaceMediaViewerTest {
             if (mode == MediaViewMode.KEYFRAMES) times.map { EncodedViewedMedia(MediaKind.IMAGE, "image/jpeg", ByteArray(size), it) }
             else listOf(EncodedViewedMedia(source.ref.kind, source.ref.mimeType, ByteArray(size))))
     }
+    @Test fun `媒体清单按实际结果驱动且截断不报完成`() = runTest {
+        val store = ToolLiveOutputStore()
+        val output = store.open("run")
+        val video = MediaRef("/v", "video/mp4", MediaKind.VIDEO, 10, durationMs = 80000)
+        val viewer = WorkspaceMediaViewer(Resolver(mutableMapOf("/v" to video, "/pic" to image("/pic"))), processor())
+        val request = MediaViewRequest(listOf("/v", "/missing", "/pic"), asFrames = true, frames = 64)
+        viewer.viewBatch("s", request, vision) { output.beginBatch("s", "owner", ToolBatchKind.MEDIA, 3) }
+        assertThat(store.batch("run", "s", "owner")!!.items)
+            .containsExactly(BatchItem.SKIPPED, BatchItem.FAILED, BatchItem.DONE).inOrder()
+        val invalid = runCatching {
+            viewer.viewBatch("s", request.copy(paths = List(9) { "/v" }), vision) { error("参数校验之前不应开启批次") }
+        }
+        assertThat(invalid.exceptionOrNull()).isInstanceOf(IllegalArgumentException::class.java)
+    }
+
     @Test fun `部分不可用与普通文件不影响其它路径且结果没有媒体字节`() = runTest {
         val viewer = WorkspaceMediaViewer(Resolver(mutableMapOf("/ok" to image("/ok"), "/file" to MediaRef("/file", "text/plain", MediaKind.FILE, 5))), processor())
         val result = viewer.view("s", MediaViewRequest(listOf("/missing", "/file", "/ok")), vision)

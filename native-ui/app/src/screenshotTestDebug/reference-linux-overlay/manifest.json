@@ -73,8 +73,8 @@
       "linux_sha256": "142a933cd61a4cb202d7358263e3467e4e59fbd6c66115e2d7a50d675fc0a973"
     },
     "com/promenar/infinity/ui/ReleasePreviewScreenshotTestKt/chatReasoningModelReleasePreview_Chat reasoning metadata_13d8936e_0.png": {
-      "base_sha256": "efa877d5843c01ef99e17f05123d8f228a057ae04f52d6b12a02c2accb4ec5e1",
-      "linux_sha256": "efa877d5843c01ef99e17f05123d8f228a057ae04f52d6b12a02c2accb4ec5e1"
+      "base_sha256": "2229d6d7380d7a8c98857f9d0a77fe33818879a0057c2c34e6efa42bc5d5678c",
+      "linux_sha256": "2229d6d7380d7a8c98857f9d0a77fe33818879a0057c2c34e6efa42bc5d5678c"
     },
     "com/promenar/infinity/ui/ReleasePreviewScreenshotTestKt/chatTaskChecklistExpandedReleasePreview_Chat task checklist expanded Chinese_72104472_0.png": {
       "base_sha256": "bcc7667f1809fc70fccb2897d6e15f105ea8de6f575d7adbe3587840caa79618",
@@ -125,8 +125,8 @@
       "linux_sha256": "2248ec8f8988e20a773b6a2b467527a124055f57cd053c41e62c4f3b765dec5b"
     },
     "com/promenar/infinity/ui/ReleasePreviewScreenshotTestKt/streamingChatReleasePreview_Streaming chat Chinese_f65d4631_0.png": {
-      "base_sha256": "e6625ee52dbfed8cb1c5bf3282d89a7a192a84e9515cf6407cdec5ad3d1c75ab",
-      "linux_sha256": "e6625ee52dbfed8cb1c5bf3282d89a7a192a84e9515cf6407cdec5ad3d1c75ab"
+      "base_sha256": "568f361c510a3aa4a8cf6bd8489143ee164b97e59f508e44009bdda4938e6a11",
+      "linux_sha256": "568f361c510a3aa4a8cf6bd8489143ee164b97e59f508e44009bdda4938e6a11"
     },
     "com/promenar/infinity/ui/ReleasePreviewScreenshotTestKt/userSettingsAppChineseCompactLargeFontReleasePreview_User settings app Chinese compact large font_015f71c8_0.png": {
       "base_sha256": "ae6bf69e1e47b95817c0b42605d5f9dd0add5a8fabbdd9fe161600aca27f713b",
@@ -401,12 +401,12 @@
       "linux_sha256": "230445ab67fae99d70ea05680e6cdd2c27704aefb5331fbacdfcfa836a265f94"
     },
     "com/promenar/infinity/ui/chat/components/AgentActivityScreenshotTestKt/scheduleApprovalPlayDarkEnglishPreview_定时审批 Play 深英360_8bfd6802_0.png": {
-      "base_sha256": "b0934f840b7944819a36f78289c75aa7733b28c4c0fb4722533ad3b7e4ef9834",
-      "linux_sha256": "b0934f840b7944819a36f78289c75aa7733b28c4c0fb4722533ad3b7e4ef9834"
+      "base_sha256": "a2c27d2301c216c8ec56c5b699331f869fd00865514c14aa28951be348f03d4f",
+      "linux_sha256": "a2c27d2301c216c8ec56c5b699331f869fd00865514c14aa28951be348f03d4f"
     },
     "com/promenar/infinity/ui/chat/components/AgentActivityScreenshotTestKt/scheduleApprovalSideloadLightChinesePreview_定时与后台命令审批 侧载 浅中360_f0748dbe_0.png": {
-      "base_sha256": "028d85fbdf4ee3132c78c5de3cbd591e3d6ec7efc4fd7089c504bb483aa8cbb7",
-      "linux_sha256": "028d85fbdf4ee3132c78c5de3cbd591e3d6ec7efc4fd7089c504bb483aa8cbb7"
+      "base_sha256": "78119e84f2128fcfdfc2f09710a2772a5d29591eae50d002d020f23da997e5cf",
+      "linux_sha256": "78119e84f2128fcfdfc2f09710a2772a5d29591eae50d002d020f23da997e5cf"
     },
     "com/promenar/infinity/ui/chat/runmode/RunModeScreenshotTestKt/runModeTopBarAndUnavailableDarkPreview_运行模式 顶栏与修复 深中360_d6ae7266_0.png": {
       "base_sha256": "bf2e07a699e4ca0734e434f5b7c0e3d0751339f14f63c7907b8827a1e84a4abb",

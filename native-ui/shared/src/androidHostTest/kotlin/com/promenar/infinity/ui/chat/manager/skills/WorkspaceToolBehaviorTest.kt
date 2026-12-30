@@ -1,6 +1,7 @@
 package com.promenar.infinity.ui.chat.manager.skills
 
 import com.google.common.truth.Truth.assertThat
+import com.promenar.infinity.data.exec.*
 import com.promenar.infinity.data.local.db.entity.FileEntry
 import com.promenar.infinity.data.rag.FileIndexEvent
 import com.promenar.infinity.data.rag.FileIndexEventSink
@@ -61,6 +62,26 @@ class WorkspaceToolBehaviorTest {
         assertThat(result.content).contains("/note.md")
         assertThat(result.content).contains("/docs/note-2.md")
         assertThat(result.content).doesNotContain(".recycle_bin")
+    }
+
+    @Test
+    fun `扫描达到匹配上限后不将未读文件计为完成`() = runTest {
+        val workspace = mockk<IWorkspaceRepository>()
+        val operations = mockk<IFileOperationRepository>()
+        val store = ToolLiveOutputStore()
+        val tracked = object : SkillExecutionContext by context {
+            override val assistantMessageId = "owner"
+            override val liveOutput = store.open("step")
+        }
+        every { workspace.observeChildren("root", "root") } returns flowOf(
+            listOf(entry("a", "/a.md"), entry("b", "/b.md"), entry("c", "/c.md")),
+        )
+        coEvery { operations.readFileRange("root", "a", any(), any()) } throws IllegalArgumentException()
+        coEvery { operations.readFileRange("root", "b", any(), any()) } returns
+            ReadResult("b", "b.md", 50, 1, 50, "TODO\n".repeat(50), "h", 0)
+        FileSearchSkill(workspace, operations).execute(skillArgs("query" to "todo", "mode" to "content"), tracked)
+        assertThat(store.batch("step", "session", "owner")!!.items)
+            .containsExactly(BatchItem.SKIPPED, BatchItem.DONE, BatchItem.PENDING).inOrder()
     }
 
     @Test

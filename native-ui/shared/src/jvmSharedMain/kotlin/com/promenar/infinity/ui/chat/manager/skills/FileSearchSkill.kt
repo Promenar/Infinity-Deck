@@ -1,5 +1,8 @@
 package com.promenar.infinity.ui.chat.manager.skills
 
+import com.promenar.infinity.data.exec.BatchItem
+import com.promenar.infinity.data.exec.ToolBatchKind
+import com.promenar.infinity.data.exec.beginBatch
 import com.promenar.infinity.data.local.db.entity.FileEntry
 import com.promenar.infinity.data.model.ToolResult
 import com.promenar.infinity.domain.repository.IFileOperationRepository
@@ -90,9 +93,12 @@ class FileSearchSkill @JvmOverloads constructor(
         val hits = mutableListOf<String>()
         var scanned = 0
         var skipped = 0
-        for (file in files) {
+        val batch = context.liveOutput.beginBatch(context.sessionId, context.assistantMessageId, ToolBatchKind.SEARCH, files.size)
+        for ((item, file) in files.withIndex()) {
             if (hits.size >= MAX_CONTENT_HITS) break
+            batch?.report(item, BatchItem.ACTIVE)
             if (file.sizeBytes > MAX_SCAN_BYTES) {
+                batch?.report(item, BatchItem.SKIPPED)
                 skipped++
                 continue
             }
@@ -102,6 +108,7 @@ class FileSearchSkill @JvmOverloads constructor(
                 throw cancelled
             } catch (_: Exception) {
                 // 二进制、超预算或读取失败的文件不阻断整体搜索。
+                batch?.report(item, BatchItem.SKIPPED)
                 skipped++
                 continue
             }
@@ -111,6 +118,7 @@ class FileSearchSkill @JvmOverloads constructor(
                     hits += "${file.materializedPath}:${index + 1}: ${line.trim().take(MAX_LINE_CHARS)}"
                 }
             }
+            batch?.report(item, BatchItem.DONE)
         }
         val summary = "扫描 $scanned 个文本文件" + if (skipped > 0) "，跳过 $skipped 个过大或非文本文件" else ""
         if (hits.isEmpty()) return ToolResult(resultId(), "未在内容中找到 '$query'（$summary）。")

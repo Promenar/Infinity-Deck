@@ -690,10 +690,9 @@ fun PipelineBubble(
                 enter = InfinityMotion.expandIn,
                 exit = ExitTransition.None,
             ) {
-                TurnProcessSummaryRow(
+                FlowTraceSummary(
                     summary = collapsePlan.summary,
                     expanded = processExpanded,
-                    fontSize = fontSize,
                     onToggle = { processExpanded = !processExpanded },
                 )
             }
@@ -733,6 +732,7 @@ fun PipelineBubble(
                         fontSize = fontSize,
                         clockKey = step.messageId,
                         livePhase = liveStep?.motionPhase,
+                        trace = flowTracePosition(steps, index),
                     )
                     is PipelineStep.ToolExec -> Column {
                         // 已答的提问以摘要卡呈现，其余调用照常显示为工具行；待回答时提问卡在会话流底部，这里不重复。
@@ -752,11 +752,15 @@ fun PipelineBubble(
                                 key("inline_secret_receipt", receipt.toolCallId) { SecretInputReceiptCard(receipt) }
                             }
                         }
-                        if (toolSteps.isNotEmpty()) InlineToolRow(
-                            steps = toolSteps, isExecuting = step.isExecuting, fontSize = fontSize, turnActive = step.isTurnActive,
+                        if (toolSteps.isNotEmpty()) FlowTraceTools(
+                            steps = toolSteps,
+                            position = flowTracePosition(steps, index),
+                            executing = step.isExecuting,
+                            fontSize = fontSize,
+                            turnActive = step.isTurnActive,
                             commandOutputTarget = { callStepId -> commandOutputTarget(group.messages, callStepId) },
                             live = liveStep?.takeIf { live -> live.kind == LiveStepKind.TOOL && toolSteps.any { it.id == live.targetId } },
-                            liveFileEditBatch = if (collapsePlan == null && index == steps.lastIndex) tailToolExecFileBatch else null,
+                            fileBatch = if (collapsePlan == null && index == steps.lastIndex) tailToolExecFileBatch else null,
                         )
                         asks.answered.forEach { AskUserAnsweredCard(it) }
                         branches.resolved.forEach { BranchPlanResolvedView(it) }
@@ -842,6 +846,7 @@ fun PipelineBubble(
             LiveFileEditBatchRows(
                 rows = standaloneStreamingFileBatch.rows,
                 onOpenChange = {},
+                modifier = Modifier.flowTrace(FlowTracePosition(false, false), live = true),
             )
         }
         val showLiveTail = isGenerating && !hasPendingApproval && !liveFileEditOwnsTail &&
@@ -1633,6 +1638,7 @@ internal fun ThinkingTrace(
     clockKey: String? = null,
     /** 思考进行中时标题前动画的阶段；为 null 时按流式。 */
     livePhase: com.promenar.infinity.ui.common.motion.GenerationMotionPhase? = null,
+    trace: FlowTracePosition? = null,
 ) {
     var internalExpanded by rememberSaveable { mutableStateOf(initiallyExpanded) }
     var measuredElapsed by remember(clockKey) { mutableStateOf(clockKey?.let(ThinkingClock.shared::duration)) }
@@ -1665,7 +1671,8 @@ internal fun ThinkingTrace(
         else -> stringResource(Res.string.chat_step_thought)
     }
     val previewRate = remember { ThinkingRateHolder() }
-    Column(modifier = modifier.fillMaxWidth().testTag(UiTags.CHAT_THINKING_TRACE)) {
+    Column(modifier = modifier.fillMaxWidth().testTag(UiTags.CHAT_THINKING_TRACE)
+        .flowTrace(trace, live = isGenerating, expanded = internalExpanded)) {
         CompactStepRow(
             segments = listOf(summary),
             icon = Icons.Rounded.CheckCircle,
@@ -1679,7 +1686,11 @@ internal fun ThinkingTrace(
             shimmerSpeed = { thinkingShimmerSpeed(previewRate.value) },
             preview = if (isGenerating) {{ ThinkingPreview(reasoning, previewRate) }} else null,
             // 思考行本身就是进行中的一步：生成动画挂在标题前。
-            leading = if (isGenerating) {{ LiveStepLeading(livePhase ?: com.promenar.infinity.ui.common.motion.GenerationMotionPhase.STREAM) }} else null,
+            leading = when {
+                isGenerating -> {{ LiveStepLeading(livePhase ?: com.promenar.infinity.ui.common.motion.GenerationMotionPhase.STREAM) }}
+                trace != null -> {{ FlowTraceGlyph(Icons.Rounded.Psychology) }}
+                else -> null
+            },
         )
         AnimatedVisibility(
             visible = internalExpanded && reasoning.isNotBlank(),
@@ -2153,6 +2164,7 @@ internal fun InlineToolRow(
     live: LiveStep? = null,
     /** 连续文件编辑的实时批次视图；活跃期间逐行列出文件名与滚动增删行数，全部完成后平滑折叠回单行汇总。 */
     liveFileEditBatch: LiveFileEditBatchState? = null,
+    trace: FlowTracePosition? = null,
 ) {
     var isExpanded by rememberSaveable { mutableStateOf(initiallyExpanded) }
     val invocations = remember(steps) { toolInvocations(steps) }
@@ -2222,7 +2234,14 @@ internal fun InlineToolRow(
     }
     val animateEditCollapse = com.promenar.infinity.ui.common.rememberStreamAnimationsEnabled() == true &&
         !androidx.compose.ui.platform.LocalInspectionMode.current
-    Column(modifier = Modifier.fillMaxWidth()) {
+    Column(
+        modifier = Modifier.fillMaxWidth().flowTrace(
+            trace,
+            live = liveEditActive || rowLive != null || summary.status == ToolSummaryStatus.RUNNING,
+            expanded = isExpanded,
+            failed = summary.failedCount > 0,
+        ),
+    ) {
         // 逐条显示的工具没有标题行，进行中时在上方单独显示动画与计时。
         val tickerLive = rowLive?.takeIf { memoryOnly || browserOnly || knowledgeOnly }
         // 收起时仍需绘制最后一帧计时，用普通引用保留上一次的进行中步骤，不触发重组。
@@ -2271,7 +2290,11 @@ internal fun InlineToolRow(
                         tag = if (stateOnly) com.promenar.infinity.ui.testing.UiTags.CHAT_STATE_SUMMARY else "CHAT_TOOL_TOGGLE",
                         failureText = if (summary.failedCount > 0) pluralStringResource(Res.plurals.chat_step_failed_count, summary.failedCount, summary.failedCount) else null,
                         onClick = { isExpanded = !isExpanded },
-                        leading = if (rowLive != null) {{ LiveStepLeading(rowLive.motionPhase) }} else null,
+                        leading = when {
+                            rowLive != null -> {{ LiveStepLeading(rowLive.motionPhase) }}
+                            trace != null -> {{ FlowTraceGlyph(if (singleInvocation != null) toolStepIcon(singleInvocation.name) else Icons.Rounded.Timeline) }}
+                            else -> null
+                        },
                         trailing = if (liveStartedAt != null) {{ LiveStepTrailing(liveStartedAt) }} else null,
                     )
                 }

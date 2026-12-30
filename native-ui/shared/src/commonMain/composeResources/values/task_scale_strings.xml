@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="task_scale_batch">Batch</string>
+    <string name="task_scale_per_mark">%1$s per tick</string>
+    <string name="task_scale_previous">Previous group</string>
+    <string name="task_scale_next">Next group</string>
+    <string name="task_scale_current">Jump to current step</string>
+    <string name="task_scale_skip_count">%1$s skipped</string>
+    <string name="task_scale_progress">%1$s of %2$s completed</string>
+    <string name="task_scale_failed">Failed</string>
+    <string name="task_scale_search">File scan</string>
+    <string name="task_scale_media">Media preparation</string>
+    <string name="task_scale_save">Saving images</string>
+    <string name="task_scale_entry">Item %1$d</string>
+</resources>

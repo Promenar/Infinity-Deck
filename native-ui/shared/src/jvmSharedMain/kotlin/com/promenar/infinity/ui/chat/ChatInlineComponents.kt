@@ -183,9 +183,7 @@ import com.promenar.infinity.ui.chat.components.resolve
 import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityMetaSeparator
 import com.promenar.infinity.ui.common.MarkdownText
-import com.promenar.infinity.ui.common.obsidianTopGlint
 import com.promenar.infinity.ui.testing.UiTags
-import com.promenar.infinity.ui.theme.InfinityElevation
 import com.promenar.infinity.ui.theme.InfinityPureWhite
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.InfinityTypography
@@ -883,6 +881,19 @@ internal fun approvalFixedWriteTarget(name: String): String? = when (name) {
 internal fun approvalHeaderTarget(name: String, target: String?): String? =
     target?.takeIf { it.isNotBlank() && !it.equals(name, ignoreCase = true) }
 
+private fun approvalKindSymbol(toolName: String, executionTarget: String?, hostEscalation: Boolean) = when {
+    hostEscalation -> Icons.Rounded.Warning
+    sftpTransferDirection(toolName) != null -> Icons.Rounded.ImportExport
+    com.promenar.infinity.domain.tool.RemoteMountOperation.fromTool(toolName) != null -> Icons.Rounded.CloudUpload
+    CommandToolClassification.backendFor(toolName, ToolExecutionTargets.runsInLinux(executionTarget)) != null -> Icons.Rounded.Terminal
+    toolName == REQUEST_KNOWLEDGE_ACCESS_TOOL -> Icons.Rounded.Key
+    toolName == "production_update" &&
+        com.promenar.infinity.data.production.ProductionLockApprovalPlanner.isLockTarget(executionTarget) -> Icons.Rounded.Movie
+    isComfyFixedOverride(toolName, executionTarget) -> Icons.Rounded.Science
+    isComfyManagementTool(toolName) -> Icons.Rounded.Tune
+    else -> Icons.Rounded.Extension
+}
+
 /**
  * 审批卡顶部类别条：图标、类别（命令或内置工具）、执行位置与风险标签。
  * 命令用主色淡底提示“能力更大”，内置工具用中性底；风险标签统一用琥珀色小标签，不使用红色色块。
@@ -899,12 +910,6 @@ internal fun ApprovalKindBand(
 ) {
     val backend = CommandToolClassification.backendFor(toolName, ToolExecutionTargets.runsInLinux(executionTarget))
     val label = approvalKindLabelResource(toolName, executionTarget)
-    val transfer = sftpTransferDirection(toolName) != null
-    val remoteMount = com.promenar.infinity.domain.tool.RemoteMountOperation.fromTool(toolName) != null
-    val productionLock = toolName == "production_update" &&
-        com.promenar.infinity.data.production.ProductionLockApprovalPlanner.isLockTarget(executionTarget)
-    val comfyOverride = isComfyFixedOverride(toolName, executionTarget)
-    val comfyManagement = isComfyManagementTool(toolName)
     val scheme = MaterialTheme.colorScheme
     val dark = MaterialTheme.infinityDomainColors.isDark
     val escalationAmber = MaterialTheme.infinityDomainColors.warning
@@ -932,17 +937,7 @@ internal fun ApprovalKindBand(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Icon(
-            imageVector = when {
-                hostEscalation -> Icons.Rounded.Warning
-                transfer -> Icons.Rounded.ImportExport
-                remoteMount -> Icons.Rounded.CloudUpload
-                backend != null -> Icons.Rounded.Terminal
-                toolName == REQUEST_KNOWLEDGE_ACCESS_TOOL -> Icons.Rounded.Key
-                productionLock -> Icons.Rounded.Movie
-                comfyOverride -> Icons.Rounded.Science
-                comfyManagement -> Icons.Rounded.Tune
-                else -> Icons.Rounded.Extension
-            },
+            imageVector = approvalKindSymbol(toolName, executionTarget, hostEscalation),
             contentDescription = null,
             tint = accent,
             modifier = Modifier.size(18.dp),
@@ -1344,44 +1339,62 @@ fun ApprovalCard(
     var queueExpanded by remember(first?.name, first?.executionTarget, first?.argumentsSummary, calls.size) {
         mutableStateOf(false)
     }
-    val dark = MaterialTheme.infinityDomainColors.isDark
     val hostEscalation = first?.preview?.hostEscalation == true
-    val escalationAmber = MaterialTheme.infinityDomainColors.warning
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = InfinitySpacing.Small)
-            .testTag(UiTags.CHAT_APPROVAL_CARD),
-        shape = InfinityShapeTokens.ListGroup,
-        color = if (dark) LocalDeckSurfaces.current.dialogContainer else MaterialTheme.colorScheme.surfaceContainerLowest,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        border = BorderStroke(
-            1.dp,
-            when {
-                hostEscalation -> escalationAmber.copy(alpha = if (dark) 0.45f else 0.40f)
-                dark -> InfinityPureWhite.copy(alpha = 0.13f)
-                else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
-            },
-        ),
-        tonalElevation = InfinityElevation.Level0,
+    val palette = MaterialTheme.colorScheme
+    val destructive = first?.preview?.action == ApprovalPreview.Action.DELETE
+    val accent = when {
+        isExecuted -> palette.onSurfaceVariant
+        destructive -> palette.error
+        else -> MaterialTheme.infinityDomainColors.warning
+    }
+    val target = first?.executionTarget
+    val command = CommandToolClassification.backendFor(currentName, ToolExecutionTargets.runsInLinux(target)) != null
+    val where = first?.let { approvalCallWhere(it) }
+    DecisionFlowLayout(
+        icon = if (destructive && !hostEscalation) Icons.Rounded.DeleteOutline else approvalKindSymbol(currentName, target, hostEscalation),
+        accent = accent,
+        modifier = Modifier.padding(vertical = InfinitySpacing.Small).testTag(UiTags.CHAT_APPROVAL_CARD),
     ) {
+        // 提权标签在窄屏与大字号下独占一行，确保授权范围不被执行位置或工具名挤掉。
         Column(
-            modifier = Modifier.obsidianTopGlint(
-                color = if (dark) InfinityPureWhite.copy(alpha = 0.14f) else Color.Transparent,
-                cornerRadius = 20.dp,
-            ),
+            Modifier.fillMaxWidth().testTag(if (command) UiTags.CHAT_APPROVAL_KIND_COMMAND else UiTags.CHAT_APPROVAL_KIND_TOOL),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            ApprovalKindBand(
-                toolName = first?.name ?: toolName,
-                where = first?.let { approvalCallWhere(it) },
-                riskLabel = first?.riskLabel.orEmpty(),
-                executionTarget = first?.executionTarget,
-                hostEscalation = hostEscalation,
-            )
-            Column(
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
+            if (hostEscalation) {
+                Text("宿主无沙箱提权请求", style = MaterialTheme.typography.titleSmall, color = accent)
+                ApprovalTag("UNRESTRICTED_HOST（仅本次）")
+            } else {
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 32.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            stringResource(approvalKindLabelResource(currentName, target)),
+                            color = if (command) palette.primary else palette.onSurfaceVariant,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        if (!where.isNullOrBlank()) {
+                            Text(
+                                " $InfinityMetaSeparator $where",
+                                color = palette.onSurfaceVariant,
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    if (currentRisk.isNotBlank() && currentRisk != where) ApprovalTag(currentRisk)
+                }
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        DecisionFlowColumns(
+            allowSplit = !isExecuted && !hostEscalation && first?.diffPreview == null &&
+                first?.knowledgeAccess == null && first?.remoteMount == null && first?.transfer == null,
+            lead = {
                 // “需要审批 / 已执行”进入无障碍状态与标题措辞；已执行时紧随其下给出状态行，动作按钮始终贴近当前待批调用。
                 // 分栏收放时正文会重新换行，尺寸过渡仅包住正文，保证下方审批操作完整可见。
                 Box(
@@ -1401,6 +1414,8 @@ fun ApprovalCard(
                         ApprovalCallBody(first, description, pending = !isExecuted)
                     }
                 }
+            },
+            actions = {
                 if (isExecuted) {
                     Text(statusLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else {
@@ -1439,15 +1454,15 @@ fun ApprovalCard(
                         oneShotOnly = currentCall?.oneShotOnly == true,
                     )
                 }
-                if (queuedCalls.isNotEmpty()) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
-                    ApprovalQueuedCallsSection(
-                        queuedCalls = queuedCalls,
-                        expanded = queueExpanded,
-                        onToggle = { queueExpanded = !queueExpanded },
-                    )
-                }
-            }
+            },
+        )
+        if (queuedCalls.isNotEmpty()) {
+            Spacer(Modifier.height(12.dp))
+            ApprovalQueuedCallsSection(
+                queuedCalls = queuedCalls,
+                expanded = queueExpanded,
+                onToggle = { queueExpanded = !queueExpanded },
+            )
         }
     }
 }

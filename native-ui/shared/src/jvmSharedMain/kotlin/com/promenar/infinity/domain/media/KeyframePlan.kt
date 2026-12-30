@@ -3,7 +3,7 @@ package com.promenar.infinity.domain.media
 import java.math.BigDecimal
 import kotlin.math.ceil
 
-data class KeyframePlan(val timestampsSeconds: List<Double>, val note: String = "")
+data class KeyframePlan(val timestampsSeconds: List<Double>, val note: String = "", val limited: Boolean = false)
 
 /** 只计算时间戳，不读取视频；有限次计算防止极小间隔产生巨大列表。 */
 fun planKeyframes(
@@ -22,7 +22,7 @@ fun planKeyframes(
     if (duration == null) {
         require(intervalSeconds == null && (frames ?: 8) <= 8) { "时长未知时只接受最多 8 帧的保守请求，不能指定 interval_seconds。" }
         require(endSeconds == null || start < endSeconds.coerceAtLeast(0.0)) { "时间范围无效：start_seconds 必须小于 end_seconds。" }
-        return KeyframePlan(listOf(start), "时长未知，仅尝试起点首帧；未推断视频持续时长。")
+        return KeyframePlan(listOf(start), "时长未知，仅尝试起点首帧；未推断视频持续时长。", limited = frames != 1)
     }
     val end = (endSeconds ?: duration).coerceIn(0.0, duration)
     require(start < end) { "时间范围无效：start_seconds 必须小于 end_seconds。" }
@@ -32,5 +32,5 @@ fun planKeyframes(
     }.filter { it < end }
     val resumeAt = if (intervalSeconds != null) start + timestamps.size * intervalSeconds else start + timestamps.size * ((end - start) / count)
     val note = if (count > 32) "超过单次 32 帧上限，已保留前 32 帧；请从 t=${BigDecimal.valueOf(resumeAt).stripTrailingZeros().toPlainString()}s 继续查看。" else ""
-    return KeyframePlan(timestamps, note)
+    return KeyframePlan(timestamps, note, limited = timestamps.size < count)
 }

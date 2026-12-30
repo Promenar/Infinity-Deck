@@ -1,5 +1,8 @@
 package com.promenar.infinity.ui.chat.manager.skills
 
+import com.promenar.infinity.data.exec.BatchItem
+import com.promenar.infinity.data.exec.ToolBatchKind
+import com.promenar.infinity.data.exec.beginBatch
 import com.promenar.infinity.data.manager.ProviderManager
 import com.promenar.infinity.data.mediagen.cloud.GeminiImageClient
 import com.promenar.infinity.data.remote.DefaultProviderRequestRouter
@@ -174,7 +177,9 @@ class ImageGenerationSkill(
             val failures = mutableListOf<String>()
             val revised = mutableListOf<String>()
             withContext(Dispatchers.IO) {
+                val batch = context.liveOutput.beginBatch(context.sessionId, context.assistantMessageId, ToolBatchKind.SAVE_IMAGES, result.images.size)
                 for ((index, image) in result.images.withIndex()) {
+                    batch?.report(index, BatchItem.ACTIVE)
                     image.revisedPrompt?.takeIf(String::isNotBlank)?.let(revised::add)
                     try {
                         val store = mediaStore ?: throw WorkspaceMediaException("WORKSPACE_UNAVAILABLE", "当前会话工作区不可用，图片未保存")
@@ -192,10 +197,12 @@ class ImageGenerationSkill(
                             else -> throw WorkspaceMediaException("IMAGE_MISSING", "生图结果没有 URL 或 base64 图片")
                         }
                         saved += ref
+                        batch?.report(index, BatchItem.DONE)
                         output.emit(com.promenar.infinity.domain.tool.ToolOutputStream.STDOUT, "已保存 ${saved.size} 张\n")
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (failure: Exception) {
+                        batch?.report(index, BatchItem.FAILED)
                         failures += "第 ${index + 1} 张：${mediaFailureDescription(failure)}"
                     }
                 }

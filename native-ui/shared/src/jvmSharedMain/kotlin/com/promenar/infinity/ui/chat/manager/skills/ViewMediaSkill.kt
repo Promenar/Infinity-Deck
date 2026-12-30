@@ -1,5 +1,7 @@
 package com.promenar.infinity.ui.chat.manager.skills
 
+import com.promenar.infinity.data.exec.ToolBatchKind
+import com.promenar.infinity.data.exec.beginBatch
 import com.promenar.infinity.data.generation.MediaViewRequest
 import com.promenar.infinity.data.generation.MediaViewTarget
 import com.promenar.infinity.data.generation.WorkspaceMediaViewer
@@ -46,6 +48,10 @@ class ViewMediaSkill(
             require(value != null && value.isString) { "question 必须是字符串。" }
             value.content
         }
-        return viewer.view(context.sessionId, MediaViewRequest(paths, question, force, frames, number("interval_seconds"), number("start_seconds"), number("end_seconds")), target(context.sessionId))
+        val request = MediaViewRequest(paths, question, force, frames, number("interval_seconds"), number("start_seconds"), number("end_seconds"))
+        val destination = target(context.sessionId)
+        return viewer.viewBatch(context.sessionId, request, destination) {
+            context.liveOutput.beginBatch(context.sessionId, context.assistantMessageId, ToolBatchKind.MEDIA, paths.size)
+        }
     }
 }
