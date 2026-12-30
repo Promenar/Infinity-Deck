@@ -30,6 +30,7 @@ internal val CURRENT_RECOVERY_SOURCE_IDENTITIES = setOf(
     28 to CURRENT_V28_IDENTITY, 29 to CURRENT_V29_IDENTITY, 30 to CURRENT_V30_IDENTITY, 31 to CURRENT_V31_IDENTITY, 32 to CURRENT_V32_IDENTITY, 33 to CURRENT_V33_IDENTITY, 34 to CURRENT_V34_IDENTITY, 35 to CURRENT_V35_IDENTITY, 36 to CURRENT_V36_IDENTITY, 37 to CURRENT_V37_IDENTITY, 38 to CURRENT_V38_IDENTITY, 39 to CURRENT_V39_IDENTITY, 40 to CURRENT_V40_IDENTITY, 41 to CURRENT_V41_IDENTITY,
     42 to CURRENT_V42_IDENTITY,
     43 to CURRENT_V43_IDENTITY,
+    44 to CURRENT_V44_IDENTITY,
 )
 
 /** 测试hook只用于注入真实文件系统变化，不替换生产descriptor实现。 */
@@ -112,7 +113,7 @@ internal class AndroidDualDatabaseSourceProbe(
         check(source.node(CURRENT_DATABASE_NAME) == before) { "当前数据库头读取期间身份变化" }
         requireBinding(source)
         val magic = "SQLite format 3\u0000".toByteArray(Charsets.US_ASCII)
-        return header.array().copyOfRange(0, magic.size).contentEquals(magic) && header.getInt(60) in 18..43
+        return header.array().copyOfRange(0, magic.size).contentEquals(magic) && header.getInt(60) in 18..44
     }
 
     private fun requireBinding(source: SnapshotDirectory) {
@@ -186,7 +187,7 @@ internal class AndroidDualDatabaseSourceProbe(
             val contract = sqlite.version to sqlite.roomIdentity()
             check(contract in accepted) { "${name}版本或Room identity不属于已验证公开合同" }
             validatePublishedShape(sqlite, role, contract.first)
-            if (role == "current" && contract.first !in 18..43 && sqlite.hasTable("workspace_mutations")) {
+            if (role == "current" && contract.first !in 18..44 && sqlite.hasTable("workspace_mutations")) {
                 sqlite.rawQuery("SELECT 1 FROM workspace_mutations LIMIT 1", null).use {
                     check(!it.moveToFirst()) { "当前数据库存在尚未完成的工作区文件 journal" }
                 }
@@ -214,7 +215,7 @@ internal class AndroidDualDatabaseSourceProbe(
                     !has("messages", "attachments") && !has("messages", "legacy_attachments") &&
                         has("agents", "name_customized") && has("workspace_files", "workspace_root_uuid") &&
                         has("vectorization_tasks", "workspace_root_uuid")
-                role == "current" && version in 18..43 ->
+                role == "current" && version in 18..44 ->
                     sqlite.hasCompleteCurrentRoomSchema(version, sqlite.roomIdentity())
                 else -> false
             }

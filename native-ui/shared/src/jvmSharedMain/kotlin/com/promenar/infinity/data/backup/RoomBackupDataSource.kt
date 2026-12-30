@@ -6,7 +6,7 @@ import com.promenar.infinity.data.local.db.withReadSql
 import com.promenar.infinity.data.local.db.executeBoundSql
 import com.promenar.infinity.data.local.db.runInDatabaseTransaction
 import com.promenar.infinity.data.files.ResourceRegistryBackfill
-import com.promenar.infinity.data.local.db.INFINITY_SCHEMA_V43_IDENTITY_HASH
+import com.promenar.infinity.data.local.db.INFINITY_SCHEMA_V44_IDENTITY_HASH
 import com.promenar.infinity.data.local.db.InfinityDatabase
 import com.promenar.infinity.data.local.db.THEATER_SENTINEL_AGENT_ID
 import com.promenar.infinity.data.local.db.THEATER_SESSION_MODE
@@ -1366,9 +1366,18 @@ class RoomBackupDataSource(
     }
 
     private suspend fun parseValidatedDatabase(validated: ValidatedBackup): DatabaseBackupPayload =
-        stripImportedExternalWorkspaces(parseValidatedDatabaseContent(validated))
+        stripImportedExternalWorkspaces(upgradeMemoryPause(parseValidatedDatabaseContent(validated)))
             .also { MediaQueueBackupPolicy.validateRows(it.tables) }
             .also(SftpMountBackupPolicy::validate)
+
+    /** 单文件与分层备份都可能来自尚无停用列的版本；仅补缺字段，保留严格类型校验。 */
+    private fun upgradeMemoryPause(payload: DatabaseBackupPayload): DatabaseBackupPayload {
+        val memories = payload.tables[LONG_TERM_MEMORY_TABLE] ?: return payload
+        val upgraded = BackupDatabaseRows.map(memories) { row ->
+            if ("paused" in row) row else JsonObject(row + ("paused" to JsonPrimitive(0)))
+        }
+        return payload.copy(tables = payload.tables + (LONG_TERM_MEMORY_TABLE to upgraded))
+    }
 
     private suspend fun parseValidatedDatabaseContent(validated: ValidatedBackup): DatabaseBackupPayload {
         if (validated.manifest.layers == null) {
@@ -2122,6 +2131,7 @@ class RoomBackupDataSource(
         if (memories.size > MAX_LONG_TERM_MEMORIES) throw BackupValidationException("长期记忆数量超过上限")
         memories.forEach { row ->
             try {
+                row.requiredBoolean("paused")
                 LongTermMemoryValidation.validateId(row.requiredString("id"))
                 LongTermMemoryKind.fromStorage(row.requiredString("kind"))
                 val title = row.requiredString("title")
@@ -2140,8 +2150,8 @@ class RoomBackupDataSource(
             "SELECT identity_hash FROM room_master_table WHERE id = 42"
         ) { cursor -> if (cursor.step()) cursor.getString(0) else null }
         val version = database.withReadSql("PRAGMA user_version") { if (it.step()) it.getInt(0) else 0 }
-        if (version != 43 || identityHash != INFINITY_SCHEMA_V43_IDENTITY_HASH) {
-            throw BackupValidationException("当前 Room schema 不是受支持的精确 schema v43")
+        if (version != 44 || identityHash != INFINITY_SCHEMA_V44_IDENTITY_HASH) {
+            throw BackupValidationException("当前 Room schema 不是受支持的精确 schema v44")
         }
         roomBackupTables().forEach { table ->
             val columns = database.withReadSql("PRAGMA table_info(`$table`)") { cursor ->

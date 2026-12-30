@@ -55,14 +55,36 @@ class CurrentDatabaseSchemaValidationJvmTest {
     fun productionMigrationChainFromV18PassesBothProductionGatesAtEveryVersion() {
         createLegacyDatabase()
         createCurrentDatabase(18, Mutation.NONE)
-        for (version in 18..43) {
+        for (version in 18..44) {
             for (gate in Gate.entries) {
                 val source = context.getDatabasePath("infinity_v2.db")
                 val originalBytes = source.readBytes()
                 validate(gate, version)
                 assertThat(source.readBytes()).isEqualTo(originalBytes)
             }
-            if (version < 43) migrateCurrentDatabase(version + 1)
+            if (version < 44) migrateCurrentDatabase(version + 1)
+        }
+    }
+
+    @Test
+    fun `冻结的v43记忆迁移到v44时保留来源与范围并默认启用`() {
+        createCurrentDatabase(43, Mutation.NONE)
+        val path = context.getDatabasePath("infinity_v2.db")
+        SQLiteDatabase.openDatabase(path.path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
+            db.execSQL("""INSERT INTO long_term_memories
+                (id, kind, title, content, source_session_id, source_message_id, owner_session_id, created_at, updated_at)
+                VALUES ('old', 'user', '偏好', '简短', 'source', 'message', 'owner', 1, 2)""")
+        }
+        migrateCurrentDatabase(44)
+        SQLiteDatabase.openDatabase(path.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+            assertThat(db.hasCompleteCurrentRoomSchema(44, INFINITY_SCHEMA_V44_IDENTITY_HASH)).isTrue()
+            db.rawQuery("SELECT source_session_id, source_message_id, owner_session_id, paused FROM long_term_memories WHERE id='old'", null).use {
+                assertThat(it.moveToFirst()).isTrue()
+                assertThat(it.getString(0)).isEqualTo("source")
+                assertThat(it.getString(1)).isEqualTo("message")
+                assertThat(it.getString(2)).isEqualTo("owner")
+                assertThat(it.getInt(3)).isEqualTo(0)
+            }
         }
     }
 
@@ -240,6 +262,7 @@ class CurrentDatabaseSchemaValidationJvmTest {
             41 -> MIGRATION_40_41
             42 -> MIGRATION_41_42
             43 -> MIGRATION_42_43
+            44 -> MIGRATION_43_44
             else -> error("数据库测试没有对应的生产迁移")
         }
         val configuration = SupportSQLiteOpenHelper.Configuration.builder(context)

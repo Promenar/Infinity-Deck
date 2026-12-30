@@ -1,6 +1,12 @@
 package com.promenar.infinity.ui.memory
 
 import androidx.lifecycle.ViewModel
+import com.promenar.infinity.data.library.DefaultLibraryKnowledgeSource
+import com.promenar.infinity.data.memory.LongTermMemoryFailure
+import com.promenar.infinity.data.memory.LongTermMemoryException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.flowOf
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
@@ -44,6 +50,7 @@ class LongTermMemoryViewModel(
     agentDao: AgentDao,
     private val sessionDao: SessionDao,
     private val settings: KeyValueStore,
+    private val source: MemorySessionSource? = null,
 ) : ViewModel() {
     constructor(
         repository: LongTermMemoryRepository,
@@ -62,6 +69,49 @@ class LongTermMemoryViewModel(
         .onStart { emit(null) }
         .map { LongTermMemoryPreferences.isEnabled(settings) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, LongTermMemoryPreferences.isEnabled(settings))
+
+    internal val directory = (source?.observeSessions() ?: flowOf(emptyList()))
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    internal fun createDesk(chinese: Boolean): Desk = Desk(
+        jobs = viewModelScope,
+        chinese = chinese,
+        enable = { setEnabled(true) },
+        resolve = { id -> source?.resolve(id) ?: MemoryVisibility(false, null, false) },
+        loadTrace = { record -> source?.trace(record).orEmpty() },
+        write = { before, after ->
+            // 归属变化时重新核验目标，防止已被移除或已改为共享的会话成为隐形存放点。
+            for (record in after) {
+                val owner = record.ownerSessionId ?: continue
+                if (before.none { it.id == record.id && it.ownerSessionId == owner } &&
+                    source?.resolve(owner)?.owner != owner) {
+                    throw LongTermMemoryException(LongTermMemoryFailure.CONFLICT)
+                }
+            }
+            repository.manage(before, after)
+        },
+        // 撤销恢复原快照。原会话失效时保留隔离归属，不转为全局或阻塞整批。
+        rollbackMove = repository::manage,
+        restore = { records ->
+            withContext(Dispatchers.IO) {
+                val key = DefaultLibraryKnowledgeSource.READ_IDS
+                val previous = settings.getStringSet(key).orEmpty()
+                val restored = repository.restoreManaged(records)
+                val next = previous.mapTo(mutableSetOf()) { restored[it] ?: it }
+                if (previous != next) settings.edit().putStringSet(key, next).apply()
+                restored
+            }
+        },
+        read = { ids, mark ->
+            withContext(Dispatchers.IO) {
+                val key = DefaultLibraryKnowledgeSource.READ_IDS
+                val previous = settings.getStringSet(key).orEmpty()
+                val saved = repository.getAll().mapTo(mutableSetOf()) { it.id }
+                val next = if (mark) previous + ids else previous - ids
+                settings.edit().putStringSet(key, next.intersect(saved)).apply()
+            }
+        },
+    )
 
     private val _query = MutableStateFlow("")
     val query: StateFlow<String> = _query.asStateFlow()
@@ -116,6 +166,7 @@ class LongTermMemoryViewModel(
             agentDao: AgentDao,
             sessionDao: SessionDao,
             settings: KeyValueStore,
+            source: MemorySessionSource? = null,
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 LongTermMemoryViewModel(
@@ -123,6 +174,7 @@ class LongTermMemoryViewModel(
                     agentDao = agentDao,
                     sessionDao = sessionDao,
                     settings = settings,
+                    source = source,
                 )
             }
         }
@@ -132,11 +184,13 @@ class LongTermMemoryViewModel(
             agentDao: AgentDao,
             sessionDao: SessionDao,
             preferences: KeyValueStoreFactory,
+            source: MemorySessionSource? = null,
         ): ViewModelProvider.Factory = factory(
             repository = repository,
             agentDao = agentDao,
             sessionDao = sessionDao,
             settings = preferences.open(LongTermMemoryPreferences.PREFERENCES_NAME),
+            source = source,
         )
 
         fun factory(application: LegacyApplication): ViewModelProvider.Factory =

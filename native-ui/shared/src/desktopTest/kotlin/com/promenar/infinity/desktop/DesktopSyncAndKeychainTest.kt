@@ -225,7 +225,7 @@ class DesktopSyncAndKeychainTest {
                     statement.getLong(0)
                 }
             }
-            assertThat(schemaVersion).isEqualTo(43L)
+            assertThat(schemaVersion).isEqualTo(44L)
             val secrets = MemorySecrets()
             val keyDao = database.keychainDao()
             val hostDao = database.sshHostDao()

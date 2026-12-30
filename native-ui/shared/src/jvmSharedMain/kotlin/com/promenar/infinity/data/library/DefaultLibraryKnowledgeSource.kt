@@ -367,14 +367,14 @@ class DefaultLibraryKnowledgeSource internal constructor(
 
     override fun observeNewMemoryIds(): Flow<Set<String>> {
         val lastSeen = preferences.observeKeys()
-            .filter { it == null || it == LAST_SEEN_KEY }
+            .filter { it == null || it == LAST_SEEN_KEY || it == READ_IDS }
             .onStart { emit(null) }
-            .map { preferences.getLong(LAST_SEEN_KEY, 0L) }
+            .map { preferences.getLong(LAST_SEEN_KEY, 0L) to preferences.getStringSet(READ_IDS).orEmpty() }
             .distinctUntilChanged()
         val clock = flow { while (true) { emit(now()); delay(60_000L) } }
         return combine(database.longTermMemoryDao().observeLibraryMemoryTimes(), lastSeen, clock) { memories, seen, _ ->
             val current = now()
-            memories.asSequence().filter { it.createdAt > seen && it.createdAt >= current - SEVEN_DAYS && it.createdAt <= current }
+            memories.asSequence().filter { it.createdAt > seen.first && it.id !in seen.second && it.createdAt >= current - SEVEN_DAYS && it.createdAt <= current }
                 .map { it.id }.toSet()
         }.distinctUntilChanged()
     }
@@ -386,6 +386,7 @@ class DefaultLibraryKnowledgeSource internal constructor(
     companion object {
         private const val LOCATION_ID = "kb"
         private const val PREFERENCES_NAME = "infinity_settings"
+        const val READ_IDS = "library_memories_read_ids"
         const val LAST_SEEN_KEY = "library_memories_last_seen"
         private const val SEVEN_DAYS = 7L * 24 * 60 * 60 * 1000
         private val EXTRACTED_MIMES = setOf("application/pdf", "application/msword", "application/vnd.openxmlformats-officedocument.wordprocessingml.document")

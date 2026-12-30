@@ -5,6 +5,19 @@ import com.promenar.infinity.data.memory.LongTermMemoryKind
 import org.junit.Test
 
 class LongTermMemoryContextTest {
+    @Test fun `会话视角与实际注入共用同一组可见条目及转义后的正文预算`() {
+        val memories = listOf(
+            memoryFixture("off", title = "停用偏好", content = "不可见", updatedAt = 8).copy(paused = true),
+            memoryFixture("a", title = "多行", content = "&".repeat(1200), updatedAt = 7),
+            memoryFixture("b", title = "次条", content = "预算之外", updatedAt = 6),
+        )
+        assertThat(memoryMaterials(memories, false).map { it.bodyIncluded }).containsExactly(true, false).inOrder()
+        assertThat(memoryMaterials(memories, true).map { it.bodyIncluded }).containsExactly(false, false)
+        assertThat(longTermMemoryContext(memories, false)).doesNotContain("预算之外")
+        assertThat(longTermMemoryContext(memories, true)).doesNotContain("停用偏好")
+        assertThat(longTermMemoryContext(memories.take(1), false)).isEmpty()
+    }
+
     @Test fun `空记忆不产生资料段且可读工具启用时默认仅输出标题索引`() {
         assertThat(longTermMemoryContext(emptyList(), true)).isEmpty()
         assertThat(longTermMemoryContext(emptyList(), false)).isEmpty()

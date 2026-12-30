@@ -188,7 +188,7 @@ import com.promenar.infinity.data.sync.realtime.store.SyncTombstoneEntity
         SyncCasObjectEntity::class,
         SyncCasRefEntity::class,
     ],
-    version = 43,
+    version = 44,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)

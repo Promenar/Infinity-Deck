@@ -24,7 +24,11 @@ internal data class ConfigurationTable(
     fun values(id: String, key: String, json: JsonElement): JsonObject {
         val names = requireNotNull(groups[key]) { "未知的配置记录键" }
         val fields = if (prefix == "agent" && names.size == 1) JsonObject(mapOf(names.single() to json))
-            else json.objectValue().also { require(it.keys == names) { "配置组字段缺失或包含本机字段" } }
+            else json.objectValue().also {
+                // 旧设备没有停用列。合并旧补丁时沿用本机状态，新建行使用数据库默认值。
+                val legacyMemory = prefix == "memory" && it.keys == names - "paused"
+                require(it.keys == names || legacyMemory) { "配置组字段缺失或包含本机字段" }
+            }
         return fields.withValue("id", JsonPrimitive(id)).also { table.validate(it, complete = false) }
     }
 }
@@ -76,7 +80,7 @@ internal val configurationTables = listOf(
         """category:s name:s url:s? username:s? note:s? created_at:i updated_at:i origin:s added_by_session_id:s?
             key_type:s? fingerprint_sha256:s? public_key:s? has_passphrase:b agent_enabled:b""", "meta"),
     configuration("memory", "long_term_memories",
-        "kind:s title:s content:s source_agent_id:s? source_session_id:s? source_message_id:s? created_at:i updated_at:i owner_session_id:s?", "body"),
+        "kind:s title:s content:s source_agent_id:s? source_session_id:s? source_message_id:s? created_at:i updated_at:i owner_session_id:s? paused:b", "body"),
 )
 
 private val sensitiveOption = Regex("(?i)(?:api[-_]?key|password|passwd|authorization|bearer|token|secret|credential)")

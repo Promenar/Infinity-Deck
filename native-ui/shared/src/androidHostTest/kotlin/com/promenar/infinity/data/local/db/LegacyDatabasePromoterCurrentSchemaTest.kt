@@ -25,10 +25,10 @@ class LegacyDatabasePromoterCurrentSchemaTest {
                 .allowMainThreadQueries().build()
             try {
                 val sqlite = room.openHelper.writableDatabase
-                assertThat(sqlite.version).isEqualTo(43)
+                assertThat(sqlite.version).isEqualTo(44)
                 sqlite.query("SELECT identity_hash FROM room_master_table WHERE id=42").use {
                     check(it.moveToFirst())
-                    assertThat(it.getString(0)).isEqualTo(INFINITY_SCHEMA_V43_IDENTITY_HASH)
+                    assertThat(it.getString(0)).isEqualTo(INFINITY_SCHEMA_V44_IDENTITY_HASH)
                 }
             } finally { room.close() }
             val legacyBytes = legacy.readBytes()

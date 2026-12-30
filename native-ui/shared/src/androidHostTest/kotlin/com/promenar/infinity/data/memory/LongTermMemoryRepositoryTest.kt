@@ -7,6 +7,11 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.common.truth.Truth.assertThat
 import com.promenar.infinity.data.local.db.InfinityDatabase
+import com.promenar.infinity.data.sync.realtime.SyncDomain
+import com.promenar.infinity.data.sync.realtime.SyncLane
+import com.promenar.infinity.data.sync.realtime.domain.ENTITY_DELETE
+import com.promenar.infinity.data.sync.realtime.domain.hasSyncTombstone
+import com.promenar.infinity.data.sync.realtime.store.SyncTombstoneEntity
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import org.junit.Before
@@ -19,6 +24,138 @@ import org.robolectric.annotation.Config
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [33], application = Application::class)
 class LongTermMemoryRepositoryTest {
+    private suspend fun seal(id: String) {
+        db.realtimeSyncDao().putTombstone(SyncTombstoneEntity(
+            lane = SyncLane.DATA.code, domain = SyncDomain.CONFIGURATION.code, entityId = "memory:$id",
+            recordKey = ENTITY_DELETE, lamport = 1, writerId = "writer", writerSeq = 1, deletedAtMs = 100,
+        ))
+    }
+
+    @Test fun `批量撤销仅重映射已封存编号且保留快照与原同步墓碑`() = runBlocking<Unit> {
+        val old = repo.save(LongTermMemoryKind.USER, "偏好", "简短",
+            source = LongTermMemorySource("a", "s", "m", "s")).memory
+        val paused = old.copy(paused = true)
+        val other = repo.save(LongTermMemoryKind.PROJECT, "工作", "草稿").memory
+        val kept = repo.save(LongTermMemoryKind.FEEDBACK, "保留", "原值").memory
+        repo.manage(listOf(old), listOf(paused))
+        val before = listOf(paused, other)
+        repo.manage(before, emptyList())
+        seal(old.id)
+        val mapping = repo.restoreManaged(before)
+        val newId = mapping.getValue(old.id)
+        assertThat(mapping.getValue(other.id)).isEqualTo(other.id)
+        assertThat(newId).isNotEqualTo(old.id)
+        assertThat(java.util.UUID.fromString(newId).toString()).isEqualTo(newId)
+        assertThat(repo.getAll()).containsExactly(kept, other, paused.copy(id = newId))
+        withContext(Dispatchers.IO) {
+            assertThat(db.hasSyncTombstone(SyncDomain.CONFIGURATION, "memory:${old.id}", ENTITY_DELETE)).isTrue()
+            assertThat(db.hasSyncTombstone(SyncDomain.CONFIGURATION, "memory:$newId", ENTITY_DELETE)).isFalse()
+        }
+        assertThat(runCatching { repo.restoreManaged(before) }.isFailure).isTrue()
+        assertThat(repo.getAll()).containsExactly(kept, other, paused.copy(id = newId))
+    }
+
+    @Test fun `封存记录撤销后迁入隔离再点旧撤销不产生全局副本`() = runBlocking<Unit> {
+        val old = repo.save(LongTermMemoryKind.USER, "偏好", "原文").memory
+        repo.delete(old.id)
+        seal(old.id)
+        val id = repo.restoreManaged(listOf(old)).getValue(old.id)
+        val restored = repo.get(id)!!
+        val moved = restored.copy(ownerSessionId = "private", updatedAt = old.updatedAt + 10)
+        repo.manage(listOf(restored), listOf(moved))
+        assertThat(runCatching { repo.restoreManaged(listOf(old)) }.isFailure).isTrue()
+        assertThat(repo.getAll()).containsExactly(moved)
+        repo.delete(id)
+        seal(id)
+        assertThat(runCatching { repo.restoreManaged(listOf(old)) }.isFailure).isTrue()
+        assertThat(repo.getAll()).isEmpty()
+    }
+
+    @Test fun `无映射的管理撤销与单条恢复不会复用已封存编号`() = runBlocking<Unit> {
+        val old = repo.save(LongTermMemoryKind.USER, "偏好", "原文").memory
+        repo.delete(old.id)
+        seal(old.id)
+        repo.manage(emptyList(), listOf(old))
+        val restored = repo.getAll().single()
+        assertThat(restored.id).isNotEqualTo(old.id)
+        assertThat(restored.copy(id = old.id)).isEqualTo(old)
+        repo.delete(restored.id)
+        seal(restored.id)
+        repo.restore(restored)
+        val again = repo.getAll().single()
+        assertThat(again.id).isNotIn(listOf(old.id, restored.id))
+        assertThat(again.copy(id = old.id)).isEqualTo(old)
+    }
+
+    @Test fun `已有超额库可编辑和逐步删除但不能净增`() = runBlocking<Unit> {
+        val rows = List(LongTermMemoryValidation.MAX_MEMORIES + 2) { i ->
+            LongTermMemory(java.util.UUID.randomUUID().toString(), LongTermMemoryKind.USER, "标题$i", "正文",
+                null, null, null, 1, 2)
+        }
+        rows.forEach { db.longTermMemoryDao().upsert(it.toEntity()) }
+        val paused = rows.first().copy(paused = true)
+        repo.manage(listOf(rows.first()), listOf(paused))
+        repo.manage(listOf(rows.last()), emptyList())
+        assertThat(repo.get(paused.id)).isEqualTo(paused)
+        val error = runCatching { repo.restoreManaged(listOf(rows.last())) }.exceptionOrNull()
+        assertThat((error as? LongTermMemoryException)?.reason).isEqualTo(LongTermMemoryFailure.LIMIT_REACHED)
+        assertThat(repo.getAll()).hasSize(rows.size - 1)
+    }
+
+    @Test fun `停用仅管理可见且工具按编号和同名都无法修改或删除`() = runBlocking<Unit> {
+        val source = LongTermMemorySource("a", "s", "m", "s")
+        val old = repo.save(LongTermMemoryKind.USER, "Alpha", "原文", source = source).memory
+        val other = repo.save(LongTermMemoryKind.USER, "其他", "保留", source = source).memory
+        val cache = com.promenar.infinity.data.library.ask.MemoryEmbeddingEntity(old.id, "hash", "model", byteArrayOf(1))
+        db.knowledgeCitationDao().saveEmbeddings(listOf(cache))
+        val paused = old.copy(paused = true, updatedAt = 123L)
+        repo.manage(listOf(old), listOf(paused))
+        assertThat(db.knowledgeCitationDao().embeddings(listOf(old.id))).hasSize(1)
+        assertThat(repo.getAllForOwner("s")).containsExactly(other)
+        assertThat(repo.getForOwner(old.id, "s")).isNull()
+        assertThat(repo.deleteForOwner(old.id, "s")).isNull()
+        for (id in listOf(old.id, other.id, null)) {
+            assertThat(runCatching { repo.save(old.kind, " alpha ", "篡改", id, source) }.isFailure).isTrue()
+        }
+        assertThat(runCatching { repo.restore(old) }.isFailure).isTrue()
+        assertThat(repo.observeAll().first()).containsExactly(paused, other)
+        repo.manage(listOf(paused), listOf(old))
+        assertThat(repo.getForOwner(old.id, "s")).isEqualTo(old)
+    }
+
+    @Test fun `管理支持按原时间新增移动停用批量删除并精确撤销`() = runBlocking<Unit> {
+        val old = repo.save(LongTermMemoryKind.USER, "标题", "正文", source = LongTermMemorySource("a", "s", "m")).memory
+        val untouched = repo.save(LongTermMemoryKind.USER, "保留", "正文").memory
+        val added = old.copy(id = java.util.UUID.randomUUID().toString(), title = "新增", createdAt = 55, updatedAt = 56)
+        val moved = old.copy(ownerSessionId = "目标", paused = true, updatedAt = 57)
+        val changed = listOf(added, moved)
+        repo.manage(listOf(old), changed)
+        assertThat(repo.getAll()).containsExactly(moved, added, untouched).inOrder()
+        repo.manage(changed, emptyList())
+        assertThat(repo.getAll()).containsExactly(untouched)
+        repo.manage(emptyList(), changed)
+        repo.manage(changed, listOf(old))
+        assertThat(repo.getAll()).containsExactly(untouched, old)
+    }
+
+    @Test fun `批量管理拒绝陈旧快照重复编号同名覆盖来源篡改与无效内容并保持整批不变`() = runBlocking<Unit> {
+        val a = repo.save(LongTermMemoryKind.USER, "A", "原文").memory
+        val b = repo.save(LongTermMemoryKind.USER, "B", "原文").memory
+        val before = listOf(a, b)
+        val moved = a.copy(ownerSessionId = "目标")
+        for (after in listOf(
+            listOf(moved, moved), listOf(moved, b.copy(title = "a", ownerSessionId = "目标")),
+            listOf(moved, b.copy(content = "")), listOf(moved, b.copy(sourceSessionId = "伪造")),
+            listOf(moved, b.copy(createdAt = 0)), listOf(moved, b.copy(id = "无效")),
+        )) assertThat(runCatching { repo.manage(before, after) }.isFailure).isTrue()
+        assertThat(runCatching { repo.manage(listOf(a, a), emptyList()) }.isFailure).isTrue()
+        assertThat(runCatching { repo.manage(listOf(a), listOf(a.copy(title = "b"))) }.isFailure).isTrue()
+        assertThat(runCatching { repo.manage(emptyList(), before) }.isFailure).isTrue()
+        repo.manage(listOf(b), listOf(b.copy(paused = true)))
+        assertThat(runCatching { repo.manage(before, emptyList()) }.isFailure).isTrue()
+        assertThat(repo.getAll()).containsExactly(a, b.copy(paused = true))
+    }
+
     @Test fun `共享与会话隔离记录按归属分别读取更新和删除`() = runBlocking<Unit> {
         val shared = repo.save(LongTermMemoryKind.USER, "共同标题", "共享").memory
         val isolated = repo.save(LongTermMemoryKind.USER, "共同标题", "隔离", source =
@@ -94,7 +231,12 @@ class LongTermMemoryRepositoryTest {
         val error = runCatching { repo.save(LongTermMemoryKind.USER, "新标题", "正文") }.exceptionOrNull()
         assertThat(error?.message).contains("合并")
         assertThat(error?.message).contains("删除")
-        repo.save(LongTermMemoryKind.USER, "标题0", "更新")
+        val old = repo.save(LongTermMemoryKind.USER, "标题0", "更新").memory
+        val moved = old.copy(paused = true, ownerSessionId = "s")
+        repo.manage(listOf(old), listOf(moved))
+        val extra = moved.copy(id = java.util.UUID.randomUUID().toString(), title = "新增")
+        val failed = runCatching { repo.manage(emptyList(), listOf(extra)) }.exceptionOrNull()
+        assertThat((failed as? LongTermMemoryException)?.reason).isEqualTo(LongTermMemoryFailure.LIMIT_REACHED)
         assertThat(repo.getAll()).hasSize(200)
     }
     @Test fun `并发新建同标题只留一条且上限不被并发绕过`() = runBlocking<Unit> {

@@ -10,3 +10,10 @@ val MIGRATION_27_28 = sqlMigration(27, 28) { db ->
         )""".trimIndent())
     db.execSql("CREATE INDEX IF NOT EXISTS `index_long_term_memories_updated_at` ON `long_term_memories` (`updated_at`)")
 }
+
+internal const val INFINITY_SCHEMA_V44_IDENTITY_HASH = "3e01584fe2894273da52b9c0d8216825"
+
+/** 历史记忆保持启用，停用仅影响助手可见性。 */
+val MIGRATION_43_44 = sqlMigration(43, 44) { db ->
+    db.execSql("ALTER TABLE long_term_memories ADD COLUMN paused INTEGER NOT NULL DEFAULT 0")
+}

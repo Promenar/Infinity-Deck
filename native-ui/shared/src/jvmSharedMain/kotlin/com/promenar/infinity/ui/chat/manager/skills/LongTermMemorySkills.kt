@@ -101,6 +101,8 @@ private class LongTermMemorySkill(
             put("id", write.memory.id)
             put("action", if (write.previous == null) "created" else "updated")
             // 写入后的完整内容供界面判断撤销是否仍然适用。
+            put("owner_session_id", write.memory.ownerSessionId?.let(::JsonPrimitive) ?: JsonNull)
+            put("updated_at", write.memory.updatedAt)
             putMemoryContent(write.memory)
             write.previous?.let { previous -> put("previous", buildJsonObject { putMemoryContent(previous) }) }
         })

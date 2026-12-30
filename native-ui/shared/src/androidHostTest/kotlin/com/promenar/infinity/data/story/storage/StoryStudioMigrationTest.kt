@@ -9,7 +9,8 @@ import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
 import com.promenar.infinity.data.local.db.MIGRATION_42_43
-import com.promenar.infinity.data.local.db.INFINITY_SCHEMA_V43_IDENTITY_HASH
+import com.promenar.infinity.data.local.db.MIGRATION_43_44
+import com.promenar.infinity.data.local.db.INFINITY_SCHEMA_V44_IDENTITY_HASH
 import com.promenar.infinity.data.local.db.InfinityDatabase
 import java.io.File
 import kotlinx.serialization.json.*
@@ -108,7 +109,7 @@ class StoryStudioMigrationTest {
         }
     }
 
-    @Test fun `真实冻结 v42 经 Room 打开至 v43 并符合当前身份标识`() {
+    @Test fun `真实冻结 v42 经 Room 打开至 v44 并符合当前身份标识`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val name = "story-studio-v42.db"
         val file = context.getDatabasePath(name)
@@ -141,13 +142,13 @@ class StoryStudioMigrationTest {
                 """.trimIndent())
             }
             val room = Room.databaseBuilder(context, InfinityDatabase::class.java, name)
-                .addMigrations(MIGRATION_42_43).allowMainThreadQueries().build()
+                .addMigrations(MIGRATION_42_43, MIGRATION_43_44).allowMainThreadQueries().build()
             try {
                 val db = room.openHelper.writableDatabase
-                assertThat(db.version).isEqualTo(43)
+                assertThat(db.version).isEqualTo(44)
                 db.query("SELECT identity_hash FROM room_master_table WHERE id = 42").use {
                     assertThat(it.moveToFirst()).isTrue()
-                    assertThat(it.getString(0)).isEqualTo(INFINITY_SCHEMA_V43_IDENTITY_HASH)
+                    assertThat(it.getString(0)).isEqualTo(INFINITY_SCHEMA_V44_IDENTITY_HASH)
                 }
                 db.query("SELECT studio_session_id, active_scene_binding_id FROM story_rooms WHERE session_id = 'room'").use {
                     assertThat(it.moveToFirst() && it.isNull(0) && it.isNull(1)).isTrue()

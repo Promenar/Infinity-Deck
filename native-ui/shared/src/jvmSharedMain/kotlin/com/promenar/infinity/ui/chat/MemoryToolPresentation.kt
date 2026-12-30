@@ -27,6 +27,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.promenar.infinity.data.memory.LongTermMemory
+import com.promenar.infinity.data.memory.restoredMemoryId
 import com.promenar.infinity.data.memory.LongTermMemoryKind
 import com.promenar.infinity.data.memory.LongTermMemoryRepository
 import com.promenar.infinity.data.memory.LongTermMemorySource
@@ -69,6 +70,8 @@ internal data class MemoryChange(
     val removedSource: LongTermMemorySource? = null,
     val removedCreatedAt: Long? = null,
     val removedUpdatedAt: Long? = null,
+    val writtenOwner: String? = null,
+    val writtenAt: Long? = null,
 )
 
 internal enum class MemoryUndoState { AVAILABLE, UNDONE, UNAVAILABLE }
@@ -108,16 +111,18 @@ internal fun memoryChange(invocation: ToolInvocationPresentation): MemoryChange?
         val previous = (data["previous"] as? JsonObject)?.snapshot()
         MemoryChange(
             callId = callId,
-            action = if (data.text("action") == "updated" && previous != null) MemoryChangeAction.UPDATED else MemoryChangeAction.CREATED,
+            action = if (data.text("action") == "updated") MemoryChangeAction.UPDATED else MemoryChangeAction.CREATED,
             id = id,
             written = written,
             previous = previous,
+            writtenOwner = data.text("owner_session_id"),
+            writtenAt = if ("owner_session_id" in data && (data.text("action") == "created" || (data.text("action") == "updated" && previous != null))) data["updated_at"]?.jsonPrimitive?.longOrNull else null,
         )
     }
 }
 
 private fun LongTermMemory.matches(snapshot: MemorySnapshot): Boolean =
-    kind == snapshot.kind && title == snapshot.title && content == snapshot.content
+    !paused && kind == snapshot.kind && title == snapshot.title && content == snapshot.content
 
 /**
  * 撤销只在记忆仍是这次改动留下的样子时提供，之后被再次修改的记忆不回退；
@@ -126,18 +131,20 @@ private fun LongTermMemory.matches(snapshot: MemorySnapshot): Boolean =
 internal fun memoryUndoState(change: MemoryChange, current: LongTermMemory?): MemoryUndoState = when (change.action) {
     MemoryChangeAction.CREATED -> when {
         current == null -> MemoryUndoState.UNDONE
-        current.matches(change.written) -> MemoryUndoState.AVAILABLE
+        current.updatedAt == change.writtenAt && current.ownerSessionId == change.writtenOwner &&
+            current.matches(change.written) -> MemoryUndoState.AVAILABLE
         else -> MemoryUndoState.UNAVAILABLE
     }
     MemoryChangeAction.UPDATED -> when {
         current == null -> MemoryUndoState.UNAVAILABLE
-        current.matches(change.written) -> MemoryUndoState.AVAILABLE
+        current.updatedAt == change.writtenAt && current.ownerSessionId == change.writtenOwner &&
+            current.matches(change.written) -> MemoryUndoState.AVAILABLE
         change.previous != null && current.matches(change.previous) -> MemoryUndoState.UNDONE
         else -> MemoryUndoState.UNAVAILABLE
     }
     MemoryChangeAction.FORGOTTEN -> when {
         current == null -> MemoryUndoState.AVAILABLE
-        current.matches(change.written) -> MemoryUndoState.UNDONE
+        current.ownerSessionId == null && current.matches(change.written) -> MemoryUndoState.UNDONE
         else -> MemoryUndoState.UNAVAILABLE
     }
 }
@@ -148,17 +155,20 @@ internal suspend fun undoMemoryChange(
     repository: LongTermMemoryRepository,
     now: () -> Long = System::currentTimeMillis,
 ) {
-    val current = repository.get(change.id)
+    val current = repository.get(change.id) ?: if (change.action == MemoryChangeAction.FORGOTTEN)
+        repository.get(restoredMemoryId(change.id)) else null
     if (memoryUndoState(change, current) != MemoryUndoState.AVAILABLE) return
     when (change.action) {
-        MemoryChangeAction.CREATED -> repository.delete(change.id)
+        MemoryChangeAction.CREATED -> repository.manage(listOf(checkNotNull(current)), emptyList())
         MemoryChangeAction.UPDATED -> {
             val previous = change.previous ?: return
-            repository.restore(checkNotNull(current).copy(kind = previous.kind, title = previous.title, content = previous.content))
+            val expected = checkNotNull(current)
+            val restored = expected.copy(kind = previous.kind, title = previous.title, content = previous.content, updatedAt = now())
+            repository.manage(listOf(expected), listOf(restored))
         }
         MemoryChangeAction.FORGOTTEN -> {
             val time = now()
-            repository.restore(
+            repository.restoreManaged(listOf(
                 LongTermMemory(
                     id = change.id,
                     kind = change.written.kind,
@@ -170,7 +180,7 @@ internal suspend fun undoMemoryChange(
                     createdAt = change.removedCreatedAt ?: time,
                     updatedAt = change.removedUpdatedAt ?: time,
                 ),
-            )
+            ))
         }
     }
 }
@@ -205,7 +215,7 @@ internal fun MemoryChangeRows(changes: List<MemoryChange>, modifier: Modifier = 
     val current = host?.memories?.value.orEmpty()
     Column(modifier = modifier.fillMaxWidth().testTag(UiTags.CHAT_MEMORY_CHANGES)) {
         for (change in changes) {
-            val undo = if (host == null) MemoryUndoState.UNAVAILABLE else memoryUndoState(change, current[change.id])
+            val undo = if (host == null) MemoryUndoState.UNAVAILABLE else memoryUndoState(change, current[change.id] ?: if (change.action == MemoryChangeAction.FORGOTTEN) current[restoredMemoryId(change.id)] else null)
             MemoryChangeRow(change, undo, onUndo = { host?.undo(change) })
         }
     }

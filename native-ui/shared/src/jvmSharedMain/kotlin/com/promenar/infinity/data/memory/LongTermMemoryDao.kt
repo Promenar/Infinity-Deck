@@ -1,8 +1,7 @@
 package com.promenar.infinity.data.memory
 
 import androidx.room.Dao
-import androidx.room.Insert
-import androidx.room.OnConflictStrategy
+import androidx.room.Upsert
 import androidx.room.Query
 import kotlinx.coroutines.flow.Flow
 
@@ -18,7 +17,7 @@ interface LongTermMemoryDao {
     suspend fun getAll(): List<LongTermMemoryEntity>
     @Query("SELECT * FROM long_term_memories WHERE id = :id")
     suspend fun get(id: String): LongTermMemoryEntity?
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsert(memory: LongTermMemoryEntity)
     @Query("DELETE FROM long_term_memories WHERE id = :id")
     suspend fun delete(id: String)

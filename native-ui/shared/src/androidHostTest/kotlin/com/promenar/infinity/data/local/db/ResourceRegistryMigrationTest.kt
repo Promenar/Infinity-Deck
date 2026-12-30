@@ -29,7 +29,7 @@ class ResourceRegistryMigrationTest {
             val workspace = WorkspaceEntity("shared", "shared", "主要目录", directory.canonicalPath, 1)
             val mount = ExternalMountEntity("mount", "参考资料", "real_path", directory.absolutePath, "reader", true, 2)
             fun open() = Room.databaseBuilder(context, InfinityDatabase::class.java, name)
-                .addMigrations(MIGRATION_40_41, MIGRATION_41_42, MIGRATION_42_43).allowMainThreadQueries().build()
+                .addMigrations(MIGRATION_40_41, MIGRATION_41_42, MIGRATION_42_43, MIGRATION_43_44).allowMainThreadQueries().build()
 
             withDatabase(open()) { db ->
                 db.workspaceDao().insert(workspace)
@@ -43,12 +43,16 @@ class ResourceRegistryMigrationTest {
                     sqlite.execSQL("DROP TABLE $table")
                 }
                 sqlite.execSQL("UPDATE room_master_table SET identity_hash = ? WHERE id = 42", arrayOf(INFINITY_SCHEMA_V40_IDENTITY_HASH))
+                // 测试从当前空库模拟 v40，重建当时尚无停用列的记忆表。
+                sqlite.execSQL("DROP TABLE long_term_memories")
+                sqlite.execSQL("CREATE TABLE IF NOT EXISTS `long_term_memories` (`id` TEXT NOT NULL, `kind` TEXT NOT NULL, `title` TEXT NOT NULL, `content` TEXT NOT NULL, `source_agent_id` TEXT, `source_session_id` TEXT, `source_message_id` TEXT, `created_at` INTEGER NOT NULL, `updated_at` INTEGER NOT NULL, `owner_session_id` TEXT, PRIMARY KEY(`id`))")
+                sqlite.execSQL("CREATE INDEX IF NOT EXISTS `index_long_term_memories_updated_at` ON `long_term_memories` (`updated_at`)")
                 sqlite.version = 40
             }
             withDatabase(open()) { db ->
                 val registry = UnifiedResourceRegistry(db)
                 val sqlite = db.openHelper.writableDatabase
-                assertThat(sqlite.version).isEqualTo(43)
+                assertThat(sqlite.version).isEqualTo(44)
                 MIGRATION_40_41.migrate(sqlite)
                 registry.backfill()
                 sqlite.query("SELECT COUNT(*) FROM resources").use {

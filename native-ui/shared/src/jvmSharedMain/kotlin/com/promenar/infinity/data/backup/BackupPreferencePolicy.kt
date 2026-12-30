@@ -111,7 +111,7 @@ internal object BackupPreferencePolicy {
             // 本机相册导入的自定义壁纸文件、采样主色与双画幅构图依赖设备私有目录与屏幕比例，不随纯偏好备份迁移。
             "wallpaper_image_file", "wallpaper_accent_argb", "wallpaper_compact_framing", "wallpaper_wide_framing",
             // 资料页长期记忆“新”标记的上次查看时间与侧栏固定文件夹（引用本机位置 id）只描述当前设备。
-            "library_memories_last_seen", "file_manager_pins", "legacy_recycle_cleanup_complete",
+            "library_memories_last_seen", "library_memories_read_ids", "file_manager_pins", "legacy_recycle_cleanup_complete",
             // OLED 待机屏保与多屏/无线底座触发策略属于本机设备专属硬件体验，不随纯偏好备份迁移。
             "screensaver_enabled", "screensaver_trigger", "screensaver_display_scope",
             "screensaver_idle_minutes", "screensaver_show_clock", "screensaver_brightness",

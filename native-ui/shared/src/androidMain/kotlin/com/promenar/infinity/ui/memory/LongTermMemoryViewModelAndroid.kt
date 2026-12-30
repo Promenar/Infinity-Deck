@@ -12,11 +12,13 @@ internal actual fun legacyLongTermMemoryViewModelFactory(
     application: LegacyApplication,
 ): ViewModelProvider.Factory {
     val app = application as InfinityApplication
+    val store = app.getSharedPreferences(LongTermMemoryPreferences.PREFERENCES_NAME, Context.MODE_PRIVATE)
+        .asKeyValueStore(LongTermMemoryPreferences.PREFERENCES_NAME)
     return LongTermMemoryViewModel.factory(
         repository = app.longTermMemoryRepository,
         agentDao = app.database.agentDao(),
         sessionDao = app.database.sessionDao(),
-        settings = app.getSharedPreferences(LongTermMemoryPreferences.PREFERENCES_NAME, Context.MODE_PRIVATE)
-            .asKeyValueStore(LongTermMemoryPreferences.PREFERENCES_NAME),
+        settings = store,
+        source = MemorySessionSource(app.database, store, app.longTermMemoryAccess),
     )
 }

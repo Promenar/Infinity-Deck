@@ -3,13 +3,14 @@ package com.promenar.infinity.data.local.db
 import android.database.sqlite.SQLiteDatabase
 import java.util.Locale
 
-/** 历史合同由导出结构生成，v40 至 v43 依次应用新增表结构。 */
+/** 历史合同由导出结构生成，v40 至 v44 依次应用新增表结构与列。 */
 internal fun SQLiteDatabase.hasCompleteCurrentRoomSchema(version: Int, identity: String?): Boolean {
     val expected = when (version) {
         40 -> storyRoomSchema
         41 -> resourceRoomSchema
         42 -> realtimeSyncRoomSchema
         43 -> storyStudioRoomSchema
+        44 -> memoryPauseRoomSchema
         else -> GeneratedCurrentRoomSchemas.schemas[version]
     } ?: return false
     if (identity != expected.identityHash) return false
@@ -100,6 +101,13 @@ private val storyStudioRoomSchema: ExportedRoomSchema by lazy {
             ExportedRoomTable(name, scratch.readColumns(name), scratch.readExportedIndices(name), scratch.readForeignKeys(name), null)
         })
     }
+}
+
+private val memoryPauseRoomSchema: ExportedRoomSchema by lazy {
+    val paused = ExportedRoomColumn("paused", "INTEGER", notNull = true, primaryKeyPosition = 0, defaultValue = "0")
+    ExportedRoomSchema(INFINITY_SCHEMA_V44_IDENTITY_HASH, storyStudioRoomSchema.tables.map { table ->
+        if (table.name == "long_term_memories") table.copy(columns = table.columns + paused) else table
+    })
 }
 
 private fun SQLiteDatabase.readExportedIndices(table: String): List<ExportedRoomIndex> =

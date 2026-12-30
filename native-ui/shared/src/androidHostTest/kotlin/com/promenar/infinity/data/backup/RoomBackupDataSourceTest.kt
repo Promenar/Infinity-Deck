@@ -1939,11 +1939,13 @@ class RoomBackupDataSourceTest {
     @Test fun `备份恢复保留主动记忆隔离归属`() = runBlocking<Unit> {
         seedCompleteGraph()
         insertMemory("memory-1", sourceSessionId = "session-1")
-        db.openHelper.writableDatabase.execSQL("UPDATE long_term_memories SET owner_session_id=? WHERE id=?", arrayOf("session-1", memoryId("memory-1")))
+        db.openHelper.writableDatabase.execSQL("UPDATE long_term_memories SET owner_session_id=?,paused=1 WHERE id=?", arrayOf("session-1", memoryId("memory-1")))
         val snapshot = newDataSource().snapshot(CANONICAL_CONTENT)
         db.clearAllTables()
         newDataSource().restore(validated(snapshot))
-        assertThat(db.longTermMemoryDao().get(memoryId("memory-1"))!!.ownerSessionId).isEqualTo("session-1")
+        val restored = db.longTermMemoryDao().get(memoryId("memory-1"))!!
+        assertThat(restored.ownerSessionId).isEqualTo("session-1")
+        assertThat(restored.paused).isTrue()
     }
 
     @Test fun `旧分层会话备份恢复保留本机隔离记忆`() = runBlocking<Unit> {
@@ -1992,7 +1994,7 @@ class RoomBackupDataSourceTest {
         val snapshot = newDataSource().snapshot(CANONICAL_CONTENT)
         val root = Json.parseToJsonElement(snapshot.database.toString(Charsets.UTF_8)).jsonObject
         val tables = root.getValue("tables").jsonObject
-        val memories = JsonArray(tables.getValue("long_term_memories").jsonArray.map { JsonObject(it.jsonObject - "owner_session_id") })
+        val memories = JsonArray(tables.getValue("long_term_memories").jsonArray.map { JsonObject(it.jsonObject - "owner_session_id" - "paused") })
         val old = JsonObject(root + mapOf("schemaVersion" to JsonPrimitive(16), "tables" to JsonObject(tables + ("long_term_memories" to memories))))
         db.clearAllTables()
         newDataSource().restore(validated(snapshot, database = old.toString().toByteArray()))
@@ -2002,7 +2004,9 @@ class RoomBackupDataSourceTest {
         val options = db.sessionDao().getById("session-1")!!.toDomain().ragOptions!!
         assertThat(options.globalMemoryEnabled).isFalse()
         assertThat(options.effectiveMemoryScope.name).isEqualTo("SESSION")
-        assertThat(db.longTermMemoryDao().get(memoryId("memory-1"))!!.ownerSessionId).isNull()
+        val restored = db.longTermMemoryDao().get(memoryId("memory-1"))!!
+        assertThat(restored.ownerSessionId).isNull()
+        assertThat(restored.paused).isFalse()
     }
 
     @Test

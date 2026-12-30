@@ -7,10 +7,11 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
 import com.promenar.infinity.data.local.db.INFINITY_SCHEMA_V42_IDENTITY_HASH
-import com.promenar.infinity.data.local.db.INFINITY_SCHEMA_V43_IDENTITY_HASH
+import com.promenar.infinity.data.local.db.INFINITY_SCHEMA_V44_IDENTITY_HASH
 import com.promenar.infinity.data.local.db.InfinityDatabase
 import com.promenar.infinity.data.local.db.MIGRATION_41_42
 import com.promenar.infinity.data.local.db.MIGRATION_42_43
+import com.promenar.infinity.data.local.db.MIGRATION_43_44
 import com.promenar.infinity.data.local.db.hasCompleteCurrentRoomSchema
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -36,10 +37,10 @@ class Migration41To42Test {
         try {
             createHistoricalDatabase(file)
             val room = Room.databaseBuilder(context, InfinityDatabase::class.java, name)
-                .addMigrations(MIGRATION_41_42, MIGRATION_42_43).allowMainThreadQueries().build()
+                .addMigrations(MIGRATION_41_42, MIGRATION_42_43, MIGRATION_43_44).allowMainThreadQueries().build()
             try {
                 val sqlite = room.openHelper.writableDatabase
-                assertThat(sqlite.version).isEqualTo(43)
+                assertThat(sqlite.version).isEqualTo(44)
                 val expected = exportedSchema(42)
                 assertThat(expected.sqlText("identityHash")).isEqualTo(INFINITY_SCHEMA_V42_IDENTITY_HASH)
                 val added = expected.getValue("entities").jsonArray.map { it.jsonObject }
@@ -56,7 +57,7 @@ class Migration41To42Test {
                 room.close()
             }
             SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY).use {
-                assertThat(it.hasCompleteCurrentRoomSchema(43, INFINITY_SCHEMA_V43_IDENTITY_HASH)).isTrue()
+                assertThat(it.hasCompleteCurrentRoomSchema(44, INFINITY_SCHEMA_V44_IDENTITY_HASH)).isTrue()
             }
         } finally {
             context.deleteDatabase(name)

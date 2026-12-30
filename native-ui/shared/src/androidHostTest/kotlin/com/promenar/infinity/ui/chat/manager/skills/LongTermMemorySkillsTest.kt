@@ -66,6 +66,8 @@ class LongTermMemorySkillsTest {
         assertThat(result.body()["action"]!!.jsonPrimitive.content).isEqualTo("created")
         assertThat(result.body()["title"]!!.jsonPrimitive.content).isEqualTo("偏好")
         assertThat(result.body()["previous"]).isNull()
+        assertThat(result.body()["owner_session_id"]).isEqualTo(kotlinx.serialization.json.JsonNull)
+        assertThat(result.body()["updated_at"]!!.jsonPrimitive.content.toLong()).isAtLeast(0L)
         // 界面据写入后的类型与正文判断记忆是否仍是这次写入的结果，才提供撤销。
         assertThat(result.body()["kind"]!!.jsonPrimitive.content).isEqualTo("user")
         assertThat(result.body()["content"]!!.jsonPrimitive.content).isEqualTo("使用简体中文")

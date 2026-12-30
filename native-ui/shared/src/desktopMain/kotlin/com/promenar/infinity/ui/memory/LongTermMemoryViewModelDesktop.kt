@@ -20,4 +20,5 @@ fun LongTermMemoryViewModel.Companion.factory(
     agentDao = database.agentDao(),
     sessionDao = database.sessionDao(),
     preferences = preferences,
+    source = MemorySessionSource(database, preferences.open(com.promenar.infinity.data.memory.LongTermMemoryPreferences.PREFERENCES_NAME), runtime.longTermMemoryAccess),
 )

@@ -104,8 +104,8 @@ private fun sampleMemories(english: Boolean): List<LongTermMemoryListItem> {
     val updated = MemorySnapshot(LongTermMemoryKind.PROJECT, if (english) "Release checks" else "发布检查", "new")
     val forgotten = MemorySnapshot(LongTermMemoryKind.REFERENCE, if (english) "Old wiki link" else "旧文档地址", "url")
     val changes = listOf(
-        MemoryChange("c1", MemoryChangeAction.CREATED, "m1", saved),
-        MemoryChange("c2", MemoryChangeAction.UPDATED, "m2", updated, previous = updated.copy(content = "old")),
+        MemoryChange("c1", MemoryChangeAction.CREATED, "m1", saved, writtenOwner = null, writtenAt = MEMORY_NOW),
+        MemoryChange("c2", MemoryChangeAction.UPDATED, "m2", updated, previous = updated.copy(content = "old"), writtenOwner = null, writtenAt = MEMORY_NOW),
         MemoryChange("c3", MemoryChangeAction.FORGOTTEN, "m3", forgotten),
     )
     fun stored(id: String, snapshot: MemorySnapshot) =

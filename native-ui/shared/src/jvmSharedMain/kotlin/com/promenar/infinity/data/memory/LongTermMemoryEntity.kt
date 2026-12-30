@@ -17,10 +17,11 @@ data class LongTermMemoryEntity(
     @ColumnInfo(name = "created_at") val createdAt: Long,
     @ColumnInfo(name = "updated_at") val updatedAt: Long,
     @ColumnInfo(name = "owner_session_id") val ownerSessionId: String? = null,
+    @ColumnInfo(defaultValue = "0") val paused: Boolean = false,
 ) {
     fun toDomain() = LongTermMemory(id, LongTermMemoryKind.fromStorage(kind), title, content,
-        sourceAgentId, sourceSessionId, sourceMessageId, createdAt, updatedAt, ownerSessionId)
+        sourceAgentId, sourceSessionId, sourceMessageId, createdAt, updatedAt, ownerSessionId, paused)
 }
 
 internal fun LongTermMemory.toEntity() = LongTermMemoryEntity(id, kind.storageValue, title, content,
-    sourceAgentId, sourceSessionId, sourceMessageId, createdAt, updatedAt, ownerSessionId)
+    sourceAgentId, sourceSessionId, sourceMessageId, createdAt, updatedAt, ownerSessionId, paused)

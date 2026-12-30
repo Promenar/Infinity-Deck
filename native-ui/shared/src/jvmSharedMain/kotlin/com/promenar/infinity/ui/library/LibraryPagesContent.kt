@@ -230,9 +230,6 @@ import com.promenar.infinity.ui.common.ProvideUniformRowHeight
 import com.promenar.infinity.ui.common.bettboxListGroupItem
 import com.promenar.infinity.ui.common.keepsFocusOnTap
 import com.promenar.infinity.ui.files.formatFileSize
-import com.promenar.infinity.ui.memory.LongTermMemoryContent
-import com.promenar.infinity.ui.memory.LongTermMemoryEditSheet
-import com.promenar.infinity.ui.memory.LongTermMemorySourceLabel
 import com.promenar.infinity.ui.memory.LongTermMemoryViewModel
 import com.promenar.infinity.ui.rag.KnowledgeGraphScreen
 import com.promenar.infinity.ui.rag.KnowledgeGraphViewModel
@@ -265,9 +262,9 @@ internal fun LibraryPageContent(
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     val heading = libraryPageTitle(page, host)
-    val title = if (page == LibraryPage.Memory || page == LibraryPage.Fragments) {
+    val title = if (page == LibraryPage.Fragments) {
         val overview by host.viewModel.overview.collectAsStateWithLifecycle()
-        val count = if (page == LibraryPage.Memory) overview?.longTermMemories else overview?.fragments
+        val count = overview?.fragments
         if (count != null) heading + "  " + libraryGrouped(count) else heading
     } else heading
     val crumbs = if (trail != null) {
@@ -279,7 +276,7 @@ internal fun LibraryPageContent(
     when (page) {
         is LibraryPage.Browse -> LibraryBrowsePage(page.ref, host, leading, previewFilePath = page.previewFilePath)
         LibraryPage.Graph -> LibraryGraphPage(host, leading)
-        LibraryPage.Memory -> LibraryMemoryPage(host, title, leading, crumbs)
+        LibraryPage.Memory -> LibraryMemoryPage(host, leading)
         LibraryPage.Transfers -> LibraryTransfersPage(leading, crumbs, host.remoteTransfers)
         is LibraryPage.Document -> LibraryDocumentPage(page.documentId, host, title, leading, crumbs)
         is LibraryPage.FragmentSession -> LibraryFragmentSessionPage(page.sessionId, host, title, leading, crumbs)
@@ -1655,117 +1652,21 @@ private fun FragmentRow(fragment: ConversationFragment, onDelete: () -> Unit) {
 @Composable
 private fun LibraryMemoryPage(
     host: LibraryPageHost,
-    title: String,
     leading: LibraryLeading,
-    crumbs: LibraryCrumbs?,
 ) {
     val memoryFactory = host.memoryViewModelFactory ?: defaultLibraryMemoryViewModelFactory()
     val memory: LongTermMemoryViewModel = viewModel(factory = memoryFactory)
-    val enabled by memory.enabled.collectAsStateWithLifecycle()
-    val items by memory.items.collectAsStateWithLifecycle()
-    val query by memory.query.collectAsStateWithLifecycle()
     val newIds by host.viewModel.newMemoryIds.collectAsStateWithLifecycle()
-    var searching by rememberSaveable { mutableStateOf(query.isNotEmpty()) }
-    var editingId by rememberSaveable { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
-    // 离开页面时清除“新”标记：停留期间角标保持可见。
-    DisposableEffect(Unit) { onDispose { host.viewModel.markMemoriesSeen() } }
-
-    LibraryPageFrame(
-        title = title,
-        leading = leading,
-        crumbs = crumbs,
+    com.promenar.infinity.ui.memory.ActiveMemoryPage(
+        viewModel = memory,
+        newIds = newIds,
         modifier = Modifier.testTag(LibraryTags.page("memory")),
-        actions = {
-            InfinityIconButton(
-                icon = if (searching) Icons.Rounded.Close else Icons.Rounded.Search,
-                contentDescription = stringResource(Res.string.library_memory_search),
-                onClick = {
-                    if (searching) memory.setQuery("")
-                    searching = !searching
-                },
-            )
-        },
-    ) { padding ->
-        Column(Modifier.fillMaxSize()) {
-            AnimatedVisibility(visible = searching, enter = InfinityMotion.expandIn, exit = InfinityMotion.shrinkOut) {
-                InfinityTextField(
-                    value = query,
-                    onValueChange = memory::setQuery,
-                    singleLine = true,
-                    placeholder = { Text(stringResource(Res.string.library_memory_search), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    textStyle = MaterialTheme.typography.bodyLarge.forInput(),
-                    shape = MaterialTheme.shapes.extraLarge,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = InfinitySpacing.ScreenHorizontal, vertical = InfinitySpacing.Small).keepsFocusOnTap(),
-                )
-            }
-            AnimatedVisibility(visible = !enabled, enter = InfinityMotion.expandIn, exit = InfinityMotion.shrinkOut) {
-                val domain = MaterialTheme.infinityDomainColors
-                Surface(
-                    shape = InfinityShapeTokens.Medium,
-                    color = domain.info.copy(alpha = 0.12f),
-                    contentColor = domain.info,
-                    border = BorderStroke(0.8.dp, domain.info.copy(alpha = 0.25f)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = InfinitySpacing.ScreenHorizontal, vertical = InfinitySpacing.XSmall),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .heightIn(min = 44.dp)
-                            .padding(start = 14.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Icon(Icons.Outlined.Info, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Text(
-                            stringResource(Res.string.library_memory_disabled),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.weight(1f),
-                        )
-                        InfinityButton(
-                            text = stringResource(Res.string.library_memory_enable),
-                            onClick = { memory.setEnabled(true) },
-                            variant = InfinityButtonVariant.AccentSurface,
-                            size = InfinityButtonSize.Compact,
-                            accentOverride = domain.info,
-                        )
-                    }
-                }
-            }
-            LongTermMemoryContent(
-                enabled = enabled,
-                items = items,
-                query = query,
-                onEnabledChange = memory::setEnabled,
-                onOpen = { editingId = it.id },
-                contentPadding = padding,
-                modifier = Modifier.weight(1f),
-                showToggle = false,
-                newIds = newIds,
-            )
+        embedded = leading is LibraryLeading.Expand && !leading.expanded,
+    ) {
+        when (leading) {
+            is LibraryLeading.Expand -> LibraryExpandButton(leading.expanded, leading.onToggle)
+            is LibraryLeading.Back -> com.promenar.infinity.ui.common.InfinityBackButton(onClick = leading.onBack)
         }
-    }
-
-    val editing = items.firstOrNull { it.memory.id == editingId }
-    if (editingId != null && editing == null) editingId = null
-    if (editing != null) {
-        val source by produceState<LongTermMemorySourceLabel?>(null, editing.memory.id) {
-            value = memory.sourceLabel(editing.memory, editing.agentName)
-        }
-        LongTermMemoryEditSheet(
-            memory = editing.memory,
-            source = source,
-            onDismiss = { editingId = null },
-            onSave = { kind, newTitle, content ->
-                scope.launch { if (memory.save(editing.memory, kind, newTitle, content)) editingId = null }
-            },
-            onDelete = {
-                editingId = null
-                memory.delete(editing.memory)
-            },
-        )
     }
 }
 
