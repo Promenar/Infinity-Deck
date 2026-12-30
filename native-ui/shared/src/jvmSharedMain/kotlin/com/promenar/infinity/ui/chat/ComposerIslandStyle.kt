@@ -1,5 +1,18 @@
 package com.promenar.infinity.ui.chat
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.lerp
+import com.promenar.infinity.ui.theme.InfinityIndication
+import com.promenar.infinity.ui.theme.LocalInfinityPressCorner
+import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.InteractionSource
@@ -17,7 +30,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
- * 浮岛的几何与质感。默认值就是正式界面；视觉实验室经 [LocalComposerIslandStyle] 换成 [ComposerIslandVariant] 的其它档位做整页对比。
+ * 浮岛的几何与质感。默认值供通用输入外壳使用；视觉实验室经 [LocalComposerIslandStyle] 换成 [ComposerIslandVariant] 的其它档位做整页对比。
  */
 @Immutable
 internal data class ComposerIslandStyle(
@@ -75,4 +88,37 @@ internal enum class ComposerIslandVariant(val style: ComposerIslandStyle) {
             outerHaloScale = 0f, glowStroke = 1.dp,
         ),
     ),
+}
+
+/** 潮汐输入区。发送键与排队环始终同心，只有底板随执行状态收放。 */
+internal val TideComposerStyle = ComposerIslandStyle(
+    corner = 26.dp, chipCorner = 13.dp, shadowElevation = 3.dp,
+    chipOutline = true, outerHaloScale = 0.6f,
+)
+
+@Composable
+internal fun TideActionRail(
+    active: Boolean,
+    attachment: @Composable () -> Unit,
+    generation: @Composable () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val duration = if (rememberAnimationsEnabled()) 310 else 0
+    val fill by animateColorAsState(
+        if (active) lerp(colors.primary, colors.tertiary, 0.38f).copy(alpha = 0.12f)
+        else colors.surfaceContainerHigh.copy(alpha = 0.85f),
+        tween(duration), label = "操作区底色",
+    )
+    val radius by animateDpAsState(if (active) 17.dp else 24.dp, tween(duration), label = "操作区圆角")
+    Column(
+        Modifier.padding(start = 3.dp).background(fill, RoundedCornerShape(radius)).padding(3.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        CompositionLocalProvider(
+            LocalIndication provides InfinityIndication,
+            LocalInfinityPressCorner provides ChatCompactIconSize / 2,
+            content = attachment,
+        )
+        generation()
+    }
 }

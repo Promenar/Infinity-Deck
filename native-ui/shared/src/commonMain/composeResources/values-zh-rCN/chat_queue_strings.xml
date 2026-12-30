@@ -30,4 +30,7 @@
     <string name="chat_queue_error_draft_after_restore">草稿已恢复，会话草稿保存失败。</string>
     <string name="chat_queue_error_update">无法更新排队消息，请重试。</string>
     <string name="chat_queue_error_send">排队消息发送失败，队列已暂停。</string>
+    <string name="chat_queue_pending">待发送</string>
+    <string name="chat_queue_steering_short">已插队</string>
+    <string name="chat_queue_files_cd">%1$d 张图片，%2$d 份文档</string>
 </resources>

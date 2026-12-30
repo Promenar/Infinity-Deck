@@ -2,6 +2,9 @@
 
 package com.promenar.infinity.ui.chat
 
+import androidx.compose.foundation.LocalIndication
+import com.promenar.infinity.ui.theme.InfinityIndication
+import com.promenar.infinity.ui.theme.LocalInfinityPressCorner
 import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.promenar.infinity.ui.common.InfinityHeaderTitle
@@ -14,7 +17,13 @@ import com.promenar.infinity.ui.chat.quote.LocalMessageQuoteActions
 import com.promenar.infinity.ui.chat.quote.MessageQuoteActions
 import com.promenar.infinity.ui.chat.runmode.labelResource
 import com.promenar.infinity.ui.common.dimOnPress
-import com.promenar.infinity.ui.common.pressFeedback
+import com.promenar.infinity.ui.common.infinityPointerHand
+import com.promenar.infinity.domain.media.ImageAnnotationKind
+import com.promenar.infinity.resources.chat_document_importing
+import com.promenar.infinity.resources.chat_menu_attach_image
+import androidx.compose.animation.togetherWith
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.unit.Dp
 import com.promenar.infinity.ui.theme.InfinityMonospace
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.ui.semantics.selected
@@ -47,7 +56,6 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.ui.unit.IntOffset
 import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -112,6 +120,7 @@ import androidx.compose.material.icons.rounded.Lan
 import androidx.compose.material.icons.rounded.Add
 import com.promenar.infinity.ui.common.ModelBrandIcon
 import com.promenar.infinity.ui.common.InfinityBackButton
+import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityMetaSeparator
 import com.promenar.infinity.ui.common.infinityPopoverAnchor
 import com.promenar.infinity.ui.common.obsidianTopGlint
@@ -1452,16 +1461,16 @@ private fun ChatScreenContentBody(
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .onGloballyPositioned { chatRootBounds = it.boundsInRoot() }
+            .onPlaced { chatRootBounds = it.boundsInRoot() }
             .testTag(UiTags.CHAT_ROOT),
     ) {
         val rootWidthPx = with(density) { maxWidth.toPx() }
         val rootHeightPx = with(density) { maxHeight.toPx() }
         val fallbackAnchorWidth = with(density) { 48.dp.toPx() }
         val fallbackMargin = with(density) { 16.dp.toPx() }
-        val fallbackAnchorTop = rootHeightPx - with(density) { 72.dp.toPx() }
+        val fallbackAnchorTop = rootHeightPx - with(density) { 100.dp.toPx() }
         // 状态恢复或静态预览可能先于首轮布局展开菜单；实测坐标到达前先约束在根布局内。
-        val fallbackAnchorLeft = if (LocalLayoutDirection.current == LayoutDirection.Ltr) {
+        val fallbackAnchorLeft = if (LocalLayoutDirection.current == LayoutDirection.Rtl) {
             fallbackMargin
         } else {
             rootWidthPx - fallbackMargin - fallbackAnchorWidth
@@ -2531,7 +2540,7 @@ private fun ChatScreenContentBody(
                         measuredComposerHeightPx = it.height
                         measuredForRunDock = currentRunDockVisible
                     }
-                    .onGloballyPositioned { composerTopInRoot = it.boundsInRoot().top }
+                    .onPlaced { composerTopInRoot = it.boundsInRoot().top }
                     .padding(horizontal = ComposerIslandHorizontalPadding)
                     .padding(bottom = 8.dp)
                     .testTag(UiTags.CHAT_COMPOSER),
@@ -2678,6 +2687,8 @@ private fun ChatScreenContentBody(
                                 ) {
                                     ComposerQueueTray(
                                         queue = lastQueue,
+                                        compact = selectedImageUris.isNotEmpty() || draftDocuments.isNotEmpty() ||
+                                            (!platformCapabilities.isDesktop && imeInsets.getBottom(density) > 0),
                                         canEdit = inputText.isBlank() && selectedImageUris.isEmpty() && draftDocuments.isEmpty() && draftQuotes.isEmpty(),
                                         onSteer = actions.onSteerQueued,
                                         onEdit = actions.onEditQueued,
@@ -3098,6 +3109,15 @@ private fun ChatScreenContentBody(
             expanded = attachmentMenuExpanded,
             visibilityState = attachmentMenuVisibility,
             anchorBounds = attachmentAnchorBounds,
+            // 首帧和键盘运动时，布局阶段再读取一次同帧锚点。
+            livePosition = {
+                val root = chatRootBounds
+                val button = attachmentAnchorInRoot
+                val top = composerTopInRoot
+                if (root.width > 0 && button.width > 0 && top > root.top) {
+                    button.translate(-root.left, -root.top) to (top - root.top)
+                } else null
+            },
             maximumBottom = if (attachmentPositionsReady) {
                 composerTopInRoot - chatRootBounds.top
             } else {
@@ -3877,7 +3897,7 @@ internal fun ChatTopBar(
     var showMenu by remember { mutableStateOf(false) }
     val menuAnchor = rememberInfinityPopoverAnchor()
     val finder = com.promenar.infinity.ui.common.LocalTouchQuickFind.current
-    
+
     val dividerAlpha by animateFloatAsState(
         targetValue = if (showDivider) 1f else 0f,
         animationSpec = tween(150),
@@ -4316,182 +4336,291 @@ internal fun ChatComposerAttachments(
     imageAnnotationKinds: List<com.promenar.infinity.domain.media.ImageAnnotationKind?> = emptyList(),
     onEditImage: ((Int) -> Unit)? = null,
 ) {
-    if (imageUris.isEmpty() && documents.isEmpty() && !isImporting) return
-    val editDescription = stringResource(Res.string.annotation_cd_edit_image)
-    val removeDescription = stringResource(Res.string.chat_cd_remove_document)
-    val domainColors = MaterialTheme.infinityDomainColors
-    val animationsEnabled = rememberAnimationsEnabled()
-    val attachFadeInSpec = if (animationsEnabled) tween<Float>(InfinityMotion.DurationMedium) else null
-    val attachPlacementSpec = if (animationsEnabled) spring(stiffness = Spring.StiffnessMediumLow, visibilityThreshold = IntOffset.VisibilityThreshold) else null
-    val attachFadeOutSpec = if (animationsEnabled) tween<Float>(InfinityMotion.DurationShort) else null
-    // 同一张图可能被选两次，按出现次序区分，保证删除一张时其余缩略图平滑补位。
-    val imageKeys = remember(imageUris) {
+    val animated = rememberAnimationsEnabled()
+    val duration = if (animated) 245 else 0
+    val pieces = remember(imageUris, imageAnnotationKinds, documents) {
+        // 同一张图可多次选入。焦点和横带共用出现序号，回调仍走原列表的下标。
         val seen = HashMap<String, Int>()
-        imageUris.map { uri -> uri.toString().let { "image:$it#" + seen.merge(it, 1, Int::plus) } }
+        buildList<ComposerPiece> {
+            imageUris.forEachIndexed { index, uri ->
+                val source = uri.toString()
+                add(ComposerPiece.Image("image:$source#${seen.merge(source, 1, Int::plus)}", index, uri, imageAnnotationKinds.getOrNull(index)))
+            }
+            documents.forEach { add(ComposerPiece.Document(it)) }
+        }
     }
-    Column(Modifier.fillMaxWidth()) {
-    LazyRow(
-        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
-            .then(if (documents.isNotEmpty() || isImporting) Modifier.testTag(UiTags.CHAT_DOCUMENT_CHIPS) else Modifier),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    val visible = pieces.isNotEmpty() || isImporting
+    AnimatedVisibility(
+        visible = visible,
+        enter = expandVertically(tween(duration), expandFrom = Alignment.Bottom) + fadeIn(tween(duration)),
+        exit = shrinkVertically(tween(duration), shrinkTowards = Alignment.Bottom) + fadeOut(tween(duration / 2)),
     ) {
-        items(imageUris.size, key = { imageKeys[it] }) { index ->
-            val annotationKind = imageAnnotationKinds.getOrNull(index)
-            Box(Modifier.animateItem(fadeInSpec = attachFadeInSpec, placementSpec = attachPlacementSpec, fadeOutSpec = attachFadeOutSpec).size(56.dp)) {
-                coil3.compose.AsyncImage(
-                    model = imageUris[index].toImageModel(),
-                    contentDescription = stringResource(Res.string.chat_cd_selected_image),
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize().clip(InfinityShapeTokens.Medium)
-                        .then(if (onEditImage != null) Modifier.clickable(role = Role.Button, onClickLabel = editDescription) { onEditImage(index) } else Modifier),
-                )
-                if (annotationKind != null) {
-                    // 角标只用图标区分画法，不随语言与字号变长。
-                    Icon(
-                        when (annotationKind) {
-                            com.promenar.infinity.domain.media.ImageAnnotationKind.MARKUP -> Icons.Rounded.Draw
-                            com.promenar.infinity.domain.media.ImageAnnotationKind.MASK -> Icons.Rounded.Brush
-                            com.promenar.infinity.domain.media.ImageAnnotationKind.SKETCH -> Icons.Rounded.Gesture
-                        },
-                        contentDescription = stringResource(
-                            when (annotationKind) {
-                                com.promenar.infinity.domain.media.ImageAnnotationKind.MARKUP -> Res.string.annotation_kind_markup
-                                com.promenar.infinity.domain.media.ImageAnnotationKind.MASK -> Res.string.annotation_kind_mask
-                                com.promenar.infinity.domain.media.ImageAnnotationKind.SKETCH -> Res.string.annotation_kind_sketch
+        // 仅在退场期间保留最后一帧，收起后随动画内容一起释放。
+        val shown = rememberLastNonNull(pieces.takeIf { visible }).orEmpty()
+        val importing = rememberLastNonNull(isImporting.takeIf { visible }) == true
+        val notice = rememberLastNonNull(budgetNotice)
+        Column(Modifier.fillMaxWidth().padding(top = 10.dp)) {
+            Row(
+                Modifier.fillMaxWidth().padding(bottom = 9.dp)
+                    .then(if (documents.isNotEmpty() || importing) Modifier.testTag(UiTags.CHAT_DOCUMENT_CHIPS) else Modifier),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (shown.isNotEmpty()) {
+                    BoxWithConstraints(Modifier.weight(1f)) {
+                        val scale = LocalDensity.current.fontScale
+                        val height = maxOf(60.dp, (36 * scale + 6).dp).coerceAtMost(76.dp)
+                        val target = (if (maxWidth >= 530.dp) 222.dp else 181.dp) + (80 * (scale - 1).coerceAtLeast(0f)).dp
+                        val limit = if (shown.size > 1) maxWidth - 58.dp else maxWidth
+                        ComposerPieceStrip(
+                            pieces = shown,
+                            width = minOf(target, limit.coerceAtLeast(0.dp)),
+                            height = height,
+                            notice = budgetNotice,
+                            animated = animated,
+                            enabled = visible,
+                            onEditImage = onEditImage,
+                            onRemove = { piece ->
+                                when (piece) {
+                                    is ComposerPiece.Image -> onRemoveImage(piece.index)
+                                    is ComposerPiece.Document -> onRemoveDocument(piece.value.id)
+                                }
                             },
-                        ),
-                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.align(Alignment.BottomStart).padding(start = 4.dp, bottom = 4.dp).size(20.dp)
-                            .background(MaterialTheme.colorScheme.secondaryContainer, CircleShape).padding(3.dp)
-                            .testTag(UiTags.chatImageAnnotationBadge(index)),
-                    )
+                        )
+                    }
                 }
-                // 移除键的 48dp 触控区以缩略图右上角为中心、向外伸出，留出大半张图给“点图标注”；图标仍画在图内。
-                val removePress = remember { MutableInteractionSource() }
-                Box(
-                    Modifier.align(Alignment.TopEnd).offset(x = 20.dp, y = (-20).dp).size(48.dp)
-                        .clickable(interactionSource = removePress, indication = null, role = Role.Button,
-                            onClickLabel = stringResource(Res.string.chat_cd_remove_image)) { onRemoveImage(index) },
-                    contentAlignment = Alignment.BottomStart,
+                AnimatedVisibility(
+                    visible = importing,
+                    enter = fadeIn(tween(duration)) + androidx.compose.animation.expandHorizontally(tween(duration)),
+                    exit = fadeOut(tween(duration / 2)) + androidx.compose.animation.shrinkHorizontally(tween(duration)),
                 ) {
-                    Icon(Icons.Rounded.Close, stringResource(Res.string.chat_cd_remove_image),
-                        modifier = Modifier.size(20.dp).background(MaterialTheme.colorScheme.surfaceContainerHighest, CircleShape)
-                            .pressFeedback(removePress, CircleShape).padding(2.dp))
+                    val label = stringResource(Res.string.chat_document_importing)
+                    Box(
+                        Modifier.size(48.dp).testTag(UiTags.CHAT_DOCUMENT_IMPORTING)
+                            .semantics { contentDescription = label },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        InfinityCircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                    }
+                }
+            }
+            AnimatedVisibility(
+                visible = budgetNotice != null,
+                enter = fadeIn(tween(duration)) + expandVertically(tween(duration)),
+                exit = fadeOut(tween(duration)) + shrinkVertically(tween(duration)),
+            ) {
+                if (notice != null) {
+                    DraftBudgetNoticeBar(notice, budgetNoticeFlashes, onSaveDocument, onSwitchModel)
                 }
             }
         }
-        items(documents, key = MessageDocumentAttachment::id) { document ->
-            val flagged = budgetNotice?.flaggedDocumentIds?.contains(document.id) == true
-            val inWorkspace = document.workspaceReference != null
-            val scheme = MaterialTheme.colorScheme
-            val borderColor = when {
-                flagged -> domainColors.warning
-                inWorkspace -> scheme.primary.copy(alpha = 0.42f)
-                else -> scheme.outlineVariant.copy(alpha = 0.45f)
+    }
+}
+
+private sealed interface ComposerPiece {
+    val key: String
+
+    data class Image(
+        override val key: String,
+        val index: Int,
+        val uri: PlatformChatUri,
+        val annotation: ImageAnnotationKind?,
+    ) : ComposerPiece
+
+    data class Document(val value: MessageDocumentAttachment) : ComposerPiece {
+        override val key = "document:${value.id}"
+    }
+}
+
+@Composable
+private fun ComposerPieceStrip(
+    pieces: List<ComposerPiece>,
+    width: Dp,
+    height: Dp,
+    notice: DraftBudgetNotice?,
+    animated: Boolean,
+    enabled: Boolean,
+    onEditImage: ((Int) -> Unit)?,
+    onRemove: (ComposerPiece) -> Unit,
+) {
+    var selectedKey by remember { mutableStateOf(pieces.first().key) }
+    val focus = pieces.firstOrNull { it.key == selectedKey } ?: pieces.first()
+    if (focus.key != selectedKey) SideEffect { selectedKey = focus.key }
+    val others = remember(pieces, focus.key) { pieces.filterNot { it.key == focus.key } }
+    val scheme = MaterialTheme.colorScheme
+    val domain = MaterialTheme.infinityDomainColors
+    val accent = if (notice?.blocksSend == true) domain.warning else lerp(scheme.primary, scheme.tertiary, 0.38f)
+    val duration = if (animated) 180 else 0
+    val flags = notice?.flaggedDocumentIds.orEmpty()
+    Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        AnimatedContent(
+            targetState = focus,
+            contentKey = { it.key },
+            modifier = Modifier.width(width).height(height).clip(CircleShape)
+                .background(accent.copy(alpha = if (domain.isDark) 0.15f else 0.085f))
+                .border(0.75.dp, accent.copy(alpha = 0.25f), CircleShape),
+            transitionSpec = {
+                (fadeIn(tween(duration)) + slideInHorizontally(tween(duration)) { it / 9 }) togetherWith
+                    (fadeOut(tween(duration)) + slideOutHorizontally(tween(duration)) { -it / 9 })
+            },
+            label = "当前附件",
+        ) { piece ->
+            // 离场内容不再接收操作，避免按旧下标编辑或删除新附件。
+            val current = enabled && piece.key == focus.key
+            val document = (piece as? ComposerPiece.Document)?.value
+            val remove = stringResource(if (document != null) Res.string.chat_cd_remove_document else Res.string.chat_cd_remove_image)
+            val position = pieces.indexOfFirst { it.key == piece.key } + 1
+            val counter = if (position > 0 && pieces.size > 1) "$position / ${pieces.size}" else ""
+            val action = when {
+                !current -> Modifier
+                piece is ComposerPiece.Image && onEditImage != null -> Modifier.infinityPointerHand()
+                    .clickable(role = Role.Button, onClickLabel = stringResource(Res.string.annotation_cd_edit_image)) {
+                        onEditImage(piece.index)
+                    }
+                document != null && pieces.size == 1 -> Modifier.infinityPointerHand()
+                    .clickable(role = Role.Button, onClickLabel = remove) { onRemove(piece) }
+                else -> Modifier
             }
-            val iconVisual = draftDocumentIconVisual(document, flagged, scheme, domainColors)
-            val badgeBg = if (inWorkspace) scheme.primary.copy(alpha = 0.16f) else domainColors.successContainer
-            val badgeFg = if (inWorkspace) scheme.primary else domainColors.onSuccessContainer
-            val maxCardWidth = if (LocalDensity.current.fontScale > 1.3f) 280.dp else 224.dp
-            Box(
-                modifier = Modifier
-                    .animateItem(fadeInSpec = attachFadeInSpec, placementSpec = attachPlacementSpec, fadeOutSpec = attachFadeOutSpec)
-                    .heightIn(min = 56.dp)
-                    .widthIn(min = 164.dp, max = maxCardWidth)
-                    .clip(InfinityShapeTokens.Medium)
-                    .background(scheme.surfaceContainerLow)
-                    .border(if (flagged) 1.5.dp else 1.dp, borderColor, InfinityShapeTokens.Medium)
-                    .clickable(role = Role.Button, onClickLabel = removeDescription) { onRemoveDocument(document.id) }
-                    .testTag(UiTags.chatDocumentChip(document.id)),
+            Row(
+                Modifier.fillMaxSize().padding(start = 5.dp, end = 2.dp)
+                    .then(if (current) Modifier else Modifier.clearAndSetSemantics {}),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 Row(
-                    modifier = Modifier
-                        .align(Alignment.CenterStart)
-                        .padding(start = 8.dp, top = 6.dp, bottom = 6.dp, end = 34.dp),
+                    Modifier.weight(1f).fillMaxHeight().clip(CircleShape).then(action)
+                        .then(if (document != null) Modifier.testTag(UiTags.chatDocumentChip(document.id)) else Modifier),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(9.dp),
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(RoundedCornerShape(9.dp))
-                            .background(iconVisual.container),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = iconVisual.icon,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                            tint = iconVisual.tint,
-                        )
-                    }
-                    Column(
-                        modifier = Modifier.weight(1f, fill = false),
-                        verticalArrangement = Arrangement.spacedBy(3.dp),
-                    ) {
+                    ComposerPieceArt(piece, flags, (height - 10.dp).coerceAtMost(52.dp), focused = true)
+                    Column(Modifier.weight(1f).padding(start = 8.dp)) {
+                        val name = when (piece) {
+                            is ComposerPiece.Image -> stringResource(piece.annotation?.composerLabel() ?: Res.string.chat_menu_attach_image)
+                            is ComposerPiece.Document -> piece.value.name
+                        }
                         Text(
-                            text = document.name,
-                            style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp, lineHeight = 16.sp),
-                            color = scheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.MiddleEllipsis,
+                            name, style = MaterialTheme.typography.titleSmall, color = scheme.onSurface,
+                            maxLines = 1, overflow = if (document != null) TextOverflow.MiddleEllipsis else TextOverflow.Ellipsis,
                         )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        ) {
-                            Text(
-                                text = stringResource(
-                                    if (inWorkspace) Res.string.chat_document_workspace_badge
-                                    else Res.string.chat_document_inline_badge,
-                                ),
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 13.sp),
-                                color = badgeFg,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier
-                                    .background(badgeBg, InfinityShapeTokens.XSmall)
-                                    .padding(horizontal = 5.dp, vertical = 1.dp)
-                                    .then(
-                                        if (inWorkspace) Modifier.testTag(UiTags.chatDocumentWorkspaceBadge(document.id))
-                                        else Modifier,
-                                    ),
+                        if (document != null) {
+                            val workspace = document.workspaceReference != null
+                            val badge = stringResource(if (workspace) Res.string.chat_document_workspace_badge else Res.string.chat_document_inline_badge)
+                            val size = formatCompactAttachmentSize(document.sizeBytes)
+                            InfinityMetaLine(
+                                segments = listOf(badge, size),
+                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                color = accent, maxLines = 1,
+                                modifier = Modifier.semantics { stateDescription = counter }
+                                    .then(if (workspace) Modifier.testTag(UiTags.chatDocumentWorkspaceBadge(document.id)) else Modifier),
                             )
+                        } else if (counter.isNotEmpty()) {
                             Text(
-                                text = formatCompactAttachmentSize(document.sizeBytes),
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 11.sp,
-                                    lineHeight = 14.sp,
-                                    fontFeatureSettings = "tnum",
-                                ),
-                                color = scheme.onSurfaceVariant,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis,
+                                counter, style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                color = accent, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
                 }
                 InfinityIconButton(
-                    onClick = { onRemoveDocument(document.id) },
-                    variant = InfinityIconButtonVariant.Ghost,
+                    onClick = { if (current) onRemove(piece) },
                     size = InfinityIconButtonSize.Compact,
-                    contentDescription = removeDescription,
-                    modifier = Modifier.size(48.dp).align(Alignment.CenterEnd).testTag(UiTags.chatDocumentRemove(document.id)),
+                    contentDescription = remove,
+                    modifier = Modifier.size(48.dp)
+                        .then(if (document != null) Modifier.testTag(UiTags.chatDocumentRemove(document.id)) else Modifier),
                 ) { Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(16.dp)) }
             }
         }
-        if (isImporting) {
-            item(key = "document_importing") {
-                Box(Modifier.animateItem(fadeInSpec = attachFadeInSpec, placementSpec = attachPlacementSpec, fadeOutSpec = attachFadeOutSpec).size(56.dp).testTag(UiTags.CHAT_DOCUMENT_IMPORTING), contentAlignment = Alignment.Center) {
-                    InfinityCircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+        val state = rememberLazyListState()
+        val edges = if (state.canScrollBackward || state.canScrollForward) {
+            Modifier.horizontalFadingEdges(state.canScrollBackward, state.canScrollForward, 15.dp)
+        } else Modifier
+        LazyRow(Modifier.weight(1f).then(edges), state = state, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            items(others, key = { it.key }) { piece ->
+                val document = (piece as? ComposerPiece.Document)?.value
+                val position = pieces.indexOfFirst { it.key == piece.key } + 1
+                val removeLabel = stringResource(if (document == null) Res.string.chat_cd_remove_image else Res.string.chat_cd_remove_document)
+                val border = if (document != null && document.id in flags) domain.warning else scheme.outlineVariant.copy(alpha = 0.55f)
+                Box(
+                    (if (animated) Modifier.animateItem() else Modifier)
+                        .size(48.dp).clip(CircleShape)
+                        .background(scheme.surfaceContainerHigh)
+                        .border(0.5.dp, border, CircleShape)
+                        .infinityPointerHand()
+                        .clickable(enabled = enabled, role = Role.Button) { selectedKey = piece.key }
+                        .semantics {
+                            stateDescription = "$position / ${pieces.size}"
+                            customActions = listOf(CustomAccessibilityAction(
+                                label = removeLabel,
+                                action = {
+                                    if (enabled) onRemove(piece)
+                                    enabled
+                                },
+                            ))
+                        }
+                        .then(if (document != null) Modifier.testTag(UiTags.chatDocumentChip(document.id)) else Modifier),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    ComposerPieceArt(piece, flags, if (document == null) 48.dp else 32.dp, focused = false)
                 }
             }
         }
     }
-    if (budgetNotice != null) {
-        DraftBudgetNoticeBar(budgetNotice, budgetNoticeFlashes, onSaveDocument, onSwitchModel)
-    }
+}
+
+private fun ImageAnnotationKind.composerLabel() = when (this) {
+    ImageAnnotationKind.MARKUP -> Res.string.annotation_kind_markup
+    ImageAnnotationKind.MASK -> Res.string.annotation_kind_mask
+    ImageAnnotationKind.SKETCH -> Res.string.annotation_kind_sketch
+}
+
+@Composable
+private fun ComposerPieceArt(piece: ComposerPiece, flags: Set<String>, size: Dp, focused: Boolean) {
+    val scheme = MaterialTheme.colorScheme
+    when (piece) {
+        is ComposerPiece.Image -> Box(Modifier.size(size)) {
+            coil3.compose.AsyncImage(
+                model = piece.uri.toImageModel(),
+                contentDescription = stringResource(Res.string.chat_cd_selected_image),
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize().clip(CircleShape),
+            )
+            val annotation = piece.annotation
+            if (annotation != null) {
+                Icon(
+                    when (annotation) {
+                        ImageAnnotationKind.MARKUP -> Icons.Rounded.Draw
+                        ImageAnnotationKind.MASK -> Icons.Rounded.Brush
+                        ImageAnnotationKind.SKETCH -> Icons.Rounded.Gesture
+                    },
+                    contentDescription = stringResource(annotation.composerLabel()),
+                    tint = scheme.onSecondaryContainer,
+                    modifier = Modifier.align(Alignment.BottomStart).padding(start = 4.dp, bottom = 4.dp)
+                        .size(20.dp).background(scheme.secondaryContainer, CircleShape).padding(3.dp)
+                        .testTag(UiTags.chatImageAnnotationBadge(piece.index)),
+                )
+            }
+        }
+        is ComposerPiece.Document -> {
+            val document = piece.value
+            val visual = draftDocumentIconVisual(document, document.id in flags, scheme, MaterialTheme.infinityDomainColors)
+            val workspace = document.workspaceReference != null
+            val label = stringResource(if (workspace) Res.string.chat_document_workspace_badge else Res.string.chat_document_inline_badge)
+            Box(
+                Modifier.size(size).background(visual.container, CircleShape)
+                    .then(if (!focused && workspace) Modifier.testTag(UiTags.chatDocumentWorkspaceBadge(document.id)) else Modifier),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    visual.icon,
+                    contentDescription = if (focused) null else "${document.name}, $label, ${formatCompactAttachmentSize(document.sizeBytes)}",
+                    modifier = Modifier.size(if (focused) 23.dp else 19.dp),
+                    tint = visual.tint,
+                )
+            }
+        }
     }
 }
 
@@ -4819,92 +4948,99 @@ fun ChatInputBar(
     // 生成中写好了下一条：主按钮变为排队发送，外圈转动表示本轮仍在进行；长按展开插队、停止并发送与只停止。
     val hasDraft = text.isNotBlank() || hasImages || hasDocuments || hasAnnotatedQuotes
     val queueing = isGenerating && hasDraft && status in QueueableStatuses
-    val hasAttachments = hasImages || hasDocuments || isImportingDocument
-    ChatComposerIslandShell(
-        text = text,
-        placeholder = shownPlaceholder,
-        onTextChange = onTextChange,
-        canSubmit = hasDraft && !isImportingDocument,
-        onSubmit = { if (isModelSelected) onSend() else onModelHint() },
-        onDismissKey = {
-            when {
-                attachmentMenuExpanded -> onAttachmentMenuExpandedChange(false)
-                status == GenerationStatus.ERROR -> onDismissError()
-            }
-        },
-        isGenerating = isGenerating,
-        isError = status == GenerationStatus.ERROR,
-        borderOverride = if (answeringQuestion) BorderStroke(1.5.dp, MaterialTheme.infinityDomainColors.warning) else null,
-        hasAttachments = hasAttachments,
-        runDockVisible = runDockVisible,
-        runDockSessionKey = runDockSessionKey,
-        runDock = runDock,
-        topContent = topContent,
-        attachmentContent = attachmentContent,
-        surfaceTestTag = UiTags.CHAT_INPUT_BAR_SURFACE,
-        inputTestTag = UiTags.CHAT_INPUT,
-        toolbarTestTag = "chat_composer_toolbar",
-        onPasteImages = onPasteImages,
-    ) { material ->
-        ChatCompactIconButton(
-            onClick = {
-                if (!attachmentMenuExpanded) haptics.perform(InfinityHapticEvent.SELECTION)
-                onAttachmentMenuExpandedChange(!attachmentMenuExpanded)
-            },
-            // 加号笔画左缘与输入文字左缘对齐（见 [ComposerTextInset]）。
-            modifier = Modifier
-                .onGloballyPositioned { onAttachmentAnchorBoundsChange(it.boundsInRoot()) }
-                .semantics {
-                    stateDescription = attachmentStateDescription
-                    contentDescription = attachmentContentDescription
+    CompositionLocalProvider(LocalComposerIslandStyle provides TideComposerStyle) {
+        ChatComposerIslandShell(
+            text = text,
+            placeholder = shownPlaceholder,
+            onTextChange = onTextChange,
+            canSubmit = hasDraft && !isImportingDocument,
+            onSubmit = { if (isModelSelected) onSend() else onModelHint() },
+            onDismissKey = {
+                when {
+                    attachmentMenuExpanded -> onAttachmentMenuExpandedChange(false)
+                    status == GenerationStatus.ERROR -> onDismissError()
                 }
-                .testTag(UiTags.CHAT_ADD_ATTACHMENT),
-            enabled = !isImportingDocument,
-        ) {
-            if (isImportingDocument) InfinityCircularProgressIndicator(Modifier.size(20.dp).testTag(UiTags.CHAT_DOCUMENT_IMPORTING), strokeWidth = 2.dp)
-            else Icon(Icons.Rounded.Add, contentDescription = null,
-                tint = if (hasImages || hasDocuments) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(ComposerAddIconSize).rotate(attachmentIconRotation))
-        }
-        if (executionMode != null) {
-            ExecutionModeButton(
-                executionMode,
-                onExecutionModeChange,
-                timedGrants = timedGrants,
-                onRevokeTimedGrants = onRevokeTimedGrants,
-                pendingApprovals = pendingApprovals,
-                onJumpToApproval = onJumpToApproval,
-            )
-        }
-        BoxWithConstraints(Modifier.weight(1f)) {
-            // 空间不足时推理强度胶囊只留灯泡，模型名优先显示。
-            val compactReasoning = maxWidth < ReasoningChipCompactBelow
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                ChatModelSelector(modelName, modelId, onModelClick, material.chip, Modifier.weight(1f, fill = false).widthIn(max = 216.dp))
-                if (reasoningControl != null) {
-                    ChatReasoningChip(
-                        reasoningControl, onReasoningChange, material.chip,
-                        Modifier.padding(start = ComposerChipSpacing), compact = compactReasoning,
-                    )
+            },
+            isGenerating = isGenerating,
+            isError = status == GenerationStatus.ERROR,
+            borderOverride = if (answeringQuestion) BorderStroke(1.5.dp, MaterialTheme.infinityDomainColors.warning) else null,
+            runDockVisible = runDockVisible,
+            runDockSessionKey = runDockSessionKey,
+            runDock = runDock,
+            topContent = topContent,
+            attachmentContent = attachmentContent,
+            surfaceTestTag = UiTags.CHAT_INPUT_BAR_SURFACE,
+            inputTestTag = UiTags.CHAT_INPUT,
+            toolbarTestTag = "chat_composer_toolbar",
+            onPasteImages = onPasteImages,
+            actionRail = {
+                TideActionRail(
+                    active = isGenerating,
+                    attachment = {
+                        ChatCompactIconButton(
+                            onClick = {
+                                if (!attachmentMenuExpanded) haptics.perform(InfinityHapticEvent.SELECTION)
+                                onAttachmentMenuExpandedChange(!attachmentMenuExpanded)
+                            },
+                            modifier = Modifier
+                                .onPlaced { onAttachmentAnchorBoundsChange(it.boundsInRoot()) }
+                                .semantics {
+                                    stateDescription = attachmentStateDescription
+                                    contentDescription = attachmentContentDescription
+                                }
+                                .testTag(UiTags.CHAT_ADD_ATTACHMENT),
+                            enabled = !isImportingDocument,
+                        ) {
+                            if (isImportingDocument) InfinityCircularProgressIndicator(Modifier.size(20.dp).testTag(UiTags.CHAT_DOCUMENT_IMPORTING), strokeWidth = 2.dp)
+                            else Icon(Icons.Rounded.Add, contentDescription = null,
+                                tint = if (hasImages || hasDocuments) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(ComposerAddIconSize).rotate(attachmentIconRotation))
+                        }
+                    },
+                    generation = {
+                        GenerationStatusButton(
+                            status = if (queueing) GenerationStatus.IDLE else effectiveStatus,
+                            onSend = { if (isModelSelected) onSend() else onModelHint() },
+                            onStop = onStop,
+                            onDismissError = onDismissError,
+                            enabled = hasDraft && !isImportingDocument,
+                            isModelSelected = isModelSelected,
+                            idleDescription = if (answeringQuestion) stringResource(Res.string.ask_card_send_other_cd) else null,
+                            queueActions = if (queueing && isModelSelected) {
+                                QueueSendActions(onQueue = onSend, onSteer = onSendSteering, onStopAndSend = onStopAndSend, onStop = onStop)
+                            } else {
+                                null
+                            },
+                        )
+                    },
+                )
+            },
+        ) { material ->
+            BoxWithConstraints(Modifier.weight(1f)) {
+                // 空间不足时推理强度胶囊只留灯泡，模型名优先显示。
+                val compactReasoning = maxWidth < ReasoningChipCompactBelow
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    ChatModelSelector(modelName, modelId, onModelClick, material.chip, Modifier.weight(1f, fill = false).widthIn(max = 216.dp))
+                    if (reasoningControl != null) {
+                        ChatReasoningChip(
+                            reasoningControl, onReasoningChange, material.chip,
+                            Modifier.padding(start = ComposerChipSpacing), compact = compactReasoning,
+                        )
+                    }
                 }
             }
+            if (executionMode != null) {
+                ExecutionModeButton(
+                    executionMode,
+                    onExecutionModeChange,
+                    timedGrants = timedGrants,
+                    onRevokeTimedGrants = onRevokeTimedGrants,
+                    pendingApprovals = pendingApprovals,
+                    onJumpToApproval = onJumpToApproval,
+                )
+            }
+            TokenIndicator(state = tokenState, onManualSummary = onManualSummary, isCompressing = isCompressing)
         }
-        TokenIndicator(state = tokenState, onManualSummary = onManualSummary, isCompressing = isCompressing)
-        Spacer(Modifier.width(4.dp))
-        GenerationStatusButton(
-            status = if (queueing) GenerationStatus.IDLE else effectiveStatus,
-            onSend = { if (isModelSelected) onSend() else onModelHint() },
-            onStop = onStop,
-            onDismissError = onDismissError,
-            enabled = hasDraft && !isImportingDocument,
-            isModelSelected = isModelSelected,
-            idleDescription = if (answeringQuestion) stringResource(Res.string.ask_card_send_other_cd) else null,
-            queueActions = if (queueing && isModelSelected) {
-                QueueSendActions(onQueue = onSend, onSteer = onSendSteering, onStopAndSend = onStopAndSend, onStop = onStop)
-            } else {
-                null
-            },
-        )
     }
 }
 
@@ -4918,18 +5054,10 @@ internal class QueueSendActions(
 
 private val ReasoningChipCompactBelow = 200.dp
 
-/** 加号图标尺寸；[ComposerTextInset] 按它的笔画左缘计算。 */
 private val ComposerAddIconSize = 22.dp
 
-/** Rounded.Add 的横笔在 24 格视口里从第 5 格起笔。 */
-private const val AddGlyphInkStartFraction = 5f / 24f
-
-/**
- * 输入正文与占位文字距浮岛左右边缘：工具行留白 + 加号在按钮里的留白 + 加号笔画的起笔留白（约 21.6dp），
- * 正文左缘与工具行最左“＋”笔画左缘对齐，右侧对称。
- */
-internal val ComposerTextInset =
-    ComposerToolbarInset + (ChatCompactIconSize - ComposerAddIconSize) / 2 + ComposerAddIconSize * AddGlyphInkStartFraction
+/** 延续原有输入正文和占位文字的光学留白。 */
+internal val ComposerTextInset = ComposerToolbarInset + (ChatCompactIconSize - ComposerAddIconSize) / 2 + ComposerAddIconSize * (5f / 24f)
 
 /** 工具行模型胶囊与推理档位胶囊的间距。 */
 private val ComposerChipSpacing = 6.dp

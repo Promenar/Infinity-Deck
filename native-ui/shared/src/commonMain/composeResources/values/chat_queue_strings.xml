@@ -30,4 +30,7 @@
     <string name="chat_queue_error_draft_after_restore">Draft restored, but the chat draft couldn't be saved.</string>
     <string name="chat_queue_error_update">Couldn't update queued messages. Try again.</string>
     <string name="chat_queue_error_send">Couldn't send the queued message. The queue is paused.</string>
+    <string name="chat_queue_pending">Pending</string>
+    <string name="chat_queue_steering_short">Prioritized</string>
+    <string name="chat_queue_files_cd">Images: %1$d, documents: %2$d</string>
 </resources>

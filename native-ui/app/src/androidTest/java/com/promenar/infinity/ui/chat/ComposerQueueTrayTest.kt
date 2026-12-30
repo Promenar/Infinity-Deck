@@ -3,6 +3,8 @@ package com.promenar.infinity.ui.chat
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -148,7 +150,7 @@ class ComposerQueueTrayTest {
             queue = ComposerQueueUiState(listOf(QueuedMessageUi("q1", "改方向", steering = true))),
         )
 
-        rule.onNodeWithText(resource(R.string.chat_queue_steering)).assertIsDisplayed()
+        rule.onNode(hasContentDescription(resource(R.string.chat_queue_steering))).assertIsDisplayed()
         rule.onAllNodesWithTag(UiTags.CHAT_QUEUE_STEER).assertCountEquals(0)
     }
 
@@ -170,18 +172,48 @@ class ComposerQueueTrayTest {
     }
 
     @Test
-    fun longQueue_collapsesToThreeAndExpands() {
+    fun longQueue_previewsTwoAndScrollsToTheLastItem() {
         render(
             uiState = generating,
             queue = ComposerQueueUiState((1..5).map { QueuedMessageUi("q$it", "第 $it 条") }),
         )
 
-        rule.onNodeWithTag(UiTags.CHAT_QUEUE_ITEM_PREFIX + "q3").assertIsDisplayed()
-        rule.onNodeWithTag(UiTags.CHAT_QUEUE_ITEM_PREFIX + "q4").assertDoesNotExist()
+        rule.onNodeWithTag(UiTags.CHAT_QUEUE_ITEM_PREFIX + "q2").assertIsDisplayed()
+        rule.onNodeWithTag(UiTags.CHAT_QUEUE_ITEM_PREFIX + "q3").assertDoesNotExist()
         rule.onNodeWithTag(UiTags.CHAT_QUEUE_EXPAND).performClick()
+        rule.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollToIndex) and hasAnyAncestor(hasTestTag(UiTags.CHAT_QUEUE_TRAY)))
+            .performScrollToIndex(4)
         rule.onNodeWithTag(UiTags.CHAT_QUEUE_ITEM_PREFIX + "q5").assertIsDisplayed()
         rule.onNodeWithTag(UiTags.CHAT_QUEUE_EXPAND).performClick()
-        rule.onNodeWithTag(UiTags.CHAT_QUEUE_ITEM_PREFIX + "q4").assertDoesNotExist()
+        rule.onNodeWithTag(UiTags.CHAT_QUEUE_ITEM_PREFIX + "q3").assertDoesNotExist()
+    }
+
+    @Test
+    fun compactPausedQueue_keepsResumeVisibleAndExposesAttachmentCountsWhenExpanded() {
+        var resumed = false
+        val item = QueuedMessageUi("q1", "", imageCount = 2, documentNames = listOf("notes.pdf"))
+        rule.setContent {
+            InfinityTheme {
+                ComposerQueueTray(
+                    queue = ComposerQueueUiState(listOf(item), ComposerQueuePauseReason.RESTORED),
+                    canEdit = false,
+                    onSteer = {},
+                    onEdit = {},
+                    onMoveToFront = {},
+                    onRemove = {},
+                    onResume = { resumed = true },
+                    compact = true,
+                )
+            }
+        }
+        rule.onNodeWithTag(UiTags.CHAT_QUEUE_ITEM_PREFIX + "q1").assertDoesNotExist()
+        rule.onNodeWithTag(UiTags.CHAT_QUEUE_RESUME).assertIsDisplayed().performClick()
+        rule.runOnIdle { assertThat(resumed).isTrue() }
+        rule.onNodeWithTag(UiTags.CHAT_QUEUE_EXPAND).performClick()
+        val counts = InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.chat_queue_files_cd, 2, 1)
+        rule.onNode(hasContentDescription(counts)).assertIsDisplayed()
+        rule.onNodeWithTag(UiTags.CHAT_QUEUE_EXPAND).performClick()
+        rule.onNodeWithTag(UiTags.CHAT_QUEUE_ITEM_PREFIX + "q1").assertDoesNotExist()
     }
 
     @Test

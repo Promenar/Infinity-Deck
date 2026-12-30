@@ -111,11 +111,12 @@ internal fun AttachmentActionMenu(
     onPickDocument: () -> Unit,
     enabled: Boolean,
     modifier: Modifier = Modifier,
+    livePosition: () -> Pair<Rect, Float>? = { null },
     onSketch: (() -> Unit)? = null,
     visibilityState: MutableTransitionState<Boolean> = remember { MutableTransitionState(expanded) },
 ) {
     val desktop = LocalPlatformCapabilities.current.isDesktop
-    val animate = !desktop || rememberAnimationsEnabled()
+    val animate = rememberAnimationsEnabled()
     visibilityState.targetState = expanded
     val interceptTouches = visibilityState.currentState || visibilityState.targetState
     val layoutDirection = LocalLayoutDirection.current
@@ -123,10 +124,11 @@ internal fun AttachmentActionMenu(
     val haloPx = remember(density) { InfinityPopupHaloPx.from(density) }
     val enterRisePx = remember(density) { with(density) { MenuRiseOffset.roundToPx() } }
     val exitDropPx = remember(density) { with(density) { MenuExitDropOffset.roundToPx() } }
+    val anchor = attachmentMenuAnchor(layoutDirection)
     val placementBottom = minOf(anchorBounds.top, maximumBottom)
     // 锚点落在带阴影呼吸区的真实卡片底角，避免从透明外边缘缩放出偏差。
     val transformOrigin = TransformOrigin(
-        pivotFractionX = if (layoutDirection == LayoutDirection.Ltr) 0.06f else 0.94f,
+        pivotFractionX = anchor.pivot,
         pivotFractionY = 0.90f,
     )
 
@@ -257,17 +259,13 @@ internal fun AttachmentActionMenu(
                 )
                 val cardWidth = (placeable.width - haloPx.horizontal).coerceAtLeast(0)
                 val cardHeight = (placeable.height - haloPx.vertical).coerceAtLeast(0)
-                val maxX = (constraints.maxWidth - cardWidth - margin).coerceAtLeast(margin)
-                val anchoredX = if (layoutDirection == LayoutDirection.Ltr) {
-                    anchorBounds.left.toInt()
-                } else {
-                    anchorBounds.right.toInt() - cardWidth
-                }
-                val x = anchoredX.coerceIn(margin, maxX)
-                val y = (placementBottom.toInt() - cardHeight - gap).coerceAtLeast(margin)
                 val leftHaloPx = if (layoutDirection == LayoutDirection.Ltr) haloPx.start else haloPx.end
-
                 layout(constraints.maxWidth, constraints.maxHeight) {
+                    val latest = livePosition()
+                    val button = latest?.first ?: anchorBounds
+                    val bottom = minOf(button.top, latest?.second ?: maximumBottom)
+                    val x = anchor.left(button, cardWidth, constraints.maxWidth, margin)
+                    val y = (bottom.toInt() - cardHeight - gap).coerceAtLeast(margin)
                     placeable.place(x - leftHaloPx, y - haloPx.top)
                 }
             }
@@ -325,3 +323,16 @@ private fun AttachmentAction(
         }
     }
 }
+
+/** 卡片可见尾缘和缩放中心跟随同一个按钮，阴影不参与对齐。 */
+internal enum class AttachmentMenuAnchor(val pivot: Float) {
+    Left(0.06f), Right(0.94f);
+
+    fun left(button: Rect, cardWidth: Int, available: Int, margin: Int): Int {
+        val ideal = if (this == Left) button.left.toInt() else button.right.toInt() - cardWidth
+        return ideal.coerceIn(margin, (available - cardWidth - margin).coerceAtLeast(margin))
+    }
+}
+
+internal fun attachmentMenuAnchor(direction: LayoutDirection): AttachmentMenuAnchor =
+    if (direction == LayoutDirection.Ltr) AttachmentMenuAnchor.Right else AttachmentMenuAnchor.Left

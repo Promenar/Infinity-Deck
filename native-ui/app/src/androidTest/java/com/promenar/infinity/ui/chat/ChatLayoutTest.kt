@@ -37,7 +37,7 @@ import org.junit.Test
 class ChatLayoutTest {
     @get:Rule val rule = createComposeRule()
 
-    @Test fun toolbarKeepsFortyDpActionsOnOneLine() = checkToolbar(1f)
+    @Test fun toolbarAndActionRailKeepFortyDpTargets() = checkToolbar(1f)
 
     @Test fun enlargedTextKeepsToolbarOnOneLineAndTruncatesModel() = checkToolbar(1.3f)
 
@@ -64,7 +64,7 @@ class ChatLayoutTest {
         rule.setContent {
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
                 InfinityTheme {
-                    // 与会话页一致：输入区距屏幕左右 12dp，加号的命中区可越过容器左缘。
+                    // 与会话页一致：输入区距屏幕左右 12dp，右侧加号与发送键共用操作区。
                     Box(Modifier.padding(horizontal = 12.dp).width(387.dp)) {
                         ChatInputBar(
                             text = "请比较这两份报告。",
@@ -84,6 +84,12 @@ class ChatLayoutTest {
         val density = rule.density.density
         for (bounds in listOf(toolbar, add.boundsInRoot, send.boundsInRoot, model, token)) {
             assertThat(abs(bounds.height / density - 40f)).isAtMost(0.5f)
+        }
+        assertThat(abs(add.boundsInRoot.center.x - send.boundsInRoot.center.x) / density).isAtMost(0.5f)
+        assertThat(abs(add.boundsInRoot.bottom - send.boundsInRoot.top) / density).isAtMost(0.5f)
+        // 发送键外的 46dp 状态圈与工具行底缘齐平，40dp 按键向内留出 3dp。
+        assertThat((toolbar.bottom - send.boundsInRoot.bottom) / density).isWithin(0.5f).of(3f)
+        for (bounds in listOf(model, token)) {
             assertThat(abs(bounds.center.y - toolbar.center.y) / density).isAtMost(0.5f)
         }
         assertWithMessage("发送按钮可见宽度 ${send.boundsInRoot.width / density}dp")

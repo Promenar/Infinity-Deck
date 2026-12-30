@@ -102,7 +102,7 @@ class AttachmentActionMenuTest {
         assertThat(menuBounds.top).isAtLeast(rootBounds.top - tolerance)
         assertThat(menuBounds.right).isAtMost(rootBounds.right + tolerance)
         assertThat(menuBounds.bottom).isAtMost(composerBounds.top + tolerance)
-        assertThat(kotlin.math.abs(menuBounds.left - addBounds.left)).isAtMost(anchorTolerance)
+        assertThat(kotlin.math.abs(menuBounds.right - addBounds.right)).isAtMost(anchorTolerance)
 
         val modelBounds = rule.onNodeWithTag(UiTags.CHAT_MODEL_SELECTOR)
             .fetchSemanticsNode().boundsInRoot
@@ -402,7 +402,7 @@ class AttachmentActionMenuTest {
     }
 
     @Test
-    fun rtlMenu_anchorsToTriggerRightEdgeAndStaysAboveComposer() {
+    fun rtlMenu_anchorsToTriggerLeftEdgeAndStaysAboveComposer() {
         render(layoutDirection = LayoutDirection.Rtl)
 
         val add = rule.onNodeWithTag(UiTags.CHAT_ADD_ATTACHMENT)
@@ -414,7 +414,7 @@ class AttachmentActionMenuTest {
         val composer = rule.onNodeWithTag(UiTags.CHAT_COMPOSER).fetchSemanticsNode().boundsInRoot
         val tolerance = with(rule.density) { 24.dp.toPx() }
 
-        assertThat(kotlin.math.abs(menu.right - addBounds.right)).isAtMost(tolerance)
+        assertThat(kotlin.math.abs(menu.left - addBounds.left)).isAtMost(tolerance)
         assertThat(menu.bottom).isAtMost(composer.top + with(rule.density) { 2.dp.toPx() })
     }
 
