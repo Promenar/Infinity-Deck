@@ -48,6 +48,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.FirstBaseline
@@ -436,8 +437,9 @@ fun MarkdownText(
     fontStyle: androidx.compose.ui.text.font.FontStyle? = null,
     compactSpacing: Boolean = false
 ) {
-    val prepared = remember(markdown, isStreaming) {
-        PreparedMarkdownContent(markdown, prepareMarkdownForRendering(markdown, isStreaming))
+    val message = LocalMessageReading.current
+    val prepared = remember(markdown, isStreaming, message) {
+        prepareReadingContent(markdown, isStreaming, message)
     }
     val processed = prepared.text
     // 放出器始终比较原始累计文本；临时闭合与空白修复只影响解析视图和来源映射。
@@ -509,7 +511,7 @@ fun MarkdownText(
                             streaming = isStreaming,
                             highlightStreaming = isStreaming || rawReveal.text != markdown,
                             fontSize = fontSize,
-                            markdown = markdown,
+                            markdown = prepared.source,
                             onContentChange = onContentChange,
                             textColor = effectiveColor,
                             headingColor = headingColor,
@@ -571,7 +573,12 @@ private val readingHeadingTypes = setOf(
 private val readingListTypes = setOf(MarkdownElementTypes.ORDERED_LIST, MarkdownElementTypes.UNORDERED_LIST)
 private val readingMediaTypes = setOf(MarkdownElementTypes.CODE_FENCE, MarkdownElementTypes.CODE_BLOCK, MarkdownElementTypes.BLOCK_QUOTE, GFMElementTypes.TABLE)
 
-internal fun markdownReadingGap(previous: IElementType, next: IElementType, compact: Boolean = false): Dp {
+internal fun markdownReadingGap(
+    previous: IElementType,
+    next: IElementType,
+    compact: Boolean = false,
+    message: Boolean = false,
+): Dp {
     if (compact) return 4.dp
     val gap = when {
         next in readingHeadingTypes -> 24
@@ -581,7 +588,12 @@ internal fun markdownReadingGap(previous: IElementType, next: IElementType, comp
         else -> 16
     }
     // 列表每项上下各有 5dp；边界扣除首末项已有的内边距。
-    return (gap - (if (previous in readingListTypes) 5 else 0) - (if (next in readingListTypes) 5 else 0)).dp
+    val spacing = (gap - (if (previous in readingListTypes) 5 else 0) - (if (next in readingListTypes) 5 else 0)).dp
+    return when {
+        !message -> spacing
+        next in readingHeadingTypes -> spacing * 1.09f
+        else -> spacing * 0.98f
+    }
 }
 
 private val referenceLinkTypes = setOf(MarkdownElementTypes.SHORT_REFERENCE_LINK, MarkdownElementTypes.FULL_REFERENCE_LINK)
@@ -616,7 +628,30 @@ internal fun visibleMarkdownNode(node: ASTNode, end: Int): ASTNode {
 }
 
 /** 新字区间的显示样式：[alpha] 为不透明度系数，[tint] 为混入强调色的比例。 */
-internal data class ReadingRevealRange(val start: Int, val end: Int, val alpha: Float, val tint: Float = 0f)
+internal data class ReadingRevealRange(
+    val start: Int,
+    val end: Int,
+    val alpha: Float,
+    val tint: Float = 0f,
+    val shadow: Shadow? = null,
+)
+
+internal fun readingRevealRange(
+    start: Int,
+    end: Int,
+    age: Long,
+    message: Boolean,
+    accent: Color,
+): ReadingRevealRange {
+    val alpha = streamRevealAlpha(age)
+    val tint = streamRevealTint(age)
+    if (!message) return ReadingRevealRange(start, end, alpha, tint)
+    val light = kotlin.math.sqrt(tint)
+    val shadow = if (light > 0.04f) {
+        Shadow(color = accent.copy(alpha = 0.58f * light), blurRadius = 2.4f + 4f * light)
+    } else null
+    return ReadingRevealRange(start, end, 0.43f + 0.57f * alpha, light, shadow)
+}
 internal data class ReadingMarkdownAnnotators(val base: MarkdownAnnotator, val tail: MarkdownAnnotator)
 
 @Composable
@@ -627,12 +662,13 @@ internal fun rememberReadingMarkdownAnnotators(
     reveal: StreamRevealFrame?,
     accent: Color = textColor,
 ): ReadingMarkdownAnnotators {
+    val message = LocalMessageReading.current
     val ranges = reveal?.recentRanges?.map {
         val age = reveal.nowNanos - it.revealedAtNanos
-        ReadingRevealRange(it.start, it.end, streamRevealAlpha(age), streamRevealTint(age))
+        readingRevealRange(it.start, it.end, age, message, accent)
     }.orEmpty()
     val base = remember(inlineCodeStyle, textColor) { readingMarkdownAnnotator(inlineCodeStyle, textColor, emptyList(), 0) }
-    val tail = remember(base, ranges, sourceOffset) {
+    val tail = remember(base, ranges, sourceOffset, accent) {
         if (ranges.isEmpty()) base else readingMarkdownAnnotator(inlineCodeStyle, textColor, ranges, sourceOffset, accent)
     }
     return ReadingMarkdownAnnotators(base, tail)
@@ -699,7 +735,7 @@ private fun AnnotatedString.Builder.appendRevealedLeaf(
             val to = start + renderedOffset(overlapEnd)
             if (from < to) {
                 val color = lerp(textColor, accent.copy(alpha = textColor.alpha), range.tint)
-                addStyle(SpanStyle(color = color.copy(alpha = color.alpha * range.alpha)), from, to)
+                addStyle(SpanStyle(color = color.copy(alpha = color.alpha * range.alpha), shadow = range.shadow), from, to)
             }
         }
     }
@@ -873,25 +909,28 @@ private fun ReadingMarkdownList(model: MarkdownComponentModel, ordered: Boolean)
                     bulletHandler.transform(MarkdownTokenTypes.LIST_BULLET, child?.getUnescapedTextInNode(model.content), index, listNumber, depth)
                 }
                 val edges = rememberReadingTextEdges(style)
-                Text(marker.trimEnd(), modifier = edges.modifier, style = style, onTextLayout = edges.onTextLayout)
+                val markerStyle = if (LocalMessageReading.current) style.copy(color = MaterialTheme.colorScheme.primary) else style
+                Text(marker.trimEnd(), modifier = edges.modifier, style = markerStyle, onTextLayout = edges.onTextLayout)
             }
         }
     }
 }
 
 @Composable
-private fun ReadingBlockQuote(model: MarkdownComponentModel, compactSpacing: Boolean) {
+private fun ReadingBlockQuote(model: MarkdownComponentModel, compactSpacing: Boolean, fontSize: Int) {
+    val message = LocalMessageReading.current
     val color = MaterialTheme.colorScheme.outlineVariant
     val description = LocalMarkdownA11yLabels.current.blockquote
     val components = LocalMarkdownComponents.current
     val blocks = model.node.children.filter { it.type != MarkdownTokenTypes.EOL && it.type != MarkdownTokenTypes.BLOCK_QUOTE && it.type != MarkdownTokenTypes.WHITE_SPACE }
     Box(Modifier.fillMaxWidth().semantics { contentDescription = description }) {
-        Box(Modifier.matchParentSize()) {
+        if (!message) Box(Modifier.matchParentSize()) {
             Box(Modifier.width(3.dp).fillMaxHeight().background(color))
         }
-        Column(Modifier.fillMaxWidth().padding(start = 15.dp)) {
+        val quote = if (message) Modifier.messageQuote(fontSize) else Modifier.padding(start = 15.dp)
+        Column(Modifier.fillMaxWidth().then(quote)) {
             blocks.forEachIndexed { index, node ->
-                if (index > 0) Spacer(Modifier.height(markdownReadingGap(blocks[index - 1].type, node.type, compactSpacing)))
+                if (index > 0) Spacer(Modifier.height(markdownReadingGap(blocks[index - 1].type, node.type, compactSpacing, message)))
                 MarkdownElement(node, components, model.content, includeSpacer = false)
             }
         }
@@ -925,16 +964,26 @@ private fun ReadingCodeBlock(
     val lineCount = code.lines().size
     val blockDescription = pluralStringResource(Res.plurals.code_block_description, lineCount, languageName, lineCount)
     LaunchedEffect(copied) { if (copied) { delay(2000); copied = false } }
+    val message = LocalMessageReading.current
+    val surface = if (message) Modifier.messageCodeSurface() else {
+        Modifier.clip(InfinityShapeTokens.Medium).background(MaterialTheme.colorScheme.surfaceContainerLow)
+    }
     Column(
-        Modifier.fillMaxWidth().clip(InfinityShapeTokens.Medium).background(MaterialTheme.colorScheme.surfaceContainerLow)
+        Modifier.fillMaxWidth().then(surface)
             .semantics { contentDescription = blockDescription },
     ) {
-        Box(Modifier.fillMaxWidth().height(36.dp).testTag("CHAT_MARKDOWN_CODE_HEADER")) {
+        val band = if (message) Modifier.height(40.dp).messageCodeHeader() else Modifier.height(36.dp)
+        Box(Modifier.fillMaxWidth().then(band).testTag("CHAT_MARKDOWN_CODE_HEADER")) {
         Row(
             Modifier.fillMaxWidth().align(Alignment.Center).wrapContentHeight(unbounded = true).height(48.dp).padding(start = 16.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(languageName, Modifier.weight(1f), style = InfinityTypography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                languageName, Modifier.weight(1f),
+                style = if (message) InfinityTypography.labelSmall.copy(fontFamily = InfinityMonospace) else InfinityTypography.labelSmall,
+                color = if (message) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
             if (!editing && isRenderableHtml) {
                 InfinityIconButton(
                     icon = Icons.Rounded.Fullscreen,
@@ -990,7 +1039,7 @@ private fun ReadingCodeBlock(
                 textStyle = LocalMarkdownTypography.current.code.forInput(),
                 modifier = Modifier.fillMaxWidth().padding(12.dp),
             )
-        } else Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp).testTag("CHAT_MARKDOWN_CODE_BODY")) { codeContent() }
+        } else Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = if (message) 11.dp else 4.dp, bottom = 12.dp).testTag("CHAT_MARKDOWN_CODE_BODY")) { codeContent() }
         if (!editing && isRenderableHtml) {
             richRenderer.HtmlArtifactPreview(
                 code = code,
@@ -1228,6 +1277,7 @@ private fun MarkdownSafe(
 ) {
     var renderError by remember(content) { mutableStateOf(false) }
     // 使用 rememberUpdatedState 避免回调变化导致 components 重建
+    val message = LocalMessageReading.current
     val currentMarkdown = rememberUpdatedState(markdown)
     val currentOnContentChange = rememberUpdatedState(onContentChange)
     val currentStreaming = rememberUpdatedState(highlightStreaming)
@@ -1271,7 +1321,7 @@ private fun MarkdownSafe(
                         fontSize = fontSize,
                     )
                 } else {
-                    ReadingBlockQuote(model, compactSpacing)
+                    ReadingBlockQuote(model, compactSpacing, fontSize)
                 }
             },
             image = { model ->
@@ -1426,14 +1476,18 @@ private fun MarkdownSafe(
     // 行内代码缩到正文的 0.9 倍，深色下底色减淡，避免满屏底块连成一片。
     val inlineCodeStyle = resolvedTypography.inlineCode.toSpanStyle().copy(
         fontSize = (fontSize * InlineCodeScale).sp,
-        background = inlineCodeBackground(MaterialTheme.colorScheme),
+        background = if (message) MaterialTheme.colorScheme.primary.copy(alpha = 0.108f) else inlineCodeBackground(MaterialTheme.colorScheme),
         color = textColor,
     )
     val annotators = rememberReadingMarkdownAnnotators(inlineCodeStyle, textColor, sourceOffset, reveal, MaterialTheme.colorScheme.primary)
     val legacyRoots = rememberLegacyGeneratedRoots()
+    val nestedInset = if (message) messageNestedInset(fontSize, density.fontScale) else 48.dp
 
     Markdown(
         state = visibleState,
+        // 正文由流式放出器逐字显现。再次缓动文本容器尺寸会切掉末字及换行后的笔画。
+        animations = if (message) com.mikepenz.markdown.model.markdownAnimations { this }
+            else com.mikepenz.markdown.model.markdownAnimations(),
         annotator = annotators.base,
         imageTransformer = InfinityMarkdownImageTransformer,
         extendedSpans = markdownExtendedSpans {
@@ -1466,7 +1520,7 @@ private fun MarkdownSafe(
                 val tableAdapter = richRenderer.rememberTableMeasureAdapter(fontSize)
                 val blocks = state.node.children.filter { it.type != MarkdownTokenTypes.EOL && it.type != MarkdownTokenTypes.WHITE_SPACE && it.type != MarkdownElementTypes.LINK_DEFINITION }
                 blocks.forEachIndexed { index, node ->
-                    if (index > 0) Spacer(Modifier.height(markdownReadingGap(blocks[index - 1].type, node.type, compactSpacing)))
+                    if (index > 0) Spacer(Modifier.height(markdownReadingGap(blocks[index - 1].type, node.type, compactSpacing, message)))
                     key(node.startOffset, node.type) {
                         val containsWideContent = remember(node) { node.containsWideContentDescendant() }
                         val mediaGroup = if (node.type == MarkdownElementTypes.CODE_FENCE) rememberMarkdownMediaGroup(node, renderContent) else null
@@ -1499,8 +1553,9 @@ private fun MarkdownSafe(
                                     node.startOffset,
                                     node.endOffset,
                                     tableAdapter,
+                                    nestedInset,
                                 ) {
-                                    nestedTableMinimumWidth(renderContent, node, tableAdapter)
+                                    nestedTableMinimumWidth(renderContent, node, tableAdapter, nestedInset)
                                 }
                                 val (codeSample, codeChrome) = remember(renderContent, node, hasWorkspaceMedia) {
                                     nestedCodeSizingSample(renderContent, node, skipMediaGroups = hasWorkspaceMedia)
@@ -1520,8 +1575,15 @@ private fun MarkdownSafe(
                             }
 
                             node.type == MarkdownElementTypes.PARAGRAPH -> {
-                                val mediaReferences = if (!hasWorkspaceMedia) null else remember(renderContent, node, legacyRoots) {
-                                    markdownMediaOnlyReferences(node, renderContent, legacyRoots)
+                                // 独立的工作区媒体链接一次呈现，避免流式放出时先闪过半个文件名。
+                                val whole = if (message && hasWorkspaceMedia && index == blocks.lastIndex) {
+                                    (parsedState as? MarkdownRenderState.Success)?.node?.children?.lastOrNull()
+                                } else null
+                                val source = whole?.takeIf {
+                                    it.type == node.type && it.startOffset == node.startOffset && it.endOffset <= compatiblePrefix
+                                } ?: node
+                                val mediaReferences = if (!hasWorkspaceMedia) null else remember(renderContent, source, legacyRoots) {
+                                    markdownMediaOnlyReferences(source, renderContent, legacyRoots)
                                 }
                                 val standaloneCode = if (mediaReferences == null) standaloneInlineCode(node, renderContent) else null
                                 if (mediaReferences != null) {
@@ -1803,12 +1865,18 @@ private fun anchoredHeading(
     val headingText = model.node.getUnescapedTextInNode(model.content)
     val slug = slugify(headingText)
     val headingDescription = stringResource(Res.string.chat_cd_heading, headingText)
+    val major = when (model.node.type) {
+        MarkdownElementTypes.ATX_1, MarkdownElementTypes.SETEXT_1,
+        MarkdownElementTypes.ATX_2, MarkdownElementTypes.SETEXT_2 -> true
+        else -> false
+    }
     ReadingMarkdownText(
         content = model.content,
         node = model.node,
         style = getStyle(model),
         contentChildType = contentChildType,
         modifier = Modifier
+            .messageHeadingRule(major)
             .testTag("heading-$slug")
             .semantics {
                 heading()

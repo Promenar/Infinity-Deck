@@ -17,6 +17,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
@@ -27,6 +28,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.Density
@@ -38,6 +40,8 @@ import com.mikepenz.markdown.annotator.annotatorSettings
 import com.mikepenz.markdown.annotator.buildMarkdownAnnotatedString
 import com.mikepenz.markdown.compose.components.MarkdownComponentModel
 import com.mikepenz.markdown.utils.getUnescapedTextInNode
+import com.promenar.infinity.ui.common.LocalMessageFontFamily
+import com.promenar.infinity.ui.common.LocalMessageReading
 import com.promenar.infinity.ui.media.MarkdownImageTarget
 import com.promenar.infinity.ui.media.classifyMarkdownImageTarget
 import com.promenar.infinity.ui.theme.InfinityShapes
@@ -60,6 +64,7 @@ internal data class ParsedTable(
     val source: String = "",
     val headerNodes: List<ASTNode> = emptyList(),
     val rowNodes: List<List<ASTNode>> = emptyList(),
+    val alignments: List<TextAlign> = emptyList(),
 )
 
 internal fun parseMarkdownTable(content: String, node: ASTNode): ParsedTable? {
@@ -72,12 +77,25 @@ internal fun parseMarkdownTable(content: String, node: ASTNode): ParsedTable? {
         .map { row -> row.children.filter { it.type == GFMTokenTypes.CELL } }
 
     fun text(cell: ASTNode) = content.substring(cell.startOffset, cell.endOffset).trim()
+    // 分隔行有独立的 AST 节点。外侧竖线可省略，内部空列保留位置。
+    val alignments = node.findChildOfType(GFMTokenTypes.TABLE_SEPARATOR)?.let { separator ->
+        text(separator).removePrefix("|").removeSuffix("|").split('|').map { cell ->
+            val rule = cell.trim()
+            when {
+                rule.startsWith(':') && rule.endsWith(':') -> TextAlign.Center
+                rule.endsWith(':') -> TextAlign.End
+                rule.startsWith(':') -> TextAlign.Start
+                else -> TextAlign.Unspecified
+            }
+        }
+    }.orEmpty()
     return ParsedTable(
         headerCells = headerNodes.map(::text),
         rows = rowNodes.map { row -> row.map(::text) },
         source = content,
         headerNodes = headerNodes,
         rowNodes = rowNodes,
+        alignments = alignments,
     )
 }
 
@@ -95,10 +113,18 @@ internal fun tableColumnWidths(
     (widest + TableCellHorizontalPadding * 2).coerceIn(minimum, maximum)
 }
 
+internal fun TextStyle.tableColumnStyle(alignment: TextAlign, messageReading: Boolean): TextStyle = when {
+    !messageReading || alignment == TextAlign.Unspecified -> this
+    alignment == TextAlign.End -> copy(textAlign = alignment, fontFeatureSettings = "tnum")
+    else -> copy(textAlign = alignment)
+}
+
 internal data class TableLayout(
     val header: List<AnnotatedString>,
     val rows: List<List<AnnotatedString>>,
     val columnWidths: List<Dp>,
+    val headerStyles: List<TextStyle>,
+    val bodyStyles: List<TextStyle>,
 ) {
     val totalWidth: Dp get() = columnWidths.fold(0.dp) { sum, width -> sum + width }
 }
@@ -108,8 +134,9 @@ internal class TableMeasurer(
     private val settings: AnnotatorSettings,
     private val textMeasurer: TextMeasurer,
     private val density: Density,
-    val headerStyle: TextStyle,
-    val bodyStyle: TextStyle,
+    private val headerStyle: TextStyle,
+    private val bodyStyle: TextStyle,
+    val messageReading: Boolean,
     private val linkStyles: TextLinkStyles? = null,
 ) {
     fun layout(table: ParsedTable): TableLayout {
@@ -121,17 +148,23 @@ internal class TableMeasurer(
                 cellText(table, table.rowNodes.getOrNull(rowIndex)?.getOrNull(column), row.getOrNull(column).orEmpty())
             }
         }
+        // 一列只构造一对样式，宽度测量与实际绘制共用，包括自定义字族与等宽数字。
+        fun columnStyles(base: TextStyle) = header.indices.map { column ->
+            base.tableColumnStyle(table.alignments.getOrNull(column) ?: TextAlign.Unspecified, messageReading)
+        }
+        val headerStyles = columnStyles(headerStyle)
+        val bodyStyles = columnStyles(bodyStyle)
         val widths = tableColumnWidths(table) { column, row ->
             val text = if (row < 0) header[column] else rows[row][column]
             if (text.isEmpty()) {
                 0.dp
             } else {
-                val style = if (row < 0) headerStyle else bodyStyle
+                val style = if (row < 0) headerStyles[column] else bodyStyles[column]
                 // 多留 1dp，避免像素取整后不换行宽度恰好差一点而折行。
                 with(density) { textMeasurer.measure(text, style, softWrap = false).size.width.toDp() } + 1.dp
             }
         }
-        return TableLayout(header, rows, widths)
+        return TableLayout(header, rows, widths, headerStyles, bodyStyles)
     }
 
     private fun cellText(table: ParsedTable, node: ASTNode?, fallback: String): AnnotatedString =
@@ -231,19 +264,23 @@ internal fun rememberTableMeasurer(fontSize: Int): TableMeasurer {
     val linkStyles = remember(linkColor) {
         TextLinkStyles(SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline))
     }
+    val messageReading = LocalMessageReading.current
+    val family = if (messageReading) LocalMessageFontFamily.current else null
     val headerStyle = InfinityTypography.labelMedium.copy(
+        fontFamily = family ?: InfinityTypography.labelMedium.fontFamily,
         fontWeight = FontWeight.Medium,
-        color = MaterialTheme.colorScheme.onSurface,
+        color = if (messageReading) linkColor else MaterialTheme.colorScheme.onSurface,
         fontSize = fontSize.sp,
         lineHeight = (fontSize * 1.4).sp,
     )
     val bodyStyle = InfinityTypography.bodySmall.copy(
+        fontFamily = family ?: InfinityTypography.bodySmall.fontFamily,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         fontSize = fontSize.sp,
         lineHeight = (fontSize * 1.4).sp,
     )
-    return remember(settings, textMeasurer, density, headerStyle, bodyStyle, linkStyles) {
-        TableMeasurer(settings, textMeasurer, density, headerStyle, bodyStyle, linkStyles)
+    return remember(settings, textMeasurer, density, headerStyle, bodyStyle, messageReading, linkStyles) {
+        TableMeasurer(settings, textMeasurer, density, headerStyle, bodyStyle, messageReading, linkStyles)
     }
 }
 
@@ -271,11 +308,13 @@ internal fun InfinityTableWidget(
     measurer: TableMeasurer,
     modifier: Modifier = Modifier,
 ) {
+    val messageReading = measurer.messageReading
+    val colors = MaterialTheme.colorScheme
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
             .clip(InfinityShapes.medium)
-            .background(MaterialTheme.colorScheme.surfaceContainerLow),
+            .background(if (messageReading) Color.Transparent else colors.surfaceContainerLow),
     ) {
         val total = layout.totalWidth
         val scale = if (total > 0.dp) maxWidth / total else 1f
@@ -284,18 +323,18 @@ internal fun InfinityTableWidget(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                    .background(if (messageReading) colors.primary.copy(alpha = 0.078f) else colors.surfaceContainer)
                     .height(IntrinsicSize.Max),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 layout.header.forEachIndexed { column, text ->
-                    TableCell(text, measurer.headerStyle, widths[column])
+                    TableCell(text, layout.headerStyles[column], widths[column])
                 }
             }
 
             HorizontalDivider(
                 thickness = 0.5.dp,
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                color = colors.outlineVariant.copy(alpha = 0.4f),
             )
 
             layout.rows.forEachIndexed { rowIndex, row ->
@@ -303,23 +342,23 @@ internal fun InfinityTableWidget(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(
-                            if (rowIndex % 2 == 0) {
-                                MaterialTheme.colorScheme.surfaceContainerLowest
-                            } else {
-                                MaterialTheme.colorScheme.surfaceContainerLow
+                            when {
+                                messageReading -> colors.onSurface.copy(alpha = if (rowIndex % 2 == 0) 0f else 0.026f)
+                                rowIndex % 2 == 0 -> colors.surfaceContainerLowest
+                                else -> colors.surfaceContainerLow
                             },
                         )
                         .height(IntrinsicSize.Max),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     row.forEachIndexed { column, text ->
-                        TableCell(text, measurer.bodyStyle, widths[column])
+                        TableCell(text, layout.bodyStyles[column], widths[column])
                     }
                 }
                 if (rowIndex < layout.rows.lastIndex) {
                     HorizontalDivider(
                         thickness = 0.5.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f),
+                        color = colors.outlineVariant.copy(alpha = if (messageReading) 0.50f else 0.2f),
                     )
                 }
             }

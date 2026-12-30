@@ -19,6 +19,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.android.tools.screenshot.PreviewTest
 import com.promenar.infinity.ui.common.MarkdownText
+import com.promenar.infinity.ui.common.MessageMarkdownText
 import com.promenar.infinity.ui.renderer.infinityMarkdownTypography
 import com.promenar.infinity.ui.theme.InfinityColorSource
 import com.promenar.infinity.ui.theme.InfinityTheme
@@ -115,7 +116,7 @@ private fun ChatMarkdownBatch2Preview(content: String? = null) {
     InfinityTheme(preferences = InfinityThemePreferences(mode = InfinityThemeMode.DARK, colorSource = InfinityColorSource.INFINITY)) {
         Surface(color = MaterialTheme.colorScheme.background) {
             Column(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 12.dp)) {
-                MarkdownText(markdown = markdown, fontSize = 15, onContentChange = {})
+                MessageMarkdownText(markdown = markdown, fontSize = 15, onContentChange = {})
             }
         }
     }

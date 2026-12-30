@@ -14,6 +14,10 @@ import com.mikepenz.markdown.m3.markdownColor
 import com.mikepenz.markdown.m3.markdownTypography
 import com.mikepenz.markdown.model.MarkdownColors
 import com.mikepenz.markdown.model.MarkdownTypography
+import com.promenar.infinity.ui.common.LocalMessageFontFamily
+import com.promenar.infinity.ui.common.LocalMessageReading
+import com.promenar.infinity.ui.common.messageBodyStyle
+import com.promenar.infinity.ui.common.messageHeadingStyle
 import com.promenar.infinity.ui.theme.InfinityInputLineBreak
 import com.promenar.infinity.ui.theme.InfinityMonospace
 import com.promenar.infinity.ui.theme.InfinityReadingLineBreak
@@ -73,8 +77,14 @@ fun infinityMarkdownTypography(
     fontStyle: FontStyle? = null,
     headingColor: Color = Color.Unspecified,
 ): MarkdownTypography {
-    val body = infinityMarkdownBodyStyle(baseFontSize, fontStyle)
-    fun heading(level: Int) = infinityMarkdownHeadingStyle(level, baseFontSize, fontStyle).copy(color = headingColor)
+    val message = LocalMessageReading.current
+    val family = LocalMessageFontFamily.current
+    val base = infinityMarkdownBodyStyle(baseFontSize, fontStyle)
+    val body = if (message) base.messageBodyStyle(baseFontSize, family) else base
+    fun heading(level: Int): TextStyle {
+        val style = infinityMarkdownHeadingStyle(level, baseFontSize, fontStyle).copy(color = headingColor)
+        return if (message) style.messageHeadingStyle(baseFontSize, level, family) else style
+    }
     return markdownTypography(
         h1 = heading(1),
         h2 = heading(2),

@@ -213,24 +213,24 @@
       "linux_sha256": "3cd517f466089010fc2cf69078d4898f8533887c85dab403b1495e132a1e5f55"
     },
     "com/promenar/infinity/ui/chat/GenerationProgressScreenshotTestKt/chatGenerationProgressDarkPreview_生成浮岛 深中411_26560de2_0.png": {
-      "base_sha256": "82842c81cd4c7710a49c960269da8ae5b7cf422ec64d0dbebccaa27c6f4d6077",
-      "linux_sha256": "82842c81cd4c7710a49c960269da8ae5b7cf422ec64d0dbebccaa27c6f4d6077"
+      "base_sha256": "407ac2635b9530e4c4fb840b5ad1203da66e0747512f1bf715f1aeced5c87142",
+      "linux_sha256": "407ac2635b9530e4c4fb840b5ad1203da66e0747512f1bf715f1aeced5c87142"
     },
     "com/promenar/infinity/ui/chat/GenerationProgressScreenshotTestKt/chatGenerationProgressPlanDarkPreview_生成浮岛 计划 深中411_4a6fefb4_0.png": {
-      "base_sha256": "f046c2fda2bbef4be0112c947439f2234051b112f6d4380184a22626e03b0fcf",
-      "linux_sha256": "f046c2fda2bbef4be0112c947439f2234051b112f6d4380184a22626e03b0fcf"
+      "base_sha256": "a9556cf1f68280a5ed8ef2923e51404dd1803197031c51ec987d9360db6d2948",
+      "linux_sha256": "a9556cf1f68280a5ed8ef2923e51404dd1803197031c51ec987d9360db6d2948"
     },
     "com/promenar/infinity/ui/chat/GenerationProgressScreenshotTestKt/chatGenerationWaitingDarkPreview_等待首字 深中411_fd968022_0.png": {
-      "base_sha256": "008718fe7c1bef171528d5277587d32f93a38d48b78e64b007441dedbef97bde",
-      "linux_sha256": "008718fe7c1bef171528d5277587d32f93a38d48b78e64b007441dedbef97bde"
+      "base_sha256": "1d8de64ffe2230339c05f5c183eb88d392b150bf11fe60595f96cb41a3e01e25",
+      "linux_sha256": "1d8de64ffe2230339c05f5c183eb88d392b150bf11fe60595f96cb41a3e01e25"
     },
     "com/promenar/infinity/ui/chat/GenerationProgressScreenshotTestKt/chatInspectorCardLightLargeFontPreview_检视器卡片 浅英 大字_7a6e3f69_0.png": {
       "base_sha256": "a5c429b1d69b53327ceacb7e80ab31e973c61b754e7c63fa6b102bcbbdf38775",
       "linux_sha256": "a5c429b1d69b53327ceacb7e80ab31e973c61b754e7c63fa6b102bcbbdf38775"
     },
     "com/promenar/infinity/ui/chat/GenerationProgressScreenshotTestKt/chatInspectorInnerShiftDarkPreview_内屏检视器让位 深中814_68c06936_0.png": {
-      "base_sha256": "89638c213a7b7ab1ebfa68e1c204baca26a1a3dbd4e033b33988b982435ebda8",
-      "linux_sha256": "89638c213a7b7ab1ebfa68e1c204baca26a1a3dbd4e033b33988b982435ebda8"
+      "base_sha256": "019f0867465a8a0342f255ef4fd2ed68dde4feab230c0867082305f0da1b251d",
+      "linux_sha256": "019f0867465a8a0342f255ef4fd2ed68dde4feab230c0867082305f0da1b251d"
     },
     "com/promenar/infinity/ui/chat/GenerationProgressScreenshotTestKt/emptyChatWordmarkDarkPreview_空会话字标 深中411_2736a12a_0.png": {
       "base_sha256": "af1929e95ae81941e0fa93dd9fc85cb00094f08f6aa8a72a0c4dccebeb6b43eb",
@@ -513,16 +513,16 @@
       "linux_sha256": "28d28d759ed7d2501b672e57d1b9d8ad0ca4244ae9395eeb391ced1fe906b31f"
     },
     "com/promenar/infinity/ui/hub/HubThreePaneScreenshotTestKt/hubThreePaneDarkPreview_首页三列 深中814_c4cece90_0.png": {
-      "base_sha256": "a79e9a84f8d6a3ec1f2b310002f979ea881edb0e473f7bf0e35aa5c4049bc860",
-      "linux_sha256": "a79e9a84f8d6a3ec1f2b310002f979ea881edb0e473f7bf0e35aa5c4049bc860"
+      "base_sha256": "c330ee370fbdc1e506a1d602e1f4f7585132fb912bea463204bb3be727ec43ec",
+      "linux_sha256": "c330ee370fbdc1e506a1d602e1f4f7585132fb912bea463204bb3be727ec43ec"
     },
     "com/promenar/infinity/ui/hub/HubThreePaneScreenshotTestKt/hubThreePaneDrawerPreview_首页三列 展开窄列表 浅中814_7de76039_0.png": {
-      "base_sha256": "761033c10fd52b97e551bb475d91f358fafd73808de1b8b087dc23e66c00fb89",
-      "linux_sha256": "761033c10fd52b97e551bb475d91f358fafd73808de1b8b087dc23e66c00fb89"
+      "base_sha256": "b02f673b84958826668a678044bdcb474a394cbd2bb907a05007893eab24bc90",
+      "linux_sha256": "b02f673b84958826668a678044bdcb474a394cbd2bb907a05007893eab24bc90"
     },
     "com/promenar/infinity/ui/hub/HubThreePaneScreenshotTestKt/hubThreePaneLargeFontPreview_首页三列 浅中814 字号130_3bfac5dc_0.png": {
-      "base_sha256": "bbb8c5663fedaff50c29c3755c24adcec8b471c3c753c10695ff437fe8920d3a",
-      "linux_sha256": "bbb8c5663fedaff50c29c3755c24adcec8b471c3c753c10695ff437fe8920d3a"
+      "base_sha256": "d5f334a665a84588bb7a750f359eef7e678d0575ad4fd8791e47400d109702d4",
+      "linux_sha256": "d5f334a665a84588bb7a750f359eef7e678d0575ad4fd8791e47400d109702d4"
     },
     "com/promenar/infinity/ui/keychain/KeychainScreenshotTestKt/keychainDetailSshKeyPreview_钥匙串 SSH 密钥页 浅色英文 字号130_69153020_0.png": {
       "base_sha256": "af2b83a13a7f78b7fbee0191feba336fdd9ffcf01ae70087dcff7401d90a81c2",

@@ -287,6 +287,7 @@ import com.promenar.infinity.data.model.MessageRole
 import com.promenar.infinity.data.session.EditedUserMessagePayload
 import com.promenar.infinity.ui.common.GenerationDots
 import com.promenar.infinity.ui.common.MarkdownText
+import com.promenar.infinity.ui.common.MessageMarkdownText
 import com.promenar.infinity.ui.common.InfinityDropdownMenu
 import com.promenar.infinity.ui.common.status.UiStatusNotice
 import com.promenar.infinity.ui.renderer.ImageLightbox
@@ -2769,13 +2770,13 @@ internal fun ContentSegment(
     // 收尾时积压文字继续渐显，不会因重建一次涌出、让条目高度跳变。
     val body = remember {
         movableContentOf { args: AssistantBodyArgs ->
-            MarkdownText(
+            MessageMarkdownText(
                 markdown = args.content,
                 isStreaming = args.isStreaming,
                 showCursor = args.showCursor,
                 fontSize = args.fontSize,
                 onContentChange = args.onContentChange,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth(),
             )
         }
     }
