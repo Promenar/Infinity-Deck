@@ -1,0 +1,12 @@
+<resources>
+    <string name="spectrum_session_close">关闭会话设置</string>
+    <string name="spectrum_session_sampling">采样分布</string>
+    <string name="spectrum_session_output">输出与重复控制</string>
+    <string name="spectrum_session_enabled">已开启</string>
+    <string name="spectrum_session_disabled">已关闭</string>
+    <string name="spectrum_session_search_only">仅联网搜索</string>
+    <string name="spectrum_session_keep_search">停用时保留联网搜索</string>
+    <string name="spectrum_session_usage">当前占用</string>
+    <string name="spectrum_session_unknown">容量未知</string>
+    <string name="spectrum_session_used">%1$s Token</string>
+</resources>

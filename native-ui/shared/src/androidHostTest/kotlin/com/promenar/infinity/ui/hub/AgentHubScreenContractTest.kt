@@ -133,20 +133,17 @@ class AgentHubScreenContractTest {
     }
 
     @Test
-    fun `add agent dialog asks for name type model and optional prompt without description`() {
-        val source = hubSource.readText()
-        val dialog = source.substringAfter("private fun AddAgentDialog(").substringBefore("/** 类型两段式按钮")
-
-        val order = listOf(
-            "Res.string.hub_dialog_label_name",
-            "AgentTypeSelector(",
-            "Res.string.hub_dialog_label_model",
-            "Res.string.ux2_agent_dialog_prompt_optional",
-        ).map { dialog.indexOf(it) }
+    fun `新建表单复用智能体身份与模型行并仅提供创建模板和可选提示词`() {
+        val dialog = hubSource.readText().substringAfter("private fun AddAgentDialog(")
+        val profile = resolveSharedSource(nativeUiRoot, "ui/hub/AgentProfile.kt").readText()
+        val form = profile.substringAfter("private fun NewAgentProfile(").substringBefore("@Composable\nprivate fun EditAgentProfile(")
+        val order = listOf("AgentNameRow(", "AgentTypeSelector(", "AgentModelRow(", "InfinityTextField(")
+            .map { form.indexOf(it) }
         assertThat(order).doesNotContain(-1)
         assertThat(order).isInOrder()
-        assertThat(dialog).doesNotContain("hub_dialog_label_desc")
-        assertThat(dialog).contains("onConfirm(name, type, model, systemPrompt)")
+        assertThat(form).doesNotContain("state.description")
+        assertThat(dialog).contains("AgentProfileContent(")
+        assertThat(dialog).contains("onConfirm(name, type, model, systemPrompt, icon, color)")
     }
 
     @Test
@@ -171,8 +168,8 @@ class AgentHubScreenContractTest {
         assertThat(hub).contains("icon = item.agent.icon")
         assertThat(hub).contains("icon = agent.icon")
         assertThat(three).doesNotContain("AgentAvatar(")
-        assertThat(edit).contains("AgentAvatarCodec.decode(selectedIcon)")
-        assertThat(edit).contains("AgentAvatarPickerSheet(")
+        assertThat(edit).contains("icon = selectedIcon")
+        assertThat(edit).contains("AgentAvatarPickerContent(")
         assertThat(edit).doesNotContain("ColorPickerPanel(")
     }
 

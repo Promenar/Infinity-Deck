@@ -280,7 +280,7 @@ internal fun AgentAvatarPickerContent(
     photoUri: String?,
     onConfirm: (icon: String, color: String) -> Unit,
     onDismiss: () -> Unit,
-    onPickPhoto: () -> Unit,
+    onPickPhoto: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     val initialSpec = remember(initialIcon) { AgentAvatarCodec.decode(initialIcon) }
@@ -341,7 +341,7 @@ internal fun AgentAvatarPickerContent(
             )
         }
 
-        val tabs = AvatarPickerTab.entries
+        val tabs = AvatarPickerTab.entries.filter { it != AvatarPickerTab.PHOTO || onPickPhoto != null }
         val pagerState = rememberPanelTabPagerState(tabs = tabs, selected = tab, onSelect = { tab = it })
         InfinityPanelTabs(
             tabs = tabs.map {
@@ -387,7 +387,7 @@ internal fun AgentAvatarPickerContent(
                     selectedSeed = (draftSpec as? AgentAvatarSpec.Generated)?.seed?.takeIf { !showingPhoto },
                     onSelect = { draftIcon = AgentAvatarCodec.encode(AgentAvatarSpec.Generated(it)); chosen = true },
                 )
-                AvatarPickerTab.PHOTO -> PhotoPane(photoUri = photoUri, onPickPhoto = onPickPhoto)
+                AvatarPickerTab.PHOTO -> if (onPickPhoto != null) PhotoPane(photoUri = photoUri, onPickPhoto = onPickPhoto)
             }
         }
 

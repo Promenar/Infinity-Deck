@@ -126,7 +126,12 @@ internal fun SessionGraphBindingSection(
         binding.current.group == GraphGroup.Session -> null
         else -> stringResource(Res.string.ks_graph_hint_merge, binding.current.title)
     }
-    InfinitySettingsSection(title = stringResource(Res.string.ks_graph_section), footer = footer) {
+    InfinitySettingsSection(
+        ordinal = 4,
+        bottomSpacing = 17.dp,
+        title = stringResource(Res.string.ks_graph_section),
+        footer = footer,
+    ) {
         if (!enabled || binding == null) {
             InfinityValueRow(
                 title = stringResource(Res.string.ks_graph_bound),

@@ -1,45 +1,38 @@
 package com.promenar.infinity.ui.common
 
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.DeveloperBoard
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import com.promenar.infinity.data.model.catalog.ModelCapability
 import com.promenar.infinity.data.model.catalog.ModelWorkload
 import com.promenar.infinity.data.model.catalog.SupportState
-import com.promenar.infinity.data.remote.protocol.ProtocolType
 import com.promenar.infinity.resources.Res
-import com.promenar.infinity.resources.common_model_picker_empty
-import com.promenar.infinity.resources.common_model_picker_search
 import com.promenar.infinity.resources.common_model_picker_title
-import com.promenar.infinity.resources.provider_models_default_provider
+import com.promenar.infinity.resources.shared_btn_close
 import com.promenar.infinity.ui.common.network.NetworkLightsRow
 import com.promenar.infinity.ui.common.network.NetworkLightsUiState
-import com.promenar.infinity.ui.common.network.lightFor
 import com.promenar.infinity.ui.common.network.rememberPlatformNetworkLightsUiState
 import com.promenar.infinity.ui.common.network.rememberPlatformTailscaleRetry
-import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.stringResource
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -61,47 +54,27 @@ fun ModelPicker(
     if (!show) return
     val lights = networkLightsUi ?: rememberPlatformNetworkLightsUiState()
 
-    var searchQuery by remember { mutableStateOf("") }
-    var debouncedQuery by remember { mutableStateOf("") }
-
-    LaunchedEffect(searchQuery) {
-        delay(150)
-        debouncedQuery = searchQuery
+    var searchQuery by remember(filterTag) { mutableStateOf("") }
+    val candidates = remember(models, filterTag) {
+        if (filterTag == null) models else models.filter { it.matchesModelPickerFilter(filterTag) }
     }
-
-    val defaultProviderLabel = stringResource(Res.string.provider_models_default_provider)
-    val protocolLabels = ProtocolType.entries.associateWith { it.label() }
-    val filteredModels = remember(debouncedQuery, models, filterTag, protocolLabels, defaultProviderLabel) {
-        val baseList = if (filterTag == null) models
-        else models.filter { item -> item.matchesModelPickerFilter(filterTag) }
-
-        if (debouncedQuery.isBlank()) baseList
-        else baseList.filter {
-            it.displayName.contains(debouncedQuery, ignoreCase = true) ||
-                it.remoteModelId.contains(debouncedQuery, ignoreCase = true) ||
-                providerDisplayName(
-                    name = it.providerName,
-                    protocol = null,
-                    protocolLabel = { p -> protocolLabels.getValue(p) },
-                    defaultLabel = defaultProviderLabel,
-                ).contains(debouncedQuery, ignoreCase = true)
-        }
-    }
-
-    InfinityModalSheet(onDismissRequest = onDismiss, height = InfinitySheetHeight.Large) {
+    InfinityModalSheet(
+        onDismissRequest = onDismiss,
+        height = InfinitySheetHeight.Large,
+        contentDragsSheet = false,
+    ) {
         ModelPickerSheetContent(
             title = title ?: stringResource(Res.string.common_model_picker_title),
             searchQuery = searchQuery,
             onSearchQueryChange = { searchQuery = it },
-            models = filteredModels,
+            models = candidates,
             currentModelId = currentModelId,
             onSelect = onSelect,
             networkLightsUi = lights,
             onOpenTailscaleSettings = onOpenTailscaleSettings,
             onRetryTailscale = onRetryTailscale,
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f),
+            modifier = Modifier.fillMaxWidth().weight(1f),
+            onDismiss = onDismiss,
         )
     }
 }
@@ -118,80 +91,53 @@ internal fun ModelPickerSheetContent(
     networkLightsUi: NetworkLightsUiState? = null,
     onOpenTailscaleSettings: (() -> Unit)? = null,
     onRetryTailscale: (() -> Unit)? = null,
+    onDismiss: (() -> Unit)? = null,
 ) {
-    Column(
-        modifier = modifier
-            .testTag("model_picker_sheet")
-            .padding(horizontal = 24.dp)
-            .padding(bottom = 32.dp),
-    ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.headlineSmall,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        InfinitySearchBar(
-            value = searchQuery,
-            onValueChange = onSearchQueryChange,
-            placeholder = stringResource(Res.string.common_model_picker_search),
-        )
-
-        if (networkLightsUi != null) {
-            NetworkLightsRow(
-                state = networkLightsUi,
-                onOpenTailscaleSettings = onOpenTailscaleSettings,
-                onRetryTailscale = onRetryTailscale ?: rememberPlatformTailscaleRetry(),
-                modifier = Modifier.padding(top = 4.dp),
-            )
-        } else {
-            Spacer(modifier = Modifier.height(12.dp))
+    BoxWithConstraints(modifier.testTag("model_picker_sheet")) {
+        val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+        val gutter = spectrumGutter(maxWidth, fontScale)
+        val titleStyle = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold)
+        val titlePixels = rememberTextMeasurer().measure(title, titleStyle, softWrap = false, maxLines = 1).size.width
+        val titleWidth = with(LocalDensity.current) { titlePixels.toDp() }
+        // 为网络状态和关闭按钮留位，标题过长时网络灯整体换行。
+        val stacked = maxWidth < titleWidth + 278.dp * fontScale
+        val lights: @Composable () -> Unit = {
+            if (networkLightsUi != null) {
+                NetworkLightsRow(
+                    state = networkLightsUi,
+                    onOpenTailscaleSettings = onOpenTailscaleSettings,
+                    onRetryTailscale = onRetryTailscale ?: rememberPlatformTailscaleRetry(),
+                )
+            }
         }
-
-        if (models.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(200.dp),
-                contentAlignment = Alignment.Center,
+        Column(Modifier.fillMaxWidth()) {
+            Row(
+                Modifier.fillMaxWidth().padding(start = gutter, end = 8.dp).heightIn(min = 58.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(
-                        imageVector = Icons.Rounded.DeveloperBoard,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.outline,
-                        modifier = Modifier.size(48.dp),
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Text(
-                        text = stringResource(Res.string.common_model_picker_empty),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                InfinityHeaderTitle(
+                    title, Modifier.weight(1f), style = titleStyle,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                if (!stacked) lights()
+                if (onDismiss != null) {
+                    InfinityIconButton(Icons.Rounded.Close, stringResource(Res.string.shared_btn_close), onDismiss)
                 }
             }
-        } else {
-            LazyColumn(
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                itemsIndexed(models, key = { _, model -> model.selectionId }) { index, model ->
-                    val isSelected = model.selectionId == currentModelId
-
-                    ModelSelectionListItem(
-                        model = model,
-                        selected = isSelected,
-                        onClick = { onSelect(model.selectionId, model.displayName) },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("model_picker_item:${model.selectionId}"),
-                        networkLight = networkLightsUi?.lightFor(model),
-                        groupIndex = index,
-                        groupSize = models.size,
-                    )
-                }
+            if (stacked && networkLightsUi != null) {
+                InfinityScrollingLine(Modifier.fillMaxWidth().padding(horizontal = gutter)) { lights() }
             }
+            SpectrumModelList(
+                models = models,
+                selectedModelId = currentModelId,
+                onSelect = { onSelect(it.selectionId, it.displayName) },
+                modifier = Modifier.weight(1f),
+                networkLights = networkLightsUi,
+                session = false,
+                query = searchQuery,
+                onQueryChange = onSearchQueryChange,
+            )
         }
     }
 }

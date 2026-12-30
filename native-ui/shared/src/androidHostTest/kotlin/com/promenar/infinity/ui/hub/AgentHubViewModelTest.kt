@@ -85,6 +85,19 @@ class AgentHubViewModelTest {
     }
 
     @Test
+    fun `创建时将自选头像与模板一起保存`() = runTest {
+        val repo: AgentRepository = mockk(relaxed = true)
+        every { repo.observeAll() } returns flowOf(emptyList())
+        val vm = AgentHubViewModel(repo, CreateAgentUseCase(repo), emptyList())
+        vm.createAgent("测试", AgentCreationType.CHAT, "model", "提示词", "gen:seed", "#6366F1")
+        coVerify {
+            repo.create(match {
+                it.icon == "gen:seed" && it.color == "#6366F1" && !it.toolsEnabledByDefault && it.systemPrompt == "提示词"
+            })
+        }
+    }
+
+    @Test
     fun `createAgent delegates to repository`() = runTest {
         val repo: AgentRepository = mockk(relaxed = true)
         every { repo.observeAll() } returns flowOf(emptyList())

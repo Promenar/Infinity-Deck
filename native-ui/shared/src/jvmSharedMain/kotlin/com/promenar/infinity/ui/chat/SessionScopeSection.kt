@@ -108,6 +108,8 @@ internal fun SessionScopeSection(
     val available = collections.filter { allowed == null || it.id in allowed }
     val selected = ragOptions.selectedCollectionIds
     InfinitySettingsSection(
+        ordinal = 3,
+        bottomSpacing = 17.dp,
         title = stringResource(Res.string.memory_scope_section),
         linkedFooter = scopeFooter(onOpenAgentSettings),
     ) {

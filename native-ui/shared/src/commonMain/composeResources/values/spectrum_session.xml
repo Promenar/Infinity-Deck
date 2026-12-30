@@ -1,0 +1,12 @@
+<resources>
+    <string name="spectrum_session_close">Close session settings</string>
+    <string name="spectrum_session_sampling">Sampling distribution</string>
+    <string name="spectrum_session_output">Output and repetition</string>
+    <string name="spectrum_session_enabled">On</string>
+    <string name="spectrum_session_disabled">Off</string>
+    <string name="spectrum_session_search_only">Web search only</string>
+    <string name="spectrum_session_keep_search">Keep web search when off</string>
+    <string name="spectrum_session_usage">Current usage</string>
+    <string name="spectrum_session_unknown">Unknown capacity</string>
+    <string name="spectrum_session_used">%1$s tokens</string>
+</resources>

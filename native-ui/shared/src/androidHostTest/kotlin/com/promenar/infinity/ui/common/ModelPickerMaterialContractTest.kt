@@ -118,10 +118,12 @@ class ModelPickerMaterialContractTest {
     fun `ModelPicker renders shared selection row with stable lazy key`() {
         val source = commonSource("ModelPicker")
 
-        assertThat(source).contains("ModelSelectionListItem(")
-        assertThat(source).contains("itemsIndexed(")
-        assertThat(source).contains("key =")
-        assertThat(source).doesNotContain("InfinityGlassCard(")
+        assertThat(source).contains("SpectrumModelList(")
+        val list = commonSource("SpectrumModelList")
+        assertThat(list).contains("itemsIndexed(shown, key =")
+        assertThat(list).contains("row.model.selectionId")
+        assertThat(list).contains("ModelCapabilityBadges(")
+        assertThat(list).doesNotContain("InfinityGlassCard(")
     }
 
     @Test
@@ -141,8 +143,8 @@ class ModelPickerMaterialContractTest {
     fun `SessionSettingsSheet consumes shared selection row without legacy model item`() {
         val source = chatSource("SessionSettingsSheet")
 
-        assertThat(source).contains("ModelSelectionListItem(")
-        assertThat(source).contains("key =")
+        assertThat(source).contains("SpectrumModelList(")
+        assertThat(source).contains("session = true")
         assertThat(source).doesNotContain("ModelItem(")
         assertThat(source).doesNotContain("capabilityColorMap")
     }

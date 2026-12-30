@@ -10,6 +10,18 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Test
 
 class ContextUsageBreakdownTest {
+    @Test fun `估算用默认容量与真实同值容量分开且校准保留来源`() {
+        val prompt = PromptRequest(model = "x", messages = listOf(ProtocolMessage("user", "一段测试")))
+        for (capacity in listOf(null, 0, -1, 128000, 262144)) {
+            val local = ContextUsageBreakdown.estimate(prompt, emptyList(), 0, capacity)
+            val result = ContextUsageCalibration.scale(local, 25)
+            val known = capacity != null && capacity > 0
+            assertThat(result.capacityKnown).isEqualTo(known)
+            assertThat(result.modelContextTokens).isEqualTo(if (known) capacity else 128000)
+            assertThat(result.totalTokens).isEqualTo(25)
+        }
+    }
+
     @Test fun `系统真实段落与每个MCP服务器分别统计且ASCII余数不增加总量`() {
         val sections = listOf(ContextPromptSection("assistant_prompt", "a"), ContextPromptSection("session_instructions", "b"),
             ContextPromptSection("history_summary", "c\n"))

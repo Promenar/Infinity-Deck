@@ -103,6 +103,7 @@ internal fun AgentScopeSection(
     val activeMemoryLabel = stringResource(activeMemoryLabelResource(policy.activeMemoryDefault))
     InfinitySettingsSection(
         title = stringResource(Res.string.agent_memory_section),
+        ordinal = 2,
         linkedFooter = agentScopeFooter(onOpenKnowledgeSettings),
     ) {
         // 全局记忆 3 项闭合单选采用行尾紧贴下拉选单，对齐紧邻的主动记忆行。

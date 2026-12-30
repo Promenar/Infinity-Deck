@@ -15,7 +15,7 @@ object ContextUsageBreakdown {
         prompt: PromptRequest,
         systemSections: List<ContextPromptSection>,
         foldedToolResults: Int,
-        modelContextTokens: Int,
+        modelContextTokens: Int?,
     ): ContextUsageEstimate {
         val system = systemIds.associateWith { 0L }.toMutableMap()
         val tools = linkedMapOf("builtin" to 0L)
@@ -79,7 +79,8 @@ object ContextUsageBreakdown {
             conversationTokens = conversationCategory.tokens - rag,
             ragTokens = rag,
             foldedToolResults = foldedToolResults,
-            modelContextTokens = modelContextTokens,
+            modelContextTokens = modelContextTokens?.takeIf { it > 0 } ?: 128_000,
+            capacityKnown = modelContextTokens != null && modelContextTokens > 0,
             categories = listOf(systemCategory, toolsCategory, conversationCategory),
         )
     }

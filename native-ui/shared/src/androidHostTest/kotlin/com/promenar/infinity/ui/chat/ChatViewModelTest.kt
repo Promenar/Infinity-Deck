@@ -5022,7 +5022,11 @@ class ChatViewModelTest {
             testScheduler.advanceTimeBy(1L)
             testScheduler.runCurrent()
             assertThat(debouncedCalls).containsExactly("deb-3")
-            assertThat(debouncedVm.tokenIndicatorState.value.used).isEqualTo(77)
+            val indicator = debouncedVm.tokenIndicatorState.value
+            assertThat(indicator.used).isEqualTo(77)
+            assertThat(indicator.capacityKnown).isTrue()
+            assertThat(indicator.estimatedSessionId).isEqualTo("deb-3")
+            assertThat(indicator.estimatedModelId).isEqualTo(savedSessions.first { it.id == "deb-3" }.modelId)
         } finally {
             val job = debouncedVm.viewModelScope.coroutineContext.job
             ViewModelStore().also { it.put("deb", debouncedVm) }.clear()

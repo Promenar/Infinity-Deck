@@ -3,6 +3,30 @@
 package com.promenar.infinity.ui.chat
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Compress
+import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.platform.LocalDensity
+import com.promenar.infinity.data.local.db.entity.McpServerEntity
+import com.promenar.infinity.data.model.params.SamplingParam
+import com.promenar.infinity.resources.chat_context_usage_title
+import com.promenar.infinity.resources.settings_ia_scope_footer_link
+import com.promenar.infinity.resources.settings_ia_skills_title
+import com.promenar.infinity.resources.spectrum_session_close
+import com.promenar.infinity.resources.spectrum_session_disabled
+import com.promenar.infinity.resources.spectrum_session_enabled
+import com.promenar.infinity.resources.spectrum_session_keep_search
+import com.promenar.infinity.resources.spectrum_session_output
+import com.promenar.infinity.resources.spectrum_session_sampling
+import com.promenar.infinity.resources.spectrum_session_search_only
+import com.promenar.infinity.ui.theme.InfinityMonospace
+import com.promenar.infinity.ui.theme.InfinityMotion
+import com.promenar.infinity.ui.theme.LocalDesktopReduceMotion
 import androidx.compose.ui.backhandler.BackHandler
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.chat_context_btn_compress
@@ -10,7 +34,6 @@ import com.promenar.infinity.resources.chat_context_compress_unavailable_generat
 import com.promenar.infinity.resources.chat_context_compress_unavailable_running
 import com.promenar.infinity.resources.chat_model_quick_pick_more
 import com.promenar.infinity.resources.chat_model_quick_pick_title
-import com.promenar.infinity.resources.common_model_picker_search
 import com.promenar.infinity.resources.kg_spaces_shared_collection_title
 import com.promenar.infinity.resources.ks_graph_group_own
 import com.promenar.infinity.resources.ks_graph_rebind_title
@@ -21,18 +44,12 @@ import com.promenar.infinity.resources.params_source_session
 import com.promenar.infinity.resources.session_compaction_generating
 import com.promenar.infinity.resources.session_compaction_running
 import com.promenar.infinity.resources.session_retrieval_section
-import com.promenar.infinity.resources.settings_ia_keep_web_search
 import com.promenar.infinity.resources.settings_ia_message_font
-import com.promenar.infinity.resources.settings_ia_message_font_desc
 import com.promenar.infinity.resources.settings_ia_project_skills
 import com.promenar.infinity.resources.settings_ia_project_skills_in
 import com.promenar.infinity.resources.settings_ia_rerank
 import com.promenar.infinity.resources.settings_ia_session_options
 import com.promenar.infinity.resources.settings_ia_skills_enabled
-import com.promenar.infinity.resources.settings_ia_skills_footer
-import com.promenar.infinity.resources.settings_ia_skills_section
-import com.promenar.infinity.resources.settings_ia_tools_off_web_only
-import com.promenar.infinity.resources.sheet_settings_context_description
 import com.promenar.infinity.resources.sheet_settings_docs
 import com.promenar.infinity.resources.sheet_settings_keep_recent_turns
 import com.promenar.infinity.resources.sheet_settings_kg
@@ -51,7 +68,6 @@ import com.promenar.infinity.resources.sheet_tool_mcp_servers
 import com.promenar.infinity.resources.sheet_tool_section_usage
 import com.promenar.infinity.resources.sheet_tool_time_injection
 import com.promenar.infinity.resources.sheet_tool_tools_enabled
-import com.promenar.infinity.resources.skills_runtime_error
 import com.promenar.infinity.ui.common.InfinityPanelTabs
 import com.promenar.infinity.ui.common.InfinityPanelTab
 import com.promenar.infinity.data.model.params.sampling
@@ -63,9 +79,7 @@ import com.promenar.infinity.ui.common.params.SamplingParamLayout
 import com.promenar.infinity.ui.common.params.SamplingParamRows
 import com.promenar.infinity.ui.common.params.samplingParamLayout
 import com.promenar.infinity.domain.usecase.resolveKeepRecentTurns
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -73,10 +87,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -84,28 +95,18 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoFixHigh
-import androidx.compose.material.icons.rounded.Bolt
-import androidx.compose.material.icons.rounded.Block
-import androidx.compose.material.icons.rounded.Chat
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.GppMaybe
-import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Psychology
-import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Build
-import androidx.compose.material.icons.rounded.Token
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Description
-import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -115,11 +116,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import com.promenar.infinity.ui.common.ModelSelectionUiModel
 import com.promenar.infinity.ui.common.toModelSelectionUiModel
-import com.promenar.infinity.ui.common.ModelSelectionListItem
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -131,11 +127,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
 import com.promenar.infinity.data.manager.ProviderManager
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
@@ -147,19 +139,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.promenar.infinity.distribution.AppBuildInfo
 import com.promenar.infinity.data.remote.mcp.McpConnectionSettings
 import com.promenar.infinity.data.remote.mcp.McpEndpointPolicy
 import com.promenar.infinity.data.remote.protocol.ProtocolType
-import com.promenar.infinity.ui.theme.forReading
 import com.promenar.infinity.ui.common.*
 import com.promenar.infinity.data.model.ModelInfo
 import com.promenar.infinity.ui.theme.InfinitySpacing
-import com.promenar.infinity.ui.theme.InfinityTypography
 import com.promenar.infinity.ui.theme.hierarchicalTransition
 import com.promenar.infinity.ui.common.network.NetworkLightsRow
 import com.promenar.infinity.ui.common.network.NetworkLightsUiState
-import com.promenar.infinity.ui.common.network.lightFor
 import com.promenar.infinity.ui.common.network.rememberPlatformNetworkLightsUiState
 import com.promenar.infinity.ui.common.network.rememberPlatformTailscaleRetry
 import com.promenar.infinity.ui.testing.UiTags
@@ -183,6 +171,7 @@ private sealed interface SessionSettingsSubpage {
     data object Main : SessionSettingsSubpage
     data object Documents : SessionSettingsSubpage
     data object GraphRebind : SessionSettingsSubpage
+    data object Usage : SessionSettingsSubpage
 
     val depth: Int get() = if (this == Main) 0 else 1
 }
@@ -270,27 +259,42 @@ fun SessionSettingsSheet(
     onDismiss: () -> Unit,
     chatViewModel: ChatViewModel,
     onOpenTailscaleSettings: (() -> Unit)? = null,
-    /** 打开时所在的标签页：0 模型、1 参数、2 工具、3 设置。 */
+    /** 打开时所在的标签页：0 模型、1 参数、2 工具、3 上下文。 */
     initialPage: Int = 0,
 ) {
     if (!show) return
 
     val visibleProviderModels = rememberVisibleProviderModels()
-    
+
     val uiState by chatViewModel.uiState.collectAsStateWithLifecycle()
     val compressionState by chatViewModel.compressionState.collectAsStateWithLifecycle()
     val session = uiState.session
     val contextData = rememberSessionContextPanelData(session, chatViewModel)
-    
-    val scope = rememberCoroutineScope()
+
     val pagerState = rememberPagerState(initialPage = initialPage.coerceIn(0, 3), pageCount = { 4 })
+    val holder = rememberSaveableStateHolder()
     var subpage by remember { mutableStateOf<SessionSettingsSubpage>(SessionSettingsSubpage.Main) }
-    val tabTitles = listOf(
-        stringResource(Res.string.sheet_tab_model),
-        stringResource(Res.string.sheet_tab_thinking),
-        stringResource(Res.string.sheet_tab_tools),
-        stringResource(Res.string.sheet_tab_settings)
-    )
+    val networkLights = rememberPlatformNetworkLightsUiState()
+    val openNetwork = onOpenTailscaleSettings?.let { open -> { onDismiss(); open() } }
+    val selectedModel = remember(session?.modelId, visibleProviderModels) {
+        session?.modelId?.takeIf(String::isNotBlank)?.let { id ->
+            visibleProviderModels.firstOrNull { it.id == id }?.toModelSelectionUiModel()
+                ?: ModelInfo(
+                    name = "", id = id, description = "", enabled = false,
+                    remoteModelId = id.substringAfter("::"), providerId = id.substringBefore("::", ""),
+                ).toModelSelectionUiModel()
+        }
+    }
+    val estimate by chatViewModel.tokenIndicatorState.collectAsStateWithLifecycle()
+    val usage = estimate.forSession(session)
+    val inspectable = usage != null && usage.capacityKnown && usage.max > 0
+    val compactNow: () -> Unit = {
+        chatViewModel.compactNow()
+        onDismiss()
+    }
+    LaunchedEffect(inspectable) {
+        if (!inspectable && subpage == SessionSettingsSubpage.Usage) subpage = SessionSettingsSubpage.Main
+    }
 
     InfinityModalSheet(onDismissRequest = onDismiss, height = InfinitySheetHeight.Large) {
         val sheetNotice = remember { InfinityNoticeController() }
@@ -311,69 +315,64 @@ fun SessionSettingsSheet(
                     label = "session_settings_subpage",
                 ) { activeSubpage ->
                     when (activeSubpage) {
-                        SessionSettingsSubpage.Main -> Column(modifier = Modifier.fillMaxSize()) {
-                            Text(
-                                stringResource(Res.string.sheet_title),
-                                style = MaterialTheme.typography.titleLarge,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.padding(horizontal = 24.dp).padding(bottom = 8.dp),
-                            )
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .weight(1f)
-                            ) {
-                                InfinityPanelTabs(
-                                    tabs = tabTitles.mapIndexed { index, title -> InfinityPanelTab(index, title) },
-                                    selected = pagerState.currentPage,
-                                    onSelect = { index ->
-                                        scope.launch { pagerState.animateScrollToPage(index) }
-                                    },
-                                    contentInset = InfinitySpacing.XLarge,
-                                    pagerState = pagerState,
-                                )
-
-                                Spacer(modifier = Modifier.height(InfinitySpacing.Small))
-
-                                HorizontalPager(
-                                    state = pagerState,
-                                    verticalAlignment = Alignment.Top,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .weight(1f)
-                                ) { page ->
-                                    when (page) {
-                                        0 -> ModelPanel(
-                                            selectedModelId = session?.modelId ?: "",
-                                            onSelect = { modelId ->
-                                                chatViewModel.updateModelId(modelId)
-                                                onDismiss()
-                                            },
-                                            allModels = visibleProviderModels,
-                                            networkLights = rememberPlatformNetworkLightsUiState(),
-                                            onOpenTailscaleSettings = onOpenTailscaleSettings?.let { open -> { onDismiss(); open() } },
-                                        )
-                                        1 -> ParamsPanel(
-                                            session = session,
-                                            chatViewModel = chatViewModel
-                                        )
-                                        2 -> ToolsPanel(chatViewModel = chatViewModel, session = session, models = visibleProviderModels, onDismiss = onDismiss)
-                                        3 -> SettingsPanel(
-                                            session = session,
-                                            chatViewModel = chatViewModel,
-                                            contextData = contextData,
-                                            isGenerating = uiState.isGenerating,
-                                            isCompressing = compressionState.isCompressing,
-                                            onCompactNow = {
-                                                chatViewModel.compactNow()
-                                                onDismiss()
-                                            },
-                                            onOpenDocumentsSubpage = { subpage = SessionSettingsSubpage.Documents },
-                                            onOpenGraphRebindSubpage = { subpage = SessionSettingsSubpage.GraphRebind },
-                                            onDismiss = onDismiss,
-                                        )
-                                    }
+                        SessionSettingsSubpage.Main -> holder.SaveableStateProvider("session-main") {
+                            SessionDeskFrame(
+                                selectedModel = selectedModel,
+                                pagerState = pagerState,
+                                onDismiss = onDismiss,
+                                networkLights = networkLights,
+                                onOpenTailscaleSettings = openNetwork,
+                            ) { page, showNetworkRow ->
+                                when (page) {
+                                    0 -> ModelPanel(
+                                        selectedModelId = session?.modelId.orEmpty(),
+                                        onSelect = { modelId ->
+                                            chatViewModel.updateModelId(modelId)
+                                            onDismiss()
+                                        },
+                                        allModels = visibleProviderModels,
+                                        networkLights = networkLights,
+                                        onOpenTailscaleSettings = openNetwork,
+                                        showNetworkRow = showNetworkRow,
+                                    )
+                                    1 -> ParamsPanel(session, chatViewModel)
+                                    2 -> ToolsPanel(chatViewModel, session, visibleProviderModels, onDismiss)
+                                    3 -> SettingsPanel(
+                                        session = session,
+                                        chatViewModel = chatViewModel,
+                                        contextData = contextData,
+                                        isGenerating = uiState.isGenerating,
+                                        isCompressing = compressionState.isCompressing,
+                                        onCompactNow = compactNow,
+                                        onOpenDocumentsSubpage = { subpage = SessionSettingsSubpage.Documents },
+                                        onOpenGraphRebindSubpage = { subpage = SessionSettingsSubpage.GraphRebind },
+                                        onDismiss = onDismiss,
+                                        usage = usage,
+                                        onOpenUsage = { subpage = SessionSettingsSubpage.Usage },
+                                        agentName = uiState.agentName,
+                                    )
                                 }
+                            }
+                        }
+                        SessionSettingsSubpage.Usage -> Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+                            InfinityNavigationHeader(
+                                title = stringResource(Res.string.chat_context_usage_title),
+                                onBack = { subpage = SessionSettingsSubpage.Main },
+                                depth = 1,
+                                backButtonTag = "session_usage_back",
+                            )
+                            if (usage != null && inspectable) {
+                                var expanded by remember { mutableStateOf(setOf("conversation")) }
+                                ContextUsagePanel(
+                                    state = usage.copy(isGenerating = uiState.isGenerating),
+                                    onManualSummary = compactNow,
+                                    modifier = Modifier.fillMaxWidth().weight(1f),
+                                    isCompressing = compressionState.isCompressing,
+                                    expandedSections = expanded,
+                                    onToggleSection = { id ->
+                                        expanded = if (id in expanded) expanded - id else expanded + id
+                                    },
+                                )
                             }
                         }
                         SessionSettingsSubpage.Documents -> Column(
@@ -444,6 +443,90 @@ fun SessionSettingsSheet(
                     respectStatusBarInset = false,
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun showSessionNetworkLights(): Boolean {
+    val capabilities = com.promenar.infinity.platform.LocalPlatformCapabilities.current
+    return capabilities.supportsBuiltInTailscale || capabilities.supportsBuiltInProxy || !capabilities.isDesktop
+}
+
+/** 横滑和页签共用同一位置，窄屏的网络操作随模型页展示。 */
+@Composable
+internal fun SessionDeskFrame(
+    selectedModel: ModelSelectionUiModel?,
+    pagerState: PagerState,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+    networkLights: NetworkLightsUiState? = null,
+    onOpenTailscaleSettings: (() -> Unit)? = null,
+    content: @Composable (page: Int, showNetworkRow: Boolean) -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    val reduced = LocalDesktopReduceMotion.current
+    val ink = MaterialTheme.colorScheme.primary
+    val labels = listOf(
+        stringResource(Res.string.sheet_tab_model),
+        stringResource(Res.string.sheet_tab_thinking),
+        stringResource(Res.string.sheet_tab_tools),
+        stringResource(Res.string.sheet_tab_settings),
+    )
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        val wide = maxWidth > 24.dp + 485.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
+        Column(Modifier.fillMaxSize()) {
+            Row(
+                Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 4.dp).heightIn(min = 58.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    (pagerState.currentPage + 1).toString().padStart(2, '0'),
+                    color = ink, fontFamily = InfinityMonospace, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                )
+                Box(Modifier.height(20.dp).width(1.dp).background(ink.copy(alpha = .38f)))
+                Column(Modifier.weight(1f)) {
+                    InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                        Text(
+                            stringResource(Res.string.sheet_title), style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1, softWrap = false,
+                        )
+                    }
+                    InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                        val detail = listOfNotNull(
+                            selectedModel?.displayName, formatModelSelectionContextShort(selectedModel?.contextTokens),
+                        ).joinToString("  /  ")
+                        Text(
+                            detail, style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false,
+                        )
+                    }
+                }
+                if (wide && networkLights != null && showSessionNetworkLights()) {
+                    NetworkLightsRow(networkLights, onOpenTailscaleSettings)
+                }
+                InfinityIconButton(
+                    Icons.Rounded.Close, stringResource(Res.string.spectrum_session_close), onDismiss,
+                    modifier = Modifier.testTag("session_close"), variant = InfinityIconButtonVariant.Surface,
+                )
+            }
+            InfinityPanelTabs(
+                tabs = labels.mapIndexed { index, title -> InfinityPanelTab(index, title, testTag = "session_tab_$index") },
+                selected = pagerState.currentPage,
+                onSelect = { index ->
+                    scope.launch {
+                        if (reduced) pagerState.scrollToPage(index) else pagerState.animateScrollToPage(index)
+                    }
+                },
+                pagerState = pagerState,
+                compactPadding = true,
+            )
+            HorizontalPager(
+                state = pagerState, verticalAlignment = Alignment.Top,
+                modifier = Modifier.fillMaxWidth().weight(1f).testTag("session_pages"),
+            ) { page -> content(page, !wide) }
         }
     }
 }
@@ -562,66 +645,30 @@ internal fun ModelPanel(
     networkLights: NetworkLightsUiState? = null,
     onOpenTailscaleSettings: (() -> Unit)? = null,
     onRetryTailscale: (() -> Unit)? = null,
+    showNetworkRow: Boolean = true,
 ) {
-    var searchQuery by remember { mutableStateOf("") }
     val modelItems = remember(allModels, selectedModelId) {
         sessionSelectableModels(allModels, selectedModelId)
     }
-    val capabilities = com.promenar.infinity.platform.LocalPlatformCapabilities.current
-    val showNetworkLights = networkLights != null &&
-        (capabilities.supportsBuiltInTailscale || capabilities.supportsBuiltInProxy || !capabilities.isDesktop)
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = InfinitySpacing.ScreenHorizontal)
-            .padding(top = 16.dp)
-    ) {
-        InfinitySearchBar(
-            value = searchQuery,
-            onValueChange = { searchQuery = it },
-            placeholder = stringResource(Res.string.common_model_picker_search)
-        )
-
-        if (showNetworkLights && networkLights != null) {
-            NetworkLightsRow(
-                state = networkLights,
-                onOpenTailscaleSettings = onOpenTailscaleSettings,
-                onRetryTailscale = onRetryTailscale ?: rememberPlatformTailscaleRetry(),
-                modifier = Modifier.padding(top = 4.dp),
-            )
-        } else {
-            Spacer(modifier = Modifier.height(12.dp))
-        }
-
-        val filtered = remember(searchQuery, modelItems) {
-            if (searchQuery.isBlank()) modelItems else modelItems.filter {
-                it.displayName.contains(searchQuery, true) ||
-                    it.remoteModelId.contains(searchQuery, true) ||
-                    it.providerName.contains(searchQuery, true)
-            }
-        }
-
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .testTag(UiTags.CHAT_MODEL_LIST),
-        ) {
-            itemsIndexed(filtered, key = { _, it -> it.selectionId }) { index, model ->
-                val isSelected = model.selectionId == selectedModelId
-                ModelSelectionListItem(
-                    model = model,
-                    selected = isSelected,
-                    onClick = { onSelect(model.selectionId) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag(UiTags.chatModelOption(model.selectionId)),
-                    networkLight = if (showNetworkLights) networkLights?.lightFor(model) else null,
-                    groupIndex = index,
-                    groupSize = filtered.size,
+    val lights = if (showSessionNetworkLights()) networkLights else null
+    Column(Modifier.fillMaxSize().padding(top = 10.dp)) {
+        if (showNetworkRow && lights != null) {
+            InfinityScrollingLine(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                NetworkLightsRow(
+                    state = lights,
+                    onOpenTailscaleSettings = onOpenTailscaleSettings,
+                    onRetryTailscale = onRetryTailscale ?: rememberPlatformTailscaleRetry(),
                 )
             }
         }
+        SpectrumModelList(
+            models = modelItems,
+            selectedModelId = selectedModelId,
+            onSelect = { onSelect(it.selectionId) },
+            modifier = Modifier.fillMaxWidth().weight(1f),
+            networkLights = lights,
+            session = true,
+        )
     }
 }
 
@@ -734,17 +781,37 @@ internal fun SessionParamsContent(
     actions: SamplingEditorActions = SamplingEditorActions(),
     initialExpanded: com.promenar.infinity.data.model.params.SamplingParam? = null,
 ) {
-    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
-    LazyColumn(Modifier.fillMaxSize().padding(horizontal = InfinitySpacing.ScreenHorizontal), state = listState,
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(top = 16.dp, bottom = 24.dp)) {
-        item {
-            ParameterSchemeSection(editor, actions, modelName, scrollState = listState)
-        }
-        item {
-            InfinitySettingsSection(title = stringResource(Res.string.params_section_sampling)) {
-                SamplingParamRows(editor, actions, ownLabel = stringResource(Res.string.params_source_session), initialExpanded = initialExpanded)
+    val groups = remember(editor.layout) { sessionParamGroups(editor.layout) }
+    val split = groups.size == 2
+    var editingRight by remember { mutableStateOf(false) }
+    val ownLabel = stringResource(Res.string.params_source_session)
+    val firstTitle = stringResource(Res.string.spectrum_session_sampling)
+    val lastTitle = stringResource(if (split) Res.string.spectrum_session_output else Res.string.params_section_sampling)
+    val group: @Composable (Int, String, SamplingParam?) -> Unit = { index, title, default ->
+        val layout = groups[index]
+        val own = layout.visible.count { editor.own.valueOf(it) != null }
+        InfinitySettingsSection(
+            ordinal = index + 2, title = title, bottomSpacing = 17.dp,
+            trailingHeader = if (layout.visible.isEmpty()) null else "$own / ${layout.visible.size}",
+            trailingHeaderColor = MaterialTheme.colorScheme.primary,
+        ) {
+            val rowActions = remember(actions, index, split) {
+                SamplingEditorActions(onParamChange = { param, value ->
+                    editingRight = index == groups.lastIndex
+                    actions.onParamChange(param, value)
+                })
             }
+            SamplingParamRows(
+                editor.copy(layout = layout), rowActions, ownLabel,
+                initialExpanded = initialExpanded?.takeIf { it in layout.visible } ?: default?.takeIf { it in layout.visible },
+            )
         }
+    }
+    SessionColumns(editingRight = editingRight, first = { scroll ->
+        ParameterSchemeSection(editor, actions, modelName, scrollState = scroll, ordinal = 1)
+        if (split) group(0, firstTitle, SamplingParam.TEMPERATURE)
+    }) {
+        group(groups.lastIndex, lastTitle, SamplingParam.MAX_TOKENS)
     }
 }
 
@@ -772,44 +839,26 @@ private fun ToolsPanel(
         skillsSummary = toolsHost.skillsSummary,
         onToolToggle = chatViewModel::toggleTool, onExecutionModeChange = chatViewModel::updateExecutionMode,
         onOpenSkills = navigation?.let { nav -> { onDismiss(); nav.openSkills() } },
-        additionalSections = {
-        val selectableMcpServers = remember(mcpServers, mcpConnectionRevision, mcpSettings) {
+        mcpServers = remember(mcpServers, mcpConnectionRevision, mcpSettings) {
             mcpServers.filter { server ->
                 server.enabled && (mcpSettings?.isAllowed(server.id, server.type, server.url)
                     ?: McpEndpointPolicy.isAllowed(server.type, server.url))
             }
-        }
-        if (selectableMcpServers.isNotEmpty()) {
-            val mcpDisabledReason = UnavailableReasons.executionModeResource(options.toolsEnabled)
-            InfinitySettingsSection(
-                title = stringResource(Res.string.sheet_tool_mcp_servers),
-                footer = if (mcpDisabledReason != null) stringResource(mcpDisabledReason) else null,
-            ) {
-                selectableMcpServers.forEach { server ->
-                    SettingsToggle(
-                        title = server.name,
-                        icon = Icons.Rounded.Sync,
-                        checked = server.id in session?.activeMcpServerIds.orEmpty(),
-                        enabled = options.toolsEnabled,
-                        onCheckedChange = { chatViewModel.toggleSessionMcpServer(server.id) },
-                    )
-                }
-            }
-        }
-
         },
+        activeMcpServerIds = session?.activeMcpServerIds.orEmpty(),
+        onToggleMcpServer = chatViewModel::toggleSessionMcpServer,
     )
 }
 
 /**
  * “工具”标签：工具使用（总开关、关闭时保留联网搜索、执行模式）置顶，其后是技能只读摘要与 MCP，最后是会话选项。
- * 工具关闭时执行模式、技能与 MCP 置灰，页脚说明本会话还剩什么（S1–S4）。
+ * 工具关闭时执行模式、技能与 MCP 置灰，标题行标明剩余能力。
  */
 @Composable
 internal fun SessionToolsContent(
     options: com.promenar.infinity.data.model.SessionOptions = com.promenar.infinity.data.model.SessionOptions(),
     executionMode: String = "workspace",
-    /** 当前模型不支持工具调用时隐藏“关闭工具时保留联网搜索”。 */
+    /** 当前模型不支持工具调用时禁用“关闭工具时保留联网搜索”。 */
     toolCallingSupported: Boolean = true,
     /** 技能摘要；首次扫描完成前为 null，不显示技能分组。 */
     skillsSummary: SessionSkillsSummary? = SessionSkillsSummary(enabledUserSkills = 0, projectSkills = null, workspaceName = null),
@@ -817,7 +866,9 @@ internal fun SessionToolsContent(
     onExecutionModeChange: (String) -> Unit = {},
     /** 跳转全局技能包；为 null 时摘要行不可点。 */
     onOpenSkills: (() -> Unit)? = null,
-    additionalSections: @Composable () -> Unit = {},
+    mcpServers: List<McpServerEntity> = emptyList(),
+    activeMcpServerIds: List<String> = emptyList(),
+    onToggleMcpServer: (String) -> Unit = {},
 ) {
     val selectedExecutionMode = ExecutionMode.valueOf(
         com.promenar.infinity.domain.model.ExecutionModeCodec.parseOrWorkspace(executionMode).name,
@@ -828,16 +879,17 @@ internal fun SessionToolsContent(
     LaunchedEffect(executionModeReason) {
         if (executionModeReason != null) modeMenuOpen = false
     }
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-            .padding(horizontal = InfinitySpacing.ScreenHorizontal, vertical = 16.dp),
-    ) {
+    val afterSkills = if (skillsSummary == null) 2 else 3
+    SessionColumns(first = {
         InfinitySettingsSection(
+            ordinal = 1, bottomSpacing = 17.dp,
             title = stringResource(Res.string.sheet_tool_section_usage),
-            footer = when (toolsOffState(options, toolCallingSupported)) {
-                ToolsOffState.WebSearchOnly -> stringResource(Res.string.settings_ia_tools_off_web_only)
-                ToolsOffState.NoTools, null -> null
-            },
+            trailingHeader = stringResource(when (toolsOffState(options, toolCallingSupported)) {
+                ToolsOffState.WebSearchOnly -> Res.string.spectrum_session_search_only
+                ToolsOffState.NoTools -> Res.string.spectrum_session_disabled
+                null -> Res.string.spectrum_session_enabled
+            }),
+            trailingHeaderColor = MaterialTheme.colorScheme.primary,
         ) {
             SettingsToggle(
                 stringResource(Res.string.sheet_tool_tools_enabled),
@@ -848,10 +900,10 @@ internal fun SessionToolsContent(
             )
             val keepWebSearchReason = UnavailableReasons.keepWebSearchResource(toolCallingSupported)
             SettingsToggle(
-                title = stringResource(Res.string.settings_ia_keep_web_search),
+                title = stringResource(Res.string.spectrum_session_keep_search),
                 description = if (keepWebSearchReason != null) stringResource(keepWebSearchReason) else null,
                 checked = options.keepWebSearchWhenToolsOff,
-                leadingSpacer = true,
+                icon = Icons.Rounded.Language,
                 enabled = keepWebSearchReason == null,
                 onCheckedChange = { onToolToggle("keepWebSearchWhenToolsOff", it) },
                 modifier = Modifier.testTag("session_keep_web_search"),
@@ -860,6 +912,7 @@ internal fun SessionToolsContent(
             val modeMenuActive = modeMenuOpen && executionModeReason == null
             InfinitySettingsItem(
                 title = stringResource(Res.string.sheet_tool_execution_mode),
+                icon = Icons.Rounded.VerifiedUser,
                 subtitle = if (executionModeReason != null) stringResource(executionModeReason) else null,
                 onClick = { modeMenuOpen = true },
                 enabled = executionModeReason == null,
@@ -934,8 +987,11 @@ internal fun SessionToolsContent(
                 },
             )
         }
-        if (skillsSummary != null) {
-            val summary = skillsSummary
+        AnimatedVisibility(
+            visible = skillsSummary != null,
+            enter = InfinityMotion.expandIn, exit = InfinityMotion.shrinkOut,
+        ) {
+            val summary = skillsSummary ?: return@AnimatedVisibility
             val projectCount = summary.projectSkills
             val projectSubtitle = if (projectCount != null) {
                 val projectLabel = pluralStringResource(Res.plurals.settings_ia_project_skills, projectCount, projectCount)
@@ -945,8 +1001,8 @@ internal fun SessionToolsContent(
                 null
             }
             InfinitySettingsSection(
-                title = stringResource(Res.string.settings_ia_skills_section),
-                footer = stringResource(Res.string.settings_ia_skills_footer),
+                title = stringResource(Res.string.settings_ia_skills_title),
+                ordinal = 2, bottomSpacing = 17.dp,
             ) {
                 InfinitySettingsItem(
                     icon = Icons.Rounded.AutoFixHigh,
@@ -959,8 +1015,34 @@ internal fun SessionToolsContent(
                 )
             }
         }
-        additionalSections()
-        InfinitySettingsSection(title = stringResource(Res.string.settings_ia_session_options)) {
+    }) {
+        AnimatedVisibility(
+            visible = mcpServers.isNotEmpty(),
+            enter = InfinityMotion.expandIn, exit = InfinityMotion.shrinkOut,
+        ) {
+            val active = mcpServers.count { it.id in activeMcpServerIds }
+            InfinitySettingsSection(
+                ordinal = afterSkills, bottomSpacing = 17.dp,
+                title = stringResource(Res.string.sheet_tool_mcp_servers),
+                trailingHeader = if (executionModeReason != null) stringResource(executionModeReason)
+                    else "$active / ${mcpServers.size}",
+                trailingHeaderColor = MaterialTheme.colorScheme.primary,
+            ) {
+                mcpServers.forEach { server ->
+                    SettingsToggle(
+                        title = server.name,
+                        icon = Icons.Rounded.Sync,
+                        checked = server.id in activeMcpServerIds,
+                        enabled = toolsEnabled,
+                        onCheckedChange = { onToggleMcpServer(server.id) },
+                    )
+                }
+            }
+        }
+        InfinitySettingsSection(
+            title = stringResource(Res.string.settings_ia_session_options),
+            ordinal = if (mcpServers.isEmpty()) afterSkills else afterSkills + 1, bottomSpacing = 17.dp,
+        ) {
             SettingsToggle(
                 stringResource(Res.string.sheet_tool_time_injection),
                 checked = options.enableTimeInjection,
@@ -982,6 +1064,9 @@ private fun SettingsPanel(
     onOpenDocumentsSubpage: () -> Unit,
     onOpenGraphRebindSubpage: () -> Unit,
     onDismiss: () -> Unit,
+    usage: ChatViewModel.TokenIndicatorState?,
+    onOpenUsage: () -> Unit,
+    agentName: String,
 ) {
     val navigation = LocalSessionSettingsNavigation.current
     SessionContextPanelContent(
@@ -1007,6 +1092,9 @@ private fun SettingsPanel(
         },
         onOpenDocumentsSubpage = onOpenDocumentsSubpage,
         onOpenGraphRebindSubpage = onOpenGraphRebindSubpage,
+        usage = usage,
+        onOpenUsage = onOpenUsage,
+        agentName = agentName,
     )
 }
 
@@ -1038,15 +1126,28 @@ internal fun SessionContextPanelContent(
     onOpenAgentSettings: (() -> Unit)? = null,
     onOpenDocumentsSubpage: (() -> Unit)? = null,
     onOpenGraphRebindSubpage: (() -> Unit)? = null,
+    usage: ChatViewModel.TokenIndicatorState? = null,
+    capacityKnown: Boolean = usage?.capacityKnown == true,
+    onOpenUsage: (() -> Unit)? = null,
+    agentName: String? = null,
 ) {
     val retainedTurns = resolveKeepRecentTurns(params.keepRecentTurns, params.activeContextWindow)
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-        .padding(horizontal = InfinitySpacing.ScreenHorizontal, vertical = 16.dp)) {
+    SessionColumns(first = {
         SessionContextSettingsSection(params.autoSummaryThreshold, retainedTurns, isGenerating, isCompressing,
             onThresholdChange = { onParamsChange(params.copy(autoSummaryThreshold = it)) },
-            onKeepRecentTurnsChange = { onParamsChange(params.copy(keepRecentTurns = it)) }, onCompactNow = onCompactNow)
+            onKeepRecentTurnsChange = { onParamsChange(params.copy(keepRecentTurns = it)) }, onCompactNow = onCompactNow,
+            usage = usage, capacityKnown = capacityKnown, onOpenUsage = onOpenUsage,
+        )
         val retrievalFooter = stringResource(Res.string.sheet_settings_rerank_unavailable).takeIf { !isRerankAvailable }
-        InfinitySettingsSection(title = stringResource(Res.string.session_retrieval_section), footer = retrievalFooter) {
+        val enabled = listOf(
+            ragOptions.enableMemory, ragOptions.enableDocs, isRerankAvailable && ragOptions.enableRerank,
+            ragOptions.enableKnowledgeGraph == true,
+        ).count { it }
+        InfinitySettingsSection(
+            title = stringResource(Res.string.session_retrieval_section), footer = retrievalFooter,
+            ordinal = 2, bottomSpacing = 17.dp, trailingHeader = "$enabled / 4",
+            trailingHeaderColor = MaterialTheme.colorScheme.primary,
+        ) {
             SettingsToggle(stringResource(Res.string.sheet_settings_memory), checked = ragOptions.enableMemory, icon = Icons.Rounded.History,
                 onCheckedChange = { onRagOptionsChange { current -> current.withRetrievalToggle(SessionRetrievalToggle.Memory, it) } })
             SettingsToggle(stringResource(Res.string.sheet_settings_docs), checked = ragOptions.enableDocs, icon = Icons.Rounded.Description,
@@ -1057,6 +1158,7 @@ internal fun SessionContextPanelContent(
             SettingsToggle(stringResource(Res.string.sheet_settings_kg), checked = ragOptions.enableKnowledgeGraph ?: false, icon = Icons.Rounded.Psychology,
                 onCheckedChange = { onRagOptionsChange { current -> current.withRetrievalToggle(SessionRetrievalToggle.KnowledgeGraph, it) } })
         }
+    }) {
         SessionScopeSection(
             ragOptions = ragOptions,
             policy = memoryPolicy,
@@ -1078,12 +1180,20 @@ internal fun SessionContextPanelContent(
         )
         InfinitySettingsSection(
             title = stringResource(Res.string.sheet_settings_ui_title),
+            ordinal = 5, bottomSpacing = 17.dp,
         ) {
             InfinityStepperSetting(title = stringResource(Res.string.settings_ia_message_font),
-                description = stringResource(Res.string.settings_ia_message_font_desc), value = fontSize.toString(),
+                value = fontSize.toString(),
                 canDecrease = fontSize > 10, canIncrease = fontSize < 18,
                 onDecrease = { onFontSizeChange((fontSize - 1).coerceAtLeast(10)) },
                 onIncrease = { onFontSizeChange((fontSize + 1).coerceAtMost(18)) })
+            if (onOpenAgentSettings != null) {
+                InfinitySettingsItem(
+                    icon = Icons.Rounded.Person, title = stringResource(Res.string.settings_ia_scope_footer_link),
+                    subtitle = agentName?.takeIf(String::isNotBlank), onClick = onOpenAgentSettings, showChevron = true,
+                    modifier = Modifier.testTag("session_agent_settings"),
+                )
+            }
         }
     }
 }
@@ -1098,6 +1208,9 @@ internal fun SessionContextSettingsSection(
     onKeepRecentTurnsChange: (Int) -> Unit,
     onCompactNow: () -> Unit,
     modifier: Modifier = Modifier,
+    usage: ChatViewModel.TokenIndicatorState? = null,
+    capacityKnown: Boolean = usage?.capacityKnown == true,
+    onOpenUsage: (() -> Unit)? = null,
 ) {
     val thresholdPercent = (autoCompactionThreshold * 100).roundToInt().coerceIn(50, 95)
     val retainedTurns = keepRecentTurns.coerceIn(1, 20)
@@ -1108,12 +1221,15 @@ internal fun SessionContextSettingsSection(
     }
     InfinitySettingsSection(
         title = stringResource(Res.string.sheet_settings_section_context),
+        ordinal = 1, bottomSpacing = 17.dp,
         modifier = modifier.testTag("session_context_management"),
     ) {
+        if (usage != null || onOpenUsage != null) {
+            SessionContextMeter(usage, capacityKnown, thresholdPercent, onOpenUsage)
+        }
         // 原地步进调节自动压缩阈值（50%–95%，步长 5%），与紧邻的保留最近轮数一致，消除弹层套弹层。
         InfinityStepperSetting(
             title = stringResource(Res.string.sheet_settings_summary_threshold),
-            description = stringResource(Res.string.sheet_settings_context_description, retainedTurns),
             value = "$thresholdPercent%",
             canDecrease = thresholdPercent > 50,
             canIncrease = thresholdPercent < 95,
@@ -1127,16 +1243,21 @@ internal fun SessionContextSettingsSection(
             onDecrease = { onKeepRecentTurnsChange((retainedTurns - 1).coerceAtLeast(1)) },
             onIncrease = { onKeepRecentTurnsChange((retainedTurns + 1).coerceAtMost(20)) },
         )
-        InfinitySettingsItem(
-            title = stringResource(Res.string.chat_context_btn_compress),
-            subtitle = when {
-                isCompressing -> stringResource(Res.string.session_compaction_running)
-                isGenerating -> stringResource(Res.string.session_compaction_generating)
-                else -> null
-            },
-            onClick = onCompactNow, enabled = compressionUnavailableReason == null,
-            modifier = Modifier.testTag("session_context_compact_now"),
-        )
+        Box(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+            InfinityButton(
+                text = stringResource(when {
+                    isCompressing -> Res.string.session_compaction_running
+                    isGenerating -> Res.string.session_compaction_generating
+                    else -> Res.string.chat_context_btn_compress
+                }),
+                onClick = onCompactNow, enabled = compressionUnavailableReason == null,
+                variant = InfinityButtonVariant.AccentSurface, icon = Icons.Rounded.Compress,
+                accentOverride = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.fillMaxWidth().testTag("session_context_compact_now").semantics {
+                    if (compressionUnavailableReason != null) stateDescription = compressionUnavailableReason
+                },
+            )
+        }
     }
 }
 

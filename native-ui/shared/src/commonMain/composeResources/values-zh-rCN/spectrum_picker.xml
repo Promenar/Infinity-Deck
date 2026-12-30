@@ -1,0 +1,18 @@
+<resources>
+    <string name="spectrum_search">搜索模型、ID 或提供商</string>
+    <string name="spectrum_search_short">搜索模型或 ID</string>
+    <string name="spectrum_all_providers">全部提供商</string>
+    <string name="spectrum_context">上下文</string>
+    <string name="spectrum_unknown_context">上下文未知</string>
+    <string name="spectrum_unknown_features">能力未知</string>
+    <string name="spectrum_no_features">无扩展能力</string>
+    <string name="spectrum_empty">没有匹配的模型</string>
+    <string name="spectrum_reset">清空条件</string>
+    <string name="spectrum_tool">工具</string>
+    <string name="spectrum_structured">结构化输出</string>
+    <string name="spectrum_cache">提示缓存</string>
+    <string name="spectrum_computer">电脑操作</string>
+    <string name="spectrum_image">生图</string>
+    <string name="spectrum_embedding">向量</string>
+    <string name="spectrum_unknown_type">未知类型</string>
+</resources>

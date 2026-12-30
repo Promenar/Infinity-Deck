@@ -12,7 +12,10 @@ import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -82,6 +85,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.common_btn_cancel
 import com.promenar.infinity.resources.common_btn_confirm
@@ -129,6 +133,9 @@ import com.promenar.infinity.data.model.params.ReasoningEffort
 import com.promenar.infinity.data.model.params.SamplingParam
 import com.promenar.infinity.data.model.params.SamplingValues
 import com.promenar.infinity.ui.common.BettboxListGroup
+import com.promenar.infinity.ui.common.InfinitySequenceBody
+import com.promenar.infinity.ui.common.InfinitySequenceHeader
+import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonSize
 import com.promenar.infinity.ui.common.InfinityButtonVariant
@@ -265,6 +272,7 @@ fun ParameterSchemeSection(
     scrollState: ScrollableState? = null,
     /** 方案卡下方的说明，例如智能体编辑页注明方案全局共享。 */
     footer: String? = null,
+    ordinal: Int? = null,
 ) {
     val selection = state.selection
     val selectedScheme = state.schemes.firstOrNull { it.id == selection.schemeId }
@@ -276,29 +284,51 @@ fun ParameterSchemeSection(
     val own: (() -> Unit) -> Unit = { block -> ownActionAt = PlatformMonotonicClock.elapsedRealtimeMs(); block() }
     var diffHeight by remember { mutableIntStateOf(-1) }
     Column(modifier.fillMaxWidth().padding(bottom = InfinitySpacing.SectionGap)) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = InfinitySpacing.RowHorizontal)
-                .padding(bottom = InfinitySpacing.SectionHeaderBottom),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                stringResource(Res.string.params_scheme_section),
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.semantics { heading() },
-            )
-            Spacer(Modifier.width(12.dp))
-            Text(
-                modelName.orEmpty(),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.End,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f).testTag("params_scheme_model"),
-            )
+        if (ordinal != null) {
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val available = maxWidth
+                InfinitySequenceHeader(
+                    ordinal = ordinal,
+                    title = stringResource(Res.string.params_scheme_section),
+                    headerActions = {
+                        InfinityScrollingLine(Modifier.widthIn(max = available * .48f).testTag("params_scheme_model")) {
+                            Text(
+                                modelName.orEmpty(),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 12.sp,
+                                lineHeight = 17.sp,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    },
+                )
+            }
+        } else {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = InfinitySpacing.RowHorizontal)
+                    .padding(bottom = InfinitySpacing.SectionHeaderBottom),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    stringResource(Res.string.params_scheme_section),
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.semantics { heading() },
+                )
+                Spacer(Modifier.width(12.dp))
+                Text(
+                    modelName.orEmpty(),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.End,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).testTag("params_scheme_model"),
+                )
+            }
         }
-        BettboxListGroup {
+        val body: @Composable ColumnScope.() -> Unit = {
             Column(Modifier.padding(horizontal = 12.dp, vertical = 12.dp)) {
                 if (modelName == null) {
                     Text(
@@ -400,6 +430,7 @@ fun ParameterSchemeSection(
                 }
             }
         }
+        if (ordinal == null) BettboxListGroup(content = body) else InfinitySequenceBody(content = body)
         if (footer != null) {
             Text(
                 footer,

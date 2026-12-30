@@ -88,14 +88,15 @@ class RagSettingsMaterialContractTest {
     }
 
     @Test
-    fun `智能体知识设置用贴合下拉与多选面板且不再覆盖检索参数`() {
+    fun `智能体知识设置用贴合下拉与行内多选且不再覆盖检索参数`() {
         val screen = sources.getValue("agentKnowledge")
         assertThat(screen).contains("InfinitySettingsSection(")
-        assertThat(screen).contains("InfinityValueRow(")
+        assertThat(screen).contains("mcpRows.forEach")
         assertThat(screen).contains("InfinityDropdownMenu(")
         assertThat(screen).contains("InfinityMenuItem(")
         assertThat(screen).contains("infinityMenuHost(")
-        assertThat(screen).contains("InfinityBottomSheet(")
+        assertThat(screen).contains("SettingsToggle(")
+        assertThat(screen).doesNotContain("InfinityBottomSheet(")
         assertThat(screen).doesNotContain("AgentChoiceSheet")
         assertThat(screen).doesNotContain("InfinityNumericSetting(")
         assertThat(screen).doesNotContain("InfinitySlider(")

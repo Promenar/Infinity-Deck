@@ -127,6 +127,22 @@ class AgentEditViewModelTest {
     }
 
     @Test
+    fun `主动保存立即写入且遇到同字段冲突时留在编辑页`() = runTest {
+        val initial = Agent(id = "a", name = "初始")
+        every { repo.observeById("a") } returns flowOf(initial)
+        val vm = AgentEditViewModel(repo)
+        vm.loadAgent("a")
+        vm.setName("新名称")
+        assertThat(vm.saveProfile("a")).isTrue()
+        assertThat(stored.getValue("a").name).isEqualTo("新名称")
+        vm.setName("本地修改")
+        stored["a"] = stored.getValue("a").copy(name = "远端修改")
+        assertThat(vm.saveProfile("a")).isFalse()
+        assertThat(vm.conflict.value).isNotNull()
+        assertThat(stored.getValue("a").name).isEqualTo("远端修改")
+    }
+
+    @Test
     fun `loadAgent populates state from repository`() = runTest {
         val agent = Agent(
             id = "a1",

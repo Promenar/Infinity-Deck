@@ -13,7 +13,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,11 +30,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountTree
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ExpandMore
@@ -43,8 +42,8 @@ import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SmartToy
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -57,12 +56,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -83,30 +82,32 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.promenar.infinity.data.agent.PresetAgents
 import com.promenar.infinity.data.agent.PresetAgentDisplay
-import com.promenar.infinity.resources.preset_agent_theater_badge
+import com.promenar.infinity.data.agent.PresetAgents
 import com.promenar.infinity.data.model.LoopStatus
 import com.promenar.infinity.data.model.ModelInfo
 import com.promenar.infinity.data.model.Session
 import com.promenar.infinity.data.model.catalog.ModelCatalogRuntime
+import com.promenar.infinity.domain.avatar.AgentAvatarCodec
+import com.promenar.infinity.domain.avatar.AgentAvatarPalette
 import com.promenar.infinity.domain.generation.GenerationPhase
 import com.promenar.infinity.domain.generation.GenerationTaskSnapshot
 import com.promenar.infinity.domain.model.Agent
 import com.promenar.infinity.domain.session.SessionFileRetentionMode
 import com.promenar.infinity.domain.usecase.AgentCreationType
+import com.promenar.infinity.domain.usecase.IdGenerator
 import com.promenar.infinity.platform.LocalPlatformCapabilities
 import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.agent_avatar_row_title
 import com.promenar.infinity.resources.agent_edit_delete_confirm
 import com.promenar.infinity.resources.agent_edit_delete_title
-import com.promenar.infinity.resources.agent_edit_prompt_hint
 import com.promenar.infinity.resources.agent_edit_prompt_placeholder
 import com.promenar.infinity.resources.ask_card_status_queued
 import com.promenar.infinity.resources.ask_card_status_waiting
 import com.promenar.infinity.resources.branch_label
-import com.promenar.infinity.resources.common_btn_cancel
 import com.promenar.infinity.resources.common_cd_pin
 import com.promenar.infinity.resources.common_cd_unpin
 import com.promenar.infinity.resources.common_search_no_results
@@ -116,11 +117,7 @@ import com.promenar.infinity.resources.hub_agent_session_count
 import com.promenar.infinity.resources.hub_btn_add_agent
 import com.promenar.infinity.resources.hub_cd_agent_actions
 import com.promenar.infinity.resources.hub_cd_session_actions
-import com.promenar.infinity.resources.hub_dialog_add_title
-import com.promenar.infinity.resources.hub_dialog_label_model
-import com.promenar.infinity.resources.hub_dialog_label_name
 import com.promenar.infinity.resources.hub_dialog_label_prompt
-import com.promenar.infinity.resources.hub_dialog_placeholder_select_model
 import com.promenar.infinity.resources.hub_empty_title
 import com.promenar.infinity.resources.hub_new_chat
 import com.promenar.infinity.resources.hub_search_placeholder
@@ -132,18 +129,12 @@ import com.promenar.infinity.resources.hub_session_awaiting_approval
 import com.promenar.infinity.resources.hub_session_untitled
 import com.promenar.infinity.resources.hub_sessions_empty
 import com.promenar.infinity.resources.nav_tab_chat
+import com.promenar.infinity.resources.preset_agent_theater_badge
 import com.promenar.infinity.resources.sessions_operation_failed
 import com.promenar.infinity.resources.sessions_tag_pinned
-import com.promenar.infinity.resources.shared_btn_add
 import com.promenar.infinity.resources.shared_btn_delete
 import com.promenar.infinity.resources.shared_btn_edit
 import com.promenar.infinity.resources.theater_studio_badge
-import com.promenar.infinity.resources.ux2_agent_dialog_prompt_optional
-import com.promenar.infinity.resources.ux2_agent_dialog_type
-import com.promenar.infinity.resources.ux2_agent_type_agent
-import com.promenar.infinity.resources.ux2_agent_type_agent_desc
-import com.promenar.infinity.resources.ux2_agent_type_chat
-import com.promenar.infinity.resources.ux2_agent_type_chat_desc
 import com.promenar.infinity.startup.StartupIssue
 import com.promenar.infinity.ui.common.AgentAvatar
 import com.promenar.infinity.ui.common.EditorMode
@@ -154,17 +145,15 @@ import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.common.InfinityDropdownMenu
 import com.promenar.infinity.ui.common.InfinityMenuDivider
 import com.promenar.infinity.ui.common.InfinityMenuItem
+import com.promenar.infinity.ui.common.InfinityModalSheet
 import com.promenar.infinity.ui.common.InfinityNoticeSeverity
 import com.promenar.infinity.ui.common.InfinityScrollingLine
-import com.promenar.infinity.ui.common.InfinitySegment
-import com.promenar.infinity.ui.common.InfinitySegmentedControl
+import com.promenar.infinity.ui.common.InfinitySheetHeight
 import com.promenar.infinity.ui.common.InfinityTabHeader
 import com.promenar.infinity.ui.common.InfinityTabHeaderCircleAction
-import com.promenar.infinity.ui.common.InfinityTextField
 import com.promenar.infinity.ui.common.LocalFrostedChromeMaterial
 import com.promenar.infinity.ui.common.LocalInfinityHaptics
 import com.promenar.infinity.ui.common.LocalInfinityNoticeController
-import com.promenar.infinity.ui.common.ModelBrandIcon
 import com.promenar.infinity.ui.common.ModelPicker
 import com.promenar.infinity.ui.common.ModelSelectionUiModel
 import com.promenar.infinity.ui.common.ProvideGroupedPress
@@ -173,11 +162,10 @@ import com.promenar.infinity.ui.common.ambientGlassInfiltration
 import com.promenar.infinity.ui.common.infinityContextClickable
 import com.promenar.infinity.ui.common.infinityMenuHost
 import com.promenar.infinity.ui.common.infinityMenuTouch
-import androidx.compose.ui.unit.IntOffset
-import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import com.promenar.infinity.ui.common.motion.LocalGenerationMotion
 import com.promenar.infinity.ui.common.motion.generationMotionPhase
 import com.promenar.infinity.ui.common.motion.rememberGenerationMotion
+import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import com.promenar.infinity.ui.common.rememberInfinityMenuTouch
 import com.promenar.infinity.ui.common.toModelSelectionUiModel
 import com.promenar.infinity.ui.startup.LinuxUnavailableBanner
@@ -187,7 +175,6 @@ import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.InfinityTypography
-import com.promenar.infinity.ui.theme.forInput
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import com.promenar.infinity.ui.theme.rememberLastPositive
 import com.promenar.infinity.ui.workspace.DeleteSessionDialog
@@ -308,8 +295,8 @@ fun AgentHubScreen(
             },
             onRequestAdd = { showAddDialog = true },
             onCancelAdd = { showAddDialog = false },
-            onCreateAgent = { name, type, model, systemPrompt ->
-                viewModel.createAgent(name, type, model, systemPrompt)
+            onCreateAgent = { name, type, model, systemPrompt, icon, color ->
+                viewModel.createAgent(name, type, model, systemPrompt, icon, color)
                 showAddDialog = false
             },
             onRequestDelete = { agentToDelete = it },
@@ -448,8 +435,7 @@ internal fun resolveAddAgentModelDisplay(
 ): AddAgentModelDisplay? {
     val trimmed = modelId.trim()
     if (trimmed.isEmpty()) return null
-    val matched = resolvedModels.firstOrNull { it.selectionId == trimmed }
-        ?: resolvedModels.firstOrNull { it.remoteModelId == trimmed }
+    val matched = resolvedModels.agentProfileModel(trimmed)
     if (matched != null) {
         return AddAgentModelDisplay(
             displayName = matched.displayName,
@@ -467,13 +453,19 @@ internal fun resolveAddAgentModelDisplay(
     return AddAgentModelDisplay(displayName = trimmed, brandModelId = trimmed)
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AddAgentDialog(
     allModels: List<ModelInfo>,
     defaultModelId: String,
     onDismiss: () -> Unit,
-    onConfirm: (String, AgentCreationType, String, String) -> Unit,
+    onConfirm: (String, AgentCreationType, String, String, String, String) -> Unit,
 ) {
+    val seed = remember { IdGenerator.uuid() }
+    var icon by remember { mutableStateOf(AgentAvatarCodec.GENERATED_PREFIX + seed) }
+    var color by remember { mutableStateOf(AgentAvatarPalette.forSeed(seed).hex) }
+    var page by remember { mutableStateOf(AgentPage.Profile) }
+    val scroll = rememberScrollState()
     var name by remember { mutableStateOf("") }
     var type by remember { mutableStateOf(AgentCreationType.CHAT) }
     var model by remember { mutableStateOf(defaultModelId) }
@@ -487,10 +479,10 @@ private fun AddAgentDialog(
         allModels.map { it.toModelSelectionUiModel(resolver) }
     }
     val modelItems = remember(allModels, resolvedModels) {
-        resolvedModels.filter { resolved ->
-            allModels.firstOrNull { it.id == resolved.selectionId }?.enabled == true
-        }
+        val enabledIds = allModels.filter { it.enabled }.mapTo(hashSetOf()) { it.id }
+        resolvedModels.filter { it.selectionId in enabledIds }
     }
+    val selected = remember(model, resolvedModels) { resolvedModels.agentProfileModel(model) }
     val modelDisplay = remember(model, resolvedModels, selectedModelName) {
         resolveAddAgentModelDisplay(model, resolvedModels, selectedModelName)
     }
@@ -521,151 +513,49 @@ private fun AddAgentDialog(
         currentModelId = model,
     )
 
-    InfinityConfirmDialog(
-        onDismissRequest = onDismiss,
-        title = stringResource(Res.string.hub_dialog_add_title),
-        message = "",
-        confirmText = stringResource(Res.string.shared_btn_add),
-        cancelText = stringResource(Res.string.common_btn_cancel),
-        onConfirm = { onConfirm(name, type, model, systemPrompt) },
-        onCancel = onDismiss,
-        confirmEnabled = name.isNotBlank(),
-        content = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                InfinityTextField(
-                    textStyle = LocalTextStyle.current.forInput(),
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text(stringResource(Res.string.hub_dialog_label_name)) },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                AgentTypeSelector(type = type, onSelect = { type = it })
-
-                Spacer(modifier = Modifier.height(4.dp))
-
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable { showModelPicker = true },
-                    shape = RoundedCornerShape(8.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        modelDisplay?.brandModelId?.let { brandId ->
-                            ModelBrandIcon(
-                                modelId = brandId,
-                                modifier = Modifier.size(20.dp),
-                                contentDescription = null,
-                                fallbackTint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
-                        ) {
-                            Text(
-                                text = stringResource(Res.string.hub_dialog_label_model),
-                                style = InfinityTypography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Text(
-                                text = modelDisplay?.displayName ?: stringResource(Res.string.hub_dialog_placeholder_select_model),
-                                style = InfinityTypography.bodyMedium,
-                                color = if (modelDisplay != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            modelDisplay?.providerName?.let { providerLabel ->
-                                Text(
-                                    text = providerLabel,
-                                    style = InfinityTypography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                        Icon(
-                            imageVector = Icons.Rounded.ChevronRight,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.outline,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(4.dp))
-
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable { showPromptEditor = true },
-                    shape = RoundedCornerShape(8.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                ) {
-                    Column(modifier = Modifier.padding(12.dp)) {
-                        Text(
-                            text = stringResource(Res.string.ux2_agent_dialog_prompt_optional),
-                            style = InfinityTypography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = systemPrompt.ifBlank { stringResource(Res.string.agent_edit_prompt_hint) },
-                            style = InfinityTypography.bodyMedium,
-                            color = if (systemPrompt.isNotBlank()) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-            }
-        },
-    )
-}
-
-/** 类型两段式按钮、一行说明，以及该类型写入的三项参数；类型只是一次性模板。 */
-@Composable
-private fun AgentTypeSelector(
-    type: AgentCreationType,
-    onSelect: (AgentCreationType) -> Unit,
-) {
-    Column(
-        modifier = Modifier.testTag(UiTags.HUB_ADD_DIALOG_TYPE),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+    // 选择器与编辑器复用同一份草稿，各自独占顶层容器。
+    if (showPromptEditor || showModelPicker) return
+    val back = { page = AgentPage.Profile }
+    InfinityModalSheet(
+        onDismissRequest = if (page == AgentPage.Profile) onDismiss else back,
+        height = InfinitySheetHeight.Large,
+        contentDragsSheet = false,
     ) {
-        Text(
-            text = stringResource(Res.string.ux2_agent_dialog_type),
-            style = InfinityTypography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        InfinitySegmentedControl(
-            segments = listOf(
-                InfinitySegment(AgentCreationType.CHAT, stringResource(Res.string.ux2_agent_type_chat), tag = UiTags.HUB_ADD_DIALOG_TYPE_CHAT),
-                InfinitySegment(AgentCreationType.AGENT, stringResource(Res.string.ux2_agent_type_agent), tag = UiTags.HUB_ADD_DIALOG_TYPE_AGENT),
-            ),
-            selected = type,
-            onSelect = onSelect,
-            fillWidth = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Text(
-            text = stringResource(
-                if (type == AgentCreationType.CHAT) Res.string.ux2_agent_type_chat_desc else Res.string.ux2_agent_type_agent_desc,
-            ),
-            style = InfinityTypography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        AnimatedContent(
+            targetState = page, modifier = Modifier.fillMaxSize(),
+            transitionSpec = { InfinityMotion.sharedAxisX(targetState != AgentPage.Profile) },
+            label = "创建智能体",
+        ) { current ->
+            if (current == AgentPage.Avatar) {
+                Column(Modifier.fillMaxSize()) {
+                    AgentProfileHeader(stringResource(Res.string.agent_avatar_row_title), onBack = back)
+                    AgentAvatarPickerContent(
+                        agentId = seed, agentName = name, initialIcon = icon, initialColor = color,
+                        photoUri = null, onDismiss = back, onPickPhoto = null,
+                        onConfirm = { chosenIcon, chosenColor ->
+                            icon = chosenIcon
+                            color = chosenColor
+                            back()
+                        },
+                        modifier = Modifier.weight(1f).testTag(UiTags.AGENT_AVATAR_PICKER),
+                    )
+                }
+            } else {
+                AgentProfileContent(
+                    state = AgentProfileState(
+                        name = name, model = selected, template = type, prompt = systemPrompt,
+                        seed = seed, icon = icon, color = color, modelFallback = modelDisplay,
+                    ),
+                    scroll = scroll,
+                    actions = AgentProfileActions(
+                        onBack = onDismiss, onSave = { onConfirm(name, type, model, systemPrompt, icon, color) },
+                        onName = { name = it }, onTemplate = { type = it }, onPrompt = { systemPrompt = it },
+                        onExpandPrompt = { showPromptEditor = true }, onModel = { showModelPicker = true },
+                        onPage = { page = it },
+                    ),
+                )
+            }
+        }
     }
 }
 
@@ -722,7 +612,7 @@ internal data class AgentHubScreenActions(
     val onSearchActiveChange: (Boolean) -> Unit = {},
     val onRequestAdd: () -> Unit = {},
     val onCancelAdd: () -> Unit = {},
-    val onCreateAgent: (String, AgentCreationType, String, String) -> Unit = { _, _, _, _ -> },
+    val onCreateAgent: (String, AgentCreationType, String, String, String, String) -> Unit = { _, _, _, _, _, _ -> },
     val onRequestDelete: (String) -> Unit = {},
     val onCancelDelete: () -> Unit = {},
     val onConfirmDelete: (String) -> Unit = {},

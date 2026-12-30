@@ -1,0 +1,32 @@
+<resources>
+    <string name="spectrum_agent_create">创建智能体</string>
+    <string name="spectrum_agent_create_action">创建</string>
+    <string name="spectrum_agent_identity">身份</string>
+    <string name="spectrum_agent_name_hint">给智能体起个名字</string>
+    <string name="spectrum_agent_bio">简介</string>
+    <string name="spectrum_agent_bio_hint">擅长什么</string>
+    <string name="spectrum_agent_template">创建模板</string>
+    <string name="spectrum_agent_chat">纯对话</string>
+    <string name="spectrum_agent_agent">智能体</string>
+    <string name="spectrum_agent_chat_desc">自动检索，工具和文件访问关闭</string>
+    <string name="spectrum_agent_agent_desc">默认开启工具，按需访问文件</string>
+    <string name="spectrum_agent_abilities">模型能力</string>
+    <string name="spectrum_agent_prompt_hint">设定角色和回答偏好（选填）</string>
+    <string name="spectrum_agent_prompt_empty">设定角色和回答偏好</string>
+    <string name="spectrum_agent_expand">展开提示词</string>
+    <string name="spectrum_agent_role">角色设定</string>
+    <string name="spectrum_agent_history">提示词历史</string>
+    <string name="spectrum_agent_sessions">会话与权限</string>
+    <string name="spectrum_agent_tools">工具与工作区</string>
+    <string name="spectrum_agent_tools_off">工具关闭</string>
+    <string name="spectrum_agent_tools_on">工具开启</string>
+    <string name="spectrum_agent_task">按任务选择模型</string>
+    <string name="spectrum_agent_allocation">模型分配</string>
+    <string name="spectrum_agent_selectable">可选模型</string>
+    <string name="spectrum_agent_memory">知识与记忆</string>
+    <string name="spectrum_agent_all">允许全部资料合集</string>
+    <string name="spectrum_agent_context">容量未知</string>
+    <plurals name="spectrum_agent_collections">
+        <item quantity="other">允许 %1$d 个合集</item>
+    </plurals>
+</resources>

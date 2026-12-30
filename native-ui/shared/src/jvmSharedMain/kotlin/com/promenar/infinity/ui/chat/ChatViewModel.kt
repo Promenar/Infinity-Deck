@@ -944,6 +944,10 @@ class ChatViewModel(
         val categories: List<com.promenar.infinity.data.generation.ContextUsageCategory> = emptyList(),
         /** MCP 服务器 id 到名称，面板据此给工具定义的各服务器行命名。 */
         val mcpServerNames: Map<String, String> = emptyMap(),
+        /** 仅当估算仍对应当前会话与模型时，才在设置中展示数值和刻度。 */
+        val estimatedSessionId: String? = null,
+        val estimatedModelId: String? = null,
+        val capacityKnown: Boolean = false,
     )
     private val _tokenIndicatorState = MutableStateFlow(TokenIndicatorState())
     val tokenIndicatorState: StateFlow<TokenIndicatorState> = _tokenIndicatorState
@@ -4668,9 +4672,12 @@ class ChatViewModel(
                 // 轻量防抖：高速切换会话或连续刷新时避免在转场首帧立即抢占 CPU。
                 if (tokenEstimateDebounceMs > 0L) delay(tokenEstimateDebounceMs)
                 val estimate = contextUsageEstimator(session.id)
+                currentCoroutineContext().ensureActive()
                 if (_currentSessionId.value != session.id) return@launch
                 _tokenIndicatorState.value = TokenIndicatorState(
                     used = estimate.totalTokens, max = estimate.modelContextTokens,
+                    capacityKnown = estimate.capacityKnown,
+                    estimatedSessionId = session.id, estimatedModelId = session.modelId,
                     systemTokens = estimate.systemTokens, summaryTokens = estimate.summaryTokens,
                     activeTokens = estimate.conversationTokens, ragTokens = estimate.ragTokens,
                     foldedToolResults = estimate.foldedToolResults,

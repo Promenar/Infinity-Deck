@@ -9,6 +9,8 @@ data class ContextUsageEstimate(
     val modelContextTokens: Int,
     /** 当前实际请求的分层估算；父项包含全部子项，界面仅对同层求和。 */
     val categories: List<ContextUsageCategory> = emptyList(),
+    /** 窗口来自实际运行时、模型配置或精确目录。估算保底值不代表模型容量。 */
+    val capacityKnown: Boolean = modelContextTokens > 0,
 ) {
     val totalTokens: Int get() = (systemTokens.toLong() + summaryTokens + conversationTokens + ragTokens)
         .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()

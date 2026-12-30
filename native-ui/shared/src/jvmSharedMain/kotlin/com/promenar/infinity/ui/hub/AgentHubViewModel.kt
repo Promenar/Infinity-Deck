@@ -10,6 +10,7 @@ import com.promenar.infinity.data.agent.shouldShowAgentInDirectory
 import com.promenar.infinity.data.agent.theaterAssistantDirectorySessionCount
 import com.promenar.infinity.data.local.db.entity.SessionEntity
 import com.promenar.infinity.data.repository.AgentRepository
+import com.promenar.infinity.domain.avatar.AgentAvatarCodec
 import com.promenar.infinity.domain.model.Agent
 import com.promenar.infinity.domain.model.AgentField
 import com.promenar.infinity.domain.usecase.AgentCreationType
@@ -68,9 +69,16 @@ class AgentHubViewModel(
         }
     }
 
-    fun createAgent(name: String, type: AgentCreationType, model: String, systemPrompt: String) {
+    fun createAgent(
+        name: String,
+        type: AgentCreationType,
+        model: String,
+        systemPrompt: String,
+        icon: String = AgentAvatarCodec.NEW_AGENT_DEFAULT,
+        color: String? = null,
+    ) {
         viewModelScope.launch {
-            val agent = createAgentUseCase(name, "", model, systemPrompt, type = type)
+            val agent = createAgentUseCase(name, "", model, systemPrompt, icon = icon, color = color, type = type)
             _dbAgents.update { agents ->
                 if (agents.any { it.id == agent.id }) agents else agents + agent
             }

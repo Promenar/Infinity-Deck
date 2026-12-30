@@ -136,7 +136,7 @@ fun ModelInfo.toModelSelectionUiModel(
         remoteModelId = remoteModelId,
         displayName = resolved.displayName,
         providerName = providerName,
-        contextTokens = resolved.contextTokens,
+        contextTokens = resolved.contextTokens?.takeIf { it > 0 },
         workload = resolved.workload,
         capabilityStates = capabilityStates,
         chatEndpointCompatible = chatEndpointCompatible,

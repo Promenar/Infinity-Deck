@@ -1,0 +1,33 @@
+<resources>
+    <string name="spectrum_agent_create">Create agent</string>
+    <string name="spectrum_agent_create_action">Create</string>
+    <string name="spectrum_agent_identity">Identity</string>
+    <string name="spectrum_agent_name_hint">Name your agent</string>
+    <string name="spectrum_agent_bio">Description</string>
+    <string name="spectrum_agent_bio_hint">What does this agent do?</string>
+    <string name="spectrum_agent_template">Template</string>
+    <string name="spectrum_agent_chat">Chat</string>
+    <string name="spectrum_agent_agent">Agent</string>
+    <string name="spectrum_agent_chat_desc">Auto retrieval, tools and files off</string>
+    <string name="spectrum_agent_agent_desc">Tools on, file access on request</string>
+    <string name="spectrum_agent_abilities">Model capabilities</string>
+    <string name="spectrum_agent_prompt_hint">Role and reply preferences (optional)</string>
+    <string name="spectrum_agent_prompt_empty">Set role and reply preferences</string>
+    <string name="spectrum_agent_expand">Expand prompt</string>
+    <string name="spectrum_agent_role">Role</string>
+    <string name="spectrum_agent_history">Prompt history</string>
+    <string name="spectrum_agent_sessions">Sessions and permissions</string>
+    <string name="spectrum_agent_tools">Tools and workspace</string>
+    <string name="spectrum_agent_tools_off">Tools off</string>
+    <string name="spectrum_agent_tools_on">Tools on</string>
+    <string name="spectrum_agent_task">Choose per task</string>
+    <string name="spectrum_agent_allocation">Model assignment</string>
+    <string name="spectrum_agent_selectable">Available models</string>
+    <string name="spectrum_agent_memory">Knowledge and memory</string>
+    <string name="spectrum_agent_all">All collections allowed</string>
+    <string name="spectrum_agent_context">Context unknown</string>
+    <plurals name="spectrum_agent_collections">
+        <item quantity="one">%1$d collection allowed</item>
+        <item quantity="other">%1$d collections allowed</item>
+    </plurals>
+</resources>

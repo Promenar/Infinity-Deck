@@ -45,7 +45,7 @@ class BettboxGroupedSurfacesContractTest {
             "settings/ProviderModelsScreen.kt",
             "settings/DefaultModelsScreen.kt",
             "settings/ThemeScreen.kt",
-            "hub/AgentEditScreen.kt",
+            "hub/AgentProfile.kt",
             "rag/KnowledgeBaseSettingsScreen.kt",
             "rag/KnowledgeDebugSettingsScreen.kt",
             "rag/KnowledgeGraphSettingsScreen.kt",

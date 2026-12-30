@@ -369,6 +369,31 @@ class ModelSelectionUiModelTest {
     // Helper
     // ------------------------------------------------------------------
 
+    @Test
+    fun `同一远端模型按来源区分窗口及工具能力并尊重手动配置`() {
+        val cloud = model(remoteModelId = "shared", id = "cloud::shared", contextLength = 131072,
+            capabilities = listOf("toolcalling"))
+        val peer = cloud.copy(id = "other::shared", providerId = "other",
+            contextLength = 32768, capabilities = emptyList(),
+            userEditedFields = setOf("contextLength", "capabilities"))
+        val a = cloud.toModelSelectionUiModel(resolver)
+        val b = peer.toModelSelectionUiModel(resolver)
+        assertThat(a.selectionId).isNotEqualTo(b.selectionId)
+        assertThat(a.contextTokens).isEqualTo(131072)
+        assertThat(b.contextTokens).isEqualTo(32768)
+        assertThat(a.capabilityStates[ModelCapability.TOOL_CALLING]).isEqualTo(SupportState.SUPPORTED)
+        assertThat(b.capabilityStates[ModelCapability.TOOL_CALLING]).isEqualTo(SupportState.UNSUPPORTED)
+    }
+
+    @Test
+    fun `清空容量不显示零或负容量也不从名称猜测`() {
+        for (tokens in listOf(0, -1)) {
+            val item = model(remoteModelId = "vendor-unknown-128k", contextLength = tokens,
+                userEditedFields = setOf("contextLength"))
+            assertThat(item.toModelSelectionUiModel(resolver).contextTokens).isNull()
+        }
+    }
+
     private fun model(
         id: String = "default::model",
         remoteModelId: String = "model",

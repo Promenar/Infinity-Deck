@@ -1,16 +1,14 @@
 package com.promenar.infinity.ui.chat
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.android.tools.screenshot.PreviewTest
-import com.promenar.infinity.R
 import com.promenar.infinity.data.model.InferenceParams
 import com.promenar.infinity.data.model.ModelInfo
 import com.promenar.infinity.data.skills.DiscoveredSkill
@@ -159,7 +157,19 @@ private fun previewSkill(
 @Preview(name = "会话上下文 深中360", widthDp = 360, heightDp = 1120, locale = "zh-rCN")
 @Preview(name = "会话上下文 深中130", widthDp = 411, heightDp = 1400, locale = "zh-rCN", fontScale = 1.3f)
 @Composable
-fun sessionContextBatch1Preview() = SessionFrame(3) { SessionContextPanelContent() }
+fun sessionContextBatch1Preview() = SessionFrame(3) {
+    SessionContextPanelContent(
+        usage = ChatViewModel.TokenIndicatorState(used = 36_314, max = 128_000, capacityKnown = true),
+        onOpenUsage = {},
+    )
+}
+
+@PreviewTest
+@Preview(name = "会话上下文 未知容量", widthDp = 360, heightDp = 820, locale = "zh-rCN")
+@Composable
+fun sessionUnknownWindowPreview() = SessionFrame(3, light = true) {
+    SessionContextPanelContent(usage = ChatViewModel.TokenIndicatorState(used = 12_345))
+}
 
 /** 会话档位超出助手上限（对话记忆存为“全部助手”，助手上限为“本助手”），以及文档检索关闭。 */
 @PreviewTest
@@ -202,15 +212,9 @@ fun agentMemoryPolicyPreview() = SessionFrame(3) {
 private fun SessionFrame(index: Int, light: Boolean = false, content: @Composable () -> Unit) {
     InfinityTheme(preferences = InfinityThemePreferences(mode = if (light) InfinityThemeMode.LIGHT else InfinityThemeMode.DARK, colorSource = InfinityColorSource.INFINITY)) {
         Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
-            Column(Modifier.fillMaxSize()) {
-                Text(stringResource(R.string.sheet_title), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(16.dp))
-                InfinityPanelTabs(
-                    tabs = listOf(R.string.sheet_tab_model, R.string.sheet_tab_thinking, R.string.sheet_tab_tools, R.string.sheet_tab_settings)
-                        .mapIndexed { i, res -> InfinityPanelTab(i, stringResource(res)) },
-                    selected = index,
-                    onSelect = {},
-                )
-                Box(Modifier.weight(1f)) { content() }
+            val pager = rememberPagerState(initialPage = index) { 4 }
+            SessionDeskFrame(null, pager, onDismiss = {}) { page, _ ->
+                if (page == index) content()
             }
         }
     }

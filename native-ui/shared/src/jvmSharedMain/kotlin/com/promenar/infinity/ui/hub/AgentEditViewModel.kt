@@ -497,6 +497,16 @@ class AgentEditViewModel(
         retryAction?.invoke()
     }
 
+    /** 点击保存时先收束防抖任务，等待照片写入，未解决的冲突保留在当前页面。 */
+    internal suspend fun saveProfile(agentId: String): Boolean {
+        if (_initialAgent.value?.id != agentId || _name.value.isBlank() || _conflict.value != null) return false
+        saveJob?.cancelAndJoin()
+        avatarImportJob?.join()
+        if (_saveError.value == AgentEditErrorCode.AVATAR_IMPORT_FAILED || _conflict.value != null) return false
+        val draft = buildAgent(agentId)
+        return persistCandidate(draft).isSuccess && _conflict.value == null && buildAgent(agentId) == draft
+    }
+
     fun saveAgent(agentId: String) {
         viewModelScope.launch { persistCurrentAgent(agentId) }
     }

@@ -81,7 +81,7 @@ internal fun agentDefaultParamsSummary(editor: SamplingEditorState, reasoning: C
     ).joinToString(separator)
 }
 
-/** 助手默认参数弹层：推理强度、本模型的参数方案与逐项采样参数。 */
+/** 智能体默认参数页：推理强度、本模型的参数方案与逐项采样参数。 */
 @Composable
 internal fun AgentDefaultParamsContent(
     reasoning: ChatReasoningControl?,
@@ -102,7 +102,7 @@ internal fun AgentDefaultParamsContent(
             var menuOpen by remember { mutableStateOf(false) }
             val valueLabel = reasoning.effective?.let { reasoningEffortLabel(it) }
                 ?: stringResource(Res.string.params_scheme_model_default)
-            InfinitySettingsSection(title = stringResource(Res.string.params_section_reasoning)) {
+            InfinitySettingsSection(title = stringResource(Res.string.params_section_reasoning), ordinal = 1) {
                 InfinitySettingsItem(
                     title = stringResource(Res.string.agent_edit_reasoning_effort),
                     onClick = { menuOpen = true },
@@ -150,7 +150,7 @@ internal fun AgentDefaultParamsContent(
         } else {
             // 模型不提供推理强度调节时保留该分组，灰显并说明原因。
             val defaultLabel = stringResource(Res.string.params_scheme_model_default)
-            InfinitySettingsSection(title = stringResource(Res.string.params_section_reasoning)) {
+            InfinitySettingsSection(title = stringResource(Res.string.params_section_reasoning), ordinal = 1) {
                 InfinitySettingsItem(
                     title = stringResource(Res.string.agent_edit_reasoning_effort),
                     subtitle = UnavailableReasons.reasoningEffortResource(modelSelected = modelName != null, reasoningAdjustable = false)
@@ -190,9 +190,10 @@ internal fun AgentDefaultParamsContent(
             actions,
             modelName,
             scrollState = scrollState,
+            ordinal = 2,
             footer = stringResource(Res.string.agent_edit_scheme_shared_footer),
         )
-        InfinitySettingsSection(title = stringResource(Res.string.params_section_sampling)) {
+        InfinitySettingsSection(title = stringResource(Res.string.params_section_sampling), ordinal = 3) {
             SamplingParamRows(editor, actions, ownLabel = null)
         }
     }

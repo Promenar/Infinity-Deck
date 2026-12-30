@@ -710,7 +710,7 @@ internal class DefaultChatGenerationRuntime(
         val window = PreparedPromptBudgetGate.resolveWindow(context.session, context.prompt, preferences, preparedRoute?.modelId)
         val local = ContextUsageBreakdown.estimate(
             preview.prompt, preparedContext?.systemPromptSections.orEmpty(),
-            preview.foldedToolResults, window.modelContextTokens ?: 128000,
+            preview.foldedToolResults, window.modelContextTokens,
         )
         return ContextUsageCalibration.scale(local, preview.afterTokens)
     }

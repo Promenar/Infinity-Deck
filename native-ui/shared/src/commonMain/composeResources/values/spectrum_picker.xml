@@ -1,0 +1,18 @@
+<resources>
+    <string name="spectrum_search">Search model, ID or provider</string>
+    <string name="spectrum_search_short">Search model or ID</string>
+    <string name="spectrum_all_providers">All providers</string>
+    <string name="spectrum_context">Context</string>
+    <string name="spectrum_unknown_context">Unknown context</string>
+    <string name="spectrum_unknown_features">Unknown capabilities</string>
+    <string name="spectrum_no_features">No extra capabilities</string>
+    <string name="spectrum_empty">No matching models</string>
+    <string name="spectrum_reset">Clear filters</string>
+    <string name="spectrum_tool">Tools</string>
+    <string name="spectrum_structured">Structured output</string>
+    <string name="spectrum_cache">Prompt caching</string>
+    <string name="spectrum_computer">Computer use</string>
+    <string name="spectrum_image">Image</string>
+    <string name="spectrum_embedding">Embedding</string>
+    <string name="spectrum_unknown_type">Unknown type</string>
+</resources>

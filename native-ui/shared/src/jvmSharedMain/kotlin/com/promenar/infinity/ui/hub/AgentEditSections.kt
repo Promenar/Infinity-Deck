@@ -13,7 +13,6 @@ import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.FolderSpecial
-import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.TravelExplore
@@ -49,8 +48,6 @@ import com.promenar.infinity.resources.agent_edit_file_access_on_request
 import com.promenar.infinity.resources.agent_edit_file_access_on_request_desc
 import com.promenar.infinity.resources.agent_edit_mcp
 import com.promenar.infinity.resources.agent_edit_mcp_empty
-import com.promenar.infinity.resources.agent_edit_mcp_none
-import com.promenar.infinity.resources.agent_edit_mcp_sheet_footer
 import com.promenar.infinity.resources.agent_edit_mcp_unavailable
 import com.promenar.infinity.resources.agent_edit_mcp_value
 import com.promenar.infinity.resources.agent_edit_retrieval_auto
@@ -61,7 +58,6 @@ import com.promenar.infinity.resources.agent_edit_retrieval_mode
 import com.promenar.infinity.resources.agent_edit_retrieval_tool
 import com.promenar.infinity.resources.agent_edit_retrieval_tool_desc
 import com.promenar.infinity.resources.agent_edit_section_knowledge_memory
-import com.promenar.infinity.resources.agent_edit_section_new_session
 import com.promenar.infinity.resources.agent_edit_skills
 import com.promenar.infinity.resources.agent_edit_skills_desc
 import com.promenar.infinity.resources.agent_edit_skills_value
@@ -71,15 +67,13 @@ import com.promenar.infinity.resources.common_mode_workspace
 import com.promenar.infinity.resources.common_mode_workspace_desc
 import com.promenar.infinity.resources.numeric_default_value
 import com.promenar.infinity.resources.sheet_tool_execution_mode
+import com.promenar.infinity.resources.spectrum_agent_tools
 import com.promenar.infinity.resources.ux2_agent_tools_default
-import com.promenar.infinity.ui.common.InfinityBottomSheet
 import com.promenar.infinity.ui.common.InfinityDropdownMenu
 import com.promenar.infinity.ui.common.InfinityMenuItem
 import com.promenar.infinity.ui.common.InfinityScrollingLine
-import com.promenar.infinity.ui.common.InfinitySettingsGroup
 import com.promenar.infinity.ui.common.InfinitySettingsItem
 import com.promenar.infinity.ui.common.InfinitySettingsSection
-import com.promenar.infinity.ui.common.InfinityValueRow
 import com.promenar.infinity.ui.common.SettingsToggle
 import com.promenar.infinity.ui.common.infinityMenuHost
 import com.promenar.infinity.ui.testing.UiTags
@@ -154,10 +148,9 @@ internal fun AgentNewSessionDefaultsSection(
     skillBindingsSlot: (@Composable () -> Unit)? = null,
     toolsToggleLocked: Boolean = false,
 ) {
-    var showMcp by remember { mutableStateOf(false) }
     val selectedMcp = mcpRows.count { it.checked && it.available }
     InfinitySettingsSection(
-        title = stringResource(Res.string.agent_edit_section_new_session),
+        title = stringResource(Res.string.spectrum_agent_tools), ordinal = 1,
     ) {
         AgentChoiceDropdownRow(
             icon = Icons.Rounded.Shield,
@@ -176,6 +169,11 @@ internal fun AgentNewSessionDefaultsSection(
             enabled = !toolsToggleLocked,
             modifier = Modifier.testTag(UiTags.AGENT_EDIT_TOOLS_DEFAULT),
         )
+    }
+    InfinitySettingsSection(
+        title = stringResource(Res.string.agent_edit_skills), ordinal = 2,
+        trailingHeader = enabledUserSkills?.let { pluralStringResource(Res.plurals.agent_edit_skills_value, it, it) },
+    ) {
         if (skillBindingsSlot != null) {
             skillBindingsSlot()
         } else {
@@ -190,16 +188,31 @@ internal fun AgentNewSessionDefaultsSection(
                 modifier = Modifier.testTag("agent_edit_skills"),
             )
         }
-        InfinityValueRow(
-            icon = Icons.Rounded.Hub,
-            title = stringResource(Res.string.agent_edit_mcp),
-            value = if (selectedMcp == 0) stringResource(Res.string.agent_edit_mcp_none)
-            else pluralStringResource(Res.plurals.agent_edit_mcp_value, selectedMcp, selectedMcp),
-            onClick = { showMcp = true },
-            modifier = Modifier.testTag("agent_edit_mcp"),
-        )
     }
-    AgentMcpSheet(show = showMcp, rows = mcpRows, onToggle = onMcpToggle, onDismiss = { showMcp = false })
+    InfinitySettingsSection(
+        title = stringResource(Res.string.agent_edit_mcp), ordinal = 3,
+        trailingHeader = pluralStringResource(Res.plurals.agent_edit_mcp_value, selectedMcp, selectedMcp),
+        modifier = Modifier.testTag("agent_edit_mcp"),
+    ) {
+        if (mcpRows.isEmpty()) {
+            Text(
+                stringResource(Res.string.agent_edit_mcp_empty),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(vertical = 12.dp).testTag("agent_edit_mcp_empty"),
+            )
+        }
+        mcpRows.forEach { row ->
+            SettingsToggle(
+                title = row.name,
+                description = if (row.available) null else stringResource(Res.string.agent_edit_mcp_unavailable),
+                icon = Icons.Rounded.Sync,
+                checked = row.checked,
+                onCheckedChange = { onMcpToggle(row.id, it) },
+                modifier = Modifier.testTag("agent_edit_mcp_${row.id}"),
+            )
+        }
+    }
 }
 
 /** “知识与记忆”：检索方式与知识库文件访问（两项互不联动）。 */
@@ -213,7 +226,7 @@ internal fun AgentKnowledgeMemorySection(
     onPolicyChange: ((AgentMemoryPolicy) -> AgentMemoryPolicy) -> Unit,
 ) {
     InfinitySettingsSection(
-        title = stringResource(Res.string.agent_edit_section_knowledge_memory),
+        title = stringResource(Res.string.agent_edit_section_knowledge_memory), ordinal = 1,
     ) {
         AgentChoiceDropdownRow(
             icon = Icons.Rounded.TravelExplore,
@@ -330,36 +343,4 @@ private fun <T> agentChoiceIcon(value: T): ImageVector = when (value) {
     KnowledgeFileAccess.ON_REQUEST -> Icons.Rounded.FolderOpen
     KnowledgeFileAccess.ALWAYS -> Icons.Rounded.FolderSpecial
     else -> Icons.Rounded.AutoAwesome
-}
-
-@Composable
-private fun AgentMcpSheet(
-    show: Boolean,
-    rows: List<AgentMcpRow>,
-    onToggle: (String, Boolean) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    InfinityBottomSheet(show = show, onDismiss = onDismiss, title = stringResource(Res.string.agent_edit_mcp), scrollContent = true) {
-        if (rows.isEmpty()) {
-            Text(
-                stringResource(Res.string.agent_edit_mcp_empty),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(vertical = 12.dp).testTag("agent_edit_mcp_empty"),
-            )
-            return@InfinityBottomSheet
-        }
-        InfinitySettingsGroup(footer = stringResource(Res.string.agent_edit_mcp_sheet_footer)) {
-            rows.forEach { row ->
-                SettingsToggle(
-                    title = row.name,
-                    description = if (row.available) null else stringResource(Res.string.agent_edit_mcp_unavailable),
-                    icon = Icons.Rounded.Sync,
-                    checked = row.checked,
-                    onCheckedChange = { onToggle(row.id, it) },
-                    modifier = Modifier.testTag("agent_edit_mcp_${row.id}"),
-                )
-            }
-        }
-    }
 }

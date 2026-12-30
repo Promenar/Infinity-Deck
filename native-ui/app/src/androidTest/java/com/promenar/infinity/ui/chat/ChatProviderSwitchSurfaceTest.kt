@@ -5,7 +5,10 @@ import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performClick
 import com.google.common.truth.Truth.assertThat
 import com.promenar.infinity.data.model.ModelInfo
@@ -37,8 +40,12 @@ class ChatProviderSwitchSurfaceTest {
         rule.onNodeWithTag(UiTags.CHAT_MODEL_LIST).assertIsDisplayed()
         rule.onNodeWithTag(UiTags.chatModelOption(first.id)).assertIsSelected()
         rule.onNodeWithTag(UiTags.chatModelOption(second.id)).assertIsNotSelected()
-        rule.onNodeWithText("Provider A · 8K context").assertIsDisplayed()
-        rule.onNodeWithText("Provider B · 8K context").assertIsDisplayed()
+        val firstRow = hasAnyAncestor(hasTestTag(UiTags.chatModelOption(first.id)))
+        rule.onNode(hasText("Provider A") and firstRow, useUnmergedTree = true).assertIsDisplayed()
+        rule.onNode(hasContentDescription("8192", substring = true) and firstRow, useUnmergedTree = true).assertIsDisplayed()
+        val secondRow = hasAnyAncestor(hasTestTag(UiTags.chatModelOption(second.id)))
+        rule.onNode(hasText("Provider B") and secondRow, useUnmergedTree = true).assertIsDisplayed()
+        rule.onNode(hasContentDescription("8192", substring = true) and secondRow, useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithTag(UiTags.chatModelOption(second.id)).performClick()
         rule.runOnIdle { assertThat(selected).isEqualTo(second.id) }
     }
