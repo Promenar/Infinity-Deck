@@ -9,32 +9,41 @@ import kotlin.coroutines.cancellation.CancellationException
 
 class ContextBuilderLongTermMemoryTest {
     @Test fun `共享与隔离目录只注入当前归属的记录`() = runTest {
-        val shared = memoryFixture(id = "shared", content = "共享正文")
-        val isolated = memoryFixture(id = "isolated", content = "隔离正文").copy(ownerSessionId = "s")
-        val other = memoryFixture(id = "other", content = "其它会话正文").copy(ownerSessionId = "other")
+        val shared = memoryFixture(id = "shared", title = "共享标题", content = "共享正文")
+        val isolated = memoryFixture(id = "isolated", title = "隔离标题", content = "隔离正文").copy(ownerSessionId = "s")
+        val other = memoryFixture(id = "other", title = "其它标题", content = "其它会话正文").copy(ownerSessionId = "other")
         val repository = RecordingMemoryRepository(listOf(shared, isolated, other))
         val access = RecordingMemoryAccess()
         val builder = ContextBuilder(longTermMemoryRepository = repository, longTermMemoryAccess = access)
         val sharedContext = builder.buildContext(params()).turnContext
-        assertThat(sharedContext).contains("共享正文")
+        assertThat(sharedContext).contains("- [shared] (user) 共享标题")
+        assertThat(sharedContext).doesNotContain("共享正文")
+        assertThat(sharedContext).doesNotContain("隔离标题")
         assertThat(sharedContext).doesNotContain("隔离正文")
         access.ownerSessionId = "s"
         val isolatedContext = builder.buildContext(params()).turnContext
-        assertThat(isolatedContext).contains("隔离正文")
-        assertThat(isolatedContext).doesNotContain("共享正文")
-        assertThat(isolatedContext).doesNotContain("其它会话正文")
+        assertThat(isolatedContext).contains("- [isolated] (user) 隔离标题")
+        assertThat(isolatedContext).doesNotContain("隔离正文")
+        assertThat(isolatedContext).doesNotContain("共享标题")
+        assertThat(isolatedContext).doesNotContain("其它标题")
     }
-    @Test fun `长期记忆通过真实构建路径注入资料边界并按当前会话核验`() = runTest {
+    @Test fun `长期记忆通过真实构建路径按标题索引注入资料边界并按当前会话核验`() = runTest {
         val repository = RecordingMemoryRepository(listOf(memoryFixture(content = "稳定偏好")))
         val access = RecordingMemoryAccess()
         val params = params()
         val prompt = ContextBuilder(longTermMemoryRepository = repository, longTermMemoryAccess = access)
             .buildContext(params).turnContext
         assertThat(access.checkedSession).isEqualTo(params.session)
-        assertThat(prompt).contains("- [memory-id] (user) 偏好: 稳定偏好")
+        assertThat(prompt).contains("- [memory-id] (user) 偏好\n")
+        assertThat(prompt).doesNotContain("稳定偏好")
+        assertThat(prompt).contains("memory_read")
         assertThat(prompt.indexOf(SystemPromptSections.DATA_BOUNDARY)).isLessThan(prompt.indexOf("### Active memory"))
         assertThat(prompt.indexOf("<reference_material>")).isLessThan(prompt.indexOf("### Active memory"))
         assertThat(prompt.indexOf("### Active memory")).isLessThan(prompt.indexOf("</reference_material>"))
+
+        val withoutRead = ContextBuilder(longTermMemoryRepository = repository, longTermMemoryAccess = access)
+            .buildContext(params(toolNames = setOf("memory_save"))).turnContext
+        assertThat(withoutRead).contains("- [memory-id] (user) 偏好: 稳定偏好")
     }
 
     @Test fun `访问策略关闭或会话禁用工具时完全不读取与注入记忆`() = runTest {

@@ -14,6 +14,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- 主动记忆改为标题索引渐进式披露：会话具备 `memory_read` 时仅向轮次上下文注入标题目录并约束寒暄或无关话题不主动接续；同步收紧 `memory_save` 共享全局记忆写入门槛，禁止写入单项目进展、一次性测试回执与临时状态，并修复上下文占用统计对 `### Active memory` 标题的归类识别。
+
 ## [0.163.0-beta] - 2026-12-30
 
 - Android 与 macOS 会话消息正文及富文本沿用当前字体、字号与文字缩放，调整行距和标题层级。标题底部采用单色短细线，引用段落采用悬挂引号。

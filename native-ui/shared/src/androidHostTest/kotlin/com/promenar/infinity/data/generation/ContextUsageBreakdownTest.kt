@@ -110,6 +110,15 @@ class ContextUsageBreakdownTest {
             assertThat(leaves.filter { it.id != id && it.id != "user_body" }.sumOf { it.tokens }).isEqualTo(0)
             if (id == "memory") assertThat(result.ragTokens).isEqualTo(0)
         }
+
+        val activeMemoryBlock = "<turn_context>\n<snapshot_metadata>{}</snapshot_metadata>\n## Reference Material\n边界说明\n<reference_material>\n### Active memory\n- [m1] (user) 偏好\n</reference_material>\n</turn_context>"
+        val activeMemoryPrompt = PromptRequest(model = "demo", messages = listOf(ProtocolMessage("user", "", turnContext = activeMemoryBlock)))
+        val activeMemoryResult = ContextUsageBreakdown.estimate(activeMemoryPrompt, emptyList(), 0, 10000)
+        assertConsistent(activeMemoryResult, activeMemoryPrompt)
+        val activeLeaves = activeMemoryResult.categories.last().children
+        assertThat(activeLeaves.single { it.id == "memory" }.tokens).isEqualTo(ApproximateTokenEstimator.estimate(activeMemoryBlock) + 1)
+        assertThat(activeLeaves.single { it.id == "snapshot" }.tokens).isEqualTo(0)
+        assertThat(activeMemoryResult.ragTokens).isEqualTo(0)
     }
 
     @Test fun `技能正文内的同名标题不生成新的叶子且元数据独立出现时属于快照`() {

@@ -188,6 +188,12 @@ class LongTermMemorySkillsTest {
                 assertThat(ToolExecutionPolicy.requiresApproval(mode, skill.name, skill.risk, arguments.toString())).isFalse()
             }
         }
+        val saveDescription = tools.single { it.name == "memory_save" }.description
+        assertThat(saveDescription).contains("across different projects and future sessions")
+        assertThat(saveDescription).contains("Do NOT save single-project progress logs")
+        val readDescription = tools.single { it.name == "memory_read" }.description
+        assertThat(readDescription).contains("title index")
+        assertThat(readDescription).contains("only when relevant")
     }
 
     private fun tool(name: String, repository: RecordingMemoryRepository, access: RecordingMemoryAccess = RecordingMemoryAccess()): SkillDefinition =

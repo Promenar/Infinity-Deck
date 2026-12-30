@@ -116,7 +116,7 @@ object ContextUsageBreakdown {
                 inReferences && marker == "</reference_material>" -> { inReferences = false; structural = true }
                 inReferences -> when (marker) {
                     "### Available Material Snapshot" -> category = "snapshot"
-                    "### Long-term memory" -> category = "memory"
+                    "### Active memory", "### Long-term memory" -> category = "memory"
                     "### Retrieved Context" -> category = "retrieval"
                     "### Knowledge Graph Relations" -> category = "knowledge_graph"
                     "### Web Search Results" -> category = "web_search"
