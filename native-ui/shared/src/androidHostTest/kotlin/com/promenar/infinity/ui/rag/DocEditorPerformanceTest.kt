@@ -129,25 +129,22 @@ class DocEditorPerformanceTest {
     }
 
     @Test
-    fun `EditorPane不再构造或渲染完整行号沟槽`() {
-        val editorPane = sourceFile().readText()
-            .substringAfter("private fun EditorPane")
-            .substringBefore("private fun PreviewPane")
-
-        assertThat(editorPane).doesNotContain("lineNumbers")
-        assertThat(editorPane).doesNotContain("lineCount:")
-        assertThat(editorPane).doesNotContain("text = lineNumbers")
+    fun `正文采用单个原生选区且行号仅绘制可见逻辑行`() {
+        val body = resolveSharedSource(findNativeUiRoot(), "ui/rag/DocFlowSource.kt").readText()
+        assertThat(body.split("BasicTextField(")).hasSize(2)
+        assertThat(body).contains("value = d.value")
+        assertThat(body).contains("lines.lineAt(first)")
+        assertThat(body).contains("if (y > size.height) break")
+        assertThat(body).doesNotContain("text = lineNumbers")
     }
 
     @Test
-    fun `Preview和Split只消费有界快照且Preview不绕过控制器`() {
-        val loadedContent = sourceFile().readText()
-            .substringAfter("private fun LoadedDocumentContent")
-            .substringBefore("private fun DocumentIdentity")
-
-        assertThat(loadedContent).contains("previewSnapshot.content")
-        assertThat(loadedContent).doesNotContain("PreviewPane(content = editor.content)")
-        assertThat(loadedContent).doesNotContain("content = editor.content,\n                        modifier")
+    fun `长文预览连续分段且每段仍受快照上限约束`() {
+        val content = "海".repeat(16383) + "𠀀" + "潮".repeat(16384)
+        val blocks = docFlowParts(content)
+        assertThat(blocks.joinToString("") { it.raw }).isEqualTo(content)
+        assertThat(blocks.all { it.raw.length <= 16384 && !it.raw.last().isHighSurrogate() }).isTrue()
+        assertThat(sourceFile().readText()).contains("delay(DocEditorPreviewSnapshotController.DEFAULT_PREVIEW_DEBOUNCE_MILLIS)")
     }
 
     @Test

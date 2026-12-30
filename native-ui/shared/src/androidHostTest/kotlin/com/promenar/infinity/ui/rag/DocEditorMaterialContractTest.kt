@@ -84,9 +84,12 @@ class DocEditorMaterialContractTest {
             "DOC_EDITOR_STATISTICS",
         )
 
+        val implementation = screenSource +
+            resolveSharedSource(nativeUiRoot, "ui/rag/DocFlowHost.kt").readText() +
+            resolveSharedSource(nativeUiRoot, "ui/rag/DocFlowControls.kt").readText()
         requiredTags.forEach { tag ->
             assertThat(tagSource).contains("const val $tag")
-            assertThat(screenSource).contains("UiTags.$tag")
+            assertThat(implementation).contains("UiTags.$tag")
         }
     }
 

@@ -153,12 +153,12 @@ internal class DocEditorPreviewSnapshotController(
         pendingJob = null
     }
 
-    private companion object {
+    internal companion object {
         const val DEFAULT_PREVIEW_DEBOUNCE_MILLIS = 250L
     }
 }
 
-private const val MAX_PREVIEW_CONTENT_LENGTH = 16 * 1024
+internal const val MAX_PREVIEW_CONTENT_LENGTH = 16 * 1024
 internal const val MAX_EDITABLE_CONTENT_LENGTH = 32 * 1024
 internal const val MAX_EDITABLE_LINE_COUNT = 2_000
 internal const val MAX_EDITABLE_LOGICAL_LINE_LENGTH = 16 * 1024

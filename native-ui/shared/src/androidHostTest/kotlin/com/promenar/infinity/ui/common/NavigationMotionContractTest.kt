@@ -232,7 +232,8 @@ class NavigationMotionContractTest {
             // 智能体运行各节已拆为独立页面，没有标签切换；改为检查高级参数的展开过渡。
             "common/InfinitySettingsExpandableRow.kt" to listOf("AnimatedVisibility(", "label = \"settings_expandable_chevron\""),
             "welcome/OnboardingScreen.kt" to listOf("label = \"onboarding_intro\"", "label = \"onboarding_step\""),
-            "rag/DocEditorScreen.kt" to listOf("label = \"doc_editor_state\"", "exit = ExitTransition.None"),
+            "rag/DocEditorScreen.kt" to listOf("label = \"doc_editor_state\""),
+            "rag/DocFlowHost.kt" to listOf("exit = ExitTransition.None"),
             "rag/KnowledgeGraphScreen.kt" to listOf("label = \"kg_canvas_phase\""),
             "rag/KnowledgeGraphPageParts.kt" to listOf("label = \"kg_search_phase\""),
             "common/UnifiedPromptEditor.kt" to listOf("label = \"prompt_editor_view\""),
@@ -253,8 +254,8 @@ class NavigationMotionContractTest {
             markers.forEach { marker -> assertWithMessage(path).that(text).contains(marker) }
         }
         // 文档编辑器切换窗格时不得重建编辑面板：两个窗格仍各自只出现一次。
-        val editor = source("rag/DocEditorScreen.kt")
-        assertThat(editor.split("EditorPane(\n").size - editor.split("fun EditorPane(\n").size).isEqualTo(1)
+        val editor = source("rag/DocFlowHost.kt")
+        assertThat(editor.split("Editor(d,d.mode == 2)")).hasSize(2)
     }
 
     @Test

@@ -68,6 +68,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -235,6 +236,7 @@ import com.promenar.infinity.ui.memory.LongTermMemorySourceLabel
 import com.promenar.infinity.ui.memory.LongTermMemoryViewModel
 import com.promenar.infinity.ui.rag.KnowledgeGraphScreen
 import com.promenar.infinity.ui.rag.KnowledgeGraphViewModel
+import com.promenar.infinity.ui.rag.LibraryFlowReader
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.InfinitySpacing
@@ -863,14 +865,23 @@ private fun LibraryDocumentPage(
 ) {
     val pendingList by host.viewModel.pending.collectAsStateWithLifecycle()
     val livePending = pendingList.firstOrNull { it.documentId == documentId }
-    // 阶段变化（含离开待处理列表）时重读快照，图谱状态与实体随之更新；进度数字不触发重读。
-    val insight by produceState<Loaded<DocumentInsight>>(Loaded.Loading, documentId, livePending?.kind, livePending?.stage) {
+    val rootUuid by host.workspaceRootUuid.collectAsStateWithLifecycle()
+    // 编辑器写入后，文件按最新修改时间进入最近列表。只观察当前文稿的版本，
+    // 保留原文直至新正文就绪，避免索引进度或其他文稿变更打断阅读。
+    val recent by host.viewModel.recent.collectAsStateWithLifecycle()
+    val revision = recent.firstOrNull { it.documentId == documentId }
+    val insight by produceState<Loaded<DocumentInsight>>(
+        Loaded.Loading, documentId, rootUuid, revision, livePending?.kind, livePending?.stage,
+    ) {
         value = Loaded.Ready(host.viewModel.insight(documentId))
     }
-    val body by produceState<Loaded<DocumentBody>>(Loaded.Loading, documentId) {
+    val body by produceState<Loaded<DocumentBody>>(Loaded.Loading, documentId, rootUuid, revision) {
         value = Loaded.Ready(host.viewModel.body(documentId))
     }
-    val rootUuid by host.workspaceRootUuid.collectAsStateWithLifecycle()
+    val editDocument: (() -> Unit)? = rootUuid?.let { root ->
+        { host.onNavigateToSecondary(NavDestinations.docEditor(root, documentId)) }
+    }
+    val readerState = rememberSaveableStateHolder()
     val resolvedTitle = (insight as? Loaded.Ready)?.value?.name ?: title
     // 从问资料结果进入：定位到本篇的命中段落；从对话引用进入：定位到被引用的段落。
     val askState by host.askViewModel.state.collectAsStateWithLifecycle()
@@ -962,12 +973,11 @@ private fun LibraryDocumentPage(
                     }
                 }
                 if (!notFound) LibraryRecordingPlaybackButton(documentId = documentId, onOpenRecording = host.onOpenRecording)
-                val root = rootUuid
-                if (root != null) {
+                if (editDocument != null) {
                     InfinityIconButton(
                         icon = Icons.Rounded.Edit,
                         contentDescription = stringResource(Res.string.library_doc_edit),
-                        onClick = { host.onNavigateToSecondary(NavDestinations.docEditor(root, documentId)) },
+                        onClick = editDocument,
                     )
                 }
             },
@@ -977,13 +987,53 @@ private fun LibraryDocumentPage(
                 return@LibraryPageFrame
             }
             val info = readyInsight
+            val documentPane: @Composable (Modifier) -> Unit = { pane ->
+                AnimatedContent(
+                    targetState = body,
+                    modifier = pane.fillMaxWidth(),
+                    contentKey = { it is Loaded.Loading },
+                    transitionSpec = { InfinityMotion.fadeThrough() },
+                    label = "doc-body",
+                ) { state ->
+                    val value = (state as? Loaded.Ready)?.value
+                    // 命中高亮和提取原文继续使用原始滚动坐标，独立阅读器自行管理滚动。
+                    if (value != null && value.text.isNotBlank() && !value.extracted && request == null && located == null) {
+                        Column(
+                            Modifier.fillMaxSize().padding(
+                                bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
+                            ),
+                        ) {
+                            if (value.truncated) {
+                                Text(
+                                    stringResource(Res.string.library_doc_truncated),
+                                    modifier = Modifier.padding(horizontal = InfinitySpacing.ScreenHorizontal),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            readerState.SaveableStateProvider(documentId) {
+                                LibraryFlowReader(
+                                    documentId = documentId,
+                                    title = resolvedTitle,
+                                    content = value.text,
+                                    markdown = value.markdown,
+                                    onEdit = editDocument,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
+                        }
+                    } else {
+                        Column(Modifier.fillMaxSize().then(bodyModifier).padding(padding)) {
+                            DocumentBodyState(state, located, focus, bodyScroll) { viewportTop }
+                        }
+                    }
+                }
+            }
             if (wide) {
                 Row(Modifier.fillMaxSize()) {
                     Column(Modifier.weight(1f)) {
                         locateBar()
-                        Column(Modifier.weight(1f).then(bodyModifier).padding(padding)) {
-                            DocumentBodyView(body, located, focus, bodyScroll) { viewportTop }
-                        }
+                        documentPane(Modifier.weight(1f))
                     }
                     Column(
                         Modifier
@@ -1023,9 +1073,7 @@ private fun LibraryDocumentPage(
                             )
                         }
                     }
-                    Column(Modifier.weight(1f).then(bodyModifier).padding(padding)) {
-                        DocumentBodyView(body, located, focus, bodyScroll) { viewportTop }
-                    }
+                    documentPane(Modifier.weight(1f))
                 }
             }
         }
@@ -1093,19 +1141,6 @@ private sealed interface DocumentDetailSubSheet {
     data class CollectionSettings(val title: String, val collectionId: String) : DocumentDetailSubSheet
     data class CollectionAssignment(val documentId: String, val documentName: String) : DocumentDetailSubSheet
     data class Reextract(val documentId: String) : DocumentDetailSubSheet
-}
-
-@Composable
-private fun DocumentBodyView(
-    body: Loaded<DocumentBody>,
-    located: LocatedBody?,
-    focus: Int,
-    scroll: ScrollState,
-    viewportTop: () -> Float,
-) {
-    AnimatedContent(targetState = body, contentKey = { it is Loaded.Loading }, transitionSpec = { InfinityMotion.fadeThrough() }, label = "doc-body") {
-        DocumentBodyState(it, located, focus, scroll, viewportTop)
-    }
 }
 
 @Composable

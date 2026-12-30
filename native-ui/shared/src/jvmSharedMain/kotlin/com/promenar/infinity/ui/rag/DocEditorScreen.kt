@@ -4,11 +4,6 @@ package com.promenar.infinity.ui.rag
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -25,24 +20,17 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Description
-import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Save
-import androidx.compose.material.icons.rounded.VerticalSplit
-import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -55,12 +43,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -71,7 +57,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -81,7 +66,6 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
@@ -94,14 +78,12 @@ import com.promenar.infinity.resources.common_cd_back
 import com.promenar.infinity.resources.common_cd_save
 import com.promenar.infinity.resources.doc_editor_conflict_description
 import com.promenar.infinity.resources.doc_editor_conflict_title
-import com.promenar.infinity.resources.doc_editor_content_input_description
 import com.promenar.infinity.resources.doc_editor_copy_full_content
 import com.promenar.infinity.resources.doc_editor_copy_local
 import com.promenar.infinity.resources.doc_editor_discard_confirm
 import com.promenar.infinity.resources.doc_editor_discard_description
 import com.promenar.infinity.resources.doc_editor_discard_title
 import com.promenar.infinity.resources.doc_editor_document_type
-import com.promenar.infinity.resources.doc_editor_edit
 import com.promenar.infinity.resources.doc_editor_editing
 import com.promenar.infinity.resources.doc_editor_large_file_read_only_description
 import com.promenar.infinity.resources.doc_editor_large_file_read_only_title
@@ -112,11 +94,6 @@ import com.promenar.infinity.resources.doc_editor_missing_after_save_description
 import com.promenar.infinity.resources.doc_editor_missing_after_save_title
 import com.promenar.infinity.resources.doc_editor_not_found_description
 import com.promenar.infinity.resources.doc_editor_not_found_title
-import com.promenar.infinity.resources.doc_editor_performance_protected_description
-import com.promenar.infinity.resources.doc_editor_performance_protected_status
-import com.promenar.infinity.resources.doc_editor_performance_protected_title
-import com.promenar.infinity.resources.doc_editor_preview
-import com.promenar.infinity.resources.doc_editor_preview_truncated
 import com.promenar.infinity.resources.doc_editor_readonly
 import com.promenar.infinity.resources.doc_editor_reload_confirm
 import com.promenar.infinity.resources.doc_editor_reload_description
@@ -131,13 +108,9 @@ import com.promenar.infinity.resources.doc_editor_save_failed_title
 import com.promenar.infinity.resources.doc_editor_saving
 import com.promenar.infinity.resources.doc_editor_saving_back_feedback
 import com.promenar.infinity.resources.doc_editor_screen_title
-import com.promenar.infinity.resources.doc_editor_split
 import com.promenar.infinity.resources.doc_editor_title_conflict_description
 import com.promenar.infinity.resources.doc_editor_title_conflict_title
-import com.promenar.infinity.resources.doc_editor_title_input_description
-import com.promenar.infinity.resources.doc_editor_title_placeholder
 import com.promenar.infinity.resources.doc_editor_title_rename_failed
-import com.promenar.infinity.resources.doc_editor_typing_placeholder
 import com.promenar.infinity.resources.doc_editor_unsupported_content_warning
 import com.promenar.infinity.resources.doc_editor_use_workspace_title
 import com.promenar.infinity.resources.doc_editor_word_char_stats
@@ -155,19 +128,21 @@ import com.promenar.infinity.ui.common.InfinityHeaderTitle
 import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityScrollingLine
-import com.promenar.infinity.ui.common.InfinitySegment
-import com.promenar.infinity.ui.common.InfinitySegmentedControl
-import com.promenar.infinity.ui.common.MarkdownText
 import com.promenar.infinity.ui.testing.UiTags
-import com.promenar.infinity.ui.theme.InfinityMonospace
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinitySpacing
-import com.promenar.infinity.ui.theme.forInput
 import java.util.Locale
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
+import com.promenar.infinity.resources.doc_flow_protected
+import com.promenar.infinity.resources.doc_flow_updated
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.draw.clipToBounds
+import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 
 enum class DocEditorViewMode { EDIT, PREVIEW, SPLIT }
 
@@ -433,6 +408,7 @@ fun DocEditorScreenContent(
             DocEditorPhase.NotFound,
         )
 
+    val hasBody = visibleState.docEditorPhase == 4
     Scaffold(
         modifier = modifier.testTagCompat(UiTags.DOC_EDITOR_ROOT),
         containerColor = MaterialTheme.colorScheme.background,
@@ -442,7 +418,7 @@ fun DocEditorScreenContent(
             }
         },
         topBar = {
-            TopAppBar(
+            if (!hasBody) TopAppBar(
                 title = {
                     InfinityHeaderTitle(
                         text = stringResource(Res.string.doc_editor_screen_title),
@@ -516,6 +492,7 @@ fun DocEditorScreenContent(
                 .padding(paddingValues),
         ) {
             val splitAvailable = isDocEditorSplitAvailable(maxWidth.value)
+            val documentForm = if (maxWidth >= 1120.dp) 2 else if (splitAvailable) 1 else 0
             val density = LocalDensity.current
             // 放大字体时，原本「正常高度」的手机窗口也会被标题、模式和状态区占满。
             // 这里及早切换到紧凑结构，把正文/故障操作保留在可见区域，而不是让
@@ -552,15 +529,15 @@ fun DocEditorScreenContent(
             }
             Column(
                 modifier = Modifier
-                    .widthIn(max = 960.dp)
+                    .widthIn(max = if (hasBody) 1800.dp else 960.dp)
                     .fillMaxWidth()
                     .fillMaxHeight()
                     .align(Alignment.TopCenter)
                     .imePadding()
                     .padding(
-                        horizontal = horizontalPadding,
+                        horizontal = if (hasBody) 0.dp else horizontalPadding,
                         // 紧凑保存终态把全部纵向预算交给恢复操作与待索引重试。
-                        vertical = if (prioritizeRecoveryActions) 0.dp else InfinitySpacing.Small,
+                        vertical = if (hasBody || prioritizeRecoveryActions) 0.dp else InfinitySpacing.Small,
                     ),
                 verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
             ) {
@@ -591,7 +568,8 @@ fun DocEditorScreenContent(
                             editor = editor,
                             visibleState = shownState,
                             viewMode = effectiveMode,
-                            splitAvailable = splitAvailable,
+                            form = documentForm,
+                            canSave = canSave,
                             compactVertical = compactVertical,
                             showEditorChrome = showEditorChrome,
                             showRecoveryNotice = !prioritizeEditorSurface,
@@ -609,7 +587,7 @@ fun DocEditorScreenContent(
                     PendingIndexNotice(onRetry = actions.onRetryPendingIndex)
                 }
 
-                if (editor.hasLoadedDocument &&
+                if (!hasBody && editor.hasLoadedDocument &&
                     !isRecoveryState &&
                     !prioritizeEditorSurface &&
                     !prioritizeImeFeedbackActions
@@ -635,93 +613,78 @@ private fun LoadedDocumentContent(
     editor: DocEditorUiState,
     visibleState: DocEditorVisibleState,
     viewMode: DocEditorViewMode,
-    splitAvailable: Boolean,
+    form: Int,
+    canSave: Boolean,
     compactVertical: Boolean,
     showEditorChrome: Boolean,
     showRecoveryNotice: Boolean,
     actions: DocEditorScreenActions,
     modifier: Modifier = Modifier,
-) {
-    val previewScope = rememberCoroutineScope()
-    val previewSnapshotController = remember(
-        editor.workspaceRootUuid,
-        editor.documentId,
-        editor.documentEpoch,
-        previewScope,
-    ) {
-        DocEditorPreviewSnapshotController(
-            scope = previewScope,
-            initialContent = editor.content,
-        )
+) = key(editor.workspaceRootUuid, editor.documentId, editor.documentEpoch) {
+    val protected = editor.contentAccess == DocEditorContentAccess.PerformanceProtected
+    val mode = when {
+        protected || viewMode == DocEditorViewMode.PREVIEW -> 0
+        viewMode == DocEditorViewMode.SPLIT -> 2
+        else -> 1
     }
-    val previewSnapshot by previewSnapshotController.snapshot.collectAsState()
-    val isPerformanceProtected =
-        editor.contentAccess == DocEditorContentAccess.PerformanceProtected
+    val offset = rememberSaveable { mutableIntStateOf(takeReadingPosition(editor)) }
+    val numbers = rememberSaveable { mutableStateOf(true) }
+    val scale = (LocalDensity.current.fontScale * 100).roundToInt()
+    val d = remember {
+        DocFlowState(editor, actions).apply {
+            this.form = form
+            this.mode = mode
+            this.scale = scale
+            this.canSave = canSave
+            this.numbers = numbers.value
+            tight = !showEditorChrome
+            jump(offset.intValue)
+        }
+    }
     SideEffect {
-        previewSnapshotController.update(
-            editor.content,
-            if (isPerformanceProtected) DocEditorViewMode.PREVIEW else viewMode,
-        )
+        d.actions = actions
+        if (d.editor.content != editor.content) d.receive(editor.content)
+        if (d.editor.phase == DocEditorPhase.Saving && editor.phase == DocEditorPhase.Ready && !editor.isDirty) d.savedFlash++
+        d.editor = editor
+        d.canSave = canSave
+        d.scale = scale
+        d.tight = !showEditorChrome
+        if (d.form != form || d.mode != mode) {
+            d.lens.clear()
+            d.form = form
+            d.mode = mode
+            d.compact = false
+            d.request++
+        }
     }
-    DisposableEffect(previewSnapshotController) {
-        onDispose(previewSnapshotController::close)
+    LaunchedEffect(d) {
+        androidx.compose.runtime.snapshotFlow { d.point to d.numbers }.collect { (at, show) ->
+            offset.intValue = at
+            numbers.value = show
+        }
     }
-    val editorVerticalScrollState = rememberSaveable(
-        editor.workspaceRootUuid,
-        editor.documentId,
-        saver = ScrollState.Saver,
-    ) { ScrollState(0) }
-    val editorHorizontalScrollState = rememberSaveable(
-        editor.workspaceRootUuid,
-        editor.documentId,
-        saver = ScrollState.Saver,
-    ) { ScrollState(0) }
-    val previewVerticalScrollState = rememberSaveable(
-        editor.workspaceRootUuid,
-        editor.documentId,
-        saver = ScrollState.Saver,
-    ) { ScrollState(0) }
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
-    ) {
-        val titleEditable = isPerformanceProtected || viewMode != DocEditorViewMode.PREVIEW
-        if (showEditorChrome && compactVertical && !isPerformanceProtected) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
-            ) {
-                DocumentIdentity(
-                    editor = editor,
-                    editable = titleEditable,
-                    onTitleChange = actions.onTitleChange,
-                    compactVertical = true,
-                    modifier = Modifier.weight(1f),
-                )
-                ModeSelector(
-                    selectedMode = viewMode,
-                    splitAvailable = splitAvailable,
-                    onModeChange = actions.onViewModeChange,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        } else if (showEditorChrome) {
-            DocumentIdentity(
-                editor = editor,
-                editable = titleEditable,
-                onTitleChange = actions.onTitleChange,
-                compactVertical = compactVertical,
-            )
-            if (!isPerformanceProtected) {
-                ModeSelector(
-                    selectedMode = viewMode,
-                    splitAvailable = splitAvailable,
-                    onModeChange = actions.onViewModeChange,
-                )
+    // 单段渲染预算不随全文增长。双栏只消费停笔后的快照，定位与切换直接使用新原文。
+    LaunchedEffect(editor.content, mode) {
+        if (d.previewText == editor.content) return@LaunchedEffect
+        if (mode != 0) delay(DocEditorPreviewSnapshotController.DEFAULT_PREVIEW_DEBOUNCE_MILLIS)
+        if (d.raw == editor.content) d.previewText = editor.content
+    }
+    Column(modifier.fillMaxWidth()) {
+        DocFlowHeader(d)
+        AnimatedVisibility(visible = d.info && showEditorChrome,
+            enter = InfinityMotion.expandIn, exit = InfinityMotion.shrinkOut) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = InfinitySpacing.Large)) {
+                DocumentMetadata(editor)
+                if (editor.lastModified > 0) {
+                    val date = remember(editor.lastModified) {
+                        java.text.DateFormat.getDateTimeInstance().format(java.util.Date(editor.lastModified))
+                    }
+                    Text(stringResource(Res.string.doc_flow_updated, date), style = MaterialTheme.typography.bodySmall)
+                }
+                EditorStatusBar(editor, viewMode, compactVertical)
             }
         }
-        if (showRecoveryNotice) when (visibleState) {
+        if (showRecoveryNotice) Box(Modifier.padding(horizontal = InfinitySpacing.Large)) { when (visibleState) {
             DocEditorVisibleState.SaveError -> SaveNotice(
                 title = stringResource(Res.string.doc_editor_save_failed_title),
                 description = failureDescription(editor.failureCode),
@@ -780,6 +743,7 @@ private fun LoadedDocumentContent(
             else -> Unit
         }
 
+        }
         val suppressEditorSurfaceForCompactRecovery = compactVertical && showRecoveryNotice &&
             visibleState in setOf(
                 DocEditorVisibleState.SaveError,
@@ -789,66 +753,28 @@ private fun LoadedDocumentContent(
         // 保存终态的正文不能与恢复操作竞争 weight；否则第二个冲突操作会被压缩到
         // 小于触控目标。IME 路径会传入 showRecoveryNotice=false，因此仍保留编辑面板。
         if (!suppressEditorSurfaceForCompactRecovery) {
-            Surface(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .testTagCompat(UiTags.DOC_EDITOR_MAIN_PANE),
-                shape = MaterialTheme.shapes.medium,
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-            ) {
-                if (isPerformanceProtected) {
-                    PerformanceProtectedPane(
-                        previewSnapshot = previewSnapshot,
-                        onCopyFullContent = actions.onCopyLocalContent,
-                        previewScrollState = previewVerticalScrollState,
+            if (protected) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = InfinitySpacing.Large)
+                        .testTagCompat(UiTags.DOC_EDITOR_STATE_PERFORMANCE_PROTECTED),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(stringResource(Res.string.doc_flow_protected), Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodySmall)
+                    InfinityButton(
+                        text = stringResource(Res.string.doc_editor_copy_full_content),
+                        onClick = actions.onCopyLocalContent,
+                        variant = InfinityButtonVariant.Outline,
+                        size = InfinityButtonSize.Compact,
+                        icon = Icons.Rounded.ContentCopy,
+                        modifier = Modifier.testTagCompat(UiTags.DOC_EDITOR_COPY_PROTECTED_FULL),
                     )
-                } else Row(Modifier.fillMaxSize()) {
-                    // 共享面板保持同一组合位置，切换分栏时保留选区并避免重复初始化。
-                    // 新出现的窗格淡入；离开的窗格立即移除，不做宽度动画，避免长文在动画每帧重新排版。
-                    AnimatedVisibility(
-                        visible = viewMode != DocEditorViewMode.PREVIEW,
-                        modifier = Modifier.weight(1f),
-                        enter = PaneEnter,
-                        exit = ExitTransition.None,
-                    ) {
-                        EditorPane(
-                            content = editor.content,
-                            onContentChange = actions.onContentChange,
-                            verticalScrollState = editorVerticalScrollState,
-                            horizontalScrollState = editorHorizontalScrollState,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    }
-                    AnimatedVisibility(visible = viewMode == DocEditorViewMode.SPLIT, enter = PaneEnter, exit = ExitTransition.None) {
-                        VerticalDivider(
-                            modifier = Modifier
-                                .fillMaxHeight()
-                                .testTagCompat(UiTags.DOC_EDITOR_SPLIT_DIVIDER),
-                            thickness = 1.dp,
-                            color = MaterialTheme.colorScheme.outlineVariant,
-                        )
-                    }
-                    AnimatedVisibility(
-                        visible = viewMode != DocEditorViewMode.EDIT,
-                        modifier = Modifier.weight(1f),
-                        enter = PaneEnter,
-                        exit = ExitTransition.None,
-                    ) {
-                        PreviewPane(
-                            content = previewSnapshot.content,
-                            isTruncated = previewSnapshot.isTruncated,
-                            verticalScrollState = previewVerticalScrollState,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    }
                 }
             }
+            DocFlowSurface(d, Modifier.weight(1f).testTagCompat(UiTags.DOC_EDITOR_MAIN_PANE))
         }
     }
 }
-
-private val PaneEnter = fadeIn(tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate))
 
 /** 正文相关的各种保存态共用一个阶段，切换保存态时不重建编辑面板。 */
 private val DocEditorVisibleState.docEditorPhase: Int
@@ -859,104 +785,6 @@ private val DocEditorVisibleState.docEditorPhase: Int
         DocEditorVisibleState.MetadataOnly -> 3
         else -> 4
     }
-
-@Composable
-private fun DocumentIdentity(
-    editor: DocEditorUiState,
-    editable: Boolean,
-    onTitleChange: (String) -> Unit,
-    compactVertical: Boolean = false,
-    modifier: Modifier = Modifier,
-) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .testTagCompat(UiTags.DOC_EDITOR_IDENTITY),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Medium),
-    ) {
-        Icon(
-            imageVector = Icons.Rounded.Description,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(InfinitySpacing.XLarge),
-        )
-        if (compactVertical) {
-            Row(
-                modifier = Modifier.weight(1f),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
-            ) {
-                DocumentTitleField(
-                    editor = editor,
-                    editable = editable,
-                    onTitleChange = onTitleChange,
-                    modifier = Modifier.weight(1f),
-                )
-                DocumentMetadata(
-                    editor = editor,
-                    maxLines = 1,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        } else {
-            Column(Modifier.weight(1f)) {
-                DocumentTitleField(
-                    editor = editor,
-                    editable = editable,
-                    onTitleChange = onTitleChange,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                DocumentMetadata(editor = editor)
-            }
-        }
-    }
-}
-
-@Composable
-private fun DocumentTitleField(
-    editor: DocEditorUiState,
-    editable: Boolean,
-    onTitleChange: (String) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val titleDescription = stringResource(Res.string.doc_editor_title_input_description)
-    val keyboardController = LocalSoftwareKeyboardController.current
-    BasicTextField(
-        value = editor.title,
-        onValueChange = { value ->
-            onTitleChange(value.replace("\r\n", " ").replace('\n', ' ').replace('\r', ' '))
-        },
-        readOnly = !editable,
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-        keyboardActions = KeyboardActions(onDone = { keyboardController?.hide() }),
-        textStyle = MaterialTheme.typography.titleLarge.copy(
-            color = MaterialTheme.colorScheme.onSurface,
-        ).forInput(),
-        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-        modifier = modifier
-            .defaultMinSize(minHeight = InfinitySpacing.MinimumTouchTarget)
-            // 单值标题输入严格单行横滑，不越过自身边界压住相邻元数据。
-            .clipToBounds()
-            .testTagCompat(UiTags.DOC_EDITOR_TITLE_INPUT)
-            .semantics { contentDescription = titleDescription },
-        decorationBox = { innerTextField ->
-            Box(contentAlignment = Alignment.CenterStart) {
-                if (editor.title.isEmpty()) {
-                    Text(
-                        text = stringResource(Res.string.doc_editor_title_placeholder),
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                innerTextField()
-            }
-        },
-    )
-}
 
 @Composable
 private fun DocumentMetadata(
@@ -982,211 +810,6 @@ private fun DocumentMetadata(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = maxLines,
         )
-    }
-}
-
-@Composable
-private fun ModeSelector(
-    selectedMode: DocEditorViewMode,
-    splitAvailable: Boolean,
-    onModeChange: (DocEditorViewMode) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val modes = buildList {
-        add(DocEditorViewMode.EDIT to Icons.Rounded.Edit)
-        add(DocEditorViewMode.PREVIEW to Icons.Rounded.Visibility)
-        if (splitAvailable) add(DocEditorViewMode.SPLIT to Icons.Rounded.VerticalSplit)
-    }
-    InfinitySegmentedControl(
-        segments = modes.map { (mode, icon) ->
-            InfinitySegment(
-                value = mode,
-                label = stringResource(
-                    when (mode) {
-                        DocEditorViewMode.EDIT -> Res.string.doc_editor_edit
-                        DocEditorViewMode.PREVIEW -> Res.string.doc_editor_preview
-                        DocEditorViewMode.SPLIT -> Res.string.doc_editor_split
-                    },
-                ),
-                tag = modeTag(mode),
-                leading = { Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(18.dp)) },
-            )
-        },
-        selected = selectedMode,
-        onSelect = onModeChange,
-        fillWidth = true,
-        modifier = modifier.testTagCompat(UiTags.DOC_EDITOR_MODE_SELECTOR),
-    )
-}
-
-private fun modeTag(mode: DocEditorViewMode): String = when (mode) {
-    DocEditorViewMode.EDIT -> UiTags.DOC_EDITOR_MODE_EDIT
-    DocEditorViewMode.PREVIEW -> UiTags.DOC_EDITOR_MODE_PREVIEW
-    DocEditorViewMode.SPLIT -> UiTags.DOC_EDITOR_MODE_SPLIT
-}
-
-@Composable
-private fun EditorPane(
-    content: String,
-    onContentChange: (String) -> Unit,
-    verticalScrollState: ScrollState,
-    horizontalScrollState: ScrollState,
-    modifier: Modifier = Modifier,
-) {
-    val inputDescription = stringResource(Res.string.doc_editor_content_input_description)
-    BasicTextField(
-        value = content,
-        onValueChange = onContentChange,
-        textStyle = MaterialTheme.typography.bodyMedium.copy(
-            fontFamily = InfinityMonospace,
-            color = MaterialTheme.colorScheme.onSurface,
-        ).forInput(),
-        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-        modifier = modifier
-            .fillMaxSize()
-            .padding(InfinitySpacing.Medium)
-            .verticalScroll(verticalScrollState)
-            .horizontalScroll(horizontalScrollState)
-            .testTagCompat(UiTags.DOC_EDITOR_INPUT)
-            .semantics { contentDescription = inputDescription },
-        decorationBox = { innerTextField ->
-            Box {
-                if (content.isEmpty()) {
-                    Text(
-                        text = stringResource(Res.string.doc_editor_typing_placeholder),
-                        style = MaterialTheme.typography.bodyMedium.copy(
-                            fontFamily = InfinityMonospace,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        ),
-                    )
-                }
-                innerTextField()
-            }
-        },
-    )
-}
-
-@Composable
-private fun PreviewPane(
-    content: String,
-    isTruncated: Boolean,
-    verticalScrollState: ScrollState,
-    modifier: Modifier = Modifier,
-) {
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .verticalScroll(verticalScrollState)
-            .testTagCompat(UiTags.DOC_EDITOR_PREVIEW)
-            .padding(InfinitySpacing.Large),
-        verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
-    ) {
-        if (isTruncated) {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = MaterialTheme.shapes.medium,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            ) {
-                Text(
-                    text = stringResource(Res.string.doc_editor_preview_truncated),
-                    modifier = Modifier.padding(
-                        horizontal = InfinitySpacing.Medium,
-                        vertical = InfinitySpacing.Small,
-                    ),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-        MarkdownText(
-            markdown = content,
-            fontSize = MaterialTheme.typography.bodyMedium.fontSize.value.toInt(),
-            overrideColor = MaterialTheme.colorScheme.onSurface,
-        )
-    }
-}
-
-@Composable
-private fun PerformanceProtectedPane(
-    previewSnapshot: DocEditorPreviewSnapshot,
-    onCopyFullContent: () -> Unit,
-    previewScrollState: ScrollState,
-    modifier: Modifier = Modifier,
-) {
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .verticalScroll(previewScrollState)
-            .testTagCompat(UiTags.DOC_EDITOR_STATE_PERFORMANCE_PROTECTED)
-            .padding(InfinitySpacing.Large),
-        verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Medium),
-    ) {
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = MaterialTheme.shapes.medium,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        ) {
-            BoxWithConstraints(modifier = Modifier.fillMaxWidth().padding(InfinitySpacing.Medium)) {
-                val stackAction = LocalDensity.current.fontScale >= 1.3f && maxWidth < 360.dp
-                val copyButton: @Composable (Modifier) -> Unit = { actionModifier ->
-                    InfinityButton(
-                        text = stringResource(Res.string.doc_editor_copy_full_content),
-                        onClick = onCopyFullContent,
-                        variant = InfinityButtonVariant.Outline,
-                        size = InfinityButtonSize.Compact,
-                        icon = Icons.Rounded.ContentCopy,
-                        modifier = actionModifier
-                            .defaultMinSize(minHeight = InfinitySpacing.MinimumTouchTarget)
-                            .testTagCompat(UiTags.DOC_EDITOR_COPY_PROTECTED_FULL),
-                    )
-                }
-                if (stackAction) {
-                    Column(verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Small)) {
-                        Text(
-                            text = stringResource(Res.string.doc_editor_performance_protected_title),
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        Text(
-                            text = stringResource(Res.string.doc_editor_performance_protected_description),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        copyButton(Modifier.align(Alignment.End))
-                    }
-                } else {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Medium),
-                    ) {
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(InfinitySpacing.XSmall),
-                        ) {
-                            Text(
-                                text = stringResource(Res.string.doc_editor_performance_protected_title),
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                            Text(
-                                text = stringResource(Res.string.doc_editor_performance_protected_description),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        copyButton(Modifier)
-                    }
-                }
-            }
-        }
-        Box(Modifier.testTagCompat(UiTags.DOC_EDITOR_PREVIEW)) {
-            MarkdownText(
-                markdown = previewSnapshot.content,
-                fontSize = MaterialTheme.typography.bodyMedium.fontSize.value.toInt(),
-                overrideColor = MaterialTheme.colorScheme.onSurface,
-            )
-        }
     }
 }
 
@@ -1505,7 +1128,7 @@ private fun EditorStatusBar(
             stringResource(Res.string.doc_editor_large_file_status)
         }
         editor.contentAccess == DocEditorContentAccess.PerformanceProtected -> {
-            stringResource(Res.string.doc_editor_performance_protected_status)
+            stringResource(Res.string.doc_flow_protected)
         }
         viewMode == DocEditorViewMode.PREVIEW -> stringResource(Res.string.doc_editor_readonly)
         else -> stringResource(Res.string.doc_editor_editing)
