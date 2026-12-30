@@ -101,7 +101,7 @@ internal val ComposerIslandHorizontalPadding = 12.dp
 internal const val ComposerPlaceholderAlpha = 0.62f
 
 /** 附件行距浮岛左右边缘，与顶边留白一致。 */
-private val ComposerShellAttachmentInset = 12.dp
+internal val ComposerShellAttachmentInset = 12.dp
 
 /**
  * 智能体会话与剧场会话共用的半透明毛玻璃 / 环境光输入浮岛外壳。
@@ -148,6 +148,9 @@ internal fun ChatComposerIslandShell(
     )
     val material = composerIslandMaterial()
     val islandStyle = LocalComposerIslandStyle.current
+    // 有末端操作区时，工具行与发送键共用中心线，胶囊的可见左缘和底缘等距。
+    val actionInset = if (actionRail == null) 0.dp else TideActionInset
+    val chipInset = if (actionRail == null) 0.dp else actionInset + (ChatCompactIconSize - ComposerChipHeight) / 2
     val awaitingUser = LocalGenerationMotion.current.actual == GenerationMotionPhase.APPROVAL
     val glow = rememberComposerGlowState(
         generating = isGenerating || awaitingUser,
@@ -380,7 +383,7 @@ internal fun ChatComposerIslandShell(
                                                         hasAttachments -> 12.dp
                                                         else -> 16.dp
                                                     },
-                                                    bottom = 8.dp,
+                                                    bottom = 8.dp - actionInset,
                                                 ),
                                             contentAlignment = Alignment.CenterStart,
                                         ) {
@@ -404,7 +407,8 @@ internal fun ChatComposerIslandShell(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(40.dp)
+                                        .padding(start = chipInset, bottom = actionInset)
+                                        .height(ChatCompactIconSize)
                                         .then(
                                             if (islandStyle.toolbarTray) {
                                                 Modifier.drawWithContent {

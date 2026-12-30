@@ -4359,9 +4359,9 @@ internal fun ChatComposerAttachments(
         val shown = rememberLastNonNull(pieces.takeIf { visible }).orEmpty()
         val importing = rememberLastNonNull(isImporting.takeIf { visible }) == true
         val notice = rememberLastNonNull(budgetNotice)
-        Column(Modifier.fillMaxWidth().padding(top = 10.dp)) {
+        Column(Modifier.fillMaxWidth().padding(top = ComposerShellAttachmentInset)) {
             Row(
-                Modifier.fillMaxWidth().padding(bottom = 9.dp)
+                Modifier.fillMaxWidth()
                     .then(if (documents.isNotEmpty() || importing) Modifier.testTag(UiTags.CHAT_DOCUMENT_CHIPS) else Modifier),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -4410,7 +4410,10 @@ internal fun ChatComposerAttachments(
                 exit = fadeOut(tween(duration)) + shrinkVertically(tween(duration)),
             ) {
                 if (notice != null) {
-                    DraftBudgetNoticeBar(notice, budgetNoticeFlashes, onSaveDocument, onSwitchModel)
+                    // 普通附件与正文之间由编辑区提供留白，仅在出现预算提示时隔开两行。
+                    Box(Modifier.padding(top = 8.dp)) {
+                        DraftBudgetNoticeBar(notice, budgetNoticeFlashes, onSaveDocument, onSwitchModel)
+                    }
                 }
             }
         }

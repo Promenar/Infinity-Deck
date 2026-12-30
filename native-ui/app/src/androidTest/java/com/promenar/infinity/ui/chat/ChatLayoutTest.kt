@@ -85,10 +85,25 @@ class ChatLayoutTest {
         for (bounds in listOf(toolbar, add.boundsInRoot, send.boundsInRoot, model, token)) {
             assertThat(abs(bounds.height / density - 40f)).isAtMost(0.5f)
         }
+        // 两个按钮与操作区底板之间各留 3dp。单行时三边等距，大字撑高时仍贴底。
+        val island = rule.onNodeWithTag(UiTags.CHAT_INPUT_BAR_SURFACE, useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        val topGap = (add.boundsInRoot.top - island.top) / density
+        val endGap = (island.right - send.boundsInRoot.right) / density
+        val bottomGap = (island.bottom - send.boundsInRoot.bottom) / density
+        assertThat(bottomGap).isWithin(0.5f).of(11f)
+        assertThat(endGap).isWithin(0.5f).of(bottomGap)
+        if (fontScale == 1f) {
+            assertThat(topGap).isWithin(0.5f).of(bottomGap)
+        } else {
+            assertThat(topGap).isAtLeast(bottomGap - 0.5f)
+        }
         assertThat(abs(add.boundsInRoot.center.x - send.boundsInRoot.center.x) / density).isAtMost(0.5f)
         assertThat(abs(add.boundsInRoot.bottom - send.boundsInRoot.top) / density).isAtMost(0.5f)
-        // 发送键外的 46dp 状态圈与工具行底缘齐平，40dp 按键向内留出 3dp。
-        assertThat((toolbar.bottom - send.boundsInRoot.bottom) / density).isWithin(0.5f).of(3f)
+        assertThat(abs(toolbar.center.y - send.boundsInRoot.center.y) / density).isAtMost(0.5f)
+        // 模型胶囊高 32dp，在 40dp 触控区内垂直居中，左侧和底部可见间距相等。
+        val modelBottom = island.bottom - model.center.y - 16f * density
+        assertThat((model.left - island.left) / density).isWithin(0.75f).of(modelBottom / density)
         for (bounds in listOf(model, token)) {
             assertThat(abs(bounds.center.y - toolbar.center.y) / density).isAtMost(0.5f)
         }

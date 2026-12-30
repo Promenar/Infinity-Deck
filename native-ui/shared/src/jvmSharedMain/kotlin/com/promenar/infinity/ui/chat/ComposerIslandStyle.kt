@@ -90,6 +90,9 @@ internal enum class ComposerIslandVariant(val style: ComposerIslandStyle) {
     ),
 }
 
+/** 操作底板为 46dp 状态圈保留的内边距，工具行按同一基准对齐。 */
+internal val TideActionInset = 3.dp
+
 /** 潮汐输入区。发送键与排队环始终同心，只有底板随执行状态收放。 */
 internal val TideComposerStyle = ComposerIslandStyle(
     corner = 26.dp, chipCorner = 13.dp, shadowElevation = 3.dp,
@@ -111,7 +114,10 @@ internal fun TideActionRail(
     )
     val radius by animateDpAsState(if (active) 17.dp else 24.dp, tween(duration), label = "操作区圆角")
     Column(
-        Modifier.padding(start = 3.dp).background(fill, RoundedCornerShape(radius)).padding(3.dp),
+        // 外壳已提供尾侧和底部留白。顶部只约束最小空隙，多行输入时仍靠底对齐。
+        Modifier.padding(start = TideActionInset, top = ComposerToolbarInset)
+            .background(fill, RoundedCornerShape(radius))
+            .padding(TideActionInset),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         CompositionLocalProvider(
