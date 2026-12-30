@@ -112,4 +112,27 @@ class SlashSkillActivationTest {
         assertThat(requested.map { it.name }).containsExactly("alpha", "zulu").inOrder()
         assertThat(SlashSkillActivation.resolveAll("x\$alpha \$zulu--bad \$alpha_", skills, document)).isEmpty()
     }
+
+    @Test fun `超大附带文件列表在激活提示词中按目录摘要输出且保持上下文紧凑`() {
+        val manyFiles = buildList {
+            add("README.md")
+            add("references/guide.md")
+            repeat(28) { add("scripts/tool_%02d.py".format(it)) }
+            repeat(1_220) { add("templates/icons/ic_%04d.svg".format(it)) }
+        }.sorted()
+        val skill = slashTestSkill("ppt-master").copy(files = manyFiles)
+        val rendered = SlashSkillActivation.render(
+            skill,
+            ParsedSkillDocument(AgentSkillMetadata("ppt-master", "PPT master"), "Use scripts on demand."),
+        )
+
+        assertThat(rendered.lines().size).isLessThan(100)
+        assertThat(rendered).contains("1250 files")
+        assertThat(rendered).contains("- README.md")
+        assertThat(rendered).contains("references/ (1 file)")
+        assertThat(rendered).contains("scripts/ (28 files)")
+        assertThat(rendered).contains("templates/icons/ (1220 files)")
+        assertThat(rendered).doesNotContain("templates/icons/ic_0500.svg")
+        assertThat(rendered).contains("Script directory in the shell: `\$INFINITY_SKILLS/ppt-master`.")
+    }
 }

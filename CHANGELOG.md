@@ -14,6 +14,9 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- 放宽磁盘已安装技能与本地 ZIP 导入上限至 50,000 个文件、单文件 128 MiB、整包 512 MiB（`SKILL.md` 与 `agents/openai.yaml` 单文件保底 2 MiB，与流式备份协议对齐），同时保留 `install_skill` 与技能商店的独立内存上限（1000 个文件 / 单文件 8 MiB / 整包 32 MiB）及 `read_skill_file` 256 KiB 单次读取上限。
+- 激活含超过 200 个附带文件的技能时，提示词清单自动改为按目录汇总，避免海量素材路径挤占上下文，并优化技能文件流式哈希缓冲分配与路径查表。
+
 ## [0.160.0-beta] - 2026-12-30
 
 - Android 与 macOS 模型选择器按可用目录内已知上下文窗口排序并统一刻度，支持组合能力筛选与多词搜索。同名模型按提供商和选择 ID 区分，未确认的能力不参与匹配。

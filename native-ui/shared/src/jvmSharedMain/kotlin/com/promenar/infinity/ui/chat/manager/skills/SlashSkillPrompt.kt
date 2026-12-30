@@ -12,6 +12,11 @@ sealed interface RequestedSkill {
 }
 
 internal object SlashSkillPrompt {
+    internal const val MAX_INLINE_FILE_LIST = 200
+    private const val MAX_SUMMARY_ROOT_FILES = 20
+    private const val MAX_SUMMARY_GROUPS = 80
+    private const val SPLIT_SUBDIR_THRESHOLD = 50
+
     fun render(skill: SkillToolEntry, body: String): String = buildString {
         appendLine("# Skill: ${skill.name}")
         appendLine("Source: ${skill.scope}")
@@ -25,16 +30,61 @@ internal object SlashSkillPrompt {
         if (skill.scope == "builtin") {
             appendLine("内置技能只读，通过 activate_skill 或 read_skill_file 读取；虚拟路径不对应 shell 目录。")
             if (skill.files.isNotEmpty()) appendLine("按需读取：read_skill_file(name=\"${skill.name}\", path=\"<相对路径>\")")
-            skill.files.forEach { appendLine("- $it") }
+            appendBundledFiles(skill.files, showNoneWhenEmpty = false)
             return@buildString
         }
         appendLine("Read as needed with read_skill_file(path=\"${skill.virtualDir}/<relative-file>\") or file tools.")
-        if (skill.files.isEmpty()) appendLine("(none)")
-        skill.files.forEach { appendLine("- $it") }
+        appendBundledFiles(skill.files, showNoneWhenEmpty = true)
         appendLine("Run bundled scripts with shell_exec or python_exec, subject to the execution tool's approval rules.")
         val shellDirectory = if (skill.scope == "user") "\$INFINITY_SKILLS/${skill.name}" else ".agents/skills/${skill.name}"
         appendLine("Script directory in the shell: `$shellDirectory`.")
     }.trimEnd()
+
+    private fun StringBuilder.appendBundledFiles(files: List<String>, showNoneWhenEmpty: Boolean) {
+        if (files.isEmpty()) {
+            if (showNoneWhenEmpty) appendLine("(none)")
+            return
+        }
+        if (files.size <= MAX_INLINE_FILE_LIST) {
+            files.forEach { appendLine("- $it") }
+            return
+        }
+        appendLine("Bundled file inventory summarized (${files.size} files total; inspect subdirectories on demand via file tools or shell):")
+        val (nestedFiles, rootFiles) = files.partition { '/' in it }
+        rootFiles.take(MAX_SUMMARY_ROOT_FILES).forEach { appendLine("- $it") }
+        if (rootFiles.size > MAX_SUMMARY_ROOT_FILES) {
+            appendLine("- ... (${rootFiles.size - MAX_SUMMARY_ROOT_FILES} more top-level files)")
+        }
+        val groups = buildList {
+            nestedFiles.groupBy { it.substringBefore('/') }.toSortedMap().forEach { (topDir, dirFiles) ->
+                if (dirFiles.size > SPLIT_SUBDIR_THRESHOLD) {
+                    val direct = mutableListOf<String>()
+                    val bySubdir = linkedMapOf<String, Int>()
+                    dirFiles.forEach { path ->
+                        val rest = path.substring(topDir.length + 1)
+                        val slash = rest.indexOf('/')
+                        if (slash < 0) {
+                            direct += path
+                        } else {
+                            val sub = rest.substring(0, slash)
+                            bySubdir[sub] = (bySubdir[sub] ?: 0) + 1
+                        }
+                    }
+                    bySubdir.toSortedMap().forEach { (sub, count) -> add("$topDir/$sub/" to count) }
+                    if (direct.isNotEmpty()) add("$topDir/ (direct)" to direct.size)
+                } else {
+                    add("$topDir/" to dirFiles.size)
+                }
+            }
+        }
+        groups.take(MAX_SUMMARY_GROUPS).forEach { (label, count) ->
+            appendLine("- $label ($count ${if (count == 1) "file" else "files"})")
+        }
+        if (groups.size > MAX_SUMMARY_GROUPS) {
+            val remaining = groups.drop(MAX_SUMMARY_GROUPS)
+            appendLine("- ... (${remaining.size} more directories, ${remaining.sumOf { it.second }} files)")
+        }
+    }
 
 
     /** 本轮上下文中的点名技能段落；正文仅在显式请求时生效。 */

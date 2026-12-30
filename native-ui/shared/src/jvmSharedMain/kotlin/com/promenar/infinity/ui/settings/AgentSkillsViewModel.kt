@@ -133,8 +133,8 @@ class AgentSkillsViewModel(
                 if (read == 4 && magic.contentEquals(ZIP_MAGIC)) {
                     store.installZip(input, overwrite).name
                 } else {
-                    val bytes = readAtMost(input, AgentSkillStore.MAX_FILE_BYTES)
-                        ?: throw AgentSkillFormatException("SKILL.md 超过 ${AgentSkillStore.MAX_FILE_BYTES / 1024} KiB")
+                    val bytes = readAtMost(input, AgentSkillStore.MAX_METADATA_FILE_BYTES)
+                        ?: throw AgentSkillFormatException("SKILL.md 超过 ${AgentSkillStore.formatByteLimit(AgentSkillStore.MAX_METADATA_FILE_BYTES.toLong())}")
                     val text = AgentSkillStore.decodeText(bytes)
                         ?: throw AgentSkillFormatException("不是 ZIP 或 UTF-8 文本")
                     store.installMarkdown(text, overwrite).name

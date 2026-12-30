@@ -130,18 +130,38 @@ class FileSkillCatalogTest {
     }
 
     @Test fun `文件数单文件与总大小超限均损坏`() = runTest {
-        val count = install(userRoot, "count")
-        repeat(AgentSkillStore.MAX_FILES) { count.resolve("$it.txt").writeText("x") }
+        assertThat(AgentSkillStore.MAX_FILES).isEqualTo(50_000)
+        assertThat(AgentSkillStore.MAX_FILE_BYTES).isEqualTo(128L * 1024 * 1024)
+        assertThat(AgentSkillStore.MAX_TOTAL_BYTES).isEqualTo(512L * 1024 * 1024)
+        assertThat(AgentSkillStore.MAX_METADATA_FILE_BYTES).isEqualTo(2 * 1024 * 1024)
+        assertThat(AgentSkillStore.MAX_IN_MEMORY_FILES).isEqualTo(1000)
+        assertThat(AgentSkillStore.MAX_IN_MEMORY_FILE_BYTES).isEqualTo(8 * 1024 * 1024)
+        assertThat(AgentSkillStore.MAX_IN_MEMORY_TOTAL_BYTES).isEqualTo(32L * 1024 * 1024)
+
         sparse(install(userRoot, "large").resolve("large.bin"), AgentSkillStore.MAX_FILE_BYTES + 1L)
         val total = install(userRoot, "total")
-        val each = AgentSkillStore.MAX_FILE_BYTES.toLong()
+        val each = AgentSkillStore.MAX_FILE_BYTES
         repeat((AgentSkillStore.MAX_TOTAL_BYTES / each).toInt() + 1) { sparse(total.resolve("$it.bin"), each) }
 
         val skills = catalog().scan(null).skills.associateBy { it.name }
-        assertThat(skills["count"]!!.brokenReason).contains("文件数")
-        assertThat(skills["large"]!!.brokenReason).contains("MiB")
+        assertThat(skills["large"]!!.brokenReason).contains("128 MiB")
         assertThat(skills["total"]!!.brokenReason).contains("总量")
         assertThat(skills.values.all { it.status == SkillStatus.BROKEN }).isTrue()
+
+        val count = install(userRoot, "count")
+        repeat(8) { count.resolve("$it.txt").writeText("x") }
+        val tightCatalog = FileSkillCatalog(
+            userRoot,
+            prefs,
+            stateRoot,
+            Dispatchers.IO,
+            { now },
+            SkillCatalogFiles(JvmBoundRealPathFileSystem()),
+            SkillPackageLimits(maxFiles = 8, maxFileBytes = 1024L * 1024, maxTotalBytes = 3L * 1024 * 1024, maxMetadataFileBytes = 256 * 1024),
+        )
+        val countSkill = tightCatalog.scan(null).skills.single { it.name == "count" }
+        assertThat(countSkill.status).isEqualTo(SkillStatus.BROKEN)
+        assertThat(countSkill.brokenReason).contains("文件数")
     }
 
     @Test fun `桌面规模的技能在新上限内可用且摘要随内容变化`() = runTest {
@@ -161,6 +181,45 @@ class FileSkillCatalogTest {
         val changed = skill(catalog(), "desktop")
         assertThat(changed.brokenReason).isNull()
         assertThat(changed.modifiedSinceConfirmed).isTrue()
+    }
+
+    @Test fun `大模板资产与超千个文件的技能在磁盘上限内可用且不放开模型读取上限`() = runTest {
+        val pptDir = install(userRoot, "cmhk-ppt")
+        val template = pptDir.resolve("assets/cmhk-blank-template.pptx").apply { parentFile.mkdirs() }
+        sparse(template, 37L * 1024 * 1024)
+
+        val packDir = install(userRoot, "icon-pack")
+        val iconsDir = packDir.resolve("templates/icons").apply { mkdirs() }
+        repeat(1_200) { iconsDir.resolve("ic_$it.svg").writeText("<svg/>") }
+
+        val catalog = catalog()
+        val ppt = skill(catalog, "cmhk-ppt")
+        assertThat(ppt.brokenReason).isNull()
+        assertThat(ppt.files).contains("assets/cmhk-blank-template.pptx")
+        catalog.setEnabled(ppt, true)
+        assertThat(skill(catalog, "cmhk-ppt").status).isEqualTo(SkillStatus.ENABLED)
+        val readError = runCatching { catalog.readFile(ppt, "assets/cmhk-blank-template.pptx") }.exceptionOrNull()
+        assertThat(readError).isInstanceOf(AgentSkillFormatException::class.java)
+        assertThat(readError?.message).contains("256 KiB")
+
+        val pack = skill(catalog, "icon-pack")
+        assertThat(pack.brokenReason).isNull()
+        assertThat(pack.files).hasSize(1_200)
+        catalog.setEnabled(pack, true)
+        assertThat(skill(catalog, "icon-pack").status).isEqualTo(SkillStatus.ENABLED)
+    }
+
+    @Test fun `超大SKILL_md与openai_yaml仍按元数据上限拒绝`() = runTest {
+        val hugeMd = install(userRoot, "huge-md")
+        sparse(hugeMd.resolve("SKILL.md"), 2L * 1024 * 1024 + 1L)
+        val hugeYaml = install(userRoot, "huge-yaml")
+        sparse(hugeYaml.resolve("agents/openai.yaml").apply { parentFile.mkdirs() }, 2L * 1024 * 1024 + 1L)
+
+        val skills = catalog().scan(null).skills.associateBy { it.name }
+        assertThat(skills["huge-md"]!!.status).isEqualTo(SkillStatus.BROKEN)
+        assertThat(skills["huge-md"]!!.brokenReason).contains("2 MiB")
+        assertThat(skills["huge-yaml"]!!.status).isEqualTo(SkillStatus.BROKEN)
+        assertThat(skills["huge-yaml"]!!.brokenReason).contains("2 MiB")
     }
 
     private fun sparse(file: File, size: Long) {
@@ -721,7 +780,7 @@ class FileSkillCatalogTest {
         catalog.installApproved(payload)
         fails<AgentSkillConflictException> { catalog.installApproved(payload) }
         fails<AgentSkillFormatException> { catalog.installApproved(payload + ("../escape" to byteArrayOf(1)), true) }
-        fails<AgentSkillFormatException> { catalog.installApproved(payload + ("large" to ByteArray(AgentSkillStore.MAX_FILE_BYTES + 1)), true) }
+        fails<AgentSkillFormatException> { catalog.installApproved(payload + ("large" to ByteArray(AgentSkillStore.MAX_IN_MEMORY_FILE_BYTES + 1)), true) }
         assertThat(skill(catalog(), "safe-install").modifiedSinceConfirmed).isFalse()
     }
 

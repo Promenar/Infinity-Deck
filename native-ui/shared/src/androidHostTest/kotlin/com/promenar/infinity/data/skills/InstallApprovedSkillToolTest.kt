@@ -40,4 +40,21 @@ class InstallApprovedSkillToolTest {
         assertThat(catalog.scan(null).user.single().modifiedSinceConfirmed).isFalse()
         assertThat(root.resolve("approved-tool/scripts/run.py").readText()).isEqualTo("print(1)\n")
     }
+
+    @Test fun `安装工具保留独立内存大小上限以防大文件撑爆上下文与内存`() = runTest {
+        val root = temporary.newFolder("user-mem")
+        val catalog = FileSkillCatalog(root, InMemoryPreferences(), temporary.newFolder("state-mem"),
+            Dispatchers.IO, System::currentTimeMillis, SkillCatalogFiles(JvmBoundRealPathFileSystem()))
+        val tool = InstallApprovedSkillTool(catalog)
+        val hugeText = "a".repeat(8 * 1024 * 1024 + 1)
+        val payload = JsonObject(mapOf(
+            "files" to JsonObject(mapOf(
+                "SKILL.md" to JsonObject(mapOf("text" to kotlinx.serialization.json.JsonPrimitive("---\nname: mem-cap\ndescription: 测试\n---\n正文"))),
+                "assets/big.txt" to JsonObject(mapOf("text" to kotlinx.serialization.json.JsonPrimitive(hugeText))),
+            )),
+        ))
+        val result = tool.execute(payload, context(true))
+        assertThat(result.status).isEqualTo("error")
+        assertThat(root.listFiles()).isEmpty()
+    }
 }

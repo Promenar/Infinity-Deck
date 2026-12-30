@@ -1,6 +1,7 @@
 package com.promenar.infinity.data.skills
 
 import com.google.common.truth.Truth.assertThat
+import com.promenar.infinity.platform.asKeyValueStore
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.nio.file.Files
@@ -84,12 +85,18 @@ class AgentSkillStoreTest {
 
     @Test
     fun `oversized entries are rejected`() {
-        val big = "x".repeat(AgentSkillStore.MAX_FILE_BYTES + 1)
+        val tightStore = AgentSkillStore(
+            root,
+            prefs.asKeyValueStore("infinity_settings"),
+            SkillPackageLimits(maxFiles = 8, maxFileBytes = 64L * 1024, maxTotalBytes = 192L * 1024, maxMetadataFileBytes = 32 * 1024),
+        )
+        val big = "x".repeat(64 * 1024 + 1)
 
-        assertThrows(AgentSkillFormatException::class.java) {
-            store.installZip(zip("SKILL.md" to skillMd("big"), "data.txt" to big))
+        val error = assertThrows(AgentSkillFormatException::class.java) {
+            tightStore.installZip(zip("SKILL.md" to skillMd("big"), "data.txt" to big))
         }
-        assertThat(store.list()).isEmpty()
+        assertThat(error.message).contains("64 KiB")
+        assertThat(tightStore.list()).isEmpty()
     }
 
     private fun binaryZip(vararg entries: Pair<String, ByteArray>): ByteArrayInputStream {
@@ -121,14 +128,52 @@ class AgentSkillStoreTest {
     }
 
     @Test
-    fun `zip over the total limit is rejected without residue`() {
-        val each = AgentSkillStore.MAX_FILE_BYTES
-        val parts = (0..(AgentSkillStore.MAX_TOTAL_BYTES / each).toInt()).map { "part$it.bin" to ByteArray(each) }.toTypedArray()
+    fun `zip with 40 MiB template asset installs by streaming`() {
+        val zipBytes = ByteArrayOutputStream().also { out ->
+            ZipOutputStream(out).use { zip ->
+                zip.putNextEntry(ZipEntry("cmhk/SKILL.md"))
+                zip.write(skillMd("cmhk").toByteArray())
+                zip.closeEntry()
+                zip.putNextEntry(ZipEntry("cmhk/assets/template.pptx"))
+                val zeros = ByteArray(1024 * 1024)
+                repeat(40) { zip.write(zeros) }
+                zip.closeEntry()
+            }
+        }.toByteArray()
+
+        store.installZip(ByteArrayInputStream(zipBytes))
+
+        val installed = store.find("cmhk")!!
+        assertThat(installed.files).containsExactly("assets/template.pptx")
+        assertThat(java.io.File(root, "cmhk/assets/template.pptx").length()).isEqualTo(40L * 1024 * 1024)
+    }
+
+    @Test
+    fun `markdown install over 2 MiB metadata limit is rejected`() {
+        val header = skillMd("huge-md")
+        val oversized = header + "x".repeat(2 * 1024 * 1024 + 1)
 
         assertThrows(AgentSkillFormatException::class.java) {
-            store.installZip(binaryZip("SKILL.md" to skillMd("huge").toByteArray(), *parts))
+            store.installMarkdown(oversized)
         }
         assertThat(store.list()).isEmpty()
+    }
+
+    @Test
+    fun `zip over the total limit is rejected without residue`() {
+        val tightStore = AgentSkillStore(
+            root,
+            prefs.asKeyValueStore("infinity_settings"),
+            SkillPackageLimits(maxFiles = 8, maxFileBytes = 64L * 1024, maxTotalBytes = 192L * 1024, maxMetadataFileBytes = 32 * 1024),
+        )
+        val each = 64 * 1024
+        val parts = (0..3).map { "part$it.bin" to ByteArray(each) }.toTypedArray()
+
+        val error = assertThrows(AgentSkillFormatException::class.java) {
+            tightStore.installZip(binaryZip("SKILL.md" to skillMd("huge").toByteArray(), *parts))
+        }
+        assertThat(error.message).contains("解压后超过")
+        assertThat(tightStore.list()).isEmpty()
         assertThat(root.listFiles().orEmpty().filter { it.name.startsWith(".staging") }).isEmpty()
     }
 

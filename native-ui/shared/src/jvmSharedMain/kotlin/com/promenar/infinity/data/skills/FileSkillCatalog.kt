@@ -35,6 +35,7 @@ class FileSkillCatalog internal constructor(
     private val ioDispatcher: CoroutineDispatcher,
     private val clock: () -> Long,
     private val files: SkillCatalogFiles,
+    private val limits: SkillPackageLimits = AgentSkillStore.DISK_LIMITS,
 ) : SkillCatalog {
     constructor(
         userRoot: File,
@@ -59,7 +60,8 @@ class FileSkillCatalog internal constructor(
         ioDispatcher: CoroutineDispatcher,
         clock: () -> Long,
         files: SkillCatalogFiles,
-    ) : this(userRoot, settings.asKeyValueStore("infinity_settings"), stateDir, ioDispatcher, clock, files)
+        limits: SkillPackageLimits = AgentSkillStore.DISK_LIMITS,
+    ) : this(userRoot, settings.asKeyValueStore("infinity_settings"), stateDir, ioDispatcher, clock, files, limits)
 
     private val changes = MutableStateFlow(0L)
     override val revision: StateFlow<Long> = changes.asStateFlow()
@@ -132,7 +134,7 @@ class FileSkillCatalog internal constructor(
             val location = locate(skill)
             val inspection = inspect(location)
             if (inspection.brokenReason != null) throw AgentSkillFormatException(inspection.brokenReason)
-            if (relative != AgentSkillStore.SKILL_FILE && relative !in inspection.files) {
+            if (relative != AgentSkillStore.SKILL_FILE && relative !in inspection.fileSet) {
                 throw AgentSkillFormatException("技能 ${location.name} 中没有文件：$relative")
             }
             readText(location, relative, AgentSkillStore.MAX_READ_BYTES.toInt())
@@ -221,7 +223,7 @@ class FileSkillCatalog internal constructor(
     private suspend fun <T> locked(block: () -> T): T = withContext(ioDispatcher) { mutex.withLock { block() } }
 
     override suspend fun installApproved(files: Map<String, ByteArray>, overwrite: Boolean, enableAfterInstall: Boolean?): DiscoveredSkill = locked {
-        if (files.isEmpty() || files.size > AgentSkillStore.MAX_FILES) throw AgentSkillFormatException("技能包文件数无效")
+        if (files.isEmpty() || files.size > AgentSkillStore.MAX_IN_MEMORY_FILES) throw AgentSkillFormatException("技能包文件数无效")
         val payload = linkedMapOf<String, ByteArray>()
         var total = 0L
         files.forEach { (raw, bytes) ->
@@ -229,7 +231,10 @@ class FileSkillCatalog internal constructor(
             if (path.split('/').any { it == ".git" || it == "__pycache__" } || path.endsWith(".pyc")) {
                 throw AgentSkillFormatException("安装快照不能包含运行缓存或 Git 内部文件")
             }
-            if (bytes.size > AgentSkillStore.MAX_FILE_BYTES || bytes.size.toLong() > AgentSkillStore.MAX_TOTAL_BYTES - total) {
+            if (isMetadataFile(path) && bytes.size > limits.maxMetadataFileBytes) {
+                throw AgentSkillFormatException("$path 超过 ${AgentSkillStore.formatByteLimit(limits.maxMetadataFileBytes.toLong())}")
+            }
+            if (bytes.size > AgentSkillStore.MAX_IN_MEMORY_FILE_BYTES || bytes.size.toLong() > AgentSkillStore.MAX_IN_MEMORY_TOTAL_BYTES - total) {
                 throw AgentSkillFormatException("技能包超出大小限制")
             }
             total += bytes.size
@@ -372,9 +377,10 @@ class FileSkillCatalog internal constructor(
                 digest.update(path)
                 digest.update(ByteBuffer.allocate(8).putLong(entry.size).array())
                 // 只有 SKILL.md 与 openai.yaml 需要解析，其余文件流式进入摘要，不整体读入内存。
-                val keep = entry.path == AgentSkillStore.SKILL_FILE || entry.path == "agents/openai.yaml"
+                val keep = isMetadataFile(entry.path)
                 val kept = if (keep) ByteArrayOutputStream() else null
-                val read = files.stream(file, AgentSkillStore.MAX_FILE_BYTES.toLong(), location.workspace?.root ?: location.root) { chunk, count ->
+                val streamLimit = if (keep) limits.maxMetadataFileBytes.toLong() else limits.maxFileBytes
+                val read = files.stream(file, streamLimit, location.workspace?.root ?: location.root) { chunk, count ->
                     digest.update(chunk, 0, count)
                     kept?.write(chunk, 0, count)
                 }
@@ -418,7 +424,8 @@ class FileSkillCatalog internal constructor(
             digest.update(ByteBuffer.allocate(4).putInt(path.size).array())
             digest.update(path)
             digest.update(ByteBuffer.allocate(8).putLong(entry.size).array())
-            val read = files.stream(safeFile(location, entry.path), AgentSkillStore.MAX_FILE_BYTES.toLong(), location.workspace?.root ?: location.root) { bytes, count ->
+            val streamLimit = if (isMetadataFile(entry.path)) limits.maxMetadataFileBytes.toLong() else limits.maxFileBytes
+            val read = files.stream(safeFile(location, entry.path), streamLimit, location.workspace?.root ?: location.root) { bytes, count ->
                 digest.update(bytes, 0, count)
                 if (included) normalized.update(bytes, 0, count)
             }
@@ -429,6 +436,8 @@ class FileSkillCatalog internal constructor(
     }
 
     private fun isPythonCache(path: String): Boolean = path.split('/').any { it == "__pycache__" } || path.endsWith(".pyc")
+
+    private fun isMetadataFile(path: String): Boolean = path == AgentSkillStore.SKILL_FILE || path == "agents/openai.yaml"
 
     private fun inventory(location: Location, includePythonCache: Boolean = false): List<FileStamp> {
         checkParents(location)
@@ -448,12 +457,17 @@ class FileSkillCatalog internal constructor(
                 }
                 if (attrs.isSymbolicLink) throw AgentSkillFormatException("不允许符号链接：$relative")
                 if (!attrs.isRegularFile) throw AgentSkillFormatException("不是普通文件：$relative")
-                if (signature.size >= AgentSkillStore.MAX_FILES) throw AgentSkillFormatException("技能包文件数超过 ${AgentSkillStore.MAX_FILES}")
-                if (attrs.size() > AgentSkillStore.MAX_FILE_BYTES) {
-                    throw AgentSkillFormatException("文件超过 ${AgentSkillStore.MAX_FILE_BYTES / 1024 / 1024} MiB：$relative")
+                if (signature.size >= limits.maxFiles) throw AgentSkillFormatException("技能包文件数超过 ${limits.maxFiles}")
+                if (isMetadataFile(relative) && attrs.size() > limits.maxMetadataFileBytes) {
+                    throw AgentSkillFormatException("$relative 超过 ${AgentSkillStore.formatByteLimit(limits.maxMetadataFileBytes.toLong())}")
+                }
+                if (attrs.size() > limits.maxFileBytes) {
+                    throw AgentSkillFormatException("文件超过 ${AgentSkillStore.formatByteLimit(limits.maxFileBytes)}：$relative")
                 }
                 total += attrs.size()
-                if (total > AgentSkillStore.MAX_TOTAL_BYTES) throw AgentSkillFormatException("技能包总量超过 ${AgentSkillStore.MAX_TOTAL_BYTES / 1024 / 1024} MiB")
+                if (total > limits.maxTotalBytes) {
+                    throw AgentSkillFormatException("技能包总量超过 ${AgentSkillStore.formatByteLimit(limits.maxTotalBytes)}")
+                }
                 signature += FileStamp(relative, attrs.size(), attrs.lastModifiedTime(), attrs.fileKey()?.toString())
                 return FileVisitResult.CONTINUE
             }
@@ -558,7 +572,9 @@ class FileSkillCatalog internal constructor(
         val hash: String? = null,
         val presentation: SkillInterface = SkillInterface(),
         val brokenReason: String? = null,
-    )
+    ) {
+        val fileSet: Set<String> = if (files.isEmpty()) emptySet() else files.toHashSet()
+    }
     private data class Cached(val signature: List<FileStamp>, val inspection: Inspection)
     private data class Observation(val snapshot: SkillSnapshot, val hashes: List<Pair<String, String?>>)
 

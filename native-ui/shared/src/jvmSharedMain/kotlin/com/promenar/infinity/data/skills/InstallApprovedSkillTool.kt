@@ -25,7 +25,7 @@ class InstallApprovedSkillTool(private val catalog: SkillCatalog) : SkillDefinit
         try {
             check(context.isApprovalBoundExecution) { "安装技能需要用户逐次批准完整文件内容" }
             val entries = args["files"] as? JsonObject ?: throw AgentSkillFormatException("files 必须是文件映射")
-            if (entries.size !in 1..AgentSkillStore.MAX_FILES) throw AgentSkillFormatException("技能包文件数无效")
+            if (entries.size !in 1..AgentSkillStore.MAX_IN_MEMORY_FILES) throw AgentSkillFormatException("技能包文件数无效")
             var total = 0L
             val payload = entries.mapValues { (_, value) ->
                 val file = value as? JsonObject ?: throw AgentSkillFormatException("文件内容必须填写 text 或 base64")
@@ -34,11 +34,11 @@ class InstallApprovedSkillTool(private val catalog: SkillCatalog) : SkillDefinit
                 }
                 val content = (file.values.single() as? JsonPrimitive)?.takeIf { it.isString }?.content
                     ?: throw AgentSkillFormatException("文件内容必须是字符串")
-                if (content.length.toLong() > AgentSkillStore.MAX_FILE_BYTES * 4L / 3 + 4) {
+                if (content.length.toLong() > AgentSkillStore.MAX_IN_MEMORY_FILE_BYTES * 4L / 3 + 4) {
                     throw AgentSkillFormatException("文件超出大小限制")
                 }
                 val bytes = if ("text" in file) content.toByteArray(Charsets.UTF_8) else Base64.getDecoder().decode(content)
-                if (bytes.size > AgentSkillStore.MAX_FILE_BYTES || bytes.size > AgentSkillStore.MAX_TOTAL_BYTES - total) {
+                if (bytes.size > AgentSkillStore.MAX_IN_MEMORY_FILE_BYTES || bytes.size > AgentSkillStore.MAX_IN_MEMORY_TOTAL_BYTES - total) {
                     throw AgentSkillFormatException("技能包超出大小限制")
                 }
                 total += bytes.size

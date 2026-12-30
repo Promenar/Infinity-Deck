@@ -45,7 +45,7 @@ internal open class SkillCatalogFiles(private val fileSystem: RealPathFileSystem
                 val before = source.state()
                 if (!before.isRegularFile || before.isSymbolicLink) throw AgentSkillFormatException("不是普通文件：${file.name}")
                 if (before.size > limit) throw AgentSkillFormatException("文件超过 ${limitLabel(limit)} 读取上限：${file.name}")
-                val chunk = ByteArray(64 * 1024)
+                val chunk = ByteArray(minOf(64 * 1024L, maxOf(before.size, 4096L)).toInt())
                 var total = 0L
                 while (true) {
                     val count = source.input.read(chunk)

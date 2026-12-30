@@ -69,12 +69,12 @@ internal class SkillStorePackage(private val client: HttpClient, private val cac
                     val path = AgentSkillStore.normalizeRelativePath(normalizedInput)
                     if (path != normalizedInput) throw StoreException(StoreFailure.INVALID_PACKAGE)
                     if (item.isDirectory) continue
-                    if (result.containsKey(path) || result.size >= AgentSkillStore.MAX_FILES) throw StoreException(StoreFailure.INVALID_PACKAGE)
+                    if (result.containsKey(path) || result.size >= AgentSkillStore.MAX_IN_MEMORY_FILES) throw StoreException(StoreFailure.INVALID_PACKAGE)
                     val output = ByteArrayOutputStream(); val buffer = ByteArray(8192)
                     while (true) {
                         val n = zip.read(buffer); if (n == -1) break
                         total += n
-                        if (output.size() + n > AgentSkillStore.MAX_FILE_BYTES || total > AgentSkillStore.MAX_TOTAL_BYTES) throw StoreException(StoreFailure.TOO_LARGE)
+                        if (output.size() + n > AgentSkillStore.MAX_IN_MEMORY_FILE_BYTES || total > AgentSkillStore.MAX_IN_MEMORY_TOTAL_BYTES) throw StoreException(StoreFailure.TOO_LARGE)
                         output.write(buffer, 0, n)
                     }
                     result[path] = output.toByteArray()

@@ -22,18 +22,29 @@ data class InstalledAgentSkill(
 
 class AgentSkillConflictException(val name: String) : IllegalStateException("技能 $name 已存在")
 
+internal data class SkillPackageLimits(
+    val maxFiles: Int,
+    val maxFileBytes: Long,
+    val maxTotalBytes: Long,
+    val maxMetadataFileBytes: Int,
+)
+
 /**
  * 技能包的文件系统存储，位于应用私有目录。
  *
  * 安装先写入同级暂存目录并完整校验，再以目录重命名切换，失败不留下半个技能。
  * 读取接口同步且基于内存索引，供工具解析在生成协程中直接调用。
  */
-class AgentSkillStore(
+class AgentSkillStore internal constructor(
     private val rootDir: File,
     private val settings: KeyValueStore,
+    private val limits: SkillPackageLimits,
 ) {
+    constructor(rootDir: File, settings: KeyValueStore) :
+        this(rootDir, settings, DISK_LIMITS)
+
     constructor(rootDir: File, settings: LegacyPreferences) :
-        this(rootDir, settings.asKeyValueStore("infinity_settings"))
+        this(rootDir, settings.asKeyValueStore("infinity_settings"), DISK_LIMITS)
 
     private val lock = Any()
     private val _skills = MutableStateFlow<List<InstalledAgentSkill>>(emptyList())
@@ -78,6 +89,7 @@ class AgentSkillStore(
     fun readDocument(name: String): ParsedSkillDocument? {
         if (find(name) == null) return null
         val file = File(skillDir(name), SKILL_FILE)
+        if (!file.isFile || file.length() > limits.maxMetadataFileBytes) return null
         return runCatching { SkillMarkdownParser.parse(file.readText(Charsets.UTF_8)) }.getOrNull()
     }
 
@@ -97,7 +109,9 @@ class AgentSkillStore(
 
     fun installMarkdown(text: String, overwrite: Boolean = false): AgentSkillMetadata {
         val bytes = text.toByteArray(Charsets.UTF_8)
-        if (bytes.size > MAX_FILE_BYTES) throw AgentSkillFormatException("SKILL.md 超过 ${MAX_FILE_BYTES / 1024 / 1024} MiB")
+        if (bytes.size > limits.maxMetadataFileBytes) {
+            throw AgentSkillFormatException("SKILL.md 超过 ${formatByteLimit(limits.maxMetadataFileBytes.toLong())}")
+        }
         return install(overwrite, previousName = null) { staging -> File(staging, SKILL_FILE).writeBytes(bytes) }
     }
 
@@ -113,15 +127,20 @@ class AgentSkillStore(
                     val rawName = entry.name.replace('\\', '/')
                     if (rawName.startsWith("__MACOSX/") || rawName.substringAfterLast('/') == ".DS_Store") continue
                     val path = normalizeRelativePath(rawName)
-                    if (count >= MAX_FILES) throw AgentSkillFormatException("技能包文件数超过 $MAX_FILES")
+                    if (count >= limits.maxFiles) throw AgentSkillFormatException("技能包文件数超过 ${limits.maxFiles}")
                     val out = File(staging, path)
                     if (out.exists()) throw AgentSkillFormatException("技能包包含重复路径：$path")
                     out.parentFile?.mkdirs()
-                    val written = copyBounded(zip, out, MAX_FILE_BYTES.toLong())
-                        ?: throw AgentSkillFormatException("文件超过 ${MAX_FILE_BYTES / 1024 / 1024} MiB：$path")
+                    val remainingTotal = limits.maxTotalBytes - total
+                    val entryLimit = minOf(limits.maxFileBytes, remainingTotal)
+                    val written = copyBounded(zip, out, entryLimit)
+                        ?: if (remainingTotal < limits.maxFileBytes) {
+                            throw AgentSkillFormatException("技能包解压后超过 ${formatByteLimit(limits.maxTotalBytes)}")
+                        } else {
+                            throw AgentSkillFormatException("文件超过 ${formatByteLimit(limits.maxFileBytes)}：$path")
+                        }
                     count++
                     total += written
-                    if (total > MAX_TOTAL_BYTES) throw AgentSkillFormatException("技能包解压后超过 ${MAX_TOTAL_BYTES / 1024 / 1024} MiB")
                 }
             }
             hoistSingleTopLevelDirectory(staging)
@@ -168,7 +187,13 @@ class AgentSkillStore(
             populate(staging)
             val skillFile = File(staging, SKILL_FILE)
             if (!skillFile.isFile) throw AgentSkillFormatException("技能包缺少 SKILL.md")
-            if (skillFile.length() > MAX_FILE_BYTES) throw AgentSkillFormatException("SKILL.md 超过 ${MAX_FILE_BYTES / 1024 / 1024} MiB")
+            if (skillFile.length() > limits.maxMetadataFileBytes) {
+                throw AgentSkillFormatException("SKILL.md 超过 ${formatByteLimit(limits.maxMetadataFileBytes.toLong())}")
+            }
+            val yamlFile = File(staging, "agents/openai.yaml")
+            if (yamlFile.isFile && yamlFile.length() > limits.maxMetadataFileBytes) {
+                throw AgentSkillFormatException("agents/openai.yaml 超过 ${formatByteLimit(limits.maxMetadataFileBytes.toLong())}")
+            }
             val text = decodeText(skillFile.readBytes()) ?: throw AgentSkillFormatException("SKILL.md 不是 UTF-8 文本")
             metadata = SkillMarkdownParser.parse(text).metadata
             val target = skillDir(metadata.name)
@@ -210,8 +235,10 @@ class AgentSkillStore(
         val skills = rootDir.listFiles().orEmpty()
             .filter { it.isDirectory && !it.name.startsWith(".") }
             .mapNotNull { dir ->
+                val skillFile = File(dir, SKILL_FILE)
+                if (!skillFile.isFile || skillFile.length() > limits.maxMetadataFileBytes) return@mapNotNull null
                 val document = runCatching {
-                    SkillMarkdownParser.parse(File(dir, SKILL_FILE).readText(Charsets.UTF_8))
+                    SkillMarkdownParser.parse(skillFile.readText(Charsets.UTF_8))
                 }.getOrNull() ?: return@mapNotNull null
                 // 目录名与 frontmatter 名称不一致的包视为损坏，不提供给模型。
                 if (document.metadata.name != dir.name) return@mapNotNull null
@@ -241,10 +268,29 @@ class AgentSkillStore(
     companion object {
         const val ENABLED_KEY = "agent_skills_enabled"
         const val SKILL_FILE = "SKILL.md"
-        const val MAX_FILES = 1000
-        const val MAX_FILE_BYTES = 8 * 1024 * 1024
-        const val MAX_TOTAL_BYTES = 32L * 1024 * 1024
+        const val MAX_FILES = 50_000
+        const val MAX_FILE_BYTES = 128L * 1024 * 1024
+        const val MAX_TOTAL_BYTES = 512L * 1024 * 1024
+        const val MAX_METADATA_FILE_BYTES = 2 * 1024 * 1024
         const val MAX_READ_BYTES = 256L * 1024
+
+        // 内存快照安装（install_skill 工具、技能商店内存解包与 FileSkillCatalog.installApproved）独立上限，防 OOM。
+        const val MAX_IN_MEMORY_FILES = 1000
+        const val MAX_IN_MEMORY_FILE_BYTES = 8 * 1024 * 1024
+        const val MAX_IN_MEMORY_TOTAL_BYTES = 32L * 1024 * 1024
+
+        internal val DISK_LIMITS = SkillPackageLimits(
+            maxFiles = MAX_FILES,
+            maxFileBytes = MAX_FILE_BYTES,
+            maxTotalBytes = MAX_TOTAL_BYTES,
+            maxMetadataFileBytes = MAX_METADATA_FILE_BYTES,
+        )
+
+        internal fun formatByteLimit(limit: Long): String = when {
+            limit >= 1024L * 1024 && limit % (1024L * 1024) == 0L -> "${limit / 1024 / 1024} MiB"
+            limit >= 1024L && limit % 1024L == 0L -> "${limit / 1024} KiB"
+            else -> "$limit B"
+        }
 
         /** 归一化包内相对路径并拒绝越界、绝对路径与保留名。 */
         fun normalizeRelativePath(raw: String): String {

@@ -25,8 +25,8 @@
 - **可选 `agents/openai.yaml`**：支持 `interface.{display_name, short_description}` 与 `policy.allow_implicit_invocation`（默认 `true`；设为 `false` 仅禁止自动匹配，仍可用 `$name` / `/name` 显式点名，非权限边界；无效 YAML 回退默认）。
 - **路径与体积上限**：
   - 附带文件使用相对路径，禁止绝对路径、`.`、`..`、`.infinity*`/`.nexara*` 或符号链接；扫描忽略 `.git/`、`__pycache__/`、`.pyc`（`install_skill` 快照会直接拒绝含这些条目的提交）；ZIP 导入同时跳过 `__MACOSX/` 与 `.DS_Store`，并要求 `SKILL.md` 在根目录或唯一顶层目录。
-  - 包上限 **1000 个文件**、单文件 **8 MiB**、整包 **32 MiB**。
-  - 读取工具 `read_skill_file` 每次最多返回 **256 KiB** UTF-8 文本，支持可选 1-based 行区间参数 `start_line` / `end_line` 分段读取；大资料应拆入 `references/` 按需加载。
+  - 磁盘已安装技能与本地 ZIP 导入上限：**50,000 个文件**、单文件 **128 MiB**、整包 **512 MiB**（`SKILL.md` 与 `agents/openai.yaml` 单文件上限 **2 MiB**）；经 `install_skill` 内存快照工具或技能商店安装保留独立内存上限：**1000 个文件**、单文件 **8 MiB**、整包 **32 MiB**。
+  - `activate_skill` 与显式点名在附带文件超过 **200 个** 时自动改为按目录汇总，避免撑爆上下文；读取工具 `read_skill_file` 每次最多返回 **256 KiB** UTF-8 文本，支持可选 1-based 行区间参数 `start_line` / `end_line` 分段读取；大资料应拆入 `references/` 按需加载。
 
 ## 三、安装、编辑、启停与技能商店流程
 

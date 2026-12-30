@@ -33,17 +33,17 @@ internal object SkillStoreParser {
         val name = obj.string("name"); SkillMarkdownParser.validateName(name)
         val version = obj.string("version"); require(versionPattern.matches(version))
         val hash = obj.string("sha256"); require(Regex("^[0-9a-fA-F]{64}$").matches(hash))
-        val size = obj.long("size"); require(size in 1..AgentSkillStore.MAX_TOTAL_BYTES)
+        val size = obj.long("size"); require(size in 1..AgentSkillStore.MAX_IN_MEMORY_TOTAL_BYTES)
         val archive = URI(url).resolve(obj.string("archive")); require(archive.scheme.equals("https", true) && !archive.host.isNullOrBlank() && archive.userInfo == null)
-        val array = obj["files"] as JsonArray; require(array.size in 1..AgentSkillStore.MAX_FILES)
+        val array = obj["files"] as JsonArray; require(array.size in 1..AgentSkillStore.MAX_IN_MEMORY_FILES)
         val files = array.map { element ->
             val f = element as JsonObject; val raw = f.string("path")
             val path = AgentSkillStore.normalizeRelativePath(raw); require(raw == path)
-            val length = f.long("size"); require(length in 0..AgentSkillStore.MAX_FILE_BYTES.toLong())
+            val length = f.long("size"); require(length in 0..AgentSkillStore.MAX_IN_MEMORY_FILE_BYTES.toLong())
             SkillStoreFile(path, length)
         }
         require(files.map { it.path }.toSet().size == files.size && files.any { it.path == "SKILL.md" })
-        require(files.sumOf { it.size } <= AgentSkillStore.MAX_TOTAL_BYTES)
+        require(files.sumOf { it.size } <= AgentSkillStore.MAX_IN_MEMORY_TOTAL_BYTES)
         val channelArray = obj["channels"] as JsonArray; require(channelArray.isNotEmpty())
         val channels = channelArray.map { when ((it as JsonPrimitive).content) {
             "sideload" -> SkillChannel.SIDELOAD
