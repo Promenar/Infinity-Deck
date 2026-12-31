@@ -248,11 +248,22 @@ class ChatRenderStateContractTest {
         val source = readSource("ui/chat/ChatInlineComponents.kt")
         val approvalCardSource = source.substringAfter("fun ApprovalCard(")
 
-        assertThat(approvalCardSource).contains("Surface(")
+        val detail = readSource("ui/chat/DecisionDetail.kt")
+        assertThat(approvalCardSource).contains("DecisionFlowLayout(")
+        assertThat(approvalCardSource).contains("DecisionDetail")
+        assertThat(detail).contains("Surface(")
+        assertThat(detail).doesNotContain("GlassSurface")
         assertThat(approvalCardSource).doesNotContain("InfinityGlassCard")
         assertThat(approvalCardSource).doesNotContain("GlassSurface")
         assertThat(approvalCardSource).doesNotContain("GlassBorder")
-        assertThat(approvalCardSource).contains("MaterialTheme.colorScheme.surfaceContainer")
-        assertThat(approvalCardSource).contains("MaterialTheme.colorScheme.outlineVariant")
+        assertThat(detail).contains("MaterialTheme.colorScheme")
+        assertThat(detail).contains("colors.onSurface")
+        assertThat(detail).contains("LocalPrecisionActions.current")
+        assertThat(approvalCardSource).contains("InfinityPillRow(")
+        for (file in listOf("AskUserCard", "SecretInputCard", "SecretOutputCardView")) {
+            val decision = readSource("ui/chat/$file.kt")
+            assertThat(decision).contains("PrecisionActions {")
+            assertThat(decision).contains("DecisionDetail")
+        }
     }
 }

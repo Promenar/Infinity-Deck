@@ -234,7 +234,7 @@ class AgentHubScreenContractTest {
         val expandedArea = source.substringAfter("private fun HubAgentSessions(").substringBefore("/** 带头像的列表行")
         val row = source.substringAfter("private fun HubSessionRow(").substringBefore("private fun HubAgentRow(")
 
-        assertThat(expandedArea).contains(".padding(start = HubChildInset, end = 4.dp, bottom = 6.dp)")
+        assertThat(expandedArea).contains(".padding(start = HubChildInset, end = 4.dp, top = 6.dp, bottom = 6.dp)")
         assertThat(expandedArea).contains("rowShape = RoundedCornerShape(10.dp)")
         assertThat(expandedArea).contains("horizontalPadding = 7.dp")
         assertThat(row).contains(".clip(rowShape)")

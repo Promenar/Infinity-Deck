@@ -8,7 +8,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -33,11 +32,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -283,10 +279,7 @@ internal fun InfinityConfirmDialogCard(
     }
 }
 
-/**
- * 按钮组：取消在左、确认在右，两个等宽胶囊并排。任一文字在半宽内单行放不下时整组竖排，确认在上。
- * 只有确认时占满整行。
- */
+/** 复用文字动作排布，在窄屏上优先保证完整的确认文案。 */
 @Composable
 private fun DialogButtons(
     confirmText: String,
@@ -299,50 +292,18 @@ private fun DialogButtons(
     confirmButtonModifier: Modifier,
     cancelButtonModifier: Modifier,
 ) {
-    val style = InfinityTypography.labelLarge.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-    val measurer = rememberTextMeasurer()
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val half = (maxWidth - DIALOG_BUTTON_GAP) / 2 - DIALOG_BUTTON_PADDING * 2
-        val widest = with(LocalDensity.current) {
-            listOfNotNull(confirmText, cancelText).maxOf { measurer.measure(it, style, maxLines = 1).size.width }.toDp()
-        }
-        val obsidian = LocalInfinitySurfaceMood.current == InfinitySurfaceMood.Obsidian
-        val buttonHeight = if (obsidian) DIALOG_BUTTON_HEIGHT else DIALOG_STANDARD_BUTTON_HEIGHT
-        val buttonSize = if (obsidian) InfinityButtonSize.Large else InfinityButtonSize.Standard
-        val stacked = cancelText != null && widest > half
-        val confirm: @Composable (Modifier) -> Unit = { slot ->
-            InfinityButton(
-                text = confirmText,
-                onClick = onConfirm,
-                variant = if (isDestructive) InfinityButtonVariant.Destructive else InfinityButtonVariant.Primary,
-                size = buttonSize,
-                enabled = confirmEnabled,
-                modifier = slot.height(buttonHeight).then(confirmButtonModifier),
+    InfinityPillRow(Modifier.fillMaxWidth()) {
+        if (cancelText != null) {
+            InfinityPillButton(
+                text = cancelText, onClick = onCancel, enabled = cancelEnabled,
+                modifier = cancelButtonModifier,
             )
         }
-        val cancel: @Composable (Modifier) -> Unit = { slot ->
-            if (cancelText != null) {
-                InfinityButton(
-                    text = cancelText,
-                    onClick = onCancel,
-                    variant = InfinityButtonVariant.Surface,
-                    size = buttonSize,
-                    enabled = cancelEnabled,
-                    modifier = slot.height(buttonHeight).then(cancelButtonModifier),
-                )
-            }
-        }
-        if (stacked) {
-            Column(verticalArrangement = Arrangement.spacedBy(DIALOG_BUTTON_GAP)) {
-                confirm(Modifier.fillMaxWidth())
-                cancel(Modifier.fillMaxWidth())
-            }
-        } else {
-            Row(horizontalArrangement = Arrangement.spacedBy(DIALOG_BUTTON_GAP)) {
-                cancel(Modifier.weight(1f))
-                confirm(Modifier.weight(1f))
-            }
-        }
+        InfinityPillButton(
+            text = confirmText, onClick = onConfirm, enabled = confirmEnabled,
+            tone = if (isDestructive) InfinityPillTone.DESTRUCTIVE else InfinityPillTone.PRIMARY,
+            modifier = confirmButtonModifier,
+        )
     }
 }
 
@@ -350,7 +311,3 @@ private const val DIALOG_ENTER_SCALE = 0.92f
 private const val DIALOG_FADE_MILLIS = 120
 private const val DIALOG_DIM_AMOUNT = 0.56f
 private const val DIALOG_CARD_ALPHA = 0.94f
-private val DIALOG_BUTTON_HEIGHT: Dp = 46.dp
-private val DIALOG_STANDARD_BUTTON_HEIGHT: Dp = 42.dp
-private val DIALOG_BUTTON_GAP: Dp = 10.dp
-private val DIALOG_BUTTON_PADDING: Dp = 16.dp

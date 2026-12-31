@@ -1,5 +1,7 @@
 package com.promenar.infinity.ui.story
 
+import com.promenar.infinity.ui.theme.InfinityPureWhite
+import com.promenar.infinity.ui.theme.InfinityPureBlack
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -66,7 +68,7 @@ private class DrapeRasterCache {
 @Composable
 internal fun TheaterLobbyDrape(id: String, m: Modifier, main: Boolean) {
     val c = MaterialTheme.colorScheme
-    val midnight = lerp(Color.Black, c.primary, .33f)
+    val midnight = lerp(InfinityPureBlack, c.primary, .33f)
     val fabric = if (main) midnight else c.surface
     val hue = when (abs(id.hashCode() % 3)) { 0 -> c.tertiary; 1 -> c.primary; else -> c.secondary }
     val glow = if (main) lerp(if (c.background.luminance() > .4f) c.inversePrimary else c.primary, Color.Cyan, .28f) else hue
@@ -113,7 +115,7 @@ internal fun TheaterLobbyDrape(id: String, m: Modifier, main: Boolean) {
                     drawPath(path, glow.copy(if (main) a else a * .25f), style = line)
                 }
                 if (main) {
-                    val glint = lerp(glow, Color.White, .45f)
+                    val glint = lerp(glow, InfinityPureWhite, .45f)
                     for (j in 0..33) {
                         val x = (j * 73 % 37) / 37f
                         val y = (j * j * 31 % 79) / 79f
@@ -158,7 +160,7 @@ internal fun TheaterLobbyDrape(id: String, m: Modifier, main: Boolean) {
                     drawPath(path, glow.copy(if (main) a else a * .25f), style = line)
                 }
                 if (main) {
-                    val glint = lerp(glow, Color.White, .45f)
+                    val glint = lerp(glow, InfinityPureWhite, .45f)
                     for (j in 0..33) {
                         val x = (j * 73 % 37) / 37f
                         val y = (j * j * 31 % 79) / 79f

@@ -2,6 +2,7 @@
 
 package com.promenar.infinity.ui.story
 
+import com.promenar.infinity.ui.theme.InfinityPureBlack
 import com.promenar.infinity.platform.LocalPlatformCapabilities
 import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -3441,7 +3442,7 @@ private fun Modifier.stageReadingEdge(state: LazyListState): Modifier =
         .drawWithCache {
             val line = 24.dp.toPx() * fontScale.coerceIn(1f, 1.6f)
             val feather = Brush.verticalGradient(
-                0f to Color.Transparent, .28f to Color.Transparent, 1f to Color.Black,
+                0f to Color.Transparent, .28f to Color.Transparent, 1f to InfinityPureBlack,
                 endY = line * 1.5f,
             )
             onDrawWithContent {

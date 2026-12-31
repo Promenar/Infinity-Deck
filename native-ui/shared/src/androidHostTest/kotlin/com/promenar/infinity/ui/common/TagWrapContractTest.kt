@@ -17,10 +17,16 @@ class TagWrapContractTest {
     private val allowedFlowRowFiles = setOf(
         // 卡片标题行仅含标题与 1 枚固定异步状态徽标，窄屏大字号下自动折行防挤压。
         "chat/AskUserCard.kt",
+        // 命令标题与风险提示共两组，长标题时必须保留完整风险标签。
+        "chat/ChatInlineComponents.kt",
         "chat/BranchViews.kt",
         // 任务日志弹窗副标题仅含状态、执行器、结束时间、耗时与范围 4–5 项固定元信息，窄屏大字号下自动折行防挤压。
         "chat/components/BackgroundJobLogDialog.kt",
         "common/CacheSegmentBar.kt",
+        // 窄屏下仅允许固定的图表标题与总量、命中率与覆盖率、输入输出与命中图例折行。
+        "library/LibraryWeekChart.kt",
+        "settings/TokenUsageOverview.kt",
+        "settings/TokenUsageTrend.kt",
         // 光学左渐隐雾带底栏仅含 1–4 项固定微动作按钮（如生成/微调/暂不、重试/详情/忽略），极窄屏与大字号下自动折行防挤压。
         "common/InfinityInlineFailureStrip.kt",
         "common/params/SamplingParamsEditor.kt",

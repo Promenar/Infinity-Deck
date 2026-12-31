@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.library
 
+import com.promenar.infinity.ui.theme.InfinityPureWhite
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -192,9 +193,9 @@ private fun LibraryPaper(modifier: Modifier) {
         val drawVector: DrawScope.() -> Unit = {
             layers.forEach { (path, brush) ->
                 drawPath(path, brush)
-                drawPath(path, Color.White.copy(.56f), style = edge)
+                drawPath(path, InfinityPureWhite.copy(.56f), style = edge)
             }
-            lines.forEach { drawPath(it, Color.White.copy(.51f), style = thread) }
+            lines.forEach { drawPath(it, InfinityPureWhite.copy(.51f), style = thread) }
         }
         val wPx = ceil(w).toInt().coerceAtLeast(1)
         val hPx = ceil(h).toInt().coerceAtLeast(1)

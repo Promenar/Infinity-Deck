@@ -1545,7 +1545,7 @@ private fun HubAgentSessions(
                             )
                         }
                     }
-                    .padding(start = HubChildInset, end = 4.dp, bottom = 6.dp),
+                    .padding(start = HubChildInset, end = 4.dp, top = 6.dp, bottom = 6.dp),
             ) {
                 val nestedSessions = remember(sessions) { nestBranchSessions(sessions) { it } }
                 nestedSessions.forEach { (session, nested) ->

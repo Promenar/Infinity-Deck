@@ -70,7 +70,9 @@ internal fun computePrependAnchorTarget(
     currentKeys: List<Any>,
     anchor: TimelineViewportAnchor?,
     currentLeadingItemCount: Int,
+    navigating: Boolean = false,
 ): PrependAnchorTarget? {
+    if (navigating) return null
     if (previousKeys.isEmpty() || currentKeys.size <= previousKeys.size) return null
     val previousHead = previousKeys.first()
     val prependedCount = currentKeys.indexOf(previousHead)
@@ -93,7 +95,8 @@ internal fun shouldAutoLoadOlderHistory(
     historyWindow: HistoryWindowState,
     firstVisibleItemIndex: Int,
     threshold: Int = AUTO_LOAD_OLDER_THRESHOLD_ITEMS,
-): Boolean = initialSettled &&
+    navigating: Boolean = false,
+): Boolean = initialSettled && !navigating &&
     historyWindow.hasOlder &&
     !historyWindow.loadingOlder &&
     firstVisibleItemIndex in 0..threshold
@@ -153,6 +156,7 @@ internal fun TimelinePrependAnchorEffect(
     listState: LazyListState,
     contentKeys: List<Any>,
     leadingItemCount: Int,
+    navigating: Boolean = false,
 ) {
     val tracker = remember(sessionKey) { PrependAnchorTracker() }
 
@@ -170,11 +174,14 @@ internal fun TimelinePrependAnchorEffect(
             currentKeys = contentKeys,
             anchor = tracker.lastAnchor,
             currentLeadingItemCount = leadingItemCount,
+            navigating = navigating,
         )
         tracker.previousKeys = contentKeys
         if (target != null) {
-            listState.scrollToItem(target.listIndex, target.scrollOffsetPx)
+            // 扩窗后交给下一次布局定位，避免在组合提交中强制重测列表。
+            listState.requestScrollToItem(target.listIndex, target.scrollOffsetPx)
             if (target.residualScrollByPx != 0f) {
+                androidx.compose.runtime.withFrameNanos { }
                 listState.scrollBy(target.residualScrollByPx)
             }
         }
@@ -193,8 +200,10 @@ internal fun TimelineAutoLoadOlderEffect(
     listState: LazyListState,
     historyWindow: HistoryWindowState,
     initialSettled: Boolean,
+    navigating: Boolean = false,
     onLoadOlder: () -> Unit,
 ) {
+    val currentNavigating by rememberUpdatedState(navigating)
     val currentWindow by rememberUpdatedState(historyWindow)
     val currentSettled by rememberUpdatedState(initialSettled)
     val currentLoadOlder by rememberUpdatedState(onLoadOlder)
@@ -203,7 +212,7 @@ internal fun TimelineAutoLoadOlderEffect(
         snapshotFlow { listState.firstVisibleItemIndex to currentWindow.hasOlder }
             .distinctUntilChanged()
             .collect { (firstIndex, _) ->
-                if (shouldAutoLoadOlderHistory(currentSettled, currentWindow, firstIndex)) {
+                if (shouldAutoLoadOlderHistory(currentSettled, currentWindow, firstIndex, navigating = currentNavigating)) {
                     currentLoadOlder()
                 }
             }

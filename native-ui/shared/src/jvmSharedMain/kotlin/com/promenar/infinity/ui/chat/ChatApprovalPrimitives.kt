@@ -63,8 +63,6 @@ internal fun ApprovalTag(text: String, modifier: Modifier = Modifier) {
         style = MaterialTheme.typography.labelMedium,
         fontWeight = FontWeight.Medium,
         color = MaterialTheme.infinityDomainColors.onWarningContainer,
-        maxLines = 1,
-        softWrap = false,
         modifier = modifier
             .background(MaterialTheme.infinityDomainColors.warningContainer, InfinityShapeTokens.Chip)
             .padding(horizontal = 8.dp, vertical = 2.dp),

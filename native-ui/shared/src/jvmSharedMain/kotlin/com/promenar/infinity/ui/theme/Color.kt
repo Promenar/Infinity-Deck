@@ -342,3 +342,9 @@ internal object StarlaneInk {
     val idle = Color(0xFF93A7BC)
     val devices = listOf(blue, Color(0xFF897AFF), Color(0xFF16E8CE), Color(0xFFED589F))
 }
+
+/** 默认配色下输入与输出的光谱。动态色及自定义主题使用方案自身的颜色。 */
+internal val UsageInputDark = Color(0xFF6DE6F6)
+internal val UsageInputLight = Color(0xFF006D87)
+internal val UsageOutputDark = Color(0xFFA99EFF)
+internal val UsageOutputLight = Color(0xFF6248C2)

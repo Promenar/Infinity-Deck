@@ -1,10 +1,12 @@
 # Infinity Deck 设计系统（Design System）
 
-> Version: v1.0 (2026-12-01)
-> Scope: Infinity Deck Android 原生客户端（Jetpack Compose）与品牌官网（Astro / Web）
+> Version: v1.12 (2026-12-31)
+> Scope: Infinity Deck Android 与 macOS 原生客户端（共享 Compose）与品牌官网（Astro / Web）
 > Authority: 本目录是 Infinity Deck 视觉人格、交互契约、设计令牌、可视化 VI 大卡与特殊渲染效果参考实现的单一权威归档根。
 
 ---
+
+先读 [视觉与交互宪法](DESIGN_SYSTEM.md) §1.6 的场景与组件索引，再查看对应正式实现。通用操作遵循 §6.2。原型候选独立存放，产品基线由本目录维护。
 
 ## 1. 归档目录结构
 
@@ -30,7 +32,7 @@
    - **像素级真实性**：Android 的字体渲染（系统 Sans + 打包 `JetBrains Mono NL`）、CJK 严格避头尾换行、`FontScale 1.3×` 窄屏挤压、以及生产级 `InfinityButton` / `InfinitySettingsSection` / `InfinityConfirmDialog` / `InfinityNoticeHost` 只有通过真实 Layoutlib 渲染才能保证所见即所得。
    - **构建隔离**：原型文件严格位于 `src/debug/`，与 `src/testSupport/` 和 `release` 构建完全隔离，零运行时体积开销、不拖慢 CI `deviceTest` 编译。
 3. **为什么特殊视觉效果单独沉淀为 `recipes/` 代码手册？**
-   - 高斯模糊毛玻璃、235dp 厚玻璃环境光浸润、AGSL 极光光晕、零实时模糊微光光轨按钮等核心视觉资产均带有严格的性能预算与平台边界（如避免模糊嵌套、minSdk 31 `RenderEffect` 与 Android 13 `RuntimeShader` 分层降级、`Snapshot.withoutReadObservation` 防重绘环路）。将可直接参考的 Android Compose / AGSL / Web CSS 代码片段与防坑清单就地归档，避免跨会话或跨栈复刻时重新踩坑。
+   - 高斯模糊毛玻璃、235dp 厚玻璃环境光浸润、AGSL 极光光晕、隐锋与微棱按钮等核心视觉资产均带有严格的性能预算与平台边界（如避免模糊嵌套、minSdk 31 `RenderEffect` 与 Android 13 `RuntimeShader` 分层降级、`Snapshot.withoutReadObservation` 防重绘环路）。将可直接参考的 Android Compose / AGSL / Web CSS 代码片段与防坑清单就地归档，避免跨会话或跨栈复刻时重新踩坑。
 
 ---
 

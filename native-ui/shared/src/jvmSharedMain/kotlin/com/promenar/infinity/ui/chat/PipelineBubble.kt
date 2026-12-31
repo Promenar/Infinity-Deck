@@ -1542,7 +1542,7 @@ private val TOOL_CONTENT_SNIFFER = Regex(
 private fun hasInlineToolData(content: String): Boolean =
     TOOL_CONTENT_SNIFFER.containsMatchIn(content)
 
-private fun stripToolArtifacts(content: String): String {
+internal fun stripToolArtifacts(content: String): String {
     var clean = content
     clean = TOOL_CONTENT_SNIFFER.replace(clean, "")
     return clean.trim()

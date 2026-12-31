@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.story
 
+import com.promenar.infinity.ui.theme.InfinityPureBlack
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.rounded.MoreHoriz
@@ -1644,8 +1645,8 @@ private fun TheaterCharactersListPane(
                                 )
                             }
                             Box(Modifier.matchParentSize()
-                                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(.06f), Color.Black.copy(.84f))))
-                                .background(Brush.horizontalGradient(listOf(Color.Black.copy(.52f), Color.Transparent))))
+                                .background(Brush.verticalGradient(listOf(Color.Transparent, InfinityPureBlack.copy(.06f), InfinityPureBlack.copy(.84f))))
+                                .background(Brush.horizontalGradient(listOf(InfinityPureBlack.copy(.52f), Color.Transparent))))
                         }
                         Row(
                             Modifier.fillMaxWidth().padding(if (hero) 17.dp else 11.dp),
@@ -1664,7 +1665,7 @@ private fun TheaterCharactersListPane(
                             ) {
                                 if (hero) {
                                     Row(
-                                        Modifier.background(Color.Black.copy(.42f), CircleShape).padding(10.dp, 5.dp),
+                                        Modifier.background(InfinityPureBlack.copy(.42f), CircleShape).padding(10.dp, 5.dp),
                                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp),
                                     ) {
                                         Icon(Icons.Rounded.Person, null, Modifier.size(14.dp), tint = title)
@@ -1970,7 +1971,7 @@ private fun TheaterLobbyStagePreview(defaults: StoryDefaultModels, media: List<S
     val motion = rememberAnimationsEnabled()
     val stage = media.firstOrNull { !it.isPortrait }
     val actor = media.firstOrNull { it.isPortrait }
-    val tone = if (scheme.background.luminance() < .5f) Color.Black else Color.White
+    val tone = if (scheme.background.luminance() < .5f) InfinityPureBlack else InfinityPureWhite
     Crossfade(
         targetState = Triple(defaults.portraitDisplayMode, defaults.sceneBackdropMode, defaults.sceneScrimLevel),
         modifier = Modifier.fillMaxWidth().height(108.dp).clip(RoundedCornerShape(20.dp)).background(scheme.surfaceContainerHigh),
@@ -2026,7 +2027,7 @@ private fun TheaterLobbyStagePreview(defaults: StoryDefaultModels, media: List<S
                     alignment = Alignment.TopCenter, contentScale = ContentScale.Crop,
                 )
             }
-            Box(Modifier.matchParentSize().background(Brush.horizontalGradient(0f to Color.Black.copy(.74f), .60f to Color.Transparent)))
+            Box(Modifier.matchParentSize().background(Brush.horizontalGradient(0f to InfinityPureBlack.copy(.74f), .60f to Color.Transparent)))
             Text(
                 stringResource(Res.string.theater_lobby_stage_preview), Modifier.align(Alignment.CenterStart).padding(start = 20.dp).fillMaxWidth(.66f),
                 style = MaterialTheme.typography.headlineMedium, color = InfinityPureWhite, maxLines = 1, overflow = TextOverflow.Ellipsis,

@@ -2,7 +2,17 @@ package com.promenar.infinity.ui.common
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.compositeOver
+import com.promenar.infinity.ui.theme.InfinitySpacing
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -85,9 +95,9 @@ enum class InfinityButtonSize(
     val iconSize: Dp,
     val iconSpacing: Dp,
 ) {
-    Compact(minHeight = 32.dp, horizontalPadding = 12.dp, verticalPadding = 4.dp, iconSize = 16.dp, iconSpacing = 5.dp),
-    Standard(minHeight = 42.dp, horizontalPadding = 16.dp, verticalPadding = 6.dp, iconSize = 18.dp, iconSpacing = 6.dp),
-    Large(minHeight = 46.dp, horizontalPadding = 18.dp, verticalPadding = 6.dp, iconSize = 18.dp, iconSpacing = 6.dp),
+    Compact(minHeight = 32.dp, horizontalPadding = 11.dp, verticalPadding = 2.dp, iconSize = 16.dp, iconSpacing = 5.dp),
+    Standard(minHeight = 34.dp, horizontalPadding = 14.dp, verticalPadding = 2.dp, iconSize = 18.dp, iconSpacing = 6.dp),
+    Large(minHeight = 34.dp, horizontalPadding = 16.dp, verticalPadding = 2.dp, iconSize = 18.dp, iconSpacing = 6.dp),
 }
 
 enum class InfinityIconButtonVariant {
@@ -221,22 +231,72 @@ internal fun defaultButtonHaptic(variant: InfinityButtonVariant): InfinityHaptic
     InfinityButtonVariant.Subtle -> InfinityHapticEvent.TAP
 }
 
-/** 全站统一胶囊按钮底壳：供 [InfinityButton] 及分体胶囊 [InfinitySplitPillButton] 共享。 */
+/** 仅在提问和保密决策子树内切换到微棱，不影响并列的普通操作与圆形图标。 */
+internal val LocalPrecisionActions = staticCompositionLocalOf { false }
+
+@Composable
+internal fun PrecisionActions(content: @Composable () -> Unit) {
+    CompositionLocalProvider(LocalPrecisionActions provides true, content = content)
+}
+
+internal fun textActionHeight(desktop: Boolean, compact: Boolean): Dp =
+    ((if (compact) 32 else 34) - if (desktop) 4 else 0).dp
+
+@Composable
+internal fun textActionShape(compact: Boolean, leading: Boolean = false, trailing: Boolean = false): Shape {
+    val outer = if (!LocalPrecisionActions.current) 12.dp else if (compact) 8.dp else 10.dp
+    val start = if (trailing) 4.dp else outer
+    val end = if (leading) 4.dp else outer
+    return RoundedCornerShape(start, end, end, start)
+}
+
+@Composable
+private fun textActionSpec(
+    variant: InfinityButtonVariant,
+    enabled: Boolean,
+    accentOverride: Color?,
+): InfinityButtonVisualSpec {
+    val c = MaterialTheme.colorScheme
+    val dark = MaterialTheme.infinityDomainColors.isDark
+    val main = variant == InfinityButtonVariant.Primary || variant == InfinityButtonVariant.Destructive
+    val danger = variant == InfinityButtonVariant.Destructive || variant == InfinityButtonVariant.DestructiveSurface
+    val colored = main || danger || variant == InfinityButtonVariant.AccentSurface
+    if (!enabled) return resolveInfinityButtonSpec(variant, false, accentOverride)
+    if (LocalPrecisionActions.current) {
+        if (colored) return resolveInfinityButtonSpec(variant, true, accentOverride)
+        return flatButtonSpec(
+            if (dark) c.onSurface.copy(.075f) else c.surfaceContainerLowest.copy(.78f),
+            accentOverride ?: c.onSurface, c.outline.copy(if (dark) .44f else .36f), .8.dp,
+        )
+    }
+    if (!colored) return flatButtonSpec(
+        c.onSurface.copy(if (dark) .07f else .045f),
+        accentOverride ?: c.onSurfaceVariant, c.outline.copy(.16f), .5.dp,
+    )
+    val ink = if (danger) c.error else accentOverride ?: c.primary
+    return flatButtonSpec(
+        ink.copy(if (main) .115f else .064f), lerp(ink, c.onSurface, if (dark) .09f else .13f),
+        ink.copy(if (main) .38f else .19f), .75.dp,
+    )
+}
+
+/** 点击和键盘焦点在外层，紧凑轮廓与墨迹在内层，不以固定高度压缩大字体。 */
 @Composable
 internal fun InfinityButtonSurface(
     onClick: () -> Unit,
     variant: InfinityButtonVariant,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    shape: Shape = CircleShape,
-    glintCornerRadius: Dp = 22.dp,
+    shape: Shape? = null,
+    iconOnly: Boolean = false,
     minHeight: Dp = InfinityButtonSize.Standard.minHeight,
     contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
     accentOverride: Color? = null,
     haptic: InfinityHapticEvent? = defaultButtonHaptic(variant),
     content: @Composable RowScope.(contentColor: Color) -> Unit,
 ) {
-    val spec = resolveInfinityButtonSpec(variant = variant, enabled = enabled, accentOverride = accentOverride)
+    val spec = if (iconOnly) resolveInfinityButtonSpec(variant, enabled, accentOverride)
+        else textActionSpec(variant, enabled, accentOverride)
     val haptics = LocalInfinityHaptics.current
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
@@ -256,55 +316,63 @@ internal fun InfinityButtonSurface(
         label = "infinityButtonPressScale",
     )
 
-    CompositionLocalProvider(LocalContentColor provides spec.content) {
+    val compact = minHeight <= 32.dp
+    val visual = if (iconOnly) minHeight else textActionHeight(isDesktop, compact)
+    val hit = if (isDesktop) 36.dp else InfinitySpacing.MinimumTouchTarget
+    val outline = shape ?: textActionShape(compact)
+    val hover by interactionSource.collectIsHoveredAsState()
+    val focus by interactionSource.collectIsFocusedAsState()
+    val tint = when {
+        !enabled -> 0f
+        pressed -> .13f
+        hover -> .075f
+        else -> 0f
+    }
+    val transitionMs = if (!animationsEnabled) 0 else if (pressed) 60 else 145
+    val fill by animateColorAsState(
+        spec.content.copy(tint).compositeOver(spec.fill), tween(transitionMs), label = "动作底色",
+    )
+    val ink by animateColorAsState(spec.content, tween(transitionMs), label = "动作文字")
+    val stroke = if (focus) 1.5.dp else spec.borderWidth
+    val line = if (focus) ink else spec.borderColor
+    CompositionLocalProvider(LocalContentColor provides ink) {
         Box(
             contentAlignment = Alignment.Center,
             modifier = modifier
-                .minimumInteractiveComponentSize()
-                .graphicsLayer {
-                    scaleX = pressScale
-                    scaleY = pressScale
-                }
-                .heightIn(min = minHeight)
-                .clip(shape)
-                .then(if (spec.fill.alpha > 0f) Modifier.background(spec.fill) else Modifier)
-                .then(
-                    if (spec.borderWidth > 0.dp && spec.borderColor.alpha > 0f) {
-                        Modifier.border(spec.borderWidth, spec.borderColor, shape)
-                    } else {
-                        Modifier
-                    },
-                )
                 .infinityPointerHand(enabled)
                 .clickable(
-                    interactionSource = interactionSource,
-                    indication = InfinityIndication,
-                    enabled = enabled,
-                    role = Role.Button,
+                    interactionSource = interactionSource, indication = null,
+                    enabled = enabled, role = Role.Button,
                     onClick = {
                         val beforeSeq = haptics.dispatchSeq
                         onClick()
-                        if (haptics.dispatchSeq == beforeSeq) {
-                            haptic?.let(haptics::perform)
-                        }
+                        if (haptics.dispatchSeq == beforeSeq) haptic?.let(haptics::perform)
                     },
                 )
+                .sizeIn(minHeight = hit, minWidth = hit)
+                .wrapContentHeight()
+                .graphicsLayer { scaleX = pressScale; scaleY = pressScale }
+                .heightIn(min = visual)
+                .clip(outline)
+                .background(fill)
+                .then(if (stroke > 0.dp) Modifier.border(stroke, line, outline) else Modifier)
+                .indication(interactionSource, InfinityIndication)
                 .padding(contentPadding),
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center,
             ) {
-                content(spec.content)
+                content(ink)
             }
         }
     }
 }
 
 /**
- * 全站统一文本/图文胶囊按钮（精密微边扁平 · Flat Precision）。
+ * 全站统一文字与图文按钮（精密微边扁平 · Flat Precision）。
  *
- * 自动保证 `>= 48.dp` 触控区、单行省略不折行、键鼠手型光标、零重组按压缩放与毛玻璃面板透度自适应。
+ * 移动端默认保留 `48.dp` 触控区、单行省略不折行、键鼠手型光标、零重组按压缩放与毛玻璃面板透度自适应。
  */
 @Composable
 fun InfinityButton(
@@ -338,8 +406,6 @@ fun InfinityButton(
         variant = variant,
         modifier = modifier,
         enabled = enabled,
-        shape = CircleShape,
-        glintCornerRadius = size.minHeight / 2,
         minHeight = size.minHeight,
         contentPadding = PaddingValues(horizontal = horizontalPad, vertical = size.verticalPadding),
         accentOverride = accentOverride,
@@ -372,7 +438,7 @@ fun InfinityButton(
     }
 }
 
-/** 自定义槽位重载：承接带进度指示器或复合图标的胶囊按钮。 */
+/** 自定义槽位重载：承接带进度指示器或复合图标的文字按钮。 */
 @Composable
 fun InfinityButton(
     onClick: () -> Unit,
@@ -389,8 +455,6 @@ fun InfinityButton(
         variant = variant,
         modifier = modifier,
         enabled = enabled,
-        shape = CircleShape,
-        glintCornerRadius = size.minHeight / 2,
         minHeight = size.minHeight,
         contentPadding = contentPadding,
         accentOverride = accentOverride,
@@ -589,8 +653,8 @@ fun InfinityFloatingActionButton(
             .then(a11yMod)
             .then(if (text == null) Modifier.size(height) else Modifier),
         enabled = enabled,
-        shape = CircleShape,
-        glintCornerRadius = height / 2,
+        shape = if (text == null) CircleShape else null,
+        iconOnly = text == null,
         minHeight = height,
         contentPadding = if (text == null) PaddingValues(0.dp) else PaddingValues(horizontal = 18.dp, vertical = 8.dp),
     ) { contentColor ->

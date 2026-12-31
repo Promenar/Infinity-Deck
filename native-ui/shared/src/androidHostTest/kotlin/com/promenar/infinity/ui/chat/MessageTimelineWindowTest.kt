@@ -8,6 +8,18 @@ import com.promenar.infinity.ui.story.storyGenerationMotionPhase
 import org.junit.Test
 
 class MessageTimelineWindowTest {
+    @Test
+    fun `跨页主动定位时不与旧阅读位置争抢滚动`() {
+        val target = computePrependAnchorTarget(
+            previousKeys = listOf("m999", "m1000"),
+            currentKeys = (63..1000).map { "m$it" },
+            anchor = TimelineViewportAnchor("m999", -42),
+            currentLeadingItemCount = 1,
+            navigating = true,
+        )
+        assertThat(target).isNull()
+    }
+
 
     @Test
     fun `向上扩窗保留哨兵时精确按原锚点索引与负偏移恢复`() {
@@ -60,6 +72,7 @@ class MessageTimelineWindowTest {
         assertThat(shouldAutoLoadOlderHistory(initialSettled = true, historyWindow = hasMore.copy(loadingOlder = true), firstVisibleItemIndex = 0)).isFalse()
         assertThat(shouldAutoLoadOlderHistory(initialSettled = true, historyWindow = hasMore.copy(hasOlder = false), firstVisibleItemIndex = 0)).isFalse()
         assertThat(shouldAutoLoadOlderHistory(initialSettled = true, historyWindow = hasMore, firstVisibleItemIndex = 8)).isFalse()
+        assertThat(shouldAutoLoadOlderHistory(true, hasMore, 1, navigating = true)).isFalse()
         assertThat(shouldAutoLoadOlderHistory(initialSettled = true, historyWindow = hasMore, firstVisibleItemIndex = 3)).isTrue()
     }
 

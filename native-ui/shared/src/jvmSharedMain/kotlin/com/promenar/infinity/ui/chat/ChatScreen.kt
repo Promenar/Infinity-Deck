@@ -140,6 +140,8 @@ import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderZip
+import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
+import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.InsertDriveFile
 import androidx.compose.material.icons.rounded.Movie
@@ -943,7 +945,22 @@ private fun ChatScreenContentBody(
     var markedQuestion by remember(activeSessionId) { mutableStateOf<String?>(null) }
     var executionFilter by remember(activeSessionId) { mutableStateOf(ExecutionFilter.ALL) }
     var executionRequest by remember(activeSessionId) { mutableIntStateOf(0) }
-    val turnNumbers = remember(activeSessionId, fullSessionMessages) { numberTurns(fullSessionMessages) }
+    val directoryMessages = uiState.directoryMessages ?: fullSessionMessages
+    val turnNumbers = remember(activeSessionId, directoryMessages) { numberTurns(directoryMessages) }
+    // 清洗旧版工具信封和整理长文在后台执行。新会话或替换中的回答不得复用上一份搜索结果。
+    val directoryState = remember(activeSessionId, directoryMessages) {
+        mutableStateOf(chatDirectoryIndex(emptyList()))
+    }
+    LaunchedEffect(directoryState) {
+        directoryState.value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            chatDirectoryIndex(directoryMessages)
+        }
+    }
+    val directoryIndex = directoryState.value
+    var directoryOpen by remember(activeSessionId) { mutableStateOf(false) }
+    var readingAnchor by remember(activeSessionId) { mutableStateOf<ReadingAnchor?>(null) }
+    var destination by remember(activeSessionId) { mutableStateOf<ReadingAnchor?>(null) }
+    LaunchedEffect(activeInspectorRoot) { if (activeInspectorRoot != null) directoryOpen = false }
     // 总览页仅用轻量摘要投影（跳过大段 stdout/stderr 正则脱敏），进入执行详情页再启用全量脱敏投影。
     val executionProjectionMode = when {
         inspectorTerminalSelected -> null
@@ -1096,6 +1113,80 @@ private fun ChatScreenContentBody(
             (if (visibleApproval != null) 1 else 0) +
             subagentApprovalGroups.size - 1
         ).coerceAtLeast(lastGroupListIndex)
+
+    // 目录与消息列表共享同一套尾部槽位，待办只记录类型和来源，不复制工具参数或保密值。
+    val directorySlots = buildList<DirectorySlot> {
+        fun addSlot(key: String, label: String, owner: String?, index: Int) {
+            if (index >= 0) add(DirectorySlot(DirectoryPending(key, label, directoryIndex.indexById[owner] ?: -1), index))
+        }
+        if (visiblePendingQuestion != null) addSlot("ask:$visiblePendingQuestionIdentity",
+            inspectorWords("等待回答", "Question"), visiblePendingQuestion.assistantMessageId, questionItemIndex)
+        if (visiblePendingSecretInput != null) addSlot("secret:$visiblePendingSecretIdentity",
+            inspectorWords("保密输入", "Secure input"), visiblePendingSecretInput.assistantMessageId, secretInputItemIndex)
+        if (visiblePendingBranchPlan != null) addSlot("branch:$visiblePendingBranchIdentity",
+            inspectorWords("分支方案", "Branch plan"), visiblePendingBranchPlan.assistantMessageId, branchPlanItemIndex)
+        if (visibleApproval != null) addSlot("approval:$approvalIdentity", inspectorWords("等待审批", "Approval"),
+            visibleApproval.assistantMessageId, approvalItemIndex)
+        subagentApprovalGroups.forEachIndexed { i, group ->
+            addSlot("agent:" + group.first().id, inspectorWords("子智能体 ${group.first().subagentIndex + 1} 审批", "Agent ${group.first().subagentIndex + 1} approval"),
+                null, lastContentListIndex - subagentApprovalGroups.lastIndex + i)
+        }
+    }
+    val pendingTurns = remember(directorySlots) { directorySlots.mapNotNull { it.item.turnIndex.takeIf { n -> n >= 0 } }.toSet() }
+    val readingIndex = remember(directoryIndex, pipelineGroupKeys, leadingItemCount, listState) {
+        derivedStateOf {
+            val at = listState.firstVisibleItemIndex - leadingItemCount
+            when {
+                at >= pipelineGroupKeys.size -> directoryIndex.turns.lastIndex.coerceAtLeast(0)
+                else -> {
+                    var cursor = at.coerceAtLeast(0)
+                    while (cursor > 0 && pipelineGroupKeys[cursor] !in directoryIndex.indexById) cursor--
+                    pipelineGroupKeys.getOrNull(cursor)?.let(directoryIndex.indexById::get) ?: 0
+                }
+            }
+        }
+    }
+    fun saveReadingAnchor() {
+        if (readingAnchor != null) return
+        val at = listState.firstVisibleItemIndex - leadingItemCount
+        val key = pipelineGroupKeys.getOrNull(at.coerceAtLeast(0)) ?: pipelineGroupKeys.lastOrNull() ?: return
+        val slot = directorySlots.firstOrNull { it.position == listState.firstVisibleItemIndex }
+        val offset = if (slot != null || at in pipelineGroupKeys.indices) listState.firstVisibleItemScrollOffset else 0
+        readingAnchor = ReadingAnchor(key, offset, slot?.item?.key)
+    }
+    fun goToTurn(index: Int) {
+        val turn = directoryIndex.turns.getOrNull(index) ?: return
+        saveReadingAnchor()
+        autoFollowState = ChatAutoFollowState.PAUSED_BY_USER
+        destination = ReadingAnchor(turn.key, 0)
+        if (turn.key !in pipelineGroupKeys) actions.onEnsureMessageVisible(turn.key)
+    }
+    fun returnToReading() {
+        val anchor = readingAnchor ?: return
+        readingAnchor = null
+        autoFollowState = ChatAutoFollowState.PAUSED_BY_USER
+        destination = anchor
+        if (anchor.key !in pipelineGroupKeys) actions.onEnsureMessageVisible(anchor.key)
+    }
+    LaunchedEffect(destination, pipelineGroupKeys, leadingItemCount, directorySlots) {
+        val target = destination ?: return@LaunchedEffect
+        val (index, offset) = target.resolve(pipelineGroupKeys, leadingItemCount, directorySlots) ?: run {
+            if (directoryMessages.none { it.id == target.key }) destination = null
+            return@LaunchedEffect
+        }
+        // 等待新窗口的消息进入列表。主动定位与分页保位互斥。
+        withFrameNanos { }
+        autoFollowState = ChatAutoFollowState.PAUSED_BY_USER
+        markedQuestion = target.key
+        if (animationsEnabled && kotlin.math.abs(index - listState.firstVisibleItemIndex) in 1..6)
+            listState.animateScrollToItem(index, offset)
+        else {
+            listState.requestScrollToItem(index, offset)
+            // 目标通常正好在新窗口首行。等该布局完成后再允许用户滑动触发下一页。
+            withFrameNanos { }
+        }
+        if (destination == target) destination = null
+    }
 
     val isUserScrolledAway by remember(pipelineGroups.size, uiState.isGenerating, lastContentListIndex, lastGroupListIndex) {
         derivedStateOf {
@@ -1399,12 +1490,14 @@ private fun ChatScreenContentBody(
         listState = listState,
         contentKeys = pipelineGroupKeys,
         leadingItemCount = leadingItemCount,
+        navigating = destination != null,
     )
     TimelineAutoLoadOlderEffect(
         sessionKey = activeSessionId.orEmpty(),
         listState = listState,
         historyWindow = uiState.historyWindow,
         initialSettled = initialWindowSettled,
+        navigating = destination != null,
         onLoadOlder = actions.onLoadOlderHistory,
     )
 
@@ -1878,7 +1971,21 @@ private fun ChatScreenContentBody(
         val platformCapabilities = LocalPlatformCapabilities.current
         val showTouchLock = !platformCapabilities.isDesktop && !inspectorMode
         val effectiveRunMode = if (platformCapabilities.supportsLocalLinuxRuntime) state.runMode else null
+        val compactDirectory = !inspectorMode || maxWidth < 720.dp
+        val directoryWidth = if (platformCapabilities.isDesktop) 380.dp else 330.dp
+        val directorySpace by animateDpAsState(
+            if (directoryOpen && !compactDirectory) directoryWidth else 0.dp,
+            tween(if (animationsEnabled) 210 else 0), label = "会话目录让位",
+        )
+        val directoryFocus = androidx.compose.ui.platform.LocalFocusManager.current
+        fun openDirectory() {
+            directoryFocus.clearFocus()
+            if (activeInspectorRoot != null) actions.onSetInspectorPages(emptyList())
+            inspectorTerminalSelected = false
+            directoryOpen = true
+        }
         Scaffold(
+            modifier = Modifier.padding(end = directorySpace),
             containerColor = MaterialTheme.colorScheme.background,
             topBar = {
               com.promenar.infinity.ui.common.FrostedTopBar(chatBackdrop) {
@@ -1886,6 +1993,7 @@ private fun ChatScreenContentBody(
               Column(Modifier.reportInfinityNoticeHeaderBottom(gap = 8.dp)) {
                 ChatTopBar(
                     title = sessionTitle,
+                    onOpenDirectory = if (directoryIndex.turns.isNotEmpty() || directorySlots.isNotEmpty()) ::openDirectory else null,
                     showDivider = showTopBarDivider,
                     onBack = actions.onNavigateBack,
                     onSettings = actions.onOpenSettings,
@@ -2313,7 +2421,8 @@ private fun ChatScreenContentBody(
                     val pending = visiblePendingSecretInput
                     val secretIdentity = visiblePendingSecretIdentity ?: secretInputStateKey(pending)
                     item(key = secretInputListItemKey(secretIdentity)) {
-                        ChatApprovalLiveRegion(Modifier.animateItem(fadeInSpec = chatFadeInSpec, placementSpec = null, fadeOutSpec = chatFadeOutSpec)) {
+                        // 已移除的保密输入不在退场图层中保留内容。
+                        ChatApprovalLiveRegion(Modifier.animateItem(fadeInSpec = chatFadeInSpec, placementSpec = null, fadeOutSpec = null)) {
                             val submission = state.secretInputSubmission?.takeIf { it.toolCallId == pending.toolCallId }
                             SecretInputCard(
                                 pending = pending,
@@ -2514,10 +2623,23 @@ private fun ChatScreenContentBody(
 
             // ── Skeleton 与其他 Overlay 及悬浮输入框位于背景来源之外，避免自我录制递归 ──
             Box(modifier = chatContentPaddingModifier) {
-            InfinityVerticalScrollbar(
-                listState = listState,
-                modifier = Modifier.padding(top = topBarInset, bottom = with(density) { composerHeightPx.toDp() }),
-            )
+            if (directoryIndex.turns.size >= 2) {
+                key(activeSessionId) {
+                    ChatTurnMeter(
+                        lengths = directoryIndex.lengths,
+                        currentIndex = readingIndex.value,
+                        pendingIndices = pendingTurns,
+                        onPreview = { directoryIndex.turns.getOrNull(it)?.question.orEmpty().take(160) },
+                        onJump = ::goToTurn,
+                        onDirectory = ::openDirectory,
+                        modifier = Modifier.align(Alignment.CenterStart)
+                            .padding(top = topBarInset + 10.dp, bottom = composerHeight + 8.dp),
+                    )
+                }
+            } else {
+                InfinityVerticalScrollbar(listState = listState,
+                    modifier = Modifier.padding(top = topBarInset, bottom = composerHeight))
+            }
             // 桌面端本地 SQLite 切换会话通常 <15ms 完成，加 80ms 宽限期消除瞬态骨架屏闪白。
             val rawSkeletonNeeded = uiState.isLoading && uiState.messages.isEmpty()
             var skeletonGraceElapsed by remember(activeSessionId) { mutableStateOf(!platformCapabilities.isDesktop) }
@@ -2896,6 +3018,18 @@ private fun ChatScreenContentBody(
                     modifier = Modifier.testTag("chat_scroll_bottom"),
                 )
             }
+            AnimatedVisibility(
+                visible = readingAnchor != null && !directoryOpen,
+                modifier = Modifier.align(Alignment.BottomStart).padding(start = 22.dp, bottom = composerHeight + 8.dp),
+                enter = fadeIn(tween(if (animationsEnabled) 145 else 0)),
+                exit = fadeOut(tween(if (animationsEnabled) 120 else 0)),
+            ) {
+                InfinityIconButton(
+                    icon = Icons.AutoMirrored.Rounded.Undo,
+                    contentDescription = inspectorWords("回到阅读位置", "Return to reading position"),
+                    onClick = ::returnToReading, variant = InfinityIconButtonVariant.Surface,
+                )
+            }
 
             }
             if (inspectorMode) {
@@ -3120,6 +3254,42 @@ private fun ChatScreenContentBody(
             }
         }
 
+        key(activeSessionId) {
+        BackHandler(enabled = directoryOpen) { directoryOpen = false }
+        AnimatedVisibility(
+            visible = directoryOpen,
+            modifier = Modifier.align(Alignment.CenterEnd),
+            enter = slideInHorizontally(tween(if (animationsEnabled) 210 else 0)) { it / 6 } + fadeIn(tween(if (animationsEnabled) 185 else 0)),
+            exit = slideOutHorizontally(tween(if (animationsEnabled) 175 else 0)) { it / 6 } + fadeOut(tween(if (animationsEnabled) 145 else 0)),
+        ) {
+            Surface(
+                modifier = (if (compactDirectory) Modifier.fillMaxWidth() else Modifier.width(directoryWidth)).fillMaxHeight(),
+                color = MaterialTheme.colorScheme.surface,
+            ) {
+                Row(Modifier.fillMaxSize().statusBarsPadding()) {
+                    if (!compactDirectory) VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    ChatTurnDirectory(
+                        turns = directoryIndex.turns, currentIndex = readingIndex.value,
+                        pending = directorySlots.map { it.item }, compact = compactDirectory,
+                        canReturn = readingAnchor != null,
+                        onJump = { n -> goToTurn(n); if (compactDirectory) directoryOpen = false },
+                        onPending = { entry ->
+                            directorySlots.firstOrNull { it.item.key == entry.key }?.let { slot ->
+                                saveReadingAnchor()
+                                destination = null
+                                autoFollowState = ChatAutoFollowState.PAUSED_BY_USER
+                                if (compactDirectory) directoryOpen = false
+                                listState.requestScrollToItem(slot.position, 0)
+                            }
+                        },
+                        onReturn = { returnToReading(); directoryOpen = false },
+                        onClose = { directoryOpen = false },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+        }
         val attachmentPositionsReady = chatRootBounds != Rect.Zero &&
             attachmentAnchorInRoot != Rect.Zero && composerTopInRoot > chatRootBounds.top
         val attachmentAnchorBounds = if (attachmentPositionsReady) {
@@ -3919,6 +4089,7 @@ internal fun ChatTopBar(
     isBranch: Boolean = false,
     /** 窄窗口 ⋮ 左侧的锁定触摸；宽窗口由检视器运行页承载，传 null。 */
     touchLock: ChatTopBarTouchLock? = null,
+    onOpenDirectory: (() -> Unit)? = null,
 ) {
     val haptics = LocalInfinityHaptics.current
     var showMenu by remember { mutableStateOf(false) }
@@ -4147,6 +4318,13 @@ internal fun ChatTopBar(
                     onDismissRequest = { showMenu = false },
                     minWidth = 190.dp,
                 ) {
+                    if (onOpenDirectory != null) {
+                        InfinityMenuItem(
+                            leadingIcon = { Icon(Icons.AutoMirrored.Rounded.FormatListBulleted, null, Modifier.size(20.dp)) },
+                            text = { Text(inspectorWords("会话目录与搜索", "Conversation outline"), style = InfinityTypography.labelLarge) },
+                            onClick = { showMenu = false; onOpenDirectory() },
+                        )
+                    }
                     InfinityMenuItem(
                         leadingIcon = {
                             Icon(

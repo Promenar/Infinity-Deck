@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.story
 
+import com.promenar.infinity.ui.theme.InfinityPureBlack
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
@@ -199,17 +200,17 @@ internal fun Modifier.stagePortraitEdge(): Modifier = graphicsLayer {
         val sides =
             Brush.horizontalGradient(
                 0f to Color.Transparent,
-                .055f to Color.Black.copy(.30f),
-                .165f to Color.Black,
-                .835f to Color.Black,
-                .945f to Color.Black.copy(.30f),
+                .055f to InfinityPureBlack.copy(.30f),
+                .165f to InfinityPureBlack,
+                .835f to InfinityPureBlack,
+                .945f to InfinityPureBlack.copy(.30f),
                 1f to Color.Transparent,
             )
         val base =
             Brush.verticalGradient(
-                0f to Color.Black,
-                .73f to Color.Black,
-                .93f to Color.Black.copy(.44f),
+                0f to InfinityPureBlack,
+                .73f to InfinityPureBlack,
+                .93f to InfinityPureBlack.copy(.44f),
                 1f to Color.Transparent,
             )
         onDrawWithContent {
@@ -443,8 +444,8 @@ internal fun FusionStage(
                                     .65f to paper.copy(.8f), 1f to paper.copy(.24f),
                                 )
                                 val edge = Brush.verticalGradient(
-                                    0f to Color.Transparent, .22f to Color.Black,
-                                    .62f to Color.Black, 1f to Color.Transparent,
+                                    0f to Color.Transparent, .22f to InfinityPureBlack,
+                                    .62f to InfinityPureBlack, 1f to Color.Transparent,
                                 )
                                 onDrawWithContent {
                                     drawContent()
@@ -462,7 +463,7 @@ internal fun FusionStage(
                         .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                         .drawWithCache {
                             val edge = Brush.verticalGradient(
-                                0f to Color.Black, .76f to Color.Black, 1f to Color.Transparent
+                                0f to InfinityPureBlack, .76f to InfinityPureBlack, 1f to Color.Transparent
                             )
                             onDrawWithContent {
                                 drawContent()
@@ -551,16 +552,16 @@ internal fun Modifier.clearFeather(asset: StoryPortraitAsset): Modifier =
                 val sides =
                     Brush.horizontalGradient(
                         0f to Color.Transparent,
-                        .11f to Color.Black,
-                        .89f to Color.Black,
+                        .11f to InfinityPureBlack,
+                        .89f to InfinityPureBlack,
                         1f to Color.Transparent,
                         startX = start,
                         endX = start + width,
                     )
                 val bottom =
                     Brush.verticalGradient(
-                        0f to Color.Black,
-                        .79f to Color.Black,
+                        0f to InfinityPureBlack,
+                        .79f to InfinityPureBlack,
                         1f to Color.Transparent,
                         startY = top,
                         endY = top + height,
@@ -620,7 +621,7 @@ internal fun Modifier.stageThread(
             author == "GM" -> c.secondary
             else -> c.tertiary
         }
-    return drawBehind {
+    return drawWithContent {
             val x = 7.dp.toPx()
             val y = (before + 14.dp).toPx()
             val start = if (index == 0) y else 0f
@@ -639,6 +640,7 @@ internal fun Modifier.stageThread(
                 drawCircle(accent, r, Offset(x, y), style = Stroke(1.35.dp.toPx()))
                 if (player || index == last) drawCircle(accent, r * .52f, Offset(x, y))
             }
+            drawContent()
         }
         .padding(start = 23.dp)
 }

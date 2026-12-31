@@ -2,7 +2,6 @@ package com.promenar.infinity.ui.chat
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateContentSize
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,16 +18,14 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Visibility
-import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -118,10 +115,12 @@ import com.promenar.infinity.ui.common.InfinitySettingsItem
 import com.promenar.infinity.ui.common.InfinitySheetHeight
 import com.promenar.infinity.ui.common.InfinityTextField
 import com.promenar.infinity.ui.common.infinityMenuHost
+import com.promenar.infinity.ui.common.PrecisionActions
+import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import com.promenar.infinity.ui.testing.UiTags
 import com.promenar.infinity.ui.theme.InfinityMonospace
-import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.InfinitySpacing
+import com.promenar.infinity.ui.theme.LocalDesktopReduceMotion
 import com.promenar.infinity.ui.theme.forInput
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import kotlinx.coroutines.delay
@@ -319,20 +318,22 @@ internal fun SecretOutputCardView(
         )
     }
     if (confirmingDestroy) {
-        InfinityConfirmDialog(
-            title = stringResource(Res.string.secret_output_destroy_title),
-            message = stringResource(Res.string.secret_output_destroy_message, card.slot.name),
-            confirmText = stringResource(Res.string.secret_output_destroy),
-            onConfirm = {
-                confirmingDestroy = false
-                hide()
-                destroyedLocally = true
-                actions.onDestroy()
-            },
-            onCancel = { confirmingDestroy = false },
-            isDestructive = true,
-            confirmButtonModifier = Modifier.heightIn(min = InfinitySpacing.MinimumTouchTarget).testTag(UiTags.CHAT_SECRET_OUTPUT_DESTROY_CONFIRM),
-        )
+        PrecisionActions {
+            InfinityConfirmDialog(
+                title = stringResource(Res.string.secret_output_destroy_title),
+                message = stringResource(Res.string.secret_output_destroy_message, card.slot.name),
+                confirmText = stringResource(Res.string.secret_output_destroy),
+                onConfirm = {
+                    confirmingDestroy = false
+                    hide()
+                    destroyedLocally = true
+                    actions.onDestroy()
+                },
+                onCancel = { confirmingDestroy = false },
+                isDestructive = true,
+                confirmButtonModifier = Modifier.heightIn(min = InfinitySpacing.MinimumTouchTarget).testTag(UiTags.CHAT_SECRET_OUTPUT_DESTROY_CONFIRM),
+            )
+        }
     }
 }
 
@@ -361,140 +362,150 @@ internal fun SecretOutputCardContent(
     modifier: Modifier = Modifier,
 ) {
     val accent = MaterialTheme.colorScheme.primary
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(vertical = 8.dp)
-            .animateContentSize()
-            .testTag(UiTags.CHAT_SECRET_OUTPUT_CARD),
-        shape = InfinityShapeTokens.ListGroup,
-        color = chatCardContainerColor(),
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        border = BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
-    ) {
-        Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.Key, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = if (revealedText != null) card.slot.label else stringResource(Res.string.secret_output_title),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = accent,
-                    modifier = Modifier.weight(1f).semantics { heading() },
-                )
-                if (revealedText != null) {
+    val animate = rememberAnimationsEnabled() && !LocalDesktopReduceMotion.current
+    PrecisionActions {
+        DecisionFlowLayout(
+            icon = Icons.Rounded.Lock,
+            accent = accent,
+            modifier = modifier.padding(vertical = 8.dp)
+                .then(if (animate) Modifier.animateContentSize() else Modifier)
+                .testTag(UiTags.CHAT_SECRET_OUTPUT_CARD),
+        ) {
+            DecisionFlowColumns(
+                lead = {
                     Text(
-                        pluralStringResource(Res.plurals.secret_output_hide_in, secondsLeft, secondsLeft),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        text = if (revealedText != null) card.slot.label else stringResource(Res.string.secret_output_title),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = accent,
+                        modifier = Modifier.padding(vertical = 6.dp).semantics { heading() },
                     )
-                }
-            }
-            if (revealedText == null) {
-                if (card.purpose.isNotBlank()) {
-                    Text(card.purpose, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 10.dp))
-                }
-                Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    SecretInfoRow(
-                        stringResource(Res.string.secret_output_source),
-                        pluralStringResource(Res.plurals.secret_output_bytes, card.slot.byteLength, secretSourceText(card.slot.source), card.slot.byteLength),
-                    )
-                    SecretInfoRow(stringResource(Res.string.secret_input_visibility), stringResource(Res.string.secret_output_visibility_value))
-                    SecretInfoRow(stringResource(Res.string.secret_output_retain), stringResource(Res.string.secret_output_retain_value))
-                }
-            }
-            Surface(
-                modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-                shape = InfinityShapeTokens.Medium,
-                color = chatCardWellColor(),
-                contentColor = MaterialTheme.colorScheme.onSurface,
-                border = BorderStroke(0.5.dp, chatCardBorderColor(darkAlpha = 0.35f, lightAlpha = 0.45f)),
-            ) {
-                DisableSelection {
-                    Text(
-                        text = revealedText ?: SECRET_MASK,
-                        style = MaterialTheme.typography.bodyLarge.copy(fontFamily = InfinityMonospace),
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp).testTag(UiTags.CHAT_SECRET_OUTPUT_VALUE),
-                    )
-                }
-            }
-            if (revealedText == null) {
-                // 保存为凭据与销毁是低频操作，收进复制旁的“更多”菜单，不与主操作抢位置；竖排时复制与“更多”仍同行。
-                InfinityPillRow(
-                    modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
-                    spacing = 8.dp,
-                    reverseWhenStacked = false,
-                ) {
-                    InfinityPillButton(
-                        text = stringResource(Res.string.secret_output_reveal),
-                        onClick = onReveal,
-                        tone = InfinityPillTone.PRIMARY,
-                        icon = Icons.Rounded.Visibility,
-                        modifier = Modifier.testTag(UiTags.CHAT_SECRET_OUTPUT_REVEAL),
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        InfinityPillButton(
-                            text = stringResource(Res.string.secret_output_copy),
-                            onClick = onCopy,
-                            icon = Icons.Rounded.ContentCopy,
-                            modifier = Modifier.weight(1f).testTag(UiTags.CHAT_SECRET_OUTPUT_COPY),
+                    if (card.purpose.isNotBlank()) {
+                        Text(card.purpose, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    }
+                    DecisionDetail(Modifier.padding(top = 8.dp, bottom = 4.dp)) {
+                        SecretInfoRow(
+                            stringResource(Res.string.secret_output_source),
+                            pluralStringResource(
+                                Res.plurals.secret_output_bytes,
+                                card.slot.byteLength,
+                                secretSourceText(card.slot.source),
+                                card.slot.byteLength,
+                            ),
                         )
-                        InfinityPillMenuButton(
-                            contentDescription = stringResource(Res.string.secret_output_more_cd),
-                            modifier = Modifier.testTag(UiTags.CHAT_SECRET_OUTPUT_MORE),
-                        ) { dismiss ->
-                            SecretOutputMoreMenuItems(
-                                onSaveAs = { dismiss(); onSaveAs() },
-                                onDestroy = { dismiss(); onDestroy() },
+                        DetailRule()
+                        SecretInfoRow(stringResource(Res.string.secret_input_visibility), stringResource(Res.string.secret_output_visibility_value))
+                        SecretInfoRow(stringResource(Res.string.secret_output_retain), stringResource(Res.string.secret_output_retain_value))
+                    }
+                },
+                actions = {
+                    // 原文和遮罩原位替换，隐藏时不让原文停留在退场动画中。
+                    Row(
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            if (revealedText != null) Icons.Rounded.Visibility else Icons.Rounded.Lock,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                            tint = if (revealedText != null) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        DisableSelection {
+                            Text(
+                                text = revealedText ?: SECRET_MASK,
+                                style = MaterialTheme.typography.bodyMedium.copy(fontFamily = InfinityMonospace),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f).testTag(UiTags.CHAT_SECRET_OUTPUT_VALUE),
                             )
                         }
                     }
-                }
-            } else {
-                InfinityPillRow(
-                    modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
-                    spacing = 8.dp,
-                    reverseWhenStacked = false,
-                ) {
-                    InfinityPillButton(
-                        text = stringResource(Res.string.secret_output_copy),
-                        onClick = onCopy,
-                        tone = InfinityPillTone.PRIMARY,
-                        icon = Icons.Rounded.ContentCopy,
-                        modifier = Modifier.testTag(UiTags.CHAT_SECRET_OUTPUT_COPY),
-                    )
-                    InfinityPillButton(
-                        text = stringResource(Res.string.secret_output_hide),
-                        onClick = onHide,
-                        icon = Icons.Rounded.VisibilityOff,
-                        modifier = Modifier.testTag(UiTags.CHAT_SECRET_OUTPUT_HIDE),
-                    )
-                }
-            }
-            if (copied) {
-                Text(
-                    stringResource(Res.string.secret_output_copied),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.infinityDomainColors.success,
-                    modifier = Modifier.padding(top = 6.dp),
-                )
-            } else if (revealedText != null) {
-                Text(
-                    stringResource(Res.string.secret_output_revealed_note),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 6.dp),
-                )
-            }
-            if (notice != null) {
-                Text(
-                    notice,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 6.dp),
-                )
-            }
+                    if (revealedText != null) {
+                        Text(
+                            pluralStringResource(Res.plurals.secret_output_hide_in, secondsLeft, secondsLeft),
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                            color = accent,
+                            modifier = Modifier.padding(bottom = 6.dp),
+                        )
+                    }
+                    DetailRule()
+                    if (revealedText == null) {
+                        // 保存为凭据与销毁是低频操作，收进复制旁的“更多”菜单，不与主操作抢位置；竖排时复制与“更多”仍同行。
+                        InfinityPillRow(
+                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                            spacing = 8.dp,
+                            reverseWhenStacked = false,
+                        ) {
+                            InfinityPillButton(
+                                compact = true,
+                                text = stringResource(Res.string.secret_output_reveal),
+                                onClick = onReveal,
+                                tone = InfinityPillTone.PRIMARY,
+                                modifier = Modifier.testTag(UiTags.CHAT_SECRET_OUTPUT_REVEAL),
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                InfinityPillButton(
+                                    compact = true,
+                                    text = stringResource(Res.string.secret_output_copy),
+                                    onClick = onCopy,
+                                    modifier = Modifier.weight(1f).testTag(UiTags.CHAT_SECRET_OUTPUT_COPY),
+                                )
+                                InfinityPillMenuButton(
+                                    contentDescription = stringResource(Res.string.secret_output_more_cd),
+                                    modifier = Modifier.testTag(UiTags.CHAT_SECRET_OUTPUT_MORE),
+                                ) { dismiss ->
+                                    SecretOutputMoreMenuItems(
+                                        onSaveAs = { dismiss(); onSaveAs() },
+                                        onDestroy = { dismiss(); onDestroy() },
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        InfinityPillRow(
+                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                            spacing = 8.dp,
+                            reverseWhenStacked = false,
+                        ) {
+                            InfinityPillButton(
+                                compact = true,
+                                text = stringResource(Res.string.secret_output_copy),
+                                onClick = onCopy,
+                                tone = InfinityPillTone.PRIMARY,
+                                modifier = Modifier.testTag(UiTags.CHAT_SECRET_OUTPUT_COPY),
+                            )
+                            InfinityPillButton(
+                                compact = true,
+                                text = stringResource(Res.string.secret_output_hide),
+                                onClick = onHide,
+                                modifier = Modifier.testTag(UiTags.CHAT_SECRET_OUTPUT_HIDE),
+                            )
+                        }
+                    }
+                    if (copied) {
+                        Text(
+                            stringResource(Res.string.secret_output_copied),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.infinityDomainColors.success,
+                            modifier = Modifier.padding(top = 6.dp),
+                        )
+                    } else if (revealedText != null) {
+                        Text(
+                            stringResource(Res.string.secret_output_revealed_note),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 6.dp),
+                        )
+                    }
+                    if (notice != null) {
+                        Text(
+                            notice,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 6.dp),
+                        )
+                    }
+                },
+            )
         }
     }
 }
@@ -509,40 +520,38 @@ internal fun SecretOutputSpentRow(card: SecretOutputCard, state: SecretSlotState
             else -> Res.string.secret_output_destroyed
         },
     )
-    Surface(
-        modifier = modifier.fillMaxWidth().padding(vertical = 4.dp).testTag(UiTags.CHAT_SECRET_OUTPUT_CARD),
-        shape = InfinityShapeTokens.Field,
-        color = chatCardContainerColor(),
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        border = BorderStroke(0.5.dp, chatCardBorderColor()),
-    ) {
-        Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Rounded.Key, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
+    PrecisionActions {
+        DecisionFlowLayout(
+            icon = Icons.Rounded.Key,
+            accent = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = modifier.padding(vertical = 4.dp).testTag(UiTags.CHAT_SECRET_OUTPUT_CARD),
+        ) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 32.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        card.slot.label,
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        "\$${card.slot.name} · ${card.purpose.ifBlank { secretSourceText(card.slot.source) }}", // wrap-check: allow 单行省略的保密输出回执
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                // 状态限宽可折行，窄屏大字号时把宽度留给标题。
                 Text(
-                    card.slot.label,
-                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    "\$${card.slot.name} · ${card.purpose.ifBlank { secretSourceText(card.slot.source) }}", // wrap-check: allow 单行省略的保密输出回执
-                    style = MaterialTheme.typography.bodySmall,
+                    status,
+                    style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.widthIn(max = 112.dp),
                 )
             }
-            Spacer(Modifier.width(8.dp))
-            // 状态限宽可折行，窄屏大字号时把宽度留给标题。
-            Text(
-                status,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.End,
-                modifier = Modifier.widthIn(max = 112.dp),
-            )
         }
     }
 }
@@ -626,114 +635,116 @@ internal fun SecretSaveAsContent(
     val gitLabel = stringResource(Res.string.secret_save_as_git)
     val destination = secretSaveAsDestination(kind, gitHost, sshHostId, sshField, providerId)
     val ready = destination != null && (kind != SecretSaveAsKind.GIT || gitUsername.isNotBlank())
-    Column(modifier.fillMaxWidth().padding(horizontal = InfinitySpacing.RowHorizontal, vertical = 8.dp)) {
-        InfinitySegmentedControl(
-            segments = listOf(
-                InfinitySegment(
-                    SecretSaveAsKind.GIT,
-                    stringResource(Res.string.secret_save_as_git),
-                    tag = UiTags.chatSecretSaveAsTarget(SecretSaveAsKind.GIT.name.lowercase()),
+    PrecisionActions {
+        Column(modifier.fillMaxWidth().padding(horizontal = InfinitySpacing.RowHorizontal, vertical = 8.dp)) {
+            InfinitySegmentedControl(
+                segments = listOf(
+                    InfinitySegment(
+                        SecretSaveAsKind.GIT,
+                        stringResource(Res.string.secret_save_as_git),
+                        tag = UiTags.chatSecretSaveAsTarget(SecretSaveAsKind.GIT.name.lowercase()),
+                    ),
+                    InfinitySegment(
+                        SecretSaveAsKind.SSH,
+                        stringResource(Res.string.secret_save_as_ssh),
+                        tag = UiTags.chatSecretSaveAsTarget(SecretSaveAsKind.SSH.name.lowercase()),
+                    ),
+                    InfinitySegment(
+                        SecretSaveAsKind.PROVIDER,
+                        stringResource(Res.string.secret_save_as_provider),
+                        tag = UiTags.chatSecretSaveAsTarget(SecretSaveAsKind.PROVIDER.name.lowercase()),
+                    ),
                 ),
-                InfinitySegment(
-                    SecretSaveAsKind.SSH,
-                    stringResource(Res.string.secret_save_as_ssh),
-                    tag = UiTags.chatSecretSaveAsTarget(SecretSaveAsKind.SSH.name.lowercase()),
-                ),
-                InfinitySegment(
-                    SecretSaveAsKind.PROVIDER,
-                    stringResource(Res.string.secret_save_as_provider),
-                    tag = UiTags.chatSecretSaveAsTarget(SecretSaveAsKind.PROVIDER.name.lowercase()),
-                ),
-            ),
-            selected = kind,
-            onSelect = { kind = it },
-            enabled = !saving,
-            fillWidth = true,
-        )
-        when (kind) {
-            SecretSaveAsKind.GIT -> {
-                InfinityTextField(
-                    value = gitHost,
-                    textStyle = LocalTextStyle.current.forInput(),
-                    onValueChange = { gitHost = it },
-                    label = { Text(stringResource(Res.string.secret_save_as_host)) },
-                    singleLine = true,
-                    enabled = !saving,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
-                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-                )
-                InfinityTextField(
-                    value = gitUsername,
-                    textStyle = LocalTextStyle.current.forInput(),
-                    onValueChange = { gitUsername = it },
-                    label = { Text(stringResource(Res.string.secret_save_as_username)) },
-                    singleLine = true,
-                    enabled = !saving,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false),
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                )
-            }
-            SecretSaveAsKind.SSH -> {
-                if (targets.sshHosts.isEmpty()) {
-                    SecretEmptyNote(stringResource(Res.string.secret_save_as_no_ssh))
-                } else {
-                    SecretTargetDropdown(
-                        title = stringResource(Res.string.secret_save_as_ssh),
-                        targets = targets.sshHosts,
-                        selected = sshHostId,
+                selected = kind,
+                onSelect = { kind = it },
+                enabled = !saving,
+                fillWidth = true,
+            )
+            when (kind) {
+                SecretSaveAsKind.GIT -> {
+                    InfinityTextField(
+                        value = gitHost,
+                        textStyle = LocalTextStyle.current.forInput(),
+                        onValueChange = { gitHost = it },
+                        label = { Text(stringResource(Res.string.secret_save_as_host)) },
+                        singleLine = true,
                         enabled = !saving,
-                    ) { sshHostId = it }
-                    InfinitySegmentedControl(
-                        segments = listOf(
-                            InfinitySegment(SshSecretField.PASSWORD, stringResource(Res.string.secret_save_as_ssh_password)),
-                            InfinitySegment(SshSecretField.KEY_PASSPHRASE, stringResource(Res.string.secret_save_as_ssh_passphrase)),
-                        ),
-                        selected = sshField,
-                        onSelect = { sshField = it },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
+                        modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                    )
+                    InfinityTextField(
+                        value = gitUsername,
+                        textStyle = LocalTextStyle.current.forInput(),
+                        onValueChange = { gitUsername = it },
+                        label = { Text(stringResource(Res.string.secret_save_as_username)) },
+                        singleLine = true,
                         enabled = !saving,
-                        fillWidth = true,
-                        modifier = Modifier.padding(top = 8.dp),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false),
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                     )
                 }
+                SecretSaveAsKind.SSH -> {
+                    if (targets.sshHosts.isEmpty()) {
+                        SecretEmptyNote(stringResource(Res.string.secret_save_as_no_ssh))
+                    } else {
+                        SecretTargetDropdown(
+                            title = stringResource(Res.string.secret_save_as_ssh),
+                            targets = targets.sshHosts,
+                            selected = sshHostId,
+                            enabled = !saving,
+                        ) { sshHostId = it }
+                        InfinitySegmentedControl(
+                            segments = listOf(
+                                InfinitySegment(SshSecretField.PASSWORD, stringResource(Res.string.secret_save_as_ssh_password)),
+                                InfinitySegment(SshSecretField.KEY_PASSPHRASE, stringResource(Res.string.secret_save_as_ssh_passphrase)),
+                            ),
+                            selected = sshField,
+                            onSelect = { sshField = it },
+                            enabled = !saving,
+                            fillWidth = true,
+                            modifier = Modifier.padding(top = 8.dp),
+                        )
+                    }
+                }
+                SecretSaveAsKind.PROVIDER -> {
+                    if (targets.providers.isEmpty()) SecretEmptyNote(stringResource(Res.string.secret_save_as_no_provider))
+                    else SecretTargetDropdown(
+                        title = stringResource(Res.string.secret_save_as_provider),
+                        targets = targets.providers,
+                        selected = providerId,
+                        enabled = !saving,
+                    ) { providerId = it }
+                }
             }
-            SecretSaveAsKind.PROVIDER -> {
-                if (targets.providers.isEmpty()) SecretEmptyNote(stringResource(Res.string.secret_save_as_no_provider))
-                else SecretTargetDropdown(
-                    title = stringResource(Res.string.secret_save_as_provider),
-                    targets = targets.providers,
-                    selected = providerId,
-                    enabled = !saving,
-                ) { providerId = it }
+            if (error != null) {
+                Text(
+                    stringResource(Res.string.secret_save_as_failed, error),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
             }
-        }
-        if (error != null) {
-            Text(
-                stringResource(Res.string.secret_save_as_failed, error),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.padding(top = 8.dp),
+            InfinityButton(
+                text = stringResource(Res.string.secret_save_as_confirm),
+                onClick = click@{
+                    val target = destination ?: return@click
+                    val label = when (kind) {
+                        SecretSaveAsKind.GIT -> "$gitLabel · ${gitHost.trim()}" // wrap-check: allow 单个去向短语，作为回执标签整体显示
+                        SecretSaveAsKind.SSH -> targets.sshHosts.firstOrNull { it.id == sshHostId }?.label.orEmpty()
+                        SecretSaveAsKind.PROVIDER -> targets.providers.firstOrNull { it.id == providerId }?.label.orEmpty()
+                    }
+                    onConfirm(target, gitUsername.takeIf { kind == SecretSaveAsKind.GIT }, label)
+                },
+                variant = InfinityButtonVariant.Primary,
+                size = InfinityButtonSize.Standard,
+                enabled = ready && !saving,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 16.dp)
+                    .heightIn(min = InfinitySpacing.MinimumTouchTarget)
+                    .testTag(UiTags.CHAT_SECRET_SAVE_AS_CONFIRM),
             )
         }
-        InfinityButton(
-            text = stringResource(Res.string.secret_save_as_confirm),
-            onClick = click@{
-                val target = destination ?: return@click
-                val label = when (kind) {
-                    SecretSaveAsKind.GIT -> "$gitLabel · ${gitHost.trim()}" // wrap-check: allow 单个去向短语，作为回执标签整体显示
-                    SecretSaveAsKind.SSH -> targets.sshHosts.firstOrNull { it.id == sshHostId }?.label.orEmpty()
-                    SecretSaveAsKind.PROVIDER -> targets.providers.firstOrNull { it.id == providerId }?.label.orEmpty()
-                }
-                onConfirm(target, gitUsername.takeIf { kind == SecretSaveAsKind.GIT }, label)
-            },
-            variant = InfinityButtonVariant.Primary,
-            size = InfinityButtonSize.Standard,
-            enabled = ready && !saving,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 16.dp)
-                .heightIn(min = InfinitySpacing.MinimumTouchTarget)
-                .testTag(UiTags.CHAT_SECRET_SAVE_AS_CONFIRM),
-        )
     }
 }
 

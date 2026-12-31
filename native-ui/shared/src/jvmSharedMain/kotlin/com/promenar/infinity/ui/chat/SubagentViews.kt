@@ -1,6 +1,5 @@
 package com.promenar.infinity.ui.chat
 
-import com.promenar.infinity.ui.theme.LocalDeckSurfaces
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.chat_approval_high_risk_target_warning
 import com.promenar.infinity.resources.linux_output_empty
@@ -92,8 +91,6 @@ import com.promenar.infinity.ui.testing.UiTags
 import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.border
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -124,7 +121,6 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -168,10 +164,7 @@ import com.promenar.infinity.ui.common.InfinityPageLayout
 import com.promenar.infinity.ui.common.InfinitySettingsSection
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.InfinityTypography
-import com.promenar.infinity.ui.theme.InfinityPureWhite
 import com.promenar.infinity.ui.theme.infinityDomainColors
-import com.promenar.infinity.ui.common.obsidianTopGlint
-import androidx.compose.ui.graphics.Color
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import androidx.compose.foundation.layout.PaddingValues
@@ -558,36 +551,16 @@ internal fun SubagentApprovalContent(
     request: SubagentApproval,
     sessionTitle: String?,
 ) {
-    val dark = MaterialTheme.infinityDomainColors.isDark
     Column(
         modifier = Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()).testTag("SUBAGENT_APPROVAL"),
         verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Medium),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(
-                    if (dark) LocalDeckSurfaces.current.dialogChip else MaterialTheme.colorScheme.surfaceContainerHigh,
-                    InfinityShapeTokens.Medium,
-                )
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
+        DecisionDetail {
             sessionTitle?.let { SubagentApprovalSourceRow(stringResource(Res.string.subagent_approval_session_label), it) }
             SubagentApprovalSourceRow(stringResource(Res.string.subagent_approval_task_label), request.subagentDescription)
         }
-        Column(
-            Modifier
-                .clip(InfinityShapeTokens.Field)
-                .border(
-                    1.dp,
-                    if (dark) InfinityPureWhite.copy(alpha = 0.12f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
-                    InfinityShapeTokens.Field,
-                ),
-        ) {
-            SubagentApprovalBand(request)
-            Box(Modifier.padding(12.dp)) { SubagentApprovalBody(request) }
-        }
+        SubagentApprovalBand(request)
+        SubagentApprovalBody(request)
     }
 }
 
@@ -599,7 +572,7 @@ private fun SubagentApprovalBand(request: SubagentApproval) {
         ?: approvalFixedWriteTarget(request.toolName)
     ApprovalKindBand(
         toolName = request.toolName,
-        where = approvalHeaderTarget(request.toolName, where),
+        where = approvalHeaderTarget(request.toolName, where)?.takeUnless { it == request.preview },
         riskLabel = approvalRiskLabel(request.risk.name.lowercase()),
         executionTarget = request.target,
     )
@@ -628,8 +601,7 @@ private fun SubagentApprovalBody(request: SubagentApproval) {
 }
 
 /**
- * 会话流内的子代理审批：外层是子代理分组（名称、任务与“等你批准”标签），
- * 内层每项待批准调用一张审批卡，按钮为“拒绝 / 允许”。
+ * 同一子代理的请求共用一个决策节点。任务来源只展示一次，每项请求保留独立操作。
  */
 @Composable
 internal fun SubagentApprovalGroup(
@@ -639,59 +611,34 @@ internal fun SubagentApprovalGroup(
 ) {
     val head = requests.firstOrNull() ?: return
     val name = subagentName(head.subagentPreset, head.subagentIndex)
-    val dark = MaterialTheme.infinityDomainColors.isDark
-    val groupShape = InfinityShapeTokens.ListGroup
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(vertical = InfinitySpacing.Small)
-            .background(
-                if (dark) LocalDeckSurfaces.current.solidContainer else MaterialTheme.colorScheme.surfaceContainer,
-                groupShape,
-            )
-            .then(
-                if (dark) {
-                    Modifier.border(1.dp, InfinityPureWhite.copy(alpha = 0.10f), groupShape)
-                } else {
-                    Modifier
-                },
-            )
-            .padding(start = 10.dp, end = 10.dp, top = 12.dp, bottom = 10.dp)
-            .testTag(UiTags.CHAT_SUBAGENT_APPROVAL),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+    DecisionFlowLayout(
+        icon = Icons.Rounded.AccountTree,
+        accent = MaterialTheme.colorScheme.primary,
+        modifier = modifier.padding(vertical = InfinitySpacing.Small).testTag(UiTags.CHAT_SUBAGENT_APPROVAL),
     ) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 6.dp),
+            Modifier.fillMaxWidth().heightIn(min = 32.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Box(
-                Modifier.size(28.dp).background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(Icons.Rounded.AccountTree, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(16.dp))
-            }
-            Column(Modifier.weight(1f)) {
-                Text(
-                    name,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (head.subagentDescription.isNotBlank()) {
-                    Text(
-                        head.subagentDescription,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
+            Text(
+                name,
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
             ApprovalTag(stringResource(Res.string.subagent_approval_waiting))
         }
-        requests.forEach { request ->
+        if (head.subagentDescription.isNotBlank()) {
+            Text(
+                head.subagentDescription,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
+        requests.forEachIndexed { index, request ->
+            if (index > 0) DetailRule(Modifier.padding(vertical = 8.dp))
             key(request.id) { SubagentApprovalCard(request, onResolve) }
         }
     }
@@ -702,39 +649,24 @@ private fun SubagentApprovalCard(request: SubagentApproval, onResolve: (String, 
     var submitted by remember(request.id) { mutableStateOf(false) }
     val tool = approvalToolTitle(request.toolName)
     val risk = approvalRiskLabel(request.risk.name.lowercase())
-    val dark = MaterialTheme.infinityDomainColors.isDark
-    Surface(
-        shape = InfinityShapeTokens.Large,
-        color = if (dark) LocalDeckSurfaces.current.dialogContainer else MaterialTheme.colorScheme.surfaceContainerLowest,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        border = BorderStroke(
-            1.dp,
-            if (dark) InfinityPureWhite.copy(alpha = 0.13f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
-        ),
-        modifier = Modifier.fillMaxWidth().testTag(UiTags.subagentApproval(request.id)),
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(top = 6.dp).testTag(UiTags.subagentApproval(request.id)),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Column(
-            modifier = Modifier.obsidianTopGlint(
-                color = if (dark) InfinityPureWhite.copy(alpha = 0.14f) else Color.Transparent,
-                cornerRadius = 16.dp,
-            ),
-        ) {
-            SubagentApprovalBand(request)
-            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                SubagentApprovalBody(request)
-                ApprovalActionBar(
-                    remainingCount = 0,
-                    totalCount = 1,
-                    enabled = !submitted,
-                    approveA11y = stringResource(Res.string.subagent_approval_allow_a11y, tool, risk),
-                    declineA11y = stringResource(Res.string.subagent_approval_deny_a11y, tool, risk),
-                    onApprove = { submitted = true; onResolve(request.id, true) },
-                    onDecline = { submitted = true; onResolve(request.id, false) },
-                    onApproveAll = null,
-                    approveLabel = stringResource(Res.string.subagent_approval_allow),
-                )
-            }
-        }
+        SubagentApprovalBand(request)
+        SubagentApprovalBody(request)
+        ApprovalActionBar(
+            remainingCount = 0,
+            totalCount = 1,
+            enabled = !submitted,
+            approveA11y = stringResource(Res.string.subagent_approval_allow_a11y, tool, risk),
+            declineA11y = stringResource(Res.string.subagent_approval_deny_a11y, tool, risk),
+            onApprove = { submitted = true; onResolve(request.id, true) },
+            onDecline = { submitted = true; onResolve(request.id, false) },
+            onApproveAll = null,
+            approveLabel = stringResource(Res.string.subagent_approval_allow),
+            destructive = request.risk == ToolRisk.DELETE,
+        )
     }
 }
 

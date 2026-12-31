@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.library
 
+import com.promenar.infinity.ui.theme.InfinityPureWhite
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -15,7 +16,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -106,9 +107,10 @@ internal fun TransferRateChart(history: List<TransferRate>, wide: Boolean) {
         Column(modifier) {
             val field = Modifier.fillMaxWidth().height(if (wide) 158.dp else 124.dp)
             if (history.none { it.down > 0 || it.up > 0 }) {
-                Box(field.drawBehind {
+                Box(field.drawWithContent {
                     val y = size.height * .72f
                     drawLine(scheme.outlineVariant, Offset(0f, y), Offset(size.width - 14.dp.toPx(), y), 1.dp.toPx())
+                    drawContent()
                 }, contentAlignment = Alignment.Center) {
                     Text(stringResource(Res.string.transfer_stream_quiet), color = scheme.onSurfaceVariant, fontSize = 13.sp)
                 }
@@ -226,12 +228,12 @@ private fun RatePlot(history: List<TransferRate>, selected: Long?, onInspect: (L
                     drawPath(fill, Brush.verticalGradient(listOf(col.copy(.17f), col.copy(.09f), col.copy(0f))))
                     mesh.forEachIndexed { i, path -> drawPath(path, col.copy(.33f * (1 - i / 24f).pow(1.3f)), style = Stroke(.7f * t)) }
                     for (i in listOf(12, 6, 3)) drawPath(line, col.copy(if (i == 12) .035f else .082f), style = Stroke(i * t))
-                    drawPath(line, Brush.horizontalGradient(listOf(col.copy(.65f), col, lerp(col, Color.White, .22f))),
+                    drawPath(line, Brush.horizontalGradient(listOf(col.copy(.65f), col, lerp(col, InfinityPureWhite, .22f))),
                         style = Stroke(1.55f * t, cap = StrokeCap.Round))
                     val pt = Offset(n * dx, y(n, k == 0))
                     drawCircle(Brush.radialGradient(listOf(col.copy(.46f), col.copy(0f)), pt, t * 12), t * 12, pt)
                     drawCircle(col, t * 3.8f, pt)
-                    drawCircle(Color.White, t * 1.85f, pt)
+                    drawCircle(InfinityPureWhite, t * 1.85f, pt)
                 }
             }
         }

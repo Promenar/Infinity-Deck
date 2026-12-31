@@ -1,7 +1,6 @@
 package com.promenar.infinity.ui.chat
 
 import androidx.compose.animation.animateContentSize
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
@@ -10,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -21,13 +21,11 @@ import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material.icons.rounded.RemoveCircleOutline
-import androidx.compose.material.icons.rounded.Warning
 import com.promenar.infinity.ui.common.InfinityStatusKind
 import com.promenar.infinity.ui.common.InfinityStatusStrip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -105,9 +103,11 @@ import com.promenar.infinity.ui.common.InfinityPillTone
 import com.promenar.infinity.ui.common.InfinityTextField
 import com.promenar.infinity.ui.common.LocalInfinityHaptics
 import com.promenar.infinity.ui.common.SecretField
+import com.promenar.infinity.ui.common.PrecisionActions
+import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import com.promenar.infinity.ui.testing.UiTags
 import com.promenar.infinity.ui.theme.InfinityMonospace
-import com.promenar.infinity.ui.theme.InfinityShapeTokens
+import com.promenar.infinity.ui.theme.LocalDesktopReduceMotion
 import com.promenar.infinity.ui.theme.forInput
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import kotlinx.coroutines.delay
@@ -319,181 +319,194 @@ internal fun SecretInputCard(
         return
     }
     val style = secretInputStyle(pending.request.destination)
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(vertical = 8.dp)
-            .animateContentSize()
-            .testTag(UiTags.CHAT_SECRET_INPUT_CARD),
-        shape = InfinityShapeTokens.ListGroup,
-        color = chatCardContainerColor(),
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        border = BorderStroke(1.dp, warning.copy(alpha = 0.55f)),
-    ) {
-        Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.Key, contentDescription = null, tint = warning, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = stringResource(Res.string.secret_input_title),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = warning,
-                    modifier = Modifier.weight(1f).semantics { heading() },
-                )
-                Text(
-                    text = stringResource(
-                        Res.string.secret_input_expires_in,
-                        remaining.first,
-                        remaining.second.toString().padStart(2, '0'),
-                    ),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            if (isAsync) {
-                InteractiveAsyncBadge(agentRunning = agentRunning, modifier = Modifier.padding(top = 8.dp))
-            }
-            Text(
-                pending.request.purpose,
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.padding(top = 10.dp),
-            )
-            Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                when (style) {
-                    SecretInputStyle.CREDENTIAL -> {
-                        SecretInfoRow(stringResource(Res.string.secret_input_dest_saved_to), pending.destinationLabel)
-                        SecretInfoRow(stringResource(Res.string.secret_input_visibility), stringResource(Res.string.secret_input_visibility_saved))
+    val animate = rememberAnimationsEnabled() && !LocalDesktopReduceMotion.current
+    PrecisionActions {
+        DecisionFlowLayout(
+            icon = Icons.Rounded.Key,
+            accent = warning,
+            modifier = modifier.padding(vertical = 8.dp)
+                .then(if (animate) Modifier.animateContentSize() else Modifier)
+                .testTag(UiTags.CHAT_SECRET_INPUT_CARD),
+        ) {
+            DecisionFlowColumns(
+                lead = {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 32.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = stringResource(Res.string.secret_input_title),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = warning,
+                            modifier = Modifier.weight(1f).semantics { heading() },
+                        )
+                        Text(
+                            text = stringResource(
+                                Res.string.secret_input_expires_in,
+                                remaining.first,
+                                remaining.second.toString().padStart(2, '0'),
+                            ),
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
-                    SecretInputStyle.JOB -> {
-                        SecretInfoRow(stringResource(Res.string.secret_input_dest_job), pending.destinationLabel)
-                        SecretInfoRow(stringResource(Res.string.secret_input_keep), stringResource(Res.string.secret_input_keep_once))
-                        SecretInfoRow(stringResource(Res.string.secret_input_visibility), stringResource(Res.string.secret_input_visibility_job))
+                    if (isAsync) {
+                        InteractiveAsyncBadge(agentRunning = agentRunning, modifier = Modifier.padding(bottom = 4.dp))
                     }
-                    SecretInputStyle.SESSION_ENV -> {
-                        SecretInfoRow(stringResource(Res.string.secret_input_dest_env), pending.destinationLabel, monospace = true)
-                        SecretInfoRow(stringResource(Res.string.secret_input_scope), stringResource(Res.string.secret_input_scope_session))
-                        SecretInfoRow(stringResource(Res.string.secret_input_lifetime), stringResource(Res.string.secret_input_lifetime_session))
-                    }
-                }
-            }
-            if (pending.exposure == SecretExposure.COMMAND_READABLE) {
-                SecretWarningNote(stringResource(Res.string.secret_input_command_readable), Modifier.padding(top = 12.dp))
-            }
-            if (pending.needsUsername) {
-                InfinityTextField(
-                    value = username,
-                    textStyle = LocalTextStyle.current.forInput(),
-                    onValueChange = { next ->
-                        if (next != username) {
-                            username = next
-                            onInputInteract?.invoke()
-                        }
-                    },
-                    label = { Text(stringResource(Res.string.secret_input_username)) },
-                    singleLine = true,
-                    enabled = !submitting,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false),
-                    shape = MaterialTheme.shapes.medium,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 12.dp)
-                        .pointerInput(Unit) {
-                            awaitEachGesture {
-                                awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                                if (waitForUpOrCancellation(pass = PointerEventPass.Initial) != null) {
-                                    onInputInteract?.invoke()
-                                }
+                    Text(
+                        pending.request.purpose,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    DecisionDetail(Modifier.padding(top = 8.dp, bottom = 4.dp)) {
+                        when (style) {
+                            SecretInputStyle.CREDENTIAL -> {
+                                SecretInfoRow(stringResource(Res.string.secret_input_dest_saved_to), pending.destinationLabel)
+                                DetailRule()
+                                SecretInfoRow(stringResource(Res.string.secret_input_visibility), stringResource(Res.string.secret_input_visibility_saved))
+                            }
+                            SecretInputStyle.JOB -> {
+                                SecretInfoRow(stringResource(Res.string.secret_input_dest_job), pending.destinationLabel)
+                                DetailRule()
+                                SecretInfoRow(stringResource(Res.string.secret_input_keep), stringResource(Res.string.secret_input_keep_once))
+                                SecretInfoRow(stringResource(Res.string.secret_input_visibility), stringResource(Res.string.secret_input_visibility_job))
+                            }
+                            SecretInputStyle.SESSION_ENV -> {
+                                SecretInfoRow(stringResource(Res.string.secret_input_dest_env), pending.destinationLabel, monospace = true)
+                                DetailRule()
+                                SecretInfoRow(stringResource(Res.string.secret_input_scope), stringResource(Res.string.secret_input_scope_session))
+                                SecretInfoRow(stringResource(Res.string.secret_input_lifetime), stringResource(Res.string.secret_input_lifetime_session))
                             }
                         }
-                        .onFocusChanged { updateInputFocus(user = it.isFocused) }
-                        .semantics { contentType = ContentType.Username }
-                        .testTag(UiTags.CHAT_SECRET_INPUT_USERNAME),
-                )
-            }
-            SecretField(
-                value = value,
-                onValueChange = { next ->
-                    if (next != value) {
-                        value = next
-                        onInputInteract?.invoke()
+                        if (pending.exposure == SecretExposure.COMMAND_READABLE) {
+                            SecretWarningNote(stringResource(Res.string.secret_input_command_readable))
+                        }
                     }
                 },
-                hasStoredSecret = false,
-                onRevealRequest = { null },
-                onClear = { value = "" },
-                label = stringResource(secretFieldLabel(pending.request.kind)),
-                placeholder = stringResource(secretFieldLabel(pending.request.kind)),
-                isError = error != null,
-                modifier = Modifier
-                    .padding(top = 8.dp)
-                    .pointerInput(Unit) {
-                        awaitEachGesture {
-                            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                            if (waitForUpOrCancellation(pass = PointerEventPass.Initial) != null) {
+                actions = {
+                    if (pending.needsUsername) {
+                        InfinityTextField(
+                            value = username,
+                            textStyle = LocalTextStyle.current.forInput(),
+                            onValueChange = { next ->
+                                if (next != username) {
+                                    username = next
+                                    onInputInteract?.invoke()
+                                }
+                            },
+                            label = { Text(stringResource(Res.string.secret_input_username)) },
+                            singleLine = true,
+                            enabled = !submitting,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false),
+                            shape = MaterialTheme.shapes.medium,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .pointerInput(Unit) {
+                                    awaitEachGesture {
+                                        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                                        if (waitForUpOrCancellation(pass = PointerEventPass.Initial) != null) {
+                                            onInputInteract?.invoke()
+                                        }
+                                    }
+                                }
+                                .onFocusChanged { updateInputFocus(user = it.isFocused) }
+                                .semantics { contentType = ContentType.Username }
+                                .testTag(UiTags.CHAT_SECRET_INPUT_USERNAME),
+                        )
+                    }
+                    SecretField(
+                        value = value,
+                        onValueChange = { next ->
+                            if (next != value) {
+                                value = next
                                 onInputInteract?.invoke()
                             }
+                        },
+                        hasStoredSecret = false,
+                        onRevealRequest = { null },
+                        onClear = { value = "" },
+                        label = stringResource(secretFieldLabel(pending.request.kind)),
+                        placeholder = stringResource(secretFieldLabel(pending.request.kind)),
+                        isError = error != null,
+                        modifier = Modifier
+                            .padding(top = if (pending.needsUsername) 8.dp else 0.dp)
+                            .pointerInput(Unit) {
+                                awaitEachGesture {
+                                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                                    if (waitForUpOrCancellation(pass = PointerEventPass.Initial) != null) {
+                                        onInputInteract?.invoke()
+                                    }
+                                }
+                            }
+                            .onFocusChanged { updateInputFocus(secret = it.isFocused) }
+                            .semantics { contentType = ContentType.Password }
+                            .testTag(UiTags.CHAT_SECRET_INPUT_FIELD),
+                    )
+                    Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            stringResource(Res.string.secret_input_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (error != null) {
+                        Text(
+                            stringResource(Res.string.secret_input_failed, error),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.padding(top = 6.dp),
+                        )
+                    }
+                    DetailRule(Modifier.padding(top = 8.dp))
+                    if (pending.offersGitHubBrowserLogin && onGitHubBrowserLogin != null) {
+                        InfinityPillRow(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                            InfinityPillButton(
+                                text = stringResource(Res.string.secret_input_github_browser),
+                                onClick = onGitHubBrowserLogin,
+                                enabled = !submitting,
+                                compact = true,
+                                icon = Icons.Rounded.OpenInBrowser,
+                                modifier = Modifier.testTag(UiTags.CHAT_SECRET_INPUT_GITHUB_LOGIN),
+                            )
                         }
                     }
-                    .onFocusChanged { updateInputFocus(secret = it.isFocused) }
-                    .semantics { contentType = ContentType.Password }
-                    .testTag(UiTags.CHAT_SECRET_INPUT_FIELD),
+                    InfinityPillRow(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), spacing = 8.dp) {
+                        InfinityPillButton(
+                            compact = true,
+                            text = stringResource(Res.string.secret_input_cancel),
+                            onClick = {
+                                value = ""
+                                onCancel()
+                            },
+                            enabled = !submitting,
+                            modifier = Modifier.testTag(UiTags.CHAT_SECRET_INPUT_CANCEL),
+                        )
+                        InfinityPillButton(
+                            compact = true,
+                            text = stringResource(
+                                when {
+                                    submitting -> Res.string.secret_input_submitting
+                                    style == SecretInputStyle.CREDENTIAL -> Res.string.secret_input_submit_credential
+                                    style == SecretInputStyle.JOB -> Res.string.secret_input_submit_job
+                                    else -> Res.string.secret_input_submit_env
+                                },
+                            ),
+                            onClick = {
+                                haptics.perform(InfinityHapticEvent.CONFIRM)
+                                val chars = value.toCharArray()
+                                value = ""
+                                onSubmit(chars, username.takeIf { pending.needsUsername || it.isNotBlank() })
+                            },
+                            tone = InfinityPillTone.PRIMARY,
+                            enabled = !submitting && secretInputReady(value.length, pending.needsUsername, username),
+                            modifier = Modifier.testTag(UiTags.CHAT_SECRET_INPUT_SUBMIT),
+                        )
+                    }
+                },
             )
-            Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    stringResource(Res.string.secret_input_hint),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            if (error != null) {
-                Text(
-                    stringResource(Res.string.secret_input_failed, error),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.padding(top = 6.dp),
-                )
-            }
-            if (pending.offersGitHubBrowserLogin && onGitHubBrowserLogin != null) {
-                InfinityPillButton(
-                    text = stringResource(Res.string.secret_input_github_browser),
-                    onClick = onGitHubBrowserLogin,
-                    enabled = !submitting,
-                    icon = Icons.Rounded.OpenInBrowser,
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp).testTag(UiTags.CHAT_SECRET_INPUT_GITHUB_LOGIN),
-                )
-            }
-            InfinityPillRow(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), spacing = 8.dp) {
-                InfinityPillButton(
-                    text = stringResource(Res.string.secret_input_cancel),
-                    onClick = {
-                        value = ""
-                        onCancel()
-                    },
-                    enabled = !submitting,
-                    modifier = Modifier.testTag(UiTags.CHAT_SECRET_INPUT_CANCEL),
-                )
-                InfinityPillButton(
-                    text = stringResource(
-                        when {
-                            submitting -> Res.string.secret_input_submitting
-                            style == SecretInputStyle.CREDENTIAL -> Res.string.secret_input_submit_credential
-                            style == SecretInputStyle.JOB -> Res.string.secret_input_submit_job
-                            else -> Res.string.secret_input_submit_env
-                        },
-                    ),
-                    onClick = {
-                        haptics.perform(InfinityHapticEvent.CONFIRM)
-                        val chars = value.toCharArray()
-                        value = ""
-                        onSubmit(chars, username.takeIf { pending.needsUsername || it.isNotBlank() })
-                    },
-                    tone = InfinityPillTone.PRIMARY,
-                    enabled = !submitting && secretInputReady(value.length, pending.needsUsername, username),
-                    modifier = Modifier.testTag(UiTags.CHAT_SECRET_INPUT_SUBMIT),
-                )
-            }
         }
     }
 }
@@ -565,21 +578,20 @@ internal fun SecretInputReceiptCard(receipt: SecretInputReceipt, modifier: Modif
 
 @Composable
 private fun SecretInputReceiptRow(icon: ImageVector, tint: Color, title: String, detail: String?, modifier: Modifier = Modifier) {
-    Surface(
-        modifier = modifier.fillMaxWidth().padding(vertical = 4.dp).testTag(UiTags.CHAT_SECRET_INPUT_RECEIPT),
-        shape = InfinityShapeTokens.Field,
-        color = chatCardContainerColor(),
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        border = BorderStroke(0.5.dp, chatCardBorderColor()),
-    ) {
-        Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium))
-                if (detail != null) {
-                    Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+    PrecisionActions {
+        DecisionFlowLayout(
+            icon = icon,
+            accent = tint,
+            modifier = modifier.padding(vertical = 4.dp).testTag(UiTags.CHAT_SECRET_INPUT_RECEIPT),
+        ) {
+            Text(
+                title,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.padding(vertical = 6.dp),
+            )
+            if (detail != null) {
+                Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

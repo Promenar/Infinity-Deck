@@ -25,8 +25,8 @@ internal val MaterialTheme.usageColors: UsageColors
                 preferences.primaryColor == InfinityDefaultPrimaryColor &&
                 preferences.schemeStyle == InfinitySchemeStyle.TONAL_SPOT
             )
-        val cyan = if (dark) Color(0xFF6DE6F6) else Color(0xFF006D87)
-        val violet = if (dark) Color(0xFFA99EFF) else Color(0xFF6248C2)
+        val cyan = if (dark) UsageInputDark else UsageInputLight
+        val violet = if (dark) UsageOutputDark else UsageOutputLight
         return UsageColors(
             input = if (standard) cyan else scheme.primary,
             output = if (standard) violet else scheme.tertiary,

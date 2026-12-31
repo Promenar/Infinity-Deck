@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.MoreHoriz
@@ -35,25 +34,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/**
- * 胶囊按钮配色：主操作为主色实心；次要操作为中性色块；危险的次要操作为中性色块配错误色文字；
- * 危险的主操作（如重置、清空）为错误色实心。
- */
+/** 语义随动作传递，具体色阶由所在界面的文字动作样式决定。 */
 enum class InfinityPillTone { PRIMARY, NEUTRAL, DANGER, DESTRUCTIVE }
 
-private val PillHeight = 44.dp
+private val PillHeight = 34.dp
 private val CompactPillHeight = 32.dp
-private val PillRadius = 22.dp
-private val PillShape = RoundedCornerShape(PillRadius)
 
-/**
- * 卡片、面板与表单里的操作按钮，与审批卡胶囊同一视觉：可见高度 44dp、圆角 22dp，外围补足 48dp 触控区。
- * 文字始终单行，不折成两排；同一操作区的多个操作放进 [InfinityPillRow]，放不下时整行改为竖排而不是压缩文字。
- * [compact] 用于列表行、状态条和标题行行尾：可见高度 32dp，触控区同样补足 48dp。
- */
+/** 保留旧调用接口。并列动作由 InfinityPillRow 统一处理可用宽度与自动换行。 */
 @Composable
 fun InfinityPillButton(
     text: String,
@@ -68,19 +59,15 @@ fun InfinityPillButton(
         onClick = onClick,
         tone = tone,
         enabled = enabled,
-        shape = PillShape,
-        modifier = modifier.minimumInteractiveComponentSize(),
-        horizontalPadding = when {
-            compact -> 12.dp
-            icon != null -> 14.dp
-            else -> 16.dp
-        },
+        shape = textActionShape(compact),
+        modifier = modifier,
+        horizontalPadding = if (compact) 11.dp else 14.dp,
         minHeight = if (compact) CompactPillHeight else PillHeight,
     ) { contentColor -> PillLabel(text, icon, tone, contentColor, compact) }
 }
 
 /**
- * 分体胶囊：主体执行最常用的操作，右侧相连的 44dp 箭头段打开其余同类操作的菜单，不另占行。
+ * 分体操作：主体执行最常用的操作，右侧相连的 48dp 箭头段打开其余同类操作的菜单，不另占行。
  * 组件填满所给宽度；[menuContent] 收到关闭菜单的回调，菜单项点击后先关闭再执行。
  */
 @Composable
@@ -100,14 +87,14 @@ fun InfinitySplitPillButton(
 ) {
     var expanded by remember { mutableStateOf(initialMenuExpanded) }
     Row(
-        modifier = modifier.minimumInteractiveComponentSize().height(IntrinsicSize.Min),
+        modifier = modifier.height(IntrinsicSize.Min),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         InfinityPillSurface(
             onClick = onClick,
             tone = tone,
             enabled = enabled,
-            shape = RoundedCornerShape(topStart = PillRadius, bottomStart = PillRadius, topEnd = 6.dp, bottomEnd = 6.dp),
+            shape = textActionShape(compact = false, leading = true),
             modifier = mainModifier.weight(1f).fillMaxHeight(),
             horizontalPadding = 12.dp,
         ) { contentColor -> PillLabel(text, icon, tone, contentColor) }
@@ -116,8 +103,8 @@ fun InfinitySplitPillButton(
                 onClick = { expanded = true },
                 tone = tone,
                 enabled = enabled,
-                shape = RoundedCornerShape(topStart = 6.dp, bottomStart = 6.dp, topEnd = PillRadius, bottomEnd = PillRadius),
-                modifier = moreModifier.width(PillHeight).fillMaxHeight().semantics { contentDescription = moreContentDescription },
+                shape = textActionShape(compact = false, trailing = true),
+                modifier = moreModifier.width(48.dp).fillMaxHeight().semantics { contentDescription = moreContentDescription },
                 horizontalPadding = 0.dp,
             ) { contentColor ->
                 Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = null, tint = contentColor, modifier = Modifier.size(22.dp))
@@ -129,7 +116,7 @@ fun InfinitySplitPillButton(
     }
 }
 
-/** 与胶囊按钮同排的圆形“更多”按钮：低频或危险的操作收进菜单，不占操作区的位置。 */
+/** 与文字按钮同排的圆形“更多”按钮：低频或危险的操作收进菜单，不占操作区的位置。 */
 @Composable
 fun InfinityPillMenuButton(
     contentDescription: String,
@@ -146,8 +133,9 @@ fun InfinityPillMenuButton(
             onClick = { expanded = true },
             tone = InfinityPillTone.NEUTRAL,
             enabled = enabled,
-            shape = PillShape,
-            modifier = Modifier.size(PillHeight).semantics { this.contentDescription = contentDescription },
+            shape = androidx.compose.foundation.shape.CircleShape,
+            iconOnly = true,
+            modifier = Modifier.size(44.dp).semantics { this.contentDescription = contentDescription },
             horizontalPadding = 0.dp,
         ) { contentColor ->
             Icon(icon, contentDescription = null, tint = contentColor, modifier = Modifier.size(22.dp))
@@ -158,12 +146,12 @@ fun InfinityPillMenuButton(
     }
 }
 
-/**
- * 胶囊操作行：每个按钮都能以单行文字放进等分宽度时并排等宽排列；任一按钮放不下就整组竖排、各占满宽，
- * 保证按钮文字永远不折行。并排时主操作放在最后（最右），[reverseWhenStacked] 为真时竖排倒序，让主操作在最上。
- * 没有主次之分的同级操作（如两个替代方案）传 false，竖排保持原顺序。
- * 父布局剩余高度不足时，报告的高度截到约束以内、按钮仍从顶部排起，超出部分由父布局裁切，不会上移盖住前面的内容。
- */
+/** 单行按内容取宽，超出时整组直排。使用长整型避免无限固有尺寸相加溢出。 */
+internal fun actionRowStart(widths: List<Int>, gap: Int, available: Int): Int? {
+    val total = widths.sumOf { it.toLong() } + gap.toLong() * (widths.size - 1).coerceAtLeast(0)
+    return if (total <= available) available - total.toInt() else null
+}
+
 @Composable
 fun InfinityPillRow(
     modifier: Modifier = Modifier,
@@ -172,21 +160,24 @@ fun InfinityPillRow(
     reverseWhenStacked: Boolean = true,
     content: @Composable () -> Unit,
 ) {
+    val desktop = com.promenar.infinity.platform.LocalPlatformCapabilities.current.isDesktop
     Layout(content = content, modifier = modifier) { measurables, constraints ->
         if (measurables.isEmpty()) return@Layout layout(constraints.minWidth, constraints.minHeight) {}
-        val gap = spacing.roundToPx()
-        val singleLineWidths = measurables.map { it.maxIntrinsicWidth(Constraints.Infinity) }
-        val width = if (constraints.hasBoundedWidth) {
-            constraints.maxWidth
-        } else {
-            singleLineWidths.max() * measurables.size + gap * (measurables.size - 1)
-        }
-        val slot = (width - gap * (measurables.size - 1)) / measurables.size
-        if (singleLineWidths.all { it <= slot }) {
-            val height = measurables.maxOf { it.maxIntrinsicHeight(slot) }
-            val placeables = measurables.map { it.measure(Constraints.fixed(slot, height)) }
+        val gap = spacing.coerceAtLeast(8.dp).roundToPx()
+        val min = (if (desktop) 36.dp else 48.dp).roundToPx()
+        val widths = measurables.map { it.maxIntrinsicWidth(Constraints.Infinity).coerceAtLeast(min) }
+        val width = if (constraints.hasBoundedWidth) constraints.maxWidth
+            else constraints.constrainWidth(widths.sum() + gap * (widths.size - 1))
+        val start = actionRowStart(widths, gap, width)
+        if (start != null) {
+            val cells = measurables.mapIndexed { i, child -> child.measure(Constraints.fixedWidth(widths[i])) }
+            val height = cells.maxOf { it.height }
             layout(width, height.coerceIn(constraints.minHeight, constraints.maxHeight)) {
-                placeables.forEachIndexed { index, placeable -> placeable.placeRelative(index * (slot + gap), 0) }
+                var x = start
+                cells.forEach { cell ->
+                    cell.placeRelative(x, (height - cell.height) / 2)
+                    x += cell.width + gap
+                }
             }
         } else {
             val placeables = measurables.map { it.measure(Constraints(minWidth = width, maxWidth = width)) }
@@ -229,6 +220,7 @@ private fun InfinityPillSurface(
     modifier: Modifier,
     horizontalPadding: Dp,
     minHeight: Dp = PillHeight,
+    iconOnly: Boolean = false,
     content: @Composable (contentColor: Color) -> Unit,
 ) {
     val variant = when (tone) {
@@ -243,9 +235,9 @@ private fun InfinityPillSurface(
         modifier = modifier,
         enabled = enabled,
         shape = shape,
-        glintCornerRadius = if (minHeight < PillHeight) minHeight / 2 else PillRadius,
+        iconOnly = iconOnly,
         minHeight = minHeight,
-        contentPadding = PaddingValues(horizontal = horizontalPadding, vertical = if (minHeight < PillHeight) 4.dp else 6.dp),
+        contentPadding = PaddingValues(horizontal = horizontalPadding, vertical = 2.dp),
     ) { contentColor ->
         content(contentColor)
     }

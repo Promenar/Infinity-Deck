@@ -46,12 +46,10 @@ class ChatApprovalLayoutTest {
     val rule = createComposeRule()
 
     private var primary = Color.Unspecified
-    private var cardBackground = Color.Unspecified
-    private var neutralFill = Color.Unspecified
     private var warningFill = Color.Unspecified
 
     @Test
-    fun approvalActionsAreEqualWidthPillsWith48DpTouchHeight() {
+    fun approvalActionsUseContentWidthWith48DpTouchHeight() {
         content {
             ApprovalCard(
                 toolName = "write_file",
@@ -62,7 +60,7 @@ class ChatApprovalLayoutTest {
 
         listOf(UiTags.CHAT_APPROVAL_DECLINE, UiTags.CHAT_APPROVAL_APPROVE).forEach { tag ->
             val action = rule.onNodeWithTag(tag)
-            action.assertHeightIsEqualTo(44.dp)
+            action.assertHeightIsEqualTo(48.dp)
             // WindowSize 覆盖会按窗口缩放组合密度，必须用节点自身的布局密度换算 dp。
             val node = action.fetchSemanticsNode()
             val touchHeight = node.touchBoundsInRoot.height / node.layoutInfo.density.density
@@ -71,11 +69,14 @@ class ChatApprovalLayoutTest {
         val reject = rule.onNodeWithTag(UiTags.CHAT_APPROVAL_DECLINE).fetchSemanticsNode().boundsInRoot
         val approve = rule.onNodeWithTag(UiTags.CHAT_APPROVAL_APPROVE).fetchSemanticsNode().boundsInRoot
         assertThat(abs(reject.center.y - approve.center.y)).isAtMost(with(rule.density) { 0.5.dp.toPx() })
-        assertThat(abs(reject.width - approve.width)).isAtMost(with(rule.density) { 1.dp.toPx() })
+        val card = rule.onNodeWithTag(UiTags.CHAT_APPROVAL_CARD).fetchSemanticsNode().boundsInRoot
+        assertThat(approve.left).isGreaterThan(reject.right)
+        assertThat(reject.left).isGreaterThan(card.left + card.width * .25f)
+        assertThat(approve.right).isAtMost(card.right + 1f)
     }
 
     @Test
-    fun approvalIsTheOnlySolidActionAndWarningsHaveNoRedFill() {
+    fun approvalUsesSharedTintForBothSegmentsAndNoSolidRedFill() {
         content {
             ApprovalCard(
                 toolName = "delete_file",
@@ -88,14 +89,15 @@ class ChatApprovalLayoutTest {
             )
         }
 
-        // 有“全部批准”时批准是分体按钮：箭头段与批准主体同为主色，属于同一个实心操作。
+        // 有“全部批准”时批准是分体按钮：箭头与主体采用相同微染底，和次操作有明确区分。
         val actions = listOf(
             rule.onNodeWithTag(UiTags.CHAT_APPROVAL_APPROVE),
             rule.onNodeWithTag(UiTags.CHAT_APPROVAL_DECLINE),
         )
-        assertThat(actions.count { near(actionFill(it), primary) }).isEqualTo(1)
-        assertThat(near(actionFill(actions[1]), neutralFill)).isTrue()
-        assertThat(near(actionFill(rule.onNodeWithTag(UiTags.CHAT_APPROVAL_MORE)), primary)).isTrue()
+        val main = actionFill(actions[0])
+        assertThat(near(main, primary)).isFalse()
+        assertThat(near(main, actionFill(actions[1]))).isFalse()
+        assertThat(near(actionFill(rule.onNodeWithTag(UiTags.CHAT_APPROVAL_MORE)), main)).isTrue()
         rule.onAllNodesWithTag(UiTags.CHAT_APPROVAL_APPROVE_ALL).assertCountEquals(0)
 
         val pixels = rule.onNodeWithTag(UiTags.CHAT_APPROVAL_CARD).captureToImage().toPixelMap()
@@ -213,8 +215,6 @@ class ChatApprovalLayoutTest {
         DeviceConfigurationOverride(DeviceConfigurationOverride.WindowSize(DpSize(411.dp, 1000.dp))) {
             InfinityTheme(dynamicColor = false) {
                 primary = MaterialTheme.colorScheme.primary
-                cardBackground = MaterialTheme.colorScheme.surfaceContainerLow
-                neutralFill = MaterialTheme.colorScheme.surfaceContainerHighest
                 warningFill = MaterialTheme.colorScheme.errorContainer
                 Column(Modifier.width(411.dp).padding(20.dp)) { block() }
             }

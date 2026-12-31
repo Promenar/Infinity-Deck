@@ -396,6 +396,8 @@ data class ChatUiState(
     val approvalRequest: ApprovalRequest? = null,
     val isApprovalSubmitting: Boolean = false,
     val historyWindow: HistoryWindowState = HistoryWindowState(),
+    /** 重试中的替换消息已排除，供目录检索窗口外的同一份历史，保留稳定列表引用。 */
+    val directoryMessages: List<Message>? = null,
 )
 
 internal data class EffectiveApprovalExecutionState(
@@ -1151,6 +1153,7 @@ class ChatViewModel(
             approvalRequest = session?.approvalRequest,
             isApprovalSubmitting = isApprovalSubmitting,
             historyWindow = window.state,
+            directoryMessages = visibleMessages,
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, ChatUiState())
 

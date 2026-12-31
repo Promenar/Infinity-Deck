@@ -5,6 +5,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -15,12 +17,15 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
@@ -28,6 +33,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.RemoveCircleOutline
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -36,6 +42,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
@@ -50,8 +57,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -61,6 +71,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import com.promenar.infinity.data.model.ExecutionStep
 import com.promenar.infinity.data.model.Message
@@ -102,13 +113,14 @@ import com.promenar.infinity.ui.common.InfinitySegment
 import com.promenar.infinity.ui.common.InfinitySegmentedControl
 import com.promenar.infinity.ui.common.InfinityTextField
 import com.promenar.infinity.ui.common.LocalInfinityHaptics
+import com.promenar.infinity.ui.common.PrecisionActions
 import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import com.promenar.infinity.ui.testing.UiTags
 import com.promenar.infinity.ui.theme.InfinityMotion
-import com.promenar.infinity.ui.theme.InfinityShapeTokens
-import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.InfinityMonospace
 import com.promenar.infinity.ui.theme.LocalDesktopReduceMotion
+import com.promenar.infinity.ui.theme.forReading
+import com.promenar.infinity.ui.theme.keepCjkTailTogether
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -402,66 +414,73 @@ internal fun AskUserCard(
     val normalizedDrafts = List(count) { draftAt(it) }
     val complete = askUserIsComplete(request, normalizedDrafts)
     val last = safeTab == count - 1
-    DecisionFlowLayout(
-        icon = Icons.AutoMirrored.Rounded.HelpOutline,
-        accent = accent,
-        modifier = modifier.padding(vertical = 8.dp).testTag(UiTags.CHAT_ASK_CARD),
-    ) {
-        FlowRow(
-            modifier = Modifier.fillMaxWidth().heightIn(min = 32.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-            itemVerticalAlignment = Alignment.CenterVertically,
+    PrecisionActions {
+        DecisionFlowLayout(
+            icon = Icons.AutoMirrored.Rounded.HelpOutline,
+            accent = accent,
+            modifier = modifier.padding(vertical = 4.dp).testTag(UiTags.CHAT_ASK_CARD),
         ) {
-            Text(
-                text = if (count > 1) {
-                    pluralStringResource(Res.plurals.ask_card_title_many, count, count)
-                } else {
-                    stringResource(Res.string.ask_card_title)
-                },
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.semantics { heading() },
-            )
-            if (isAsync) InteractiveAsyncBadge(agentRunning = agentRunning)
-            if (count > 1) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth().heightIn(min = 32.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
                 Text(
-                    text = "${(safeTab + 1).toString().padStart(2, '0')} / ${count.toString().padStart(2, '0')}",
-                    color = accent,
-                    fontFamily = InfinityMonospace,
-                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                    text = if (count > 1) {
+                        pluralStringResource(Res.plurals.ask_card_title_many, count, count)
+                    } else {
+                        stringResource(Res.string.ask_card_title)
+                    },
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.semantics { heading() },
+                )
+                if (isAsync) InteractiveAsyncBadge(agentRunning = agentRunning)
+                if (count > 1) {
+                    Text(
+                        text = "${(safeTab + 1).toString().padStart(2, '0')} / ${count.toString().padStart(2, '0')}",
+                        color = accent,
+                        fontFamily = InfinityMonospace,
+                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                    )
+                }
+            }
+            if (count > 1) {
+                val doneLabel = stringResource(Res.string.ask_card_tab_done)
+                val scroll = rememberScrollState()
+                val limit = scroll.maxValue
+                LaunchedEffect(safeTab, count, limit) {
+                    if (limit in 1 until Int.MAX_VALUE) {
+                        val target = limit * safeTab / (count - 1)
+                        if (animationsEnabled) scroll.animateScrollTo(target) else scroll.scrollTo(target)
+                    }
+                }
+                InfinitySegmentedControl(
+                    segments = request.questions.mapIndexed { index, item ->
+                        val done = askUserQuestionAnswered(draftAt(index))
+                        InfinitySegment(
+                            value = index,
+                            label = if (done) item.header else "${index + 1} ${item.header}",
+                            tag = UiTags.CHAT_ASK_TAB_PREFIX + index,
+                            // 已作答的题目在名称前加勾，读屏随页签一起读出“已回答”。
+                            leading = if (done) {
+                                { Icon(Icons.Rounded.Check, contentDescription = doneLabel, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(12.dp)) }
+                            } else {
+                                null
+                            },
+                        )
+                    },
+                    selected = safeTab,
+                    onSelect = { tab = it },
+                    compact = true,
+                    scrollState = scroll,
+                    modifier = Modifier.padding(top = 4.dp),
                 )
             }
-        }
-        if (count > 1) {
-            val doneLabel = stringResource(Res.string.ask_card_tab_done)
-            InfinitySegmentedControl(
-                segments = request.questions.mapIndexed { index, item ->
-                    val done = askUserQuestionAnswered(draftAt(index))
-                    InfinitySegment(
-                        value = index,
-                        label = "${index + 1} ${item.header}",
-                        tag = UiTags.CHAT_ASK_TAB_PREFIX + index,
-                        // 已作答的题目在名称前加勾，读屏随页签一起读出“已回答”。
-                        leading = if (done) {
-                            { Icon(Icons.Rounded.Check, contentDescription = doneLabel, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp)) }
-                        } else {
-                            null
-                        },
-                    )
-                },
-                selected = safeTab,
-                onSelect = { tab = it },
-                compact = true,
-                modifier = Modifier.padding(top = 4.dp),
-            )
-        }
-        val compactQuestions = request.questions.all { item ->
-            item.options.size <= 3 && item.options.all { it.description.isBlank() }
-        }
-        DecisionFlowColumns(allowSplit = compactQuestions, lead = {
             AnimatedContent(
                 targetState = safeTab,
+                modifier = Modifier.fillMaxWidth(),
                 transitionSpec = {
                     if (animationsEnabled) {
                         InfinityMotion.sharedAxisX(targetState > initialState)
@@ -473,313 +492,147 @@ internal fun AskUserCard(
             ) { shown ->
                 val current = request.questions[shown]
                 val draft = draftAt(shown)
-                Column(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+                Column(Modifier.fillMaxWidth().padding(top = if (count > 1) 10.dp else 5.dp)) {
                     Text(current.question, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     Text(
                         text = stringResource(if (current.multiSelect) Res.string.ask_card_multi_hint else Res.string.ask_card_single_hint),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(top = 2.dp),
                     )
                     val scheme = MaterialTheme.colorScheme
-                    val optionTitleStyle = MaterialTheme.typography.titleSmall
-                    val optionDescStyle = MaterialTheme.typography.bodySmall
-                    // 每题末尾固定提供带副标的「其他」卡，全题选项统一按双行卡最小高度垂直居中，确保等高齐整。
-                    val optionMinHeight = with(LocalDensity.current) {
-                        maxOf(
-                            InfinitySpacing.RowTwoLineHeight,
-                            optionTitleStyle.lineHeight.toDp() + 3.dp + optionDescStyle.lineHeight.toDp() + 20.dp,
-                        )
+                    AskChoices(
+                        question = current,
+                        draft = draft,
+                        step = shown,
+                        enabled = enabled,
+                        animationsEnabled = animationsEnabled,
+                    ) { index ->
+                        val updated = updateDraft(shown) { askUserTogglePreset(current, it, index) }
+                        drafts = updated
+                        if (!current.multiSelect) askUserNextUnanswered(request, updated, shown)?.let { tab = it }
                     }
-                    Column(
-                        modifier = Modifier
-                            .padding(top = 10.dp)
-                            .then(if (!current.multiSelect) Modifier.selectableGroup() else Modifier),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    val customSelected = draft.customSelected
+                    val customCodePoints = askUserCustomCodePoints(draft.customText)
+                    val customOverLimit = draft.isCustomOverLimit()
+                    val customLabel = stringResource(
+                        if (current.multiSelect) Res.string.ask_card_custom_multi_label else Res.string.ask_card_custom_single_label,
+                    )
+                    val customDesc = stringResource(
+                        if (current.multiSelect) Res.string.ask_card_custom_multi_desc else Res.string.ask_card_custom_single_desc,
+                    )
+                    val customPlaceholder = stringResource(
+                        if (current.multiSelect) Res.string.ask_card_custom_multi_placeholder else Res.string.ask_card_custom_single_placeholder,
+                    )
+                    AskChoiceLine(
+                        label = customLabel,
+                        description = customDesc,
+                        multi = current.multiSelect,
+                        checked = customSelected,
+                        custom = true,
+                        enabled = enabled,
+                        animationsEnabled = animationsEnabled,
+                        modifier = Modifier.padding(top = 8.dp).testTag("${UiTags.CHAT_ASK_CUSTOM_OPTION_PREFIX}$shown"),
                     ) {
-                        fun selectPreset(index: Int) {
-                            val updated = updateDraft(shown) { askUserTogglePreset(current, it, index) }
-                            drafts = updated
-                            if (!current.multiSelect) askUserNextUnanswered(request, updated, shown)?.let { tab = it }
-                        }
-                        // 保留选项原有的语义和草稿。仅当短标签能完整显示时，才收为一行。
-                        BoxWithConstraints(Modifier.fillMaxWidth()) {
-                            val brief = current.options.size in 2..3 &&
-                                current.options.all { it.label.length <= 3 && it.description.isBlank() } &&
-                                maxWidth >= 90.dp * current.options.size.toFloat() * LocalDensity.current.fontScale
-                            when {
-                                brief && !current.multiSelect -> InfinitySegmentedControl(
-                                    segments = current.options.mapIndexed { index, option ->
-                                        InfinitySegment(index, option.label, tag = "${UiTags.CHAT_ASK_OPTION_PREFIX}${shown}_$index")
-                                    },
-                                    selected = draft.selected.singleOrNull(),
-                                    onSelect = ::selectPreset,
-                                    enabled = enabled,
-                                    fillWidth = true,
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
-                                brief -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    current.options.forEachIndexed { index, option ->
-                                        InfinityFilterChip(
-                                            selected = index in draft.selected,
-                                            onClick = { selectPreset(index) },
-                                            label = { Text(option.label) },
-                                            enabled = enabled,
-                                            showSelectedCheck = true,
-                                            modifier = Modifier.weight(1f).testTag("${UiTags.CHAT_ASK_OPTION_PREFIX}${shown}_$index"),
-                                        )
-                                    }
-                                }
-                                else -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    current.options.forEachIndexed { index, option ->
-                                        val checked = index in draft.selected
-                                        val pick = {
-                                            haptics.perform(InfinityHapticEvent.SELECTION)
-                                            selectPreset(index)
-                                        }
-                                        val rowModifier = if (current.multiSelect) {
-                                            Modifier.toggleable(value = checked, enabled = enabled, role = Role.Checkbox, onValueChange = { pick() })
-                                        } else {
-                                            Modifier.selectable(selected = checked, enabled = enabled, role = Role.RadioButton, onClick = pick)
-                                        }
-                                        Surface(
-                                            shape = InfinityShapeTokens.Medium,
-                                            color = if (checked) scheme.primaryContainer.copy(alpha = 0.28f) else chatCardWellColor(),
-                                            border = BorderStroke(
-                                                width = if (checked) 1.dp else 0.5.dp,
-                                                color = if (checked) scheme.primary else chatCardBorderColor(),
-                                            ),
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .clip(InfinityShapeTokens.Medium)
-                                                .then(rowModifier)
-                                                .testTag("${UiTags.CHAT_ASK_OPTION_PREFIX}${shown}_$index"),
-                                        ) {
-                                            Row(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .heightIn(min = optionMinHeight)
-                                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                            ) {
-                                                Column(
-                                                    modifier = Modifier.weight(1f),
-                                                    verticalArrangement = Arrangement.spacedBy(3.dp),
-                                                ) {
-                                                    InfinityScrollingLine(Modifier.fillMaxWidth()) {
-                                                        Text(
-                                                            text = option.label,
-                                                            style = optionTitleStyle,
-                                                            color = scheme.onSurface,
-                                                            maxLines = 1,
-                                                            softWrap = false,
-                                                        )
-                                                    }
-                                                    if (option.description.isNotBlank()) {
-                                                        InfinityScrollingLine(Modifier.fillMaxWidth()) {
-                                                            Text(
-                                                                text = option.description,
-                                                                style = optionDescStyle,
-                                                                color = scheme.onSurfaceVariant,
-                                                                maxLines = 1,
-                                                                softWrap = false,
-                                                            )
-                                                        }
-                                                    }
-                                                }
-                                                Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
-                                                    if (current.multiSelect) Checkbox(checked = checked, onCheckedChange = null, enabled = enabled)
-                                                    else RadioButton(selected = checked, onClick = null, enabled = enabled)
-                                                }
-                                            }
-                                        }
-                                    }
+                        val expanding = !draft.customSelected
+                        drafts = updateDraft(shown) { askUserToggleCustom(current, it) }
+                        if (expanding) onCustomInputInteract?.invoke()
+                    }
+                    AnimatedVisibility(
+                        visible = customSelected,
+                        enter = if (animationsEnabled) InfinityMotion.expandIn else EnterTransition.None,
+                        exit = if (animationsEnabled) InfinityMotion.shrinkOut else ExitTransition.None,
+                    ) {
+                        var customFieldFocused by remember { mutableStateOf(false) }
+                        DisposableEffect(Unit) {
+                            onDispose {
+                                if (customFieldFocused) {
+                                    customFieldFocused = false
+                                    onCustomInputFocusChanged?.invoke(false)
                                 }
                             }
                         }
-
-                        // 逐题「其他（自定义回答 / 补充说明）」卡：与预设选项卡同尺寸同外观，选中后展开内联输入框。
-                        val customSelected = draft.customSelected
-                        val customCodePoints = askUserCustomCodePoints(draft.customText)
-                        val customOverLimit = draft.isCustomOverLimit()
-                        val customLabel = stringResource(
-                            if (current.multiSelect) Res.string.ask_card_custom_multi_label else Res.string.ask_card_custom_single_label,
-                        )
-                        val customDesc = stringResource(
-                            if (current.multiSelect) Res.string.ask_card_custom_multi_desc else Res.string.ask_card_custom_single_desc,
-                        )
-                        val customPlaceholder = stringResource(
-                            if (current.multiSelect) Res.string.ask_card_custom_multi_placeholder else Res.string.ask_card_custom_single_placeholder,
-                        )
-                        val pickCustom = {
-                            haptics.perform(InfinityHapticEvent.SELECTION)
-                            val expanding = !draft.customSelected
-                            drafts = updateDraft(shown) { askUserToggleCustom(current, it) }
-                            if (expanding) onCustomInputInteract?.invoke()
-                        }
-                        val customRowModifier = if (current.multiSelect) {
-                            Modifier.toggleable(value = customSelected, enabled = enabled, role = Role.Checkbox, onValueChange = { pickCustom() })
-                        } else {
-                            Modifier.selectable(selected = customSelected, enabled = enabled, role = Role.RadioButton, onClick = pickCustom)
-                        }
-                        Surface(
-                            shape = InfinityShapeTokens.Medium,
-                            color = if (customSelected) scheme.primaryContainer.copy(alpha = 0.28f) else chatCardWellColor(),
-                            border = BorderStroke(
-                                width = if (customSelected) 1.dp else 0.5.dp,
-                                color = if (customSelected) scheme.primary else chatCardBorderColor(),
-                            ),
-                            modifier = Modifier.fillMaxWidth(),
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            Column(modifier = Modifier.fillMaxWidth()) {
-                                Row(
+                            InfinityTextField(
+                                value = draft.customText,
+                                onValueChange = { text ->
+                                    if (text != draft.customText) {
+                                        drafts = updateDraft(shown) { askUserUpdateCustomText(it, text) }
+                                        onCustomInputInteract?.invoke()
+                                    }
+                                },
+                                enabled = enabled,
+                                isError = customOverLimit,
+                                placeholder = {
+                                    Text(
+                                        text = customPlaceholder,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                },
+                                compact = true,
+                                maxLines = 3,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .pointerInput(Unit) {
+                                        awaitEachGesture {
+                                            awaitFirstDown(
+                                                requireUnconsumed = false,
+                                                pass = PointerEventPass.Initial,
+                                            )
+                                            if (waitForUpOrCancellation(pass = PointerEventPass.Initial) != null) {
+                                                onCustomInputInteract?.invoke()
+                                            }
+                                        }
+                                    }
+                                    .onFocusChanged { focusState ->
+                                        if (customFieldFocused != focusState.isFocused) {
+                                            customFieldFocused = focusState.isFocused
+                                            onCustomInputFocusChanged?.invoke(focusState.isFocused)
+                                        }
+                                    }
+                                    .testTag("${UiTags.CHAT_ASK_CUSTOM_INPUT_PREFIX}$shown"),
+                            )
+                            AnimatedVisibility(
+                                visible = customOverLimit,
+                                enter = if (animationsEnabled) InfinityMotion.expandIn else EnterTransition.None,
+                                exit = if (animationsEnabled) InfinityMotion.shrinkOut else ExitTransition.None,
+                            ) {
+                                Text(
+                                    text = stringResource(
+                                        Res.string.ask_card_custom_too_long,
+                                        customCodePoints,
+                                        AskUserLimits.MAX_CUSTOM_ANSWER_CODE_POINTS,
+                                    ),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = scheme.error,
                                     modifier = Modifier
-                                        .fillMaxWidth()
-                                        .then(customRowModifier)
-                                        .heightIn(min = optionMinHeight)
-                                        .padding(horizontal = 12.dp, vertical = 10.dp)
-                                        .testTag("${UiTags.CHAT_ASK_CUSTOM_OPTION_PREFIX}$shown"),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                ) {
-                                    Column(
-                                        modifier = Modifier.weight(1f),
-                                        verticalArrangement = Arrangement.spacedBy(3.dp),
-                                    ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Edit,
-                                                contentDescription = null,
-                                                tint = if (customSelected) scheme.primary else scheme.onSurfaceVariant,
-                                                modifier = Modifier.size(15.dp),
-                                            )
-                                            InfinityScrollingLine(Modifier.weight(1f)) {
-                                                Text(
-                                                    text = customLabel,
-                                                    style = optionTitleStyle,
-                                                    color = scheme.onSurface,
-                                                    maxLines = 1,
-                                                    softWrap = false,
-                                                )
-                                            }
-                                        }
-                                        InfinityScrollingLine(Modifier.fillMaxWidth()) {
-                                            Text(
-                                                text = customDesc,
-                                                style = optionDescStyle,
-                                                color = scheme.onSurfaceVariant,
-                                                maxLines = 1,
-                                                softWrap = false,
-                                            )
-                                        }
-                                    }
-                                    Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
-                                        if (current.multiSelect) Checkbox(checked = customSelected, onCheckedChange = null, enabled = enabled)
-                                        else RadioButton(selected = customSelected, onClick = null, enabled = enabled)
-                                    }
-                                }
-                                AnimatedVisibility(
-                                    visible = customSelected,
-                                    enter = if (animationsEnabled) InfinityMotion.expandIn else EnterTransition.None,
-                                    exit = if (animationsEnabled) InfinityMotion.shrinkOut else ExitTransition.None,
-                                ) {
-                                    var customFieldFocused by remember { mutableStateOf(false) }
-                                    DisposableEffect(Unit) {
-                                        onDispose {
-                                            if (customFieldFocused) {
-                                                customFieldFocused = false
-                                                onCustomInputFocusChanged?.invoke(false)
-                                            }
-                                        }
-                                    }
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
-                                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                                    ) {
-                                        InfinityTextField(
-                                            value = draft.customText,
-                                            onValueChange = { text ->
-                                                if (text != draft.customText) {
-                                                    drafts = updateDraft(shown) { askUserUpdateCustomText(it, text) }
-                                                    onCustomInputInteract?.invoke()
-                                                }
-                                            },
-                                            enabled = enabled,
-                                            isError = customOverLimit,
-                                            placeholder = {
-                                                Text(
-                                                    text = customPlaceholder,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                )
-                                            },
-                                            maxLines = 3,
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .pointerInput(Unit) {
-                                                    awaitEachGesture {
-                                                        awaitFirstDown(
-                                                            requireUnconsumed = false,
-                                                            pass = PointerEventPass.Initial,
-                                                        )
-                                                        if (waitForUpOrCancellation(pass = PointerEventPass.Initial) != null) {
-                                                            onCustomInputInteract?.invoke()
-                                                        }
-                                                    }
-                                                }
-                                                .onFocusChanged { focusState ->
-                                                    if (customFieldFocused != focusState.isFocused) {
-                                                        customFieldFocused = focusState.isFocused
-                                                        onCustomInputFocusChanged?.invoke(focusState.isFocused)
-                                                    }
-                                                }
-                                                .testTag("${UiTags.CHAT_ASK_CUSTOM_INPUT_PREFIX}$shown"),
-                                        )
-                                        AnimatedVisibility(
-                                            visible = customOverLimit,
-                                            enter = if (animationsEnabled) InfinityMotion.expandIn else EnterTransition.None,
-                                            exit = if (animationsEnabled) InfinityMotion.shrinkOut else ExitTransition.None,
-                                        ) {
-                                            Text(
-                                                text = stringResource(
-                                                    Res.string.ask_card_custom_too_long,
-                                                    customCodePoints,
-                                                    AskUserLimits.MAX_CUSTOM_ANSWER_CODE_POINTS,
-                                                ),
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = scheme.error,
-                                                modifier = Modifier
-                                                    .padding(start = 2.dp)
-                                                    .semantics { liveRegion = LiveRegionMode.Polite }
-                                                    .testTag("${UiTags.CHAT_ASK_CUSTOM_ERROR_PREFIX}$shown"),
-                                            )
-                                        }
-                                    }
-                                }
+                                        .padding(start = 2.dp)
+                                        .semantics { liveRegion = LiveRegionMode.Polite }
+                                        .testTag("${UiTags.CHAT_ASK_CUSTOM_ERROR_PREFIX}$shown"),
+                                )
                             }
                         }
                     }
                 }
             }
-        }, actions = {
             // 未到最后一题时主按钮是“下一题”；到最后一题时提交，所有题均有效作答且通过校验才可用。
             val primaryEnabled = enabled && if (last) complete else askUserQuestionAnswered(draftAt(safeTab))
-            InfinityPillRow(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), spacing = 8.dp) {
+            InfinityPillRow(modifier = Modifier.fillMaxWidth().padding(top = 10.dp), spacing = 8.dp) {
                 InfinityPillButton(
+                    compact = true,
                     text = stringResource(Res.string.ask_card_skip),
                     onClick = onSkip,
                     enabled = enabled,
                     modifier = Modifier.testTag(UiTags.CHAT_ASK_SKIP),
                 )
                 InfinityPillButton(
+                    compact = true,
                     text = stringResource(if (last) Res.string.ask_card_submit else Res.string.ask_card_next),
                     onClick = {
                         if (last) {
@@ -797,7 +650,161 @@ internal fun AskUserCard(
                     modifier = Modifier.testTag(UiTags.CHAT_ASK_SUBMIT),
                 )
             }
-        })
+        }
+    }
+}
+
+@Composable
+private fun AskChoices(
+    question: AskUserQuestion,
+    draft: AskUserQuestionDraft,
+    step: Int,
+    enabled: Boolean,
+    animationsEnabled: Boolean,
+    onPick: (Int) -> Unit,
+) {
+    val options = question.options
+    if (options.isEmpty()) return
+    fun tag(index: Int) = "${UiTags.CHAT_ASK_OPTION_PREFIX}${step}_$index"
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 10.dp)) {
+        val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+        // 短多选还需留出芯片内边距、相邻间隔和勾选图标，选中后仍须完整显示。
+        val wideChip = question.multiSelect && options.any { it.label.length == 4 }
+        val minimumWidth = if (wideChip) 78.dp else 68.dp
+        val checkWidth = if (wideChip) 98.dp else 88.dp
+        val brief = options.size in 2..3 && options.all { it.label.length <= 4 && it.description.isBlank() } &&
+            maxWidth >= minimumWidth * options.size.toFloat() * scale
+        val showCheck = maxWidth >= checkWidth * options.size.toFloat() * scale
+        when {
+            brief && !question.multiSelect -> InfinitySegmentedControl(
+                segments = options.mapIndexed { index, item -> InfinitySegment(index, item.label, tag(index)) },
+                selected = draft.selected.singleOrNull(),
+                onSelect = onPick,
+                enabled = enabled,
+                compact = true,
+                fillWidth = true,
+            )
+            brief -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                options.forEachIndexed { index, item ->
+                    InfinityFilterChip(
+                        selected = index in draft.selected,
+                        onClick = { onPick(index) },
+                        label = { Text(item.label) },
+                        enabled = enabled,
+                        showSelectedCheck = showCheck,
+                        modifier = Modifier.weight(1f).testTag(tag(index)),
+                    )
+                }
+            }
+            else -> DecisionDetail(inset = PaddingValues(0.dp)) {
+                // 说明按可用宽度换行，同组取最高行的高度，切换选择时行高保持稳定。
+                Layout(
+                    modifier = if (question.multiSelect) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().selectableGroup(),
+                    content = {
+                        options.forEachIndexed { index, item ->
+                            Box(Modifier.fillMaxWidth()) {
+                                AskChoiceLine(
+                                    label = item.label,
+                                    description = item.description,
+                                    multi = question.multiSelect,
+                                    checked = index in draft.selected,
+                                    custom = false,
+                                    enabled = enabled,
+                                    animationsEnabled = animationsEnabled,
+                                    modifier = Modifier.fillMaxSize().testTag(tag(index)),
+                                ) { onPick(index) }
+                                if (index > 0) DetailRule(Modifier.padding(horizontal = 12.dp))
+                            }
+                        }
+                    },
+                ) { rows, bounds ->
+                    val width = bounds.maxWidth
+                    val height = rows.maxOfOrNull { it.maxIntrinsicHeight(width) } ?: 0
+                    val cells = rows.map { it.measure(Constraints.fixed(width, height)) }
+                    layout(width, height * cells.size) {
+                        cells.forEachIndexed { index, cell -> cell.placeRelative(0, index * height) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AskChoiceLine(
+    label: String,
+    description: String,
+    multi: Boolean,
+    checked: Boolean,
+    custom: Boolean,
+    enabled: Boolean,
+    animationsEnabled: Boolean,
+    modifier: Modifier,
+    onPick: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val haptics = LocalInfinityHaptics.current
+    val pick = {
+        haptics.perform(InfinityHapticEvent.SELECTION)
+        onPick()
+    }
+    val action = if (multi) {
+        Modifier.toggleable(checked, enabled = enabled, role = Role.Checkbox) { pick() }
+    } else {
+        Modifier.selectable(checked, enabled = enabled, role = Role.RadioButton, onClick = pick)
+    }
+    val shape = if (custom) PrecisionDetailShape else RectangleShape
+    val tint by animateColorAsState(
+        targetValue = when {
+            checked -> scheme.primary.copy(alpha = .11f)
+            custom -> scheme.onSurface.copy(alpha = .035f)
+            else -> Color.Transparent
+        },
+        animationSpec = tween(if (animationsEnabled) InfinityMotion.effectiveDurationShort else 0),
+        label = "作答选中",
+    )
+    Surface(
+        shape = shape,
+        color = tint,
+        border = if (custom) BorderStroke(.5.dp, if (checked) scheme.primary else scheme.onSurface.copy(alpha = .13f)) else null,
+        modifier = modifier.fillMaxWidth().clip(shape).then(action),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                .padding(horizontal = 12.dp, vertical = if (description.isBlank()) 8.dp else 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (custom) {
+                Icon(
+                    Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(15.dp),
+                    tint = if (checked) scheme.primary else scheme.onSurfaceVariant,
+                )
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = if (checked) scheme.primary else scheme.onSurface,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Clip,
+                    )
+                }
+                if (description.isNotBlank()) {
+                    Text(
+                        text = description.keepCjkTailTogether(),
+                        style = MaterialTheme.typography.bodySmall.forReading(),
+                        color = scheme.onSurfaceVariant,
+                    )
+                }
+            }
+            Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+                if (multi) Checkbox(checked = checked, onCheckedChange = null, enabled = enabled)
+                else RadioButton(selected = checked, onClick = null, enabled = enabled)
+            }
+        }
     }
 }
 
@@ -859,30 +866,34 @@ internal fun AskUserAnsweredCard(answered: AskUserAnswered, modifier: Modifier =
         }
         built
     }
-    Surface(
-        modifier = modifier.fillMaxWidth().padding(vertical = 4.dp).testTag(UiTags.CHAT_ASK_ANSWERED),
-        shape = InfinityShapeTokens.Medium,
-        color = chatCardContainerColor(),
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        border = BorderStroke(0.5.dp, chatCardBorderColor()),
-    ) {
-        Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    PrecisionActions {
+        DecisionFlowLayout(
+            icon = if (answer.skipped) Icons.Rounded.RemoveCircleOutline else Icons.Rounded.Check,
+            accent = if (answer.skipped) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
+            modifier = modifier.padding(vertical = 4.dp).testTag(UiTags.CHAT_ASK_ANSWERED),
+        ) {
             Text(
                 text = stringResource(
                     if (answer.skipped) Res.string.ask_card_answered_title_skipped else Res.string.ask_card_answered_title,
                 ),
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(vertical = 6.dp),
             )
-            rows.forEach { (head, value) ->
-                Row {
-                    Text(
-                        head,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.width(88.dp),
-                    )
-                    Text(value, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+            if (rows.isNotEmpty()) {
+                DecisionDetail(Modifier.padding(top = 4.dp)) {
+                    rows.forEachIndexed { index, (head, value) ->
+                        if (index > 0) DetailRule()
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                head,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.width(80.dp),
+                            )
+                            Text(value, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                        }
+                    }
                 }
             }
         }

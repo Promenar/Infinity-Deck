@@ -1,7 +1,10 @@
 package com.promenar.infinity.ui.chat
 
-import androidx.compose.animation.animateContentSize
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
+import com.promenar.infinity.ui.theme.rememberLastNonNull
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -38,7 +41,6 @@ import com.promenar.infinity.ui.common.InfinityStatusStrip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -122,7 +124,13 @@ import com.promenar.infinity.resources.session_message_open_subagent
 import com.promenar.infinity.resources.session_message_sent_to
 import com.promenar.infinity.resources.session_message_source_line
 import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
-import com.promenar.infinity.ui.common.InfinityDisclosureRow
+import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonSize
+import com.promenar.infinity.ui.common.InfinityButtonVariant
+import com.promenar.infinity.ui.common.InfinityMetaSeparator
+import com.promenar.infinity.ui.theme.InfinityMotion
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import com.promenar.infinity.ui.common.InfinityHapticEvent
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillRow
@@ -272,87 +280,94 @@ internal fun BranchPlanCard(
     val parentMode = ExecutionModeCodec.parseOrWorkspace(pending.parentApprovalMode)
     val choice = BranchPlanChoice(workMode, contextMode, approvalMode)
     val accent = MaterialTheme.colorScheme.primary
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(vertical = 8.dp)
-            .animateContentSize()
-            .testTag("CHAT_BRANCH_PLAN_CARD"),
-        shape = InfinityShapeTokens.ListGroup,
-        color = chatCardContainerColor(),
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        border = BorderStroke(1.dp, accent.copy(alpha = 0.4f)),
+    val animate = rememberAnimationsEnabled()
+    val enter = if (animate) InfinityMotion.expandIn else EnterTransition.None
+    val exit = if (animate) InfinityMotion.shrinkOut else ExitTransition.None
+    val workLabel = stringResource(
+        if (workMode == BranchWorkMode.WORKTREE) Res.string.branch_work_worktree else Res.string.branch_work_shared,
+    )
+    val contextLabel = stringResource(
+        if (contextMode == BranchContextMode.INHERIT) Res.string.branch_context_inherit else Res.string.branch_context_fresh,
+    )
+    val modeName = stringResource(
+        if (approvalMode == ExecutionMode.FULL_ACCESS) Res.string.branch_mode_full_access else Res.string.branch_mode_workspace,
+    )
+    val approvalLabel = if (approvalMode == parentMode) stringResource(Res.string.branch_mode_same_as_parent, modeName) else modeName
+    DecisionFlowLayout(
+        icon = Icons.Rounded.AccountTree,
+        accent = accent,
+        modifier = modifier.padding(vertical = 8.dp).testTag("CHAT_BRANCH_PLAN_CARD"),
     ) {
-        Column {
-            FlowRow(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f))
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-                itemVerticalAlignment = Alignment.CenterVertically,
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = if (isAsync) Modifier.padding(end = 8.dp) else Modifier.fillMaxWidth(),
-                ) {
-                    Icon(Icons.Rounded.AccountTree, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                stringResource(Res.string.branch_plan_header),
+                style = MaterialTheme.typography.labelMedium,
+                color = accent,
+                modifier = Modifier.semantics { heading() },
+            )
+            if (isAsync) InteractiveAsyncBadge(agentRunning = agentRunning)
+        }
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                plan.title,
+                modifier = Modifier.padding(end = 8.dp),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+            InfinityButton(
+                text = stringResource(if (expanded) Res.string.branch_plan_collapse else Res.string.branch_plan_expand),
+                onClick = { expanded = !expanded },
+                variant = InfinityButtonVariant.Subtle,
+                size = InfinityButtonSize.Compact,
+                trailingIcon = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                modifier = Modifier.testTag("CHAT_BRANCH_PLAN_EXPAND"),
+            )
+        }
+        Text(plan.goal, style = MaterialTheme.typography.bodyMedium)
+        DecisionDetail(Modifier.padding(top = 10.dp)) {
+            // 收起时保留实际选项、工作区去向和权限差异，展开后就地调整方案。
+            Column(Modifier.fillMaxWidth()) {
+                AnimatedVisibility(!expanded, enter = enter, exit = exit) {
                     Text(
-                        stringResource(Res.string.branch_plan_header),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = accent,
-                        modifier = Modifier.semantics { heading() },
+                        listOf(workLabel, contextLabel, approvalLabel).joinToString(" $InfinityMetaSeparator "),
+                        style = InfinityTypography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                if (isAsync) {
-                    InteractiveAsyncBadge(agentRunning = agentRunning)
-                }
-            }
-            Column(
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(plan.title, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium))
-                Text(
-                    plan.goal,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Surface(
-                    shape = InfinityShapeTokens.Medium,
-                    color = chatCardWellColor(),
-                    contentColor = MaterialTheme.colorScheme.onSurface,
-                    border = BorderStroke(0.5.dp, chatCardBorderColor()),
-                ) {
-                    Column {
+                AnimatedVisibility(expanded, enter = enter, exit = exit) {
+                    Column(Modifier.fillMaxWidth()) {
+                        if (plan.steps.isNotEmpty() || plan.exclusions.isNotBlank() || plan.communication.isNotBlank()) {
+                            BranchPlanDetails(plan)
+                            DetailRule(Modifier.padding(top = 8.dp))
+                        }
                         BranchOptionRow(
                             label = stringResource(Res.string.branch_plan_work_mode),
-                            value = stringResource(
-                                if (workMode == BranchWorkMode.WORKTREE) Res.string.branch_work_worktree else Res.string.branch_work_shared,
-                            ),
+                            value = workLabel,
                             enabled = enabled && branchPlanCanToggleWorkMode(plan),
                             tag = "CHAT_BRANCH_OPTION_WORK",
                             onToggle = { workMode = workMode.toggled() },
                         )
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                        DetailRule()
                         BranchOptionRow(
                             label = stringResource(Res.string.branch_plan_context),
-                            value = stringResource(
-                                if (contextMode == BranchContextMode.INHERIT) Res.string.branch_context_inherit else Res.string.branch_context_fresh,
-                            ),
+                            value = contextLabel,
                             enabled = enabled,
                             tag = "CHAT_BRANCH_OPTION_CONTEXT",
                             onToggle = { contextMode = contextMode.toggled() },
                         )
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-                        val modeName = stringResource(
-                            if (approvalMode == ExecutionMode.FULL_ACCESS) Res.string.branch_mode_full_access else Res.string.branch_mode_workspace,
-                        )
+                        DetailRule()
                         BranchOptionRow(
                             label = stringResource(Res.string.branch_plan_approval),
-                            value = if (approvalMode == parentMode) stringResource(Res.string.branch_mode_same_as_parent, modeName) else modeName,
+                            value = approvalLabel,
                             enabled = enabled,
                             tag = "CHAT_BRANCH_OPTION_APPROVAL",
                             onToggle = { approvalMode = approvalMode.toggled() },
@@ -360,88 +375,81 @@ internal fun BranchPlanCard(
                     }
                 }
                 val worktree = plan.worktree
-                if (workMode == BranchWorkMode.WORKTREE && worktree != null) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(chatCardWellColor(), InfinityShapeTokens.Chip)
-                            .padding(horizontal = 10.dp, vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                if (worktree != null) {
+                    AnimatedVisibility(
+                        visible = workMode == BranchWorkMode.WORKTREE,
+                        enter = enter,
+                        exit = exit,
                     ) {
-                        InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                        Column(Modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                                Text(
+                                    worktree.branch,
+                                    style = InfinityTypography.bodySmall.copy(fontFamily = InfinityMonospace, fontWeight = FontWeight.Medium),
+                                    color = accent,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
                             Text(
-                                worktree.branch,
-                                style = InfinityTypography.bodySmall.copy(fontFamily = InfinityMonospace, fontWeight = FontWeight.Medium),
+                                stringResource(Res.string.branch_worktree_line, worktree.base, worktree.directory),
+                                style = InfinityTypography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                softWrap = false,
+                            )
+                            Text(
+                                if (worktree.reason.isBlank()) {
+                                    stringResource(Res.string.branch_worktree_approve_note)
+                                } else {
+                                    stringResource(Res.string.branch_worktree_reason, worktree.reason, stringResource(Res.string.branch_worktree_approve_note))
+                                },
+                                style = InfinityTypography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        Text(
-                            stringResource(Res.string.branch_worktree_line, worktree.base, worktree.directory),
-                            style = InfinityTypography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        Text(
-                            if (worktree.reason.isBlank()) {
-                                stringResource(Res.string.branch_worktree_approve_note)
-                            } else {
-                                stringResource(Res.string.branch_worktree_reason, worktree.reason, stringResource(Res.string.branch_worktree_approve_note))
-                            },
-                            style = InfinityTypography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
                     }
                 }
-                if (approvalMode != parentMode) {
+                val warningMode = rememberLastNonNull(approvalMode.takeIf { it != parentMode }, pending.toolCallId)
+                AnimatedVisibility(approvalMode != parentMode, enter = enter, exit = exit) {
                     Text(
                         stringResource(
-                            if (approvalMode == ExecutionMode.WORKSPACE) Res.string.branch_mode_differs_stricter else Res.string.branch_mode_differs_looser,
+                            if (warningMode == ExecutionMode.WORKSPACE) Res.string.branch_mode_differs_stricter else Res.string.branch_mode_differs_looser,
                         ),
                         style = InfinityTypography.bodySmall,
                         color = MaterialTheme.infinityDomainColors.warning,
-                        modifier = Modifier.testTag("CHAT_BRANCH_MODE_WARNING"),
-                    )
-                }
-                val hasDetails = plan.steps.isNotEmpty() || plan.exclusions.isNotBlank() || plan.communication.isNotBlank()
-                if (hasDetails && expanded) BranchPlanDetails(plan)
-                if (hasDetails) {
-                    InfinityDisclosureRow(
-                        text = stringResource(if (expanded) Res.string.branch_plan_collapse else Res.string.branch_plan_expand),
-                        expanded = expanded,
-                        onClick = { expanded = !expanded },
-                        modifier = Modifier.testTag("CHAT_BRANCH_PLAN_EXPAND"),
+                        modifier = Modifier.padding(top = 8.dp).testTag("CHAT_BRANCH_MODE_WARNING"),
                     )
                 }
             }
-            // 派发是主操作，放最右；窄屏大字号放不下时整组竖排，派发在最上。
-            InfinityPillRow(
-                modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp),
-                spacing = 8.dp,
-            ) {
-                InfinityPillButton(
-                    text = stringResource(Res.string.branch_plan_decline),
-                    onClick = { onResolve(branchPlanAnswerOf(BranchDecision.DECLINE, choice)) },
-                    enabled = enabled,
-                    modifier = Modifier.testTag("CHAT_BRANCH_DECLINE"),
-                )
-                InfinityPillButton(
-                    text = stringResource(Res.string.branch_plan_here),
-                    onClick = { onResolve(branchPlanAnswerOf(BranchDecision.HERE, choice)) },
-                    enabled = enabled,
-                    modifier = Modifier.testTag("CHAT_BRANCH_HERE"),
-                )
-                InfinityPillButton(
-                    text = stringResource(Res.string.branch_plan_dispatch),
-                    onClick = {
-                        haptics.perform(InfinityHapticEvent.CONFIRM)
-                        onResolve(branchPlanAnswerOf(BranchDecision.DISPATCH, choice))
-                    },
-                    tone = InfinityPillTone.PRIMARY,
-                    enabled = enabled,
-                    modifier = Modifier.testTag("CHAT_BRANCH_DISPATCH"),
-                )
-            }
+        }
+        InfinityPillRow(
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            spacing = 8.dp,
+        ) {
+            InfinityPillButton(
+                text = stringResource(Res.string.branch_plan_decline),
+                onClick = { onResolve(branchPlanAnswerOf(BranchDecision.DECLINE, choice)) },
+                compact = true,
+                enabled = enabled,
+                modifier = Modifier.testTag("CHAT_BRANCH_DECLINE"),
+            )
+            InfinityPillButton(
+                text = stringResource(Res.string.branch_plan_here),
+                onClick = { onResolve(branchPlanAnswerOf(BranchDecision.HERE, choice)) },
+                compact = true,
+                enabled = enabled,
+                modifier = Modifier.testTag("CHAT_BRANCH_HERE"),
+            )
+            InfinityPillButton(
+                text = stringResource(Res.string.branch_plan_dispatch),
+                onClick = {
+                    haptics.perform(InfinityHapticEvent.CONFIRM)
+                    onResolve(branchPlanAnswerOf(BranchDecision.DISPATCH, choice))
+                },
+                tone = if (approvalMode == ExecutionMode.FULL_ACCESS) InfinityPillTone.DESTRUCTIVE else InfinityPillTone.PRIMARY,
+                compact = true,
+                enabled = enabled,
+                modifier = Modifier.testTag("CHAT_BRANCH_DISPATCH"),
+            )
         }
     }
 }
@@ -466,7 +474,6 @@ private fun BranchOptionRow(label: String, value: String, enabled: Boolean, tag:
                 },
             )
             .semantics(mergeDescendants = true) {}
-            .padding(start = 12.dp, end = 8.dp)
             .testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -505,16 +512,21 @@ private fun BranchPlanDetails(plan: BranchPlan) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surfaceContainer, InfinityShapeTokens.Chip)
-            .padding(horizontal = 10.dp, vertical = 8.dp)
             .testTag("CHAT_BRANCH_PLAN_DETAILS"),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         if (plan.steps.isNotEmpty()) {
-            BranchDetailSection(
-                stringResource(Res.string.branch_plan_steps),
-                plan.steps.mapIndexed { index, step -> "${index + 1}. $step" }.joinToString("\n"),
-            )
+            Text(stringResource(Res.string.branch_plan_steps), style = InfinityTypography.labelMedium)
+            plan.steps.forEachIndexed { index, step ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
+                    Text(
+                        (index + 1).toString().padStart(2, '0'),
+                        style = InfinityTypography.bodySmall.copy(fontFamily = InfinityMonospace),
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Text(step, style = InfinityTypography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
         }
         if (plan.exclusions.isNotBlank()) BranchDetailSection(stringResource(Res.string.branch_plan_exclusions), plan.exclusions)
         if (plan.communication.isNotBlank()) BranchDetailSection(stringResource(Res.string.branch_plan_communication), plan.communication)

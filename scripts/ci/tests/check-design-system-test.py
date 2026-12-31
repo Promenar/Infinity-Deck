@@ -18,13 +18,14 @@ SPEC.loader.exec_module(MOD)
 
 
 def make_minimal_repo(root: Path) -> None:
+    (root / "AGENTS.md").write_text("docs/design-system/DESIGN_SYSTEM.md", encoding="utf-8")
     ds = root / "docs/design-system"
     (ds / "recipes").mkdir(parents=True, exist_ok=True)
     (ds / "README.md").write_text("# DS\n", encoding="utf-8")
-    (ds / "DESIGN_SYSTEM.md").write_text("# Spec\n", encoding="utf-8")
+    (ds / "DESIGN_SYSTEM.md").write_text("场景与组件索引 PrecisionActions\n", encoding="utf-8")
     (ds / "recipes/README.md").write_text("# Recipes\n", encoding="utf-8")
     (ds / "tokens.json").write_text(
-        json.dumps({"primitive": {}, "semantic": {}, "component": {}}), encoding="utf-8"
+        json.dumps({"primitive": {}, "semantic": {}, "component": {"button": {"scheme": "隐锋", "precision": {"scheme": "微棱"}, "touchTargetDp": 48, "group": "end"}}}), encoding="utf-8"
     )
     (ds / "vi-board.html").write_text("<!doctype html><html><body>ok</body></html>", encoding="utf-8")
     (root / "native-ui/shared/src/androidMain/kotlin/com/promenar/infinity/ui/theme").mkdir(parents=True, exist_ok=True)
@@ -33,6 +34,18 @@ def make_minimal_repo(root: Path) -> None:
 
 
 class CheckDesignSystemTest(unittest.TestCase):
+    def test_visual_contract_keeps_actions_and_entry_in_sync(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            make_minimal_repo(root)
+            (root / "AGENTS.md").write_text("# 项目", encoding="utf-8")
+            (root / "docs/design-system/tokens.json").write_text(
+                json.dumps({"primitive": {}, "semantic": {}, "component": {}}), encoding="utf-8"
+            )
+            errors = MOD.check_design_system_docs(root)
+            self.assertTrue(any("AGENTS.md" in error for error in errors))
+            self.assertTrue(any("component.button" in error for error in errors))
+
     def test_clean_repo_passes(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

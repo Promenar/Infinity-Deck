@@ -234,6 +234,13 @@ def check_design_system_docs(root: Path) -> list[str]:
         if not (ds_root / rel).is_file():
             problems.append(f"docs/design-system/{rel}: 缺少必要设计系统文件")
 
+    entry = root / "AGENTS.md"
+    if not entry.exists() or "docs/design-system/DESIGN_SYSTEM.md" not in entry.read_text(encoding="utf-8"):
+        problems.append("AGENTS.md: 缺少视觉与交互宪法入口")
+    spec = ds_root / "DESIGN_SYSTEM.md"
+    text = spec.read_text(encoding="utf-8") if spec.is_file() else ""
+    if "场景与组件索引" not in text or "PrecisionActions" not in text:
+        problems.append("DESIGN_SYSTEM.md: 缺少场景索引或微棱使用范围")
     tokens_path = ds_root / "tokens.json"
     if tokens_path.is_file():
         try:
@@ -241,6 +248,13 @@ def check_design_system_docs(root: Path) -> list[str]:
             for key in ("primitive", "semantic", "component"):
                 if key not in data:
                     problems.append(f"docs/design-system/tokens.json: 缺少顶层令牌分层 '{key}'")
+            component = data.get("component")
+            button = component.get("button") if isinstance(component, dict) else None
+            precision = button.get("precision") if isinstance(button, dict) else None
+            if not (isinstance(precision, dict) and button.get("scheme") == "隐锋"
+                    and precision.get("scheme") == "微棱" and button.get("touchTargetDp") == 48
+                    and button.get("group") == "end"):
+                problems.append("tokens.json: component.button 必须与宪法中的动作体系、热区和布局一致")
         except json.JSONDecodeError as exc:
             problems.append(f"docs/design-system/tokens.json: JSON 解析失败: {exc}")
 

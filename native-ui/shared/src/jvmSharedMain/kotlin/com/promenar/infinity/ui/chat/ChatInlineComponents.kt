@@ -1,7 +1,6 @@
 package com.promenar.infinity.ui.chat
 
 
-import com.promenar.infinity.ui.theme.LocalDeckSurfaces
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.agent_config_approve_once
 import com.promenar.infinity.resources.agent_config_title_generic
@@ -133,7 +132,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.StringResource
@@ -148,16 +147,18 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.testTag as semanticsTestTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.graphics.Shape
 import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonSize
 import com.promenar.infinity.ui.common.InfinityButtonSurface
 import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityDropdownMenu
 import com.promenar.infinity.ui.common.InfinityMenuItem
+import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillRow
+import com.promenar.infinity.ui.common.InfinityPillTone
+import com.promenar.infinity.ui.common.textActionShape
+import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import androidx.compose.ui.unit.sp
 import com.promenar.infinity.data.model.Citation
 import com.promenar.infinity.data.model.ExecutionStep
@@ -184,7 +185,6 @@ import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityMetaSeparator
 import com.promenar.infinity.ui.common.MarkdownText
 import com.promenar.infinity.ui.testing.UiTags
-import com.promenar.infinity.ui.theme.InfinityPureWhite
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.InfinityTypography
 import com.promenar.infinity.ui.theme.infinityDomainColors
@@ -894,77 +894,54 @@ private fun approvalKindSymbol(toolName: String, executionTarget: String?, hostE
     else -> Icons.Rounded.Extension
 }
 
-/**
- * 审批卡顶部类别条：图标、类别（命令或内置工具）、执行位置与风险标签。
- * 命令用主色淡底提示“能力更大”，内置工具用中性底；风险标签统一用琥珀色小标签，不使用红色色块。
- */
+/** 类别、风险与执行范围沿节点排列，窄屏时按字段换行，提权范围保持完整可读。 */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ApprovalKindBand(
     toolName: String,
     where: String?,
     riskLabel: String,
     modifier: Modifier = Modifier,
-    /** 完整授权目标；Linux 会话的命令据此显示为 Linux 命令。 */
     executionTarget: String? = null,
     hostEscalation: Boolean = false,
+    showIcon: Boolean = true,
+    riskColor: Color = MaterialTheme.infinityDomainColors.warning,
 ) {
-    val backend = CommandToolClassification.backendFor(toolName, ToolExecutionTargets.runsInLinux(executionTarget))
-    val label = approvalKindLabelResource(toolName, executionTarget)
+    val command = CommandToolClassification.backendFor(toolName, ToolExecutionTargets.runsInLinux(executionTarget)) != null
     val scheme = MaterialTheme.colorScheme
-    val dark = MaterialTheme.infinityDomainColors.isDark
-    val escalationAmber = MaterialTheme.infinityDomainColors.warning
     val accent = when {
-        hostEscalation -> escalationAmber
-        backend != null -> scheme.primary
+        hostEscalation -> MaterialTheme.infinityDomainColors.warning
+        command -> scheme.primary
         else -> scheme.onSurfaceVariant
     }
-    val band = when {
-        hostEscalation && dark -> escalationAmber.copy(alpha = 0.16f).compositeOver(LocalDeckSurfaces.current.dialogContainer)
-        hostEscalation -> escalationAmber.copy(alpha = 0.12f).compositeOver(scheme.surfaceContainerLow)
-        dark && backend != null -> scheme.primary.copy(alpha = 0.12f).compositeOver(LocalDeckSurfaces.current.dialogContainer)
-        dark -> LocalDeckSurfaces.current.dialogChip
-        backend != null -> scheme.primary.copy(alpha = 0.10f).compositeOver(scheme.surfaceContainerLow)
-        else -> scheme.surfaceContainerHigh
-    }
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .background(band)
-            .heightIn(min = 40.dp)
-            .padding(start = 14.dp, end = 12.dp, top = 6.dp, bottom = 6.dp)
-            .testTag(if (backend != null) UiTags.CHAT_APPROVAL_KIND_COMMAND else UiTags.CHAT_APPROVAL_KIND_TOOL),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    FlowRow(
+        modifier = modifier.fillMaxWidth()
+            .heightIn(min = if (LocalDensity.current.fontScale > 1.15f) 26.dp else 32.dp)
+            .testTag(if (command) UiTags.CHAT_APPROVAL_KIND_COMMAND else UiTags.CHAT_APPROVAL_KIND_TOOL),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+        itemVerticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(
-            imageVector = approvalKindSymbol(toolName, executionTarget, hostEscalation),
-            contentDescription = null,
-            tint = accent,
-            modifier = Modifier.size(18.dp),
-        )
-        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (showIcon) {
+                Icon(approvalKindSymbol(toolName, executionTarget, hostEscalation), null, Modifier.size(16.dp), tint = accent)
+            }
             Text(
-                if (hostEscalation) "宿主无沙箱提权请求" else stringResource(label),
+                if (hostEscalation) "宿主无沙箱提权请求" else stringResource(approvalKindLabelResource(toolName, executionTarget)),
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.SemiBold,
-                color = if (hostEscalation || backend != null) accent else scheme.onSurface,
-                maxLines = 1,
-                softWrap = false,
+                color = accent,
             )
-            if (!hostEscalation && !where.isNullOrBlank()) {
-                Text(
-                    text = " $InfinityMetaSeparator $where",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = scheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
         }
         if (hostEscalation) {
             ApprovalTag("UNRESTRICTED_HOST（仅本次）")
-        } else if (riskLabel.isNotBlank() && riskLabel != where) {
-            ApprovalTag(riskLabel)
+        } else {
+            if (riskLabel.isNotBlank() && riskLabel != where) {
+                Text(riskLabel, style = MaterialTheme.typography.labelMedium, color = riskColor)
+            }
+            if (!where.isNullOrBlank()) {
+                Text(where, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+            }
         }
     }
 }
@@ -1086,6 +1063,17 @@ private fun approvalCallWhere(call: ApprovalDisplayCall): String? {
 }
 
 @Composable
+private fun approvalKindWhere(call: ApprovalDisplayCall): String? {
+    val where = approvalCallWhere(call)
+    val preview = call.preview ?: return where
+    if (call.schedule != null || call.transfer != null || call.remoteMount != null || call.knowledgeAccess != null) return where
+    if (call.diffPreview != null && call.diffPreview !is com.promenar.infinity.ui.chat.diff.ApprovalDiffPreview.Diff &&
+        call.diffPreview !is com.promenar.infinity.ui.chat.diff.ApprovalDiffPreview.Deletion
+    ) return where
+    return where?.takeUnless { preview.action != ApprovalPreview.Action.SCRIPT && it == preview.target }
+}
+
+@Composable
 private fun ApprovalCallBody(call: ApprovalDisplayCall, description: String, pending: Boolean) {
     val preview = call.preview
     val target = call.executionTarget?.let(ToolExecutionTargets::display)
@@ -1125,75 +1113,20 @@ private fun ApprovalCallBody(call: ApprovalDisplayCall, description: String, pen
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         ApprovalCallTitle(call.name, pending)
         if (preview?.hostEscalation == true && !preview.escalationReason.isNullOrBlank()) {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = InfinityShapeTokens.Field,
-                color = MaterialTheme.colorScheme.surfaceContainer,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-            ) {
-                Column(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Text(
-                        text = "智能体说明的提权原因",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Text(
-                        text = preview.escalationReason,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                }
-            }
-        }
-        ApprovalReason(description)
-        if (call.schedule != null) {
-            ScheduleApprovalBlock(call.schedule)
-        } else if (call.remoteMount != null) {
-            RemoteMountApprovalBlock(call.remoteMount)
-        } else if (call.transfer != null) {
-            SftpTransferApprovalBlock(call.transfer)
-        } else if (preview == null) {
-            ApprovalTextBlock(text = call.argumentsSummary)
-        } else {
-            val previewTitle = approvalPreviewTitle(preview, target)
-            val body = preview.detail?.takeIf { preview.action != ApprovalPreview.Action.DELETE }?.let { detail ->
-                if (preview.action == ApprovalPreview.Action.SCRIPT && preview.scriptAllowsNetwork) {
-                    detail.removePrefix(ApprovalPreview.NETWORK_ALLOWED).removePrefix("\n")
-                } else approvalPreviewDetail(preview, detail)
-            }.orEmpty()
-            // 脚本类预览标题只是“执行脚本”，与卡片标题重复，正文直接展示代码。
-            if (preview.action != ApprovalPreview.Action.SCRIPT || body.isBlank()) {
+            DecisionDetail {
                 Text(
-                    text = previewTitle,
-                    style = MaterialTheme.typography.bodyMedium.forReading(),
+                    text = "智能体说明的提权原因",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.infinityDomainColors.warning,
+                )
+                Text(
+                    text = preview.escalationReason,
+                    style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
             }
-            val diffPreview = call.diffPreview
-            when {
-                diffPreview is com.promenar.infinity.ui.chat.diff.ApprovalDiffPreview.Diff && preview.action in DiffPreviewActions ->
-                    // 审批卡位于聊天列表中，差异视口必须限高。
-                    com.promenar.infinity.ui.common.diff.FileDiffView(
-                        model = diffPreview.model,
-                        maxViewportHeight = ApprovalDiffViewportHeight,
-                        modifier = Modifier.testTag("CHAT_APPROVAL_DIFF"),
-                    )
-                diffPreview is com.promenar.infinity.ui.chat.diff.ApprovalDiffPreview.Deletion && preview.action == ApprovalPreview.Action.DELETE ->
-                    Text(
-                        text = pluralStringResource(Res.plurals.file_change_approval_delete_lines, diffPreview.lines, diffPreview.lines),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.testTag("CHAT_APPROVAL_DELETE_LINES"),
-                    )
-                body.isNotBlank() -> ApprovalTextBlock(body)
-            }
         }
-        ApprovalKindDetail(call.name, call.executionTarget)
-        call.background?.let { BackgroundRunLine(it) }
-        // 命令的访问范围已由类别条说明，不再重复通用高风险提示。
+        ApprovalReason(description)
         val command = CommandToolClassification.backendFor(call.name) != null
         val riskFacts = buildList {
             if (preview?.action == ApprovalPreview.Action.DELETE && !preview.detail.isNullOrBlank()) {
@@ -1204,7 +1137,77 @@ private fun ApprovalCallBody(call: ApprovalDisplayCall, description: String, pen
             if (preview?.scriptAllowsNetwork == true) add(stringResource(Res.string.agent_panels_network_allowed))
             if (call.transfer?.overwrite == true) add(stringResource(Res.string.sftp_transfer_overwrite_warning))
         }
-        approvalRiskLines(description, riskFacts).forEach { ApprovalRiskLine(it) }
+        val riskLines = approvalRiskLines(description, riskFacts)
+
+        // 结构化预览自带内容布局。普通参数、命令及删除对象只使用一层核对区，差异视口保留全部宽度。
+        val structured = call.schedule != null || call.remoteMount != null || call.transfer != null
+        val deletion = !structured && preview?.action == ApprovalPreview.Action.DELETE
+        val diffPreview = call.diffPreview
+        val diff = (diffPreview as? com.promenar.infinity.ui.chat.diff.ApprovalDiffPreview.Diff)
+            ?.takeIf { preview != null && preview.action in DiffPreviewActions }
+        if (call.schedule != null) {
+            ScheduleApprovalBlock(call.schedule)
+        } else if (call.remoteMount != null) {
+            RemoteMountApprovalBlock(call.remoteMount)
+        } else if (call.transfer != null) {
+            SftpTransferApprovalBlock(call.transfer)
+        } else if (diff != null && preview != null) {
+            ApprovalPreviewHeading(preview, target)
+            com.promenar.infinity.ui.common.diff.FileDiffView(
+                model = diff.model,
+                maxViewportHeight = ApprovalDiffViewportHeight,
+                modifier = Modifier.testTag("CHAT_APPROVAL_DIFF"),
+            )
+        } else {
+            DecisionDetail {
+                if (preview == null) {
+                    ApprovalTextContent(call.argumentsSummary)
+                } else {
+                    val body = preview.detail?.takeIf { !deletion }?.let { detail ->
+                        if (preview.action == ApprovalPreview.Action.SCRIPT && preview.scriptAllowsNetwork) {
+                            detail.removePrefix(ApprovalPreview.NETWORK_ALLOWED).removePrefix("\n")
+                        } else approvalPreviewDetail(preview, detail)
+                    }.orEmpty()
+                    if (preview.action != ApprovalPreview.Action.SCRIPT || body.isBlank()) {
+                        ApprovalPreviewHeading(preview, target)
+                    }
+                    if (deletion && diffPreview is com.promenar.infinity.ui.chat.diff.ApprovalDiffPreview.Deletion) {
+                        Text(
+                            text = pluralStringResource(Res.plurals.file_change_approval_delete_lines, diffPreview.lines, diffPreview.lines),
+                            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.testTag("CHAT_APPROVAL_DELETE_LINES"),
+                        )
+                    } else if (body.isNotBlank()) {
+                        ApprovalTextContent(body)
+                    }
+                }
+                ApprovalKindDetail(call.name, call.executionTarget)
+                if (deletion) riskLines.forEach { ApprovalRiskLine(it) }
+            }
+        }
+        if (structured || diff != null) ApprovalKindDetail(call.name, call.executionTarget)
+        call.background?.let { BackgroundRunLine(it) }
+        if (!deletion) riskLines.forEach { ApprovalRiskLine(it) }
+    }
+}
+
+@Composable
+private fun ApprovalPreviewHeading(preview: ApprovalPreview.Preview, target: String?) {
+    Text(
+        text = approvalPreviewTitle(preview, target),
+        style = MaterialTheme.typography.bodyMedium.forReading(),
+        color = MaterialTheme.colorScheme.onSurface,
+    )
+    // 预览目标与授权目标相同时，以完整路径展示一次。二者不同时，类别行和预览分别保留各自的值。
+    if (preview.action != ApprovalPreview.Action.SCRIPT && preview.target.isNotBlank() && preview.target == target) {
+        Text(
+            text = preview.target,
+            style = MaterialTheme.typography.bodyMedium,
+            fontFamily = InfinityMonospace,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
     }
 }
 
@@ -1247,6 +1250,11 @@ internal object ApprovalTextBlockLayout {
 
 @Composable
 internal fun ApprovalTextBlock(text: String, initiallyExpanded: Boolean = false, initialScroll: Int = 0) {
+    DecisionDetail { ApprovalTextContent(text, initiallyExpanded, initialScroll) }
+}
+
+@Composable
+private fun ApprovalTextContent(text: String, initiallyExpanded: Boolean = false, initialScroll: Int = 0) {
     val collapsedLines = ApprovalTextBlockLayout.COLLAPSED_LINES
     var expanded by remember(text) { mutableStateOf(initiallyExpanded) }
     val explicitLineOverflow = remember(text) { ApprovalTextBlockLayout.hasExplicitOverflow(text) }
@@ -1257,55 +1265,44 @@ internal fun ApprovalTextBlock(text: String, initiallyExpanded: Boolean = false,
         fontSize = 12.sp,
         lineHeight = 18.sp,
     )
-    val dark = MaterialTheme.infinityDomainColors.isDark
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = InfinityShapeTokens.Chip,
-        color = if (dark) LocalDeckSurfaces.current.dialogChip else MaterialTheme.colorScheme.surfaceContainerHigh,
-        border = BorderStroke(
-            0.5.dp,
-            if (dark) InfinityPureWhite.copy(alpha = 0.08f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
-        ),
-    ) {
-        Column(Modifier.padding(10.dp)) {
-            if (expanded) {
-                // 展开态展示完整参数：固定最大高度内自有滚动，滚到边界后交还外层聊天列表。
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = ApprovalTextViewportHeight)
-                        .verticalScroll(rememberScrollState(initialScroll))
-                        .testTag("CHAT_APPROVAL_TEXT_EXPANDED"),
-                ) {
-                    SelectionContainer {
-                        Text(
-                            text = ApprovalTextBlockLayout.expandedText(text),
-                            style = textStyle,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            } else {
+    Column(Modifier.fillMaxWidth()) {
+        if (expanded) {
+            // 展开态展示完整参数：固定最大高度内自有滚动，滚到边界后交还外层聊天列表。
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = ApprovalTextViewportHeight)
+                    .verticalScroll(rememberScrollState(initialScroll))
+                    .testTag("CHAT_APPROVAL_TEXT_EXPANDED"),
+            ) {
                 SelectionContainer {
                     Text(
-                        text = collapsedText,
+                        text = ApprovalTextBlockLayout.expandedText(text),
                         style = textStyle,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = collapsedLines,
-                        overflow = TextOverflow.Ellipsis,
-                        onTextLayout = { layout ->
-                            hasOverflow = explicitLineOverflow || layout.hasVisualOverflow
-                        },
+                        color = MaterialTheme.colorScheme.onSurface,
                     )
                 }
             }
-            if (hasOverflow || expanded) {
-                ChatExpandLink(
-                    text = stringResource(if (expanded) Res.string.chat_inline_collapse else Res.string.chat_inline_expand_all),
-                    expanded = expanded,
-                    onClick = { expanded = !expanded },
+        } else {
+            SelectionContainer {
+                Text(
+                    text = collapsedText,
+                    style = textStyle,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = collapsedLines,
+                    overflow = TextOverflow.Ellipsis,
+                    onTextLayout = { layout ->
+                        hasOverflow = explicitLineOverflow || layout.hasVisualOverflow
+                    },
                 )
             }
+        }
+        if (hasOverflow || expanded) {
+            ChatExpandLink(
+                text = stringResource(if (expanded) Res.string.chat_inline_collapse else Res.string.chat_inline_expand_all),
+                expanded = expanded,
+                onClick = { expanded = !expanded },
+            )
         }
     }
 }
@@ -1334,7 +1331,7 @@ fun ApprovalCard(
             ?: stringResource(Res.string.chat_approval_executed)
     } else stringResource(Res.string.chat_approval_required)
 
-    val first = calls.firstOrNull()
+    val first = currentCall
     val queuedCalls = calls.drop(1)
     var queueExpanded by remember(first?.name, first?.executionTarget, first?.argumentsSummary, calls.size) {
         mutableStateOf(false)
@@ -1345,117 +1342,83 @@ fun ApprovalCard(
     val accent = when {
         isExecuted -> palette.onSurfaceVariant
         destructive -> palette.error
-        else -> MaterialTheme.infinityDomainColors.warning
+        hostEscalation || first?.highRisk == true -> MaterialTheme.infinityDomainColors.warning
+        else -> palette.primary
     }
     val target = first?.executionTarget
-    val command = CommandToolClassification.backendFor(currentName, ToolExecutionTargets.runsInLinux(target)) != null
-    val where = first?.let { approvalCallWhere(it) }
     DecisionFlowLayout(
         icon = if (destructive && !hostEscalation) Icons.Rounded.DeleteOutline else approvalKindSymbol(currentName, target, hostEscalation),
         accent = accent,
         modifier = Modifier.padding(vertical = InfinitySpacing.Small).testTag(UiTags.CHAT_APPROVAL_CARD),
     ) {
-        // 提权标签在窄屏与大字号下独占一行，确保授权范围不被执行位置或工具名挤掉。
-        Column(
-            Modifier.fillMaxWidth().testTag(if (command) UiTags.CHAT_APPROVAL_KIND_COMMAND else UiTags.CHAT_APPROVAL_KIND_TOOL),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ApprovalKindBand(
+            toolName = currentName,
+            where = first?.let { approvalKindWhere(it) },
+            riskLabel = currentRisk,
+            executionTarget = target,
+            hostEscalation = hostEscalation,
+            showIcon = false,
+            riskColor = if (isExecuted) MaterialTheme.infinityDomainColors.warning else accent,
+        )
+        // 尺寸过渡仅包住正文，保证下方审批操作完整可见。
+        Box(
+            modifier = Modifier
+                .then(if (rememberAnimationsEnabled()) Modifier.animateContentSize(InfinityMotion.contentSizeSpec()) else Modifier)
+                .semantics(mergeDescendants = false) { stateDescription = statusLabel }
+                .testTag(if (isExecuted) UiTags.CHAT_APPROVAL_EXECUTED else UiTags.CHAT_APPROVAL_REQUIRED),
         ) {
-            if (hostEscalation) {
-                Text("宿主无沙箱提权请求", style = MaterialTheme.typography.titleSmall, color = accent)
-                ApprovalTag("UNRESTRICTED_HOST（仅本次）")
-            } else {
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = 32.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            stringResource(approvalKindLabelResource(currentName, target)),
-                            color = if (command) palette.primary else palette.onSurfaceVariant,
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        if (!where.isNullOrBlank()) {
-                            Text(
-                                " $InfinityMetaSeparator $where",
-                                color = palette.onSurfaceVariant,
-                                style = MaterialTheme.typography.bodySmall,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                    if (currentRisk.isNotBlank() && currentRisk != where) ApprovalTag(currentRisk)
+            if (first == null) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ApprovalCallTitle(toolName, pending = !isExecuted)
+                    ApprovalReason(description)
+                    ApprovalKindDetail(toolName)
+                    approvalRiskLines(description, emptyList()).forEach { ApprovalRiskLine(it) }
                 }
+            } else {
+                ApprovalCallBody(first, description, pending = !isExecuted)
             }
         }
-        Spacer(Modifier.height(6.dp))
-        DecisionFlowColumns(
-            allowSplit = !isExecuted && !hostEscalation && first?.diffPreview == null &&
-                first?.knowledgeAccess == null && first?.remoteMount == null && first?.transfer == null,
-            lead = {
-                // “需要审批 / 已执行”进入无障碍状态与标题措辞；已执行时紧随其下给出状态行，动作按钮始终贴近当前待批调用。
-                // 分栏收放时正文会重新换行，尺寸过渡仅包住正文，保证下方审批操作完整可见。
-                Box(
-                    modifier = Modifier
-                        .animateContentSize(InfinityMotion.contentSizeSpec())
-                        .semantics(mergeDescendants = false) { stateDescription = statusLabel }
-                        .testTag(if (isExecuted) UiTags.CHAT_APPROVAL_EXECUTED else UiTags.CHAT_APPROVAL_REQUIRED),
-                ) {
-                    if (first == null) {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            ApprovalCallTitle(toolName, pending = !isExecuted)
-                            ApprovalReason(description)
-                            ApprovalKindDetail(toolName)
-                            approvalRiskLines(description, emptyList()).forEach { ApprovalRiskLine(it) }
-                        }
-                    } else {
-                        ApprovalCallBody(first, description, pending = !isExecuted)
-                    }
+        Spacer(Modifier.height(4.dp))
+        if (isExecuted) {
+            Text(statusLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else {
+            val actionApproveLabel = if (remainingCount == 0) {
+                val isProductionLock = currentCall?.name == "production_update" &&
+                    com.promenar.infinity.data.production.ProductionLockApprovalPlanner.isLockTarget(currentCall.executionTarget)
+                val isComfyOverride = currentCall != null &&
+                    isComfyFixedOverride(currentCall.name, currentCall.executionTarget)
+                val isComfyMgmt = currentCall != null && isComfyManagementTool(currentCall.name)
+                val knowledgeApprove = currentCall?.knowledgeAccess?.takeIf { it.allowed }?.let { access ->
+                    stringResource(if (access.readWrite) Res.string.knowledge_access_approve_rw else Res.string.knowledge_access_approve_ro)
                 }
-            },
-            actions = {
-                if (isExecuted) {
-                    Text(statusLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                } else {
-                    val actionApproveLabel = if (remainingCount == 0) {
-                        val isProductionLock = currentCall?.name == "production_update" &&
-                            com.promenar.infinity.data.production.ProductionLockApprovalPlanner.isLockTarget(currentCall.executionTarget)
-                        val isComfyOverride = currentCall != null &&
-                            isComfyFixedOverride(currentCall.name, currentCall.executionTarget)
-                        val isComfyMgmt = currentCall != null && isComfyManagementTool(currentCall.name)
-                        val knowledgeApprove = currentCall?.knowledgeAccess?.takeIf { it.allowed }?.let { access ->
-                            stringResource(if (access.readWrite) Res.string.knowledge_access_approve_rw else Res.string.knowledge_access_approve_ro)
-                        }
-                        when {
-                            currentCall?.preview?.hostEscalation == true -> "批准本次提权执行"
-                            knowledgeApprove != null -> knowledgeApprove
-                            currentCall?.name == "remote_mount_archive" -> stringResource(Res.string.remote_mount_approval_approve_archive)
-                            currentCall?.name == "remote_mount_download" -> stringResource(Res.string.remote_mount_approval_approve_download)
-                            isProductionLock -> stringResource(Res.string.production_lock_approval_approve_btn)
-                            isComfyOverride -> stringResource(Res.string.comfy_override_approval_approve_btn)
-                            isComfyMgmt -> stringResource(Res.string.comfy_management_approval_approve_btn)
-                            else -> null
-                        }
-                    } else null
-                    ApprovalActionBar(
-                        remainingCount = remainingCount,
-                        totalCount = calls.size,
-                        enabled = enabled,
-                        approveA11y = approveA11y,
-                        declineA11y = declineA11y,
-                        onApprove = onApprove,
-                        onDecline = onDecline,
-                        onApproveAll = onApproveAll?.takeIf { remainingCount > 0 },
-                        approveLabel = actionApproveLabel,
-                        timedGrantLabel = currentCall?.timedGrantLabel,
-                        onApproveTimed = onApproveTimed?.takeIf { currentCall?.timedGrantLabel != null },
-                        oneShotOnly = currentCall?.oneShotOnly == true,
-                    )
+                when {
+                    currentCall?.preview?.hostEscalation == true -> "批准本次提权执行"
+                    knowledgeApprove != null -> knowledgeApprove
+                    currentCall?.name == "remote_mount_archive" -> stringResource(Res.string.remote_mount_approval_approve_archive)
+                    currentCall?.name == "remote_mount_download" -> stringResource(Res.string.remote_mount_approval_approve_download)
+                    isProductionLock -> stringResource(Res.string.production_lock_approval_approve_btn)
+                    isComfyOverride -> stringResource(Res.string.comfy_override_approval_approve_btn)
+                    isComfyMgmt -> stringResource(Res.string.comfy_management_approval_approve_btn)
+                    destructive -> stringResource(Res.string.permanent_delete_approval_preview)
+                    else -> null
                 }
-            },
-        )
+            } else null
+            ApprovalActionBar(
+                remainingCount = remainingCount,
+                totalCount = calls.size,
+                enabled = enabled,
+                approveA11y = approveA11y,
+                declineA11y = declineA11y,
+                onApprove = onApprove,
+                onDecline = onDecline,
+                onApproveAll = onApproveAll?.takeIf { remainingCount > 0 },
+                approveLabel = actionApproveLabel,
+                timedGrantLabel = currentCall?.timedGrantLabel,
+                onApproveTimed = onApproveTimed?.takeIf { currentCall?.timedGrantLabel != null },
+                oneShotOnly = currentCall?.oneShotOnly == true,
+                destructive = destructive,
+            )
+        }
         if (queuedCalls.isNotEmpty()) {
             Spacer(Modifier.height(12.dp))
             ApprovalQueuedCallsSection(
@@ -1474,86 +1437,68 @@ private fun ApprovalQueuedCallsSection(
     expanded: Boolean,
     onToggle: () -> Unit,
 ) {
+    val animate = rememberAnimationsEnabled()
     val toggleLabel = stringResource(
         if (expanded) Res.string.chat_inline_approval_queue_collapse else Res.string.chat_inline_approval_queue_expand,
     )
-    val dark = MaterialTheme.infinityDomainColors.isDark
-    Surface(
-        modifier = Modifier.fillMaxWidth().testTag(UiTags.CHAT_APPROVAL_QUEUE_SECTION),
-        shape = InfinityShapeTokens.Field,
-        color = if (dark) LocalDeckSurfaces.current.dialogChip else MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(
-            1.dp,
-            if (dark) InfinityPureWhite.copy(alpha = 0.08f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-        ),
-    ) {
-        Column {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = InfinitySpacing.MinimumTouchTarget)
-                    .padding(start = 12.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Layers,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(16.dp),
-                )
-                Text(
-                    text = stringResource(Res.string.chat_approval_remaining, queuedCalls.size),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                InfinityButton(
-                    text = toggleLabel,
-                    onClick = onToggle,
-                    variant = InfinityButtonVariant.Surface,
-                    size = InfinityButtonSize.Compact,
-                    trailingIcon = if (expanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
-                    modifier = Modifier.testTag(UiTags.CHAT_APPROVAL_QUEUE_TOGGLE),
-                )
-            }
-            AnimatedVisibility(
-                visible = !expanded,
-                enter = InfinityMotion.expandIn,
-                exit = InfinityMotion.shrinkOut,
-            ) {
-                Column {
-                    queuedCalls.forEachIndexed { index, call ->
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
-                        ApprovalQueuedSummaryRow(queuePosition = index + 2, call = call)
-                    }
+    Column(Modifier.fillMaxWidth().testTag(UiTags.CHAT_APPROVAL_QUEUE_SECTION)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = InfinitySpacing.MinimumTouchTarget),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Layers,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(16.dp),
+            )
+            Text(
+                text = stringResource(Res.string.chat_approval_remaining, queuedCalls.size),
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+            InfinityButton(
+                text = toggleLabel,
+                onClick = onToggle,
+                variant = InfinityButtonVariant.Subtle,
+                size = InfinityButtonSize.Compact,
+                trailingIcon = if (expanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                modifier = Modifier.testTag(UiTags.CHAT_APPROVAL_QUEUE_TOGGLE),
+            )
+        }
+        AnimatedVisibility(
+            visible = !expanded,
+            enter = if (animate) InfinityMotion.expandIn else EnterTransition.None,
+            exit = if (animate) InfinityMotion.shrinkOut else ExitTransition.None,
+        ) {
+            DecisionDetail {
+                queuedCalls.forEachIndexed { index, call ->
+                    if (index > 0) DetailRule()
+                    ApprovalQueuedSummaryRow(queuePosition = index + 2, call = call)
                 }
             }
-            AnimatedVisibility(
-                visible = expanded,
-                enter = InfinityMotion.expandIn,
-                exit = InfinityMotion.shrinkOut,
-            ) {
-                Column(
-                    modifier = Modifier.padding(start = 10.dp, end = 10.dp, bottom = 10.dp, top = 2.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    queuedCalls.forEach { call ->
-                        // 后续调用各带一条类别条，命令与内置工具并排时一眼可分。
-                        Column(
-                            Modifier
-                                .fillMaxWidth()
-                                .clip(InfinityShapeTokens.Medium)
-                                .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f), InfinityShapeTokens.Medium),
-                        ) {
-                            ApprovalKindBand(call.name, approvalCallWhere(call), call.riskLabel, executionTarget = call.executionTarget)
-                            Box(Modifier.padding(12.dp)) { ApprovalCallBody(call, "", pending = false) }
-                        }
-                    }
+        }
+        AnimatedVisibility(
+            visible = expanded,
+            enter = if (animate) InfinityMotion.expandIn else EnterTransition.None,
+            exit = if (animate) InfinityMotion.shrinkOut else ExitTransition.None,
+        ) {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                queuedCalls.forEach { call ->
+                    DetailRule()
+                    ApprovalKindBand(
+                        toolName = call.name,
+                        where = approvalKindWhere(call),
+                        riskLabel = call.riskLabel,
+                        executionTarget = call.executionTarget,
+                        hostEscalation = call.preview?.hostEscalation == true,
+                    )
+                    ApprovalCallBody(call, "", pending = false)
                 }
             }
         }
@@ -1580,24 +1525,17 @@ private fun ApprovalQueuedSummaryRow(
         call.preview?.scriptAllowsNetwork == true
 
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 9.dp),
+        modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.Top,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Surface(
-            shape = RoundedCornerShape(6.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHighest,
-        ) {
-            Text(
-                text = "#$queuePosition",
-                style = MaterialTheme.typography.labelSmall.copy(fontFamily = InfinityMonospace),
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-            )
-        }
+        Text(
+            text = queuePosition.toString().padStart(2, '0'),
+            style = MaterialTheme.typography.labelSmall.copy(fontFamily = InfinityMonospace),
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 2.dp),
+        )
         Column(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -1662,7 +1600,7 @@ private fun ApprovalQueuedSummaryRow(
 }
 
 /**
- * 拒绝与批准等宽并排，批准是卡片里唯一的实心按钮。有“全部批准”或“10 分钟内同类免审批”时，
+ * 拒绝与批准靠右并排，批准是卡片里唯一的主操作。有“全部批准”或“10 分钟内同类免审批”时，
  * 批准变为分体按钮：主体批准当前调用，右侧相连的箭头段打开其余批准方式菜单，不另占行。
  * 按钮文字始终单行；窄屏或大字号下并排放不下时整组竖排，批准在上。
  */
@@ -1682,48 +1620,62 @@ internal fun ApprovalActionBar(
     initialMenuExpanded: Boolean = false,
     /** 每次都需批准的调用：保留分体按钮，菜单只有“仅批准这一次”与不提供限时免审批的说明。 */
     oneShotOnly: Boolean = false,
+    destructive: Boolean = false,
 ) {
     val haptics = LocalInfinityHaptics.current
     val confirm: (() -> Unit) -> () -> Unit = { action -> { haptics.perform(InfinityHapticEvent.CONFIRM); action() } }
     val timed = onApproveTimed?.takeIf { timedGrantLabel != null && !oneShotOnly }
     val hasMore = onApproveAll != null || timed != null || oneShotOnly
-    InfinityPillRow(Modifier.fillMaxWidth().padding(top = 4.dp), stackedSpacing = 8.dp) {
-        ApprovalPillButton(
-            label = stringResource(if (remainingCount > 0) Res.string.chat_inline_approval_reject_current else Res.string.chat_inline_approval_reject),
+    InfinityPillRow(Modifier.fillMaxWidth().padding(top = 4.dp), spacing = 8.dp, stackedSpacing = 8.dp) {
+        InfinityPillButton(
+            text = stringResource(if (remainingCount > 0) Res.string.chat_inline_approval_reject_current else Res.string.chat_inline_approval_reject),
             onClick = { haptics.perform(InfinityHapticEvent.REJECT); onDecline() },
-            primary = false,
+            compact = !hasMore,
             enabled = enabled,
             modifier = Modifier.semantics { contentDescription = declineA11y }.testTag(UiTags.CHAT_APPROVAL_DECLINE),
         )
         val approveText = approveLabel ?: stringResource(if (remainingCount > 0) Res.string.chat_inline_approval_approve_current else Res.string.chat_inline_approval_approve)
+        val approveModifier = Modifier.semantics { contentDescription = approveA11y }.testTag(UiTags.CHAT_APPROVAL_APPROVE)
         if (!hasMore) {
-            ApprovalPillButton(
-                label = approveText,
+            InfinityPillButton(
+                text = approveText,
                 onClick = confirm(onApprove),
-                primary = true,
+                tone = if (destructive) InfinityPillTone.DESTRUCTIVE else InfinityPillTone.PRIMARY,
+                compact = true,
                 enabled = enabled,
-                modifier = Modifier.semantics { contentDescription = approveA11y }.testTag(UiTags.CHAT_APPROVAL_APPROVE),
+                modifier = approveModifier,
             )
         } else {
             var menuExpanded by remember { mutableStateOf(initialMenuExpanded) }
+            val approveVariant = if (destructive) InfinityButtonVariant.Destructive else InfinityButtonVariant.Primary
             Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                ApprovalPillButton(
-                    label = approveText,
+                InfinityButtonSurface(
                     onClick = confirm(onApprove),
-                    primary = true,
+                    variant = approveVariant,
                     enabled = enabled,
-                    shape = RoundedCornerShape(topStart = 22.dp, bottomStart = 22.dp, topEnd = 6.dp, bottomEnd = 6.dp),
-                    modifier = Modifier.weight(1f).fillMaxHeight().semantics { contentDescription = approveA11y }.testTag(UiTags.CHAT_APPROVAL_APPROVE),
-                )
+                    shape = textActionShape(compact = false, leading = true),
+                    modifier = approveModifier.weight(1f).fillMaxHeight(),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp),
+                ) { tint ->
+                    Text(
+                        approveText,
+                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp),
+                        fontWeight = FontWeight.Medium,
+                        color = tint,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
                 val moreA11y = stringResource(Res.string.chat_approval_more_options_cd)
                 Box {
-                    ApprovalPillSurface(
+                    InfinityButtonSurface(
                         onClick = { haptics.perform(InfinityHapticEvent.SELECTION); menuExpanded = true },
-                        primary = true,
+                        variant = approveVariant,
                         enabled = enabled,
-                        shape = RoundedCornerShape(topStart = 6.dp, bottomStart = 6.dp, topEnd = 22.dp, bottomEnd = 22.dp),
-                        modifier = Modifier.width(44.dp).fillMaxHeight().semantics { contentDescription = moreA11y }.testTag(UiTags.CHAT_APPROVAL_MORE),
-                        horizontalPadding = 0.dp,
+                        shape = textActionShape(compact = false, trailing = true),
+                        modifier = Modifier.width(48.dp).fillMaxHeight().semantics { contentDescription = moreA11y }.testTag(UiTags.CHAT_APPROVAL_MORE),
+                        contentPadding = PaddingValues(vertical = 2.dp),
                     ) { tint ->
                         Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
                     }
@@ -1797,53 +1749,5 @@ internal fun ColumnScope.ApprovalMoreMenuItems(
             onClick = onApproveTimed,
             modifier = Modifier.testTag(UiTags.CHAT_APPROVAL_APPROVE_TIMED),
         )
-    }
-}
-
-/** 审批胶囊按钮：可见高度 44dp；主按钮为主色实心，次按钮为中性色块。 */
-@Composable
-private fun ApprovalPillButton(
-    label: String,
-    onClick: () -> Unit,
-    primary: Boolean,
-    enabled: Boolean,
-    modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(22.dp),
-    horizontalPadding: Dp = 12.dp,
-) {
-    ApprovalPillSurface(onClick, primary, enabled, shape, modifier, horizontalPadding) { textColor ->
-        Text(
-            label,
-            style = MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp),
-            fontWeight = if (primary) FontWeight.Medium else FontWeight.Normal,
-            color = textColor,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-@Composable
-private fun ApprovalPillSurface(
-    onClick: () -> Unit,
-    primary: Boolean,
-    enabled: Boolean,
-    shape: Shape,
-    modifier: Modifier = Modifier,
-    horizontalPadding: Dp = 12.dp,
-    content: @Composable (contentColor: Color) -> Unit,
-) {
-    InfinityButtonSurface(
-        onClick = onClick,
-        variant = if (primary) InfinityButtonVariant.Primary else InfinityButtonVariant.Surface,
-        modifier = modifier,
-        enabled = enabled,
-        shape = shape,
-        glintCornerRadius = 22.dp,
-        minHeight = 44.dp,
-        contentPadding = PaddingValues(horizontal = horizontalPadding, vertical = 6.dp),
-    ) { contentColor ->
-        content(contentColor)
     }
 }

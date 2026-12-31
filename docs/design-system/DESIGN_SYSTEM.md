@@ -1,6 +1,6 @@
 # Infinity Deck 视觉与交互宪法（Design System）
 
-> Version: v1.11 (2026-12-26)
+> Version: v1.12 (2026-12-31)
 > Status: Active — 全站 UI 设计、原型评审、组件开发与视觉验收唯一权威规范
 > Code Truth: `native-ui/shared/src/jvmSharedMain/kotlin/com/promenar/infinity/ui/theme/` · `native-ui/shared/src/jvmSharedMain/kotlin/com/promenar/infinity/ui/common/` · `website/src/styles/global.css`
 
@@ -76,6 +76,22 @@ Infinity Deck 的全站视觉气质定义为**「神秘、深邃、精致的星�
 
 - **原型零脱节自检红线**：评审原型必须直接复用正式组件与宿主内边距规范，严禁手拼裸 `Surface` 套用依赖宿主 padding 的子项；出图送审前必须逐图核对：① **左右对齐基准线**（标题、图标、选中勾是否对齐，零贴边歪斜）；② **弹层/下拉与触发入口的物理贴合关系**（下拉选单须紧贴触发行/按钮，无悬空脱节）；③ **零多余散落解释文案**；④ **深浅双色与窄宽双端无截断/无孤字折行**。
 - **自动化静态护栏**：[scripts/ci/check-design-system.py](../../scripts/ci/check-design-system.py)、[scripts/ci/check-text-wrapping.py](../../scripts/ci/check-text-wrapping.py) 与 [scripts/ci/check-component-tree-geometry.py](../../scripts/ci/check-component-tree-geometry.py) 已并入 `scripts/ci/android-static-checks.sh`，自动拦截裸色、原生 MD3 控件、已退役组件、非法 `"·"` 拼接、非 T4 `subtitleMaxLines > 1`、中文列表槽超 16 净字或带句尾句号，并结合 Layoutlib 组件树几何校验同组兄弟行高度差 `≤ 2px`；选择器契约与布局合约同步由 `SettingsVisualPrimitivesContractTest` 守护。
+
+### 1.6 场景与组件索引
+
+先找同类页面，沿用它的网格、导航和信息密度。首页强调对象与分组，二级页强调稳定的浏览顺序，工作区把空间留给当前任务。局部创新先验证能否覆盖同类对象、空态、长文、异常和极端数据，再决定进入共享层。下表仅列正式采用的模式。目录相对 `native-ui/shared/src/jvmSharedMain/kotlin/com/promenar/infinity/ui/`。
+
+| 场景 | 设计与交互基线 | 先查实现 |
+|---|---|---|
+| 外观与首页 | 经典和云银各自跟随明暗、主题色、动态取色及纯黑设置。对话首页按外观选轻序或云银。人物用圆形头像，房间属于场景，深幕用低对比斜剪卡司与蒙版，缺图保留可读层级。 | `theme/`、`hub/AgentHubScreen.kt`、`story/TheaterLobbyCast.kt` |
+| 设置与表单 | 行序统一二级页分组、序号、行尾和分隔线。桌面舒展布局让标题与正文共享对齐线。模型选择、会话设置和智能体编辑沿用光谱的功能布局与经纬小标题，能力和容量取实际配置。 | `settings/`、`common/` |
+| 会话与检视器 | 保留左右身份差异、精序轮次线及编号。智能体与剧场检视器复用经纬，画室按潮线全宽。双栖工作区文件图标按目录深度对齐。多栏优先保证正文宽度。 | `chat/ChatScreen.kt`、`chat/ExecutionTurns.kt`、`story/TheaterInspectorTrace.kt` |
+| 阅读与导航 | 流光正文尊重自定义字体，标题用简洁下划线，引用和表格保持低反差。文档沉浸阅读保留读写位置、可选行号与章节细节。会话多轮用左侧刻度代替并列滚动条，按真实问题定位，目录与检视器互斥，原轮次标仍进入执行记录。 | `chat/ChatTurnDirectory.kt`、`chat/ChatTurnMeter.kt`、`rag/DocEditorScreen.kt` |
+| 生成、审批与输入 | 流弦节点连接执行过程，可靠总量才显示进度刻度。普通说明轻量内联，长命令、文件差异、权限与多行选项由 `DecisionDetail` 局部承托。操作见 §6.2。潮汐浮岛保持圆形发送与状态光圈同心，菜单原点跟随入口。 | `chat/DecisionFlowLayout.kt`、`chat/TaskProgressScale.kt`、`chat/ChatInlineComponents.kt` |
+| 剧场与媒体 | 织境的立绘、消息与核心状态共用画面。保留展示模式，状态仅取真实剧本和状态板。桌面 HUD 在消息流顶部，避免不透明横条截断背景。录音与回放按实际采样和说话人着色。 | `story/TheaterStageFusion.kt`、`story/TheaterStageScreen.kt`、`recording/` |
+| 资料、记忆与数据页 | 资料库经纬分组、澄境概要，长数值保留精确值入口。主动记忆按时间、来源、范围管理，分类用于筛选。潮线用量与流弦传输展示真实序列，统计范围、无数据和零值须可区分。 | `library/LibraryDigest.kt`、`memory/`、`settings/TokenUsageTrend.kt`、`library/TransferRateChart.kt` |
+
+**交付检查**。确认具体组件与数据来源，复查手机、内屏和桌面的常用宽度及窄屏大字，覆盖明暗与连续操作。正文、卡片、键盘、浮岛和检视器切换时，已读位置和主要动作保持可达。材质和动效可以独立提升美感，按显示面积、使用频率和数据量核算代价，静态复用、离屏停绘。对高频界面以同场景滚动和交互实测为准。新增通用规则须同步本索引、令牌和同源示例，明确适用边界。
 
 ---
 
@@ -216,15 +232,17 @@ Infinity Deck 的视觉定位是 **「黑曜石光学工作台（Obsidian Optica
 
 | 级别 | Token（`InfinityShapeTokens`） | 数值 | 适用组件 |
 | :--- | :--- | :--- | :--- |
-| 微圆角 / 小圆角 | `XSmall` / `Small` | `4dp` / `8dp` | 分体胶囊内接边、状态徽章、下拉菜单项（同心圆角：`14dp = 6dp + 8dp`） |
+| 微圆角 / 小圆角 | `XSmall` / `Small` | `4dp` / `8dp` | 分体操作内接边、状态徽章、下拉菜单项（同心圆角：`14dp = 6dp + 8dp`） |
 | 筛选芯片 / 中圆角 | `Chip` / `Medium` | `10dp` / `12dp` | `InfinityFilterChip` / `InfinityChip`、内嵌代码卡、状态条 |
 | 输入框凹槽 / 桌面分组 | `Field` / Desktop Group | `14dp` | `InfinityTextField`、`InfinityDropdownMenu` 外壳、桌面端 `BettboxListGroup` |
 | 大圆角 / 移动端分组 | `Large` / `ListGroup` | `16dp` / `20dp` | 内容卡、聊天气泡（用户右下 `4dp`）、移动端 `BettboxListGroup` |
-| 超大圆角 / 全胶囊 | `XLarge` / `Capsule` | `24dp` / `50%` | 对话框、底部弹层顶角、输入浮岛、通知胶囊 / 行动按钮与进度轨 |
+| 超大圆角 / 全胶囊 | `XLarge` / `Capsule` | `24dp` / `50%` | 对话框、底部弹层顶角、输入浮岛、通知胶囊与进度轨 |
 
 ### 6.2 按钮、芯片与列表行细节规范
 
-- **精密微边扁平（Flat Precision）**：全站按钮、圆形图标钮与筛选芯片均采用纯平 2D 表面与 `graphicsLayer` 按压缩放（`0.975×`，零重组），严禁叠加纵向明暗鼓包渐变或 `obsidianTopGlint`。主行动（`Primary`）与危险主操作（`Destructive`）纯色高对比实底无描边；次按钮与芯片采用低透微染底面 + `0.5–0.75dp` 极细发丝边。
+- **隐锋**是双端通用文字动作。12dp 圆角、低饱和底和细描边。普通动作使用中性色，主要动作以主题色突出，破坏性动作使用错误色并明确后果。保留可见边界，不叠加高光、渐变或实时模糊。
+- **微棱**用于提问、保密输入输出及对应回执。在 `PrecisionActions` 作用域内复用同一组件，紧凑与标准圆角分别为 8 和 10dp，主动作实色，次动作细边。多行选项按同组最高行排版，自填与提交留出间距。保密内容不得进入目录、日志和动画残影。
+- **动作布局**。紧凑与标准可见高度在触屏为 32 / 34dp、桌面为 28 / 30dp，随字号增长。触屏热区至少 48dp，桌面默认 36dp。按钮按内容取宽，整组对齐逻辑末端，常规间距至少 8dp。宽度不足按优先级整组转竖排，分体箭头保留独立命中区域。键盘焦点、悬停、按压、禁用与完成反馈不得改变布局。圆形图标按钮、发送光圈、筛选页签和通知保持各自的形状。
 - **筛选芯片与互斥页签边界**：面板顶部与表单内的互斥单选页签（含剧场检视器顶部「状态 / 判定 / 存档」、画室「插画 / 视频」等）统一采用 `InfinitySegmentedControl` **全圆角微光胶囊**（`CircleShape` 纤薄 `36dp`/`32dp` 可见轨道，保留 `48dp`/`40dp` 无障碍热区，四周严格 `3dp` 等距同心，深色主色微光染底 + `0.75dp` 描边、浅色纯白软阴影 + 主色细描边，图文同色），避免独立芯片堆叠与不对称死灰线框。
 - **`InfinityButton` vs `InfinityPillButton`**：常规按钮用 `InfinityButton` / `InfinityIconButton` / `InfinityFloatingActionButton`；卡片/审批区多按钮自适应防折行行组用 `InfinityPillRow` + `InfinityPillButton`，带附加下拉菜单的主操作用 `InfinitySplitPillButton` / `InfinityPillMenuButton`。
 - **顶栏图标按钮、消息操作行与侧栏切换图标**：主工作区顶栏互动按钮统一使用无边框 `InfinityIconButtonVariant.Ghost`；对话与剧场消息底部操作行统一复用 `AssistantActionRow` 单行 `48dp` 无底纹 `Ghost` 图标栅格（剧场剧情正文将 `AutoAwesome` 主色图标作为内置首槽，戏外私聊仅留更多与右键菜单），严禁在 `AssistantActionRow` 外部前置胶囊按钮与负出血重叠；宽屏侧边栏收起/展开图标全站统一采用 `Icons.AutoMirrored.Rounded.MenuOpen` 与 `Icons.Rounded.Menu`。
