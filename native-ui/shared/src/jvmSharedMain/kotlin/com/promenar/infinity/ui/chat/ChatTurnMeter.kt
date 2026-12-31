@@ -30,7 +30,12 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.key.*
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.changedToDown
+import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
@@ -42,6 +47,7 @@ import com.promenar.infinity.platform.LocalPlatformCapabilities
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.chat_turn_meter_description
 import com.promenar.infinity.resources.chat_turn_meter_directory
+import com.promenar.infinity.resources.chat_turn_meter_mouse
 import com.promenar.infinity.resources.chat_turn_meter_position
 import com.promenar.infinity.resources.chat_turn_meter_precise
 import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
@@ -89,10 +95,78 @@ internal fun chatTurnFineIndex(start: Int, deltaDp: Float, count: Int): Int {
 private val MeterInset = 19.dp
 
 internal class TurnMeterFocus {
+    // 预览与阅读指针分开，悬浮不改变键盘、无障碍及正文的当前位置。
+    var mouseIndex by mutableIntStateOf(-1)
     var index by mutableIntStateOf(-1)
     val active get() = index >= 0
     var pressed by mutableStateOf(false)
     var precise by mutableStateOf(false)
+}
+
+/** 桌面侧轨只读悬浮坐标。未按下时不消费指针，滚轮仍可滚动正文。 */
+private suspend fun AwaitPointerEventScope.awaitMeterPress(
+    focus: TurnMeterFocus,
+    count: Int,
+): PointerInputChange {
+    val inset = MeterInset.toPx()
+    while (true) {
+        val event = awaitPointerEvent()
+        val change = event.changes.singleOrNull()
+        if (change != null && change.changedToDown()) {
+            focus.mouseIndex = -1
+            return change
+        }
+        if (event.type == PointerEventType.Exit || change == null || change.pressed) {
+            focus.mouseIndex = -1
+        } else if (change.type == PointerType.Mouse &&
+            (event.type == PointerEventType.Enter || event.type == PointerEventType.Move)
+        ) {
+            focus.mouseIndex = chatTurnAt(change.position.y, size.height.toFloat(), inset, count)
+        }
+    }
+}
+
+/** 鼠标无长按计时。Shift 以切换前的预览为锚点，保持每 15dp 一轮的固定步长。 */
+private suspend fun AwaitPointerEventScope.dragMeterMouse(
+    down: PointerInputChange,
+    focus: TurnMeterFocus,
+    count: Int,
+    onJump: (Int) -> Unit,
+) {
+    val inset = MeterInset.toPx()
+    val escape = 132.dp.toPx()
+    val step = 15.dp.toPx()
+    var lastY = down.position.y
+    var anchorY = lastY
+    var anchorIndex = chatTurnAt(lastY, size.height.toFloat(), inset, count)
+    focus.mouseIndex = anchorIndex
+    focus.precise = currentEvent.keyboardModifiers.isShiftPressed
+    while (true) {
+        val event = awaitPointerEvent()
+        val p = event.changes.singleOrNull() ?: return
+        if (p.id != down.id || p.isConsumed || abs(p.position.x - down.position.x) > escape) return
+        if (p.pressed && !event.buttons.isPrimaryPressed) return
+        // 松手事件可能已不带 Shift。光标未动时提交刚刚看到的轮次。
+        if (p.pressed || p.position.y != lastY) {
+            val fine = event.keyboardModifiers.isShiftPressed
+            if (fine && !focus.precise) {
+                anchorY = lastY
+                anchorIndex = focus.mouseIndex
+            }
+            focus.precise = fine
+            lastY = p.position.y
+            focus.mouseIndex = if (fine) {
+                (anchorIndex + ((lastY - anchorY) / step).roundToInt()).coerceIn(0, count - 1)
+            } else {
+                chatTurnAt(lastY, size.height.toFloat(), inset, count)
+            }
+        }
+        p.consume()
+        if (!p.pressed) {
+            onJump(focus.mouseIndex)
+            return
+        }
+    }
 }
 
 /** 轻点打开目录，鼠标单击直达。拖动期间只预览，抬起后才提交一次定位。 */
@@ -102,10 +176,11 @@ internal fun Modifier.scrubTurns(
     onJump: (Int) -> Unit,
     onDirectory: (() -> Unit)? = null,
     vertical: Boolean = false,
-): Modifier = pointerInput(focus, count, vertical) {
+    desktopMeter: Boolean = false,
+): Modifier = pointerInput(focus, count, vertical, desktopMeter) {
     if (count <= 0) return@pointerInput
     awaitEachGesture {
-        val down = awaitFirstDown()
+        val down = if (desktopMeter) awaitMeterPress(focus, count) else awaitFirstDown()
         val mouse = down.type == PointerType.Mouse
         if (mouse && !currentEvent.buttons.isPrimaryPressed) return@awaitEachGesture
         val padding = (if (vertical) MeterInset else 8.dp).toPx()
@@ -124,6 +199,10 @@ internal fun Modifier.scrubTurns(
         var cancelled = false
         var dragging = false
         try {
+            if (mouse && desktopMeter) {
+                dragMeterMouse(down, focus, count, onJump)
+                return@awaitEachGesture
+            }
             val direct = withTimeoutOrNull(385L) {
                 while (!released && !dragging) {
                     val p = awaitPointerEvent().changes.singleOrNull()
@@ -164,6 +243,7 @@ internal fun Modifier.scrubTurns(
                 else -> onDirectory()
             }
         } finally {
+            focus.mouseIndex = -1
             focus.pressed = false
             focus.index = -1
             focus.precise = false
@@ -189,7 +269,7 @@ internal fun ChatTurnMeter(
     val focus = remember(count) { TurnMeterFocus() }
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
-    val active = focus.active
+    val active = focus.active || focus.mouseIndex >= 0
     val engaged = focus.pressed || hovered
     // 宿主在下一帧重排列表，短暂保留落点以免指针闪回旧视口。
     var landing by remember(count) { mutableIntStateOf(-1) }
@@ -200,7 +280,7 @@ internal fun ChatTurnMeter(
         }
     }
     val index = when {
-        active -> focus.index
+        focus.active -> focus.index
         landing >= 0 -> landing
         else -> currentIndex.coerceIn(lengths.indices)
     }
@@ -210,7 +290,9 @@ internal fun ChatTurnMeter(
     )
     val jump by rememberUpdatedState(onJump)
     val directory by rememberUpdatedState(onDirectory)
-    val description = stringResource(Res.string.chat_turn_meter_description)
+    val description = stringResource(
+        if (desktop) Res.string.chat_turn_meter_mouse else Res.string.chat_turn_meter_description,
+    )
     val action = stringResource(Res.string.chat_turn_meter_directory)
     val position = stringResource(Res.string.chat_turn_meter_position, index + 1, count)
     val c = MaterialTheme.colorScheme
@@ -255,11 +337,14 @@ internal fun ChatTurnMeter(
                     },
                     onDirectory = { directory() },
                     vertical = true,
+                    desktopMeter = desktop,
                 ),
         ) {
             val pad = MeterInset.toPx()
             val span = size.height - 2 * pad
             val y = pad + span * fraction
+            val target = focus.mouseIndex
+            val previewY = if (target >= 0) pad + span * target / lengths.lastIndex else y
             val x = 5.dp.toPx()
             val baseline = x + 4.5.dp.toPx()
             val lens = 29.dp.toPx()
@@ -268,7 +353,7 @@ internal fun ChatTurnMeter(
             val weight = pressure
             ticks.forEachIndexed { i, t ->
                 val axis = pad + span * i / ticks.lastIndex
-                val proximity = (1f - abs(axis - y) / lens).coerceIn(0f, 1f)
+                val proximity = (1f - abs(axis - previewY) / lens).coerceIn(0f, 1f)
                 val focusRatio = proximity * proximity
                 val major = if (i % 5 == 0 || i == ticks.lastIndex) 1f else 0f
                 val length = (2.2f + 3.2f * t + major * 2.3f + focusRatio * (2f + 4f * weight)).dp.toPx()
@@ -276,6 +361,12 @@ internal fun ChatTurnMeter(
                     alpha = .22f + .13f * major + .18f * weight + .27f * focusRatio,
                 )
                 drawLine(ink, Offset(baseline + length, axis), Offset(baseline, axis), 1.2.dp.toPx(), StrokeCap.Round)
+            }
+            if (target >= 0 && target != index) {
+                drawLine(
+                    blue, Offset(baseline, previewY), Offset(21.dp.toPx(), previewY),
+                    2.dp.toPx(), StrokeCap.Round,
+                )
             }
             val start = Offset(x, y - 11.dp.toPx())
             val stop = Offset(x, y + 11.dp.toPx())
@@ -288,7 +379,8 @@ internal fun ChatTurnMeter(
                 drawCircle(warning, 3.dp.toPx(), dot)
             }
         }
-        val preview = rememberLastNonNull(focus.index.takeIf { it >= 0 }, key = count) ?: index
+        val previewIndex = if (focus.mouseIndex >= 0) focus.mouseIndex else focus.index
+        val preview = rememberLastNonNull(previewIndex.takeIf { it >= 0 }, key = count) ?: index
         if (maxWidth > 58.dp && maxHeight >= 64.dp) {
             val progress = preview.toFloat() / lengths.lastIndex
             AnimatedVisibility(
@@ -298,8 +390,14 @@ internal fun ChatTurnMeter(
                     .layout { measurable, constraints ->
                         val card = measurable.measure(constraints)
                         val height = constraints.maxHeight
-                        val travel = (height - max(140.dp.roundToPx(), card.height)).coerceAtLeast(0)
-                        val top = ((height - card.height) / 2f + travel * (progress - .5f)).roundToInt()
+                        val top = if (desktop) {
+                            val pad = MeterInset.toPx()
+                            (pad + (height - 2 * pad) * progress - card.height / 2f)
+                                .roundToInt().coerceIn(0, (height - card.height).coerceAtLeast(0))
+                        } else {
+                            val travel = (height - max(140.dp.roundToPx(), card.height)).coerceAtLeast(0)
+                            ((height - card.height) / 2f + travel * (progress - .5f)).roundToInt()
+                        }
                         layout(card.width, height) { card.placeRelative(0, top) }
                     },
                 enter = fadeIn(tween(duration)) + scaleIn(
