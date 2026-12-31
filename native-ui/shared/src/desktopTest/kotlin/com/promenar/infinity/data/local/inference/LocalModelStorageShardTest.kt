@@ -25,6 +25,25 @@ class LocalModelStorageShardTest {
         }
     }
 
+    @Test fun `目录清单缓存识别文件增删和原地长度变化`() = runBlocking {
+        val root = Files.createTempDirectory("local-model-inventory").toFile()
+        try {
+            val storage = LocalModelStorage(root)
+            val first = File(root, "first.gguf")
+            writeMinimalGguf(first)
+            assertEquals(first.length(), storage.listModelsSnapshot().single().sizeBytes)
+            writeMinimalGguf(first, extraBytes = 128)
+            assertEquals(first.length(), storage.listModelsSnapshot().single().sizeBytes)
+            val second = File(root, "second.gguf")
+            writeMinimalGguf(second)
+            assertEquals(setOf(first.name, second.name), storage.listModelsSnapshot().map { it.fileName }.toSet())
+            assertTrue(first.delete())
+            assertEquals(second.name, storage.listModelsSnapshot().single().fileName)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
     @Test fun `多分片 GGUF 自动归并为一条逻辑模型并统计总大小且连带删除`() = runBlocking {
         val root = Files.createTempDirectory("local-model-shard-test").toFile()
         try {

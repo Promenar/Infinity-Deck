@@ -1,13 +1,14 @@
 package com.promenar.infinity.ui.library
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.promenar.infinity.InfinityApplication
 import com.promenar.infinity.recording.recordingIntent
 import com.promenar.infinity.ui.MainTabsState
-import com.promenar.infinity.ui.rag.RagViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /** Android 兼容入口：保持 4 参数主屏签名，对接 [InfinityApplication] 既有文件、挂载、传输、图谱与录音服务。 */
 @Composable
@@ -20,7 +21,14 @@ fun LibraryScreen(
     val context = LocalContext.current
     val app = context.applicationContext as InfinityApplication
     val viewModel: LibraryViewModel = viewModel(factory = LibraryViewModel.factory(app))
-    val ragViewModel: RagViewModel = viewModel(factory = RagViewModel.factory(app))
+    // 资料库主屏仅需全局知识库根 UUID，直接通过轻量 provisioner 在 IO 线程获取，不再实例化整套 RagViewModel。
+    val workspaceRootUuid = remember(app) { MutableStateFlow<String?>(null) }
+    LaunchedEffect(app) {
+        val root = runCatching { app.globalKnowledgeWorkspaceProvisioner.ensureRoot() }.getOrNull()
+        if (root != null) {
+            workspaceRootUuid.value = root.uuid
+        }
+    }
     val askViewModel: LibraryAskViewModel = viewModel(factory = LibraryAskViewModel.factory(app))
     val collections = remember(app) { DatabaseDocumentCollections(app.database) }
     val kgHost = remember(app) { AndroidLibraryKgActionsHost(app) }
@@ -40,7 +48,7 @@ fun LibraryScreen(
         layout = layout,
         viewModel = viewModel,
         askViewModel = askViewModel,
-        workspaceRootUuid = ragViewModel.workspaceRootUuid,
+        workspaceRootUuid = workspaceRootUuid,
         collections = collections,
         fileManagerServices = app.fileManagerServices,
         externalFolderManager = app.externalFolderManager,

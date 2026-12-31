@@ -7,12 +7,16 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -54,6 +58,31 @@ private class LedMorphScene {
     }
 }
 
+/** 字标与莫比乌斯环稳态慢扫光目标帧间隔（~30fps，规避 120Hz 全窗空转提交）。 */
+internal const val LED_MORPH_STEADY_FRAME_INTERVAL_NANOS = 33_333_333L
+
+/** 粒子飞行变形、聚回及手势拖拽交互阶段目标帧间隔（~60fps，保持变形丝滑无损）。 */
+internal const val LED_MORPH_TRANSITION_FRAME_INTERVAL_NANOS = 16_666_667L
+
+/** 按灯珠变形时间轴阶段解析目标帧间隔：WORD/RING 30fps，MORPH/GATHER 或交互拖拽 60fps，并尊重调用方下限。 */
+internal fun ledMorphFrameIntervalNanos(
+    clockSeconds: Float,
+    minFrameIntervalNanos: Long = 0L,
+    interacting: Boolean = false,
+): Long {
+    val stageInterval = if (interacting) {
+        LED_MORPH_TRANSITION_FRAME_INTERVAL_NANOS
+    } else {
+        when (LedMorphTimeline.stageAt(clockSeconds)) {
+            LedMorphTimeline.Stage.WORD,
+            LedMorphTimeline.Stage.RING -> LED_MORPH_STEADY_FRAME_INTERVAL_NANOS
+            LedMorphTimeline.Stage.MORPH,
+            LedMorphTimeline.Stage.GATHER -> LED_MORPH_TRANSITION_FRAME_INTERVAL_NANOS
+        }
+    }
+    return maxOf(stageInterval, minFrameIntervalNanos)
+}
+
 /**
  * 灯珠变形字标：品牌字标与灯珠莫比乌斯 ∞ 环之间往复变形，空会话与首次引导共用这一个实现。
  * 时间轴见 [LedMorphTimeline]，灯珠数与排布与灯珠环一致（[mobiusLedColumns] 列 × [MobiusLedLanes] 道）；颜色跟随主题色。
@@ -71,16 +100,35 @@ internal fun LedMorphWordmark(
     minRingBase: Float = 0.07f,
     ringDepthPower: Boolean = false,
     minFrameIntervalNanos: Long = 0L,
+    adaptiveFrameRate: Boolean = true,
 ) {
     val wordmark = stringResource(Res.string.brand_wordmark)
     val density = LocalDensity.current.density
-    val animate = rememberAnimationsEnabled() && !LocalInspectionMode.current
+    val inspecting = LocalInspectionMode.current
+    val animate = rememberAnimationsEnabled() && !inspecting
     val palette = rememberMotionPalette()
-    val clock = rememberMotionClock(running = animate, minFrameIntervalNanos = minFrameIntervalNanos)
     val scene = remember(particleScale) { LedMorphScene() }
+    var inViewport by remember { mutableStateOf(true) }
+    val clock = rememberMotionClock(
+        running = animate && inViewport,
+        minFrameIntervalNanos = minFrameIntervalNanos,
+        frameIntervalNanos = if (adaptiveFrameRate) {
+            { clockTime ->
+                val timelineClock = if (scene.lastTime.isNaN()) clockTime else scene.clock
+                val interacting = pointer != null && !pointer.root[0].isNaN()
+                ledMorphFrameIntervalNanos(timelineClock, minFrameIntervalNanos, interacting)
+            }
+        } else {
+            null
+        },
+    )
     val dim by animateFloatAsState(if (dispersed) 0.3f else 1f, tween(500), label = "led_morph_dim")
 
-    BoxWithConstraints(modifier) {
+    BoxWithConstraints(
+        modifier.then(
+            if (!inspecting) Modifier.onGloballyPositioned { inViewport = !it.boundsInWindow().isEmpty } else Modifier,
+        ),
+    ) {
         val heightPx = constraints.maxHeight.toFloat()
         val centerY = heightPx * centerFraction
         val mask = rememberWordmarkMask(true, wordmark, constraints.maxWidth.toFloat(), heightPx, centerY, density)

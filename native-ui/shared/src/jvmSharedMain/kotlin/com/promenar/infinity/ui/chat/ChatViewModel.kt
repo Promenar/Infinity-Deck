@@ -1066,6 +1066,7 @@ class ChatViewModel(
 
     /** 隐藏旧回复所对应的生成任务；该任务结束或进入等待审批后恢复展示（成功时旧回复已被删除）。 */
     private val replacingMessagesBySession = ConcurrentHashMap<String, Pair<String, Set<String>>>()
+    private val historyWindowSlicer = StableHistoryWindowSlicer()
     private val _deletionUndo = MutableStateFlow<DeletionUndo?>(null)
     /** 最近一次删除的可撤销提示；为空表示没有可撤销的删除。 */
     val deletionUndo: StateFlow<DeletionUndo?> = _deletionUndo
@@ -1124,7 +1125,7 @@ class ChatViewModel(
             lastTokenEstimateSession = null
             lastTokenEstimateGenerating = null
         }
-        val visibleMessages = visibleHistoryMessages(session, replacingMessageIds)
+        val visibleMessages = historyWindowSlicer.visibleMessages(session?.messages.orEmpty(), replacingMessageIds)
         val latestAssistantId = visibleMessages.lastOrNull { it.role == MessageRole.ASSISTANT }?.id
         val matchesLatestAssistant = overlay.messageId == null || overlay.messageId == latestAssistantId
         val effectiveStreamingContent = if (matchesLatestAssistant) overlay.content else ""
@@ -1133,7 +1134,7 @@ class ChatViewModel(
             .fold(historyRequest.limit) { limit, anchor ->
                 ChatHistoryWindowSlicer.ensureMessageIncluded(visibleMessages, limit, anchor)
             }
-        val window = ChatHistoryWindowSlicer.slice(visibleMessages, windowLimit)
+        val window = historyWindowSlicer.slice(visibleMessages, windowLimit)
         ChatUiState(
             session = session,
             agentName = agentName,
@@ -1198,13 +1199,27 @@ class ChatViewModel(
         }
         viewModelScope.launch {
             combine(store.state, _currentSessionId, _inputText, _draftDocuments, _draftQuotes) { state, id, text, documents, quotes ->
-                state.sessions.firstOrNull { it.id == id }?.let { session -> Triple(session,
-                    com.promenar.infinity.data.model.MessageQuoteFormatter.formatUserContent(text, ComposerQuotes.toMessageQuotes(quotes)), documents) }
-            }.collectLatest { draft ->
+                // 无草稿文档时直接短路为 null，避免输入逐键或无关会话更新触发全上下文预算估算。
+                if (documents.isEmpty()) {
+                    null
+                } else {
+                    state.sessions.firstOrNull { it.id == id }?.let { session ->
+                        Triple(
+                            session,
+                            com.promenar.infinity.data.model.MessageQuoteFormatter.formatUserContent(text, ComposerQuotes.toMessageQuotes(quotes)),
+                            documents,
+                        )
+                    }
+                }
+            }.distinctUntilChanged().collectLatest { draft ->
                 _draftDocumentBudget.value = null
                 if (draft != null) {
                     try {
-                        val budget = withContext(Dispatchers.Default) { draftDocumentBudgetEstimator(draft.first.id, draft.second, draft.third) }
+                        val budget = withContext(Dispatchers.Default) {
+                            // 带草稿文档打字时做 250ms 防抖，合并连续按键后再异步估算全上下文预算。
+                            delay(DRAFT_DOCUMENT_BUDGET_DEBOUNCE_MS)
+                            draftDocumentBudgetEstimator(draft.first.id, draft.second, draft.third)
+                        }
                         _draftDocumentBudget.value = budget
                     } catch (cancelled: CancellationException) { throw cancelled }
                     catch (_: Exception) { _draftDocumentBudget.value = null }
@@ -4709,6 +4724,9 @@ class ChatViewModel(
     }
 
 }
+
+/** 带草稿文档时输入防抖时间（毫秒），避免逐键触发全上下文预算估算。 */
+internal const val DRAFT_DOCUMENT_BUDGET_DEBOUNCE_MS = 250L
 
 /** 记忆片段在一轮内的顺序，取自向量元数据的 chunkIndex。 */
 private fun memoryChunkIndex(metadata: String?): Int =

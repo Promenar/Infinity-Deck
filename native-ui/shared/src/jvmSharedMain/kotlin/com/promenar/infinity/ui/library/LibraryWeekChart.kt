@@ -63,24 +63,35 @@ internal fun LibraryWeekChart(
     val plot = remember(week, colors) {
         Modifier.weekCurve(week, highlight, colors.primary, colors.outlineVariant, colors.surfaceContainerLowest)
     }
-    val measurer = rememberTextMeasurer()
-    val titleStyle = MaterialTheme.typography.bodyMedium.copy(
-        fontFeatureSettings = "tnum", color = colors.onSurfaceVariant,
-        fontWeight = FontWeight.Medium, fontSize = if (wide) 15.sp else 13.sp,
-    )
-    val emphasis = SpanStyle(color = colors.primary, fontSize = if (wide) 18.sp else 14.sp, fontWeight = FontWeight.SemiBold)
+    val measurer = rememberTextMeasurer(cacheSize = 24)
+    val bodyMedium = MaterialTheme.typography.bodyMedium
+    val titleStyle = remember(bodyMedium, colors.onSurfaceVariant, wide) {
+        bodyMedium.copy(
+            fontFeatureSettings = "tnum",
+            color = colors.onSurfaceVariant,
+            fontWeight = FontWeight.Medium,
+            fontSize = if (wide) 15.sp else 13.sp,
+        )
+    }
+    val emphasis = remember(colors.primary, wide) {
+        SpanStyle(color = colors.primary, fontSize = if (wide) 18.sp else 14.sp, fontWeight = FontWeight.SemiBold)
+    }
     fun title(label: String, number: String) = buildAnnotatedString {
         append(label)
         append("\u2002")
         withStyle(emphasis) { append(number) }
     }
+    val displayTitle = remember(caption, amount, emphasis) { title(caption, amount) }
     Column(Modifier.fillMaxWidth().padding(horizontal = if (wide) 20.dp else 7.dp)) {
         BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 10.dp).heightIn(min = 30.dp)) {
-            // 为整周和单日共同预留位置，切换日期时峰值不会突然挤到下一行。
+            // 为整周和单日共同预留位置，切换日期时峰值不会突然挤到下一行；结果按尺寸与文案缓存。
             val available = (constraints.maxWidth - with(density) { 6.dp.roundToPx() }).coerceAtLeast(1)
-            val reserved = remember(available, measurer, weekly, daily, fullAmount, titleStyle, emphasis) {
-                listOfNotNull(weekly, daily).map {
+            val reservedDp = remember(available, measurer, weekly, daily, fullAmount, titleStyle, emphasis, density) {
+                val measured = listOfNotNull(weekly, daily).map {
                     measurer.measure(title(it, fullAmount), titleStyle, constraints = Constraints(maxWidth = available)).size
+                }
+                with(density) {
+                    measured.maxOf { it.width }.toDp() to measured.maxOf { it.height }.toDp()
                 }
             }
             FlowRow(
@@ -90,16 +101,16 @@ internal fun LibraryWeekChart(
             ) {
                 Box(
                     Modifier.padding(end = 6.dp).sizeIn(
-                        minWidth = with(density) { reserved.maxOf { it.width }.toDp() },
-                        minHeight = with(density) { reserved.maxOf { it.height }.toDp() },
+                        minWidth = reservedDp.first,
+                        minHeight = reservedDp.second,
                     ),
                     contentAlignment = Alignment.CenterStart,
                 ) {
-                    Text(title(caption, amount), style = titleStyle)
+                    Text(displayTitle, style = titleStyle)
                 }
                 Text(
                     peak, color = colors.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodyMedium, fontSize = 12.sp, lineHeight = 17.sp,
+                    style = bodyMedium, fontSize = 12.sp, lineHeight = 17.sp,
                 )
             }
         }
@@ -108,12 +119,35 @@ internal fun LibraryWeekChart(
             Spacer(Modifier.fillMaxWidth().height(plotHeight).then(plot))
             val cellWidth = constraints.maxWidth / week.size
             val shortDates = maxWidth < 400.dp
-            val style = MaterialTheme.typography.bodyMedium.copy(
-                fontSize = if (wide) 12.sp else 11.sp,
-                lineHeight = 16.sp,
-                fontFeatureSettings = "tnum",
-                fontWeight = FontWeight.Bold,
-            )
+            val style = remember(bodyMedium, wide) {
+                bodyMedium.copy(
+                    fontSize = if (wide) 12.sp else 11.sp,
+                    lineHeight = 16.sp,
+                    fontFeatureSettings = "tnum",
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+            val todayLabel = stringResource(Res.string.recording_today)
+            val yesterdayLabel = stringResource(Res.string.recording_yesterday)
+            val compactLabels = week.map { day ->
+                stringResource(Res.string.library_metric_day, day.date.dayOfMonth.toString())
+            }
+            // 批量缓存 7 日坐标轴文案测宽结果，避免首帧与切换日期重组时反复测量。
+            val dayLabels = remember(week, cellWidth, shortDates, todayLabel, yesterdayLabel, compactLabels, style, measurer) {
+                week.mapIndexed { index, day ->
+                    val compact = compactLabels[index]
+                    val name = when (index) {
+                        week.lastIndex -> todayLabel
+                        week.lastIndex - 1 -> yesterdayLabel
+                        else -> if (shortDates) compact else monthDay.format(day.date)
+                    }
+                    when {
+                        measurer.measure(name, style = style, softWrap = false).size.width <= cellWidth -> name
+                        name != compact && measurer.measure(compact, style = style, softWrap = false).size.width <= cellWidth -> compact
+                        else -> day.date.dayOfMonth.toString()
+                    }
+                }
+            }
             Row(Modifier.fillMaxSize()) {
                 week.forEachIndexed { index, day ->
                     val active = index == chosen
@@ -121,17 +155,7 @@ internal fun LibraryWeekChart(
                         targetValue = if (active) colors.primary.copy(.09f) else Color.Transparent,
                         animationSpec = tween(if (motion) 170 else 0), label = "library-day",
                     )
-                    val compact = stringResource(Res.string.library_metric_day, day.date.dayOfMonth.toString())
-                    val name = when (index) {
-                        week.lastIndex -> stringResource(Res.string.recording_today)
-                        week.lastIndex - 1 -> stringResource(Res.string.recording_yesterday)
-                        else -> if (shortDates) compact else monthDay.format(day.date)
-                    }
-                    val label = remember(cellWidth, measurer, name, compact, style) {
-                        listOf(name, compact).firstOrNull {
-                            measurer.measure(it, style = style, softWrap = false).size.width <= cellWidth
-                        } ?: day.date.dayOfMonth.toString()
-                    }
+                    val label = dayLabels[index]
                     val reading = stringResource(
                         Res.string.library_metric_day_details, day.date.toString(), libraryGrouped(day.count),
                     )

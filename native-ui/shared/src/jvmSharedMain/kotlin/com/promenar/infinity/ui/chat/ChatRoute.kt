@@ -683,14 +683,16 @@ private fun SharedChatRouteBody(
     }
 
     val globalNotice = LocalInfinityNoticeController.current
+    val latestGlobalNotice by rememberUpdatedState(globalNotice)
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     var snackbarData by remember { mutableStateOf<InfinitySnackbarData?>(null) }
     var snackbarAction by remember { mutableStateOf<(() -> Unit)?>(null) }
-    val showNotice: (InfinityNoticeSeverity, String, String?, (() -> Unit)?, Long?) -> Unit =
+    val showNotice: (InfinityNoticeSeverity, String, String?, (() -> Unit)?, Long?) -> Unit = remember(scope, snackbarHostState) {
         { severity, message, actionLabel, actionHandler, durationMs ->
-            if (globalNotice != null) {
-                globalNotice.show(
+            val currentNotice = latestGlobalNotice
+            if (currentNotice != null) {
+                currentNotice.show(
                     severity = severity,
                     message = message,
                     action = if (actionLabel != null && actionHandler != null) InfinityNoticeAction(actionLabel, actionHandler) else null,
@@ -714,6 +716,7 @@ private fun SharedChatRouteBody(
                 }
             }
         }
+    }
     val readAloudController = rememberChatReadAloudController(
         sessionId = sessionId,
         providerManager = host.providerManager,
@@ -738,18 +741,21 @@ private fun SharedChatRouteBody(
             chatViewModel.readImageAnnotation(parsePlatformChatUri(it))
         }
     }
-    val openComposerImageEditor: (Int) -> Unit = { index ->
-        selectedImageUriStrings.getOrNull(index)?.let { uriString ->
-            val annotation = selectedImageAnnotations[uriString]
-            val source = annotation?.sourcePath
-            annotationTarget = when {
-                annotation?.kind == ImageAnnotationKind.SKETCH ->
-                    AnnotationTarget.Sketch(annotation)
-                annotation != null && source != null ->
-                    AnnotationTarget.WorkspaceImage(source, annotation)
-                else -> AnnotationTarget.ComposerImage(parseAnnotationImageUri(uriString))
+    val latestSelectedImageAnnotations by rememberUpdatedState(selectedImageAnnotations)
+    val openComposerImageEditor: (Int) -> Unit = remember(sessionId) {
+        { index ->
+            selectedImageUriStrings.getOrNull(index)?.let { uriString ->
+                val annotation = latestSelectedImageAnnotations[uriString]
+                val source = annotation?.sourcePath
+                annotationTarget = when {
+                    annotation?.kind == ImageAnnotationKind.SKETCH ->
+                        AnnotationTarget.Sketch(annotation)
+                    annotation != null && source != null ->
+                        AnnotationTarget.WorkspaceImage(source, annotation)
+                    else -> AnnotationTarget.ComposerImage(parseAnnotationImageUri(uriString))
+                }
+                annotationReplaceIndex = index
             }
-            annotationReplaceIndex = index
         }
     }
     var activeOverlayToken by rememberSaveable { mutableStateOf<String?>(null) }
@@ -757,12 +763,17 @@ private fun SharedChatRouteBody(
     val popoverAnchors = remember { ChatPopoverAnchors() }
     val wideWindow = rememberInfinityWideWindow()
     // 媒体不可用占位请求定位的工作区目录；资源管理器打开后消费。
-    // 定位请求只在当前仓库有效，不跨工作区恢复到同名文件。
+    // 定位请求只在当前仓库有效，不跨工作区恢复到同名文件；保持按 sessionId 稳定引用，避免 setChatPages/inspectorPageSlot 捕获陈旧 MutableState。
     val repositoryKey = Triple(boundWorkspaceId, uiState.session?.worktreeDirectory, workspaceRefresh)
-    var pendingChange by remember(sessionId, repositoryKey) { mutableStateOf<GitChangeRef?>(null) }
-    var pendingFile by remember(sessionId, repositoryKey) { mutableStateOf<String?>(null) }
-    var gitSnapshot by remember(sessionId, repositoryKey) {
+    var pendingChange by remember(sessionId) { mutableStateOf<GitChangeRef?>(null) }
+    var pendingFile by remember(sessionId) { mutableStateOf<String?>(null) }
+    var gitSnapshot by remember(sessionId) {
         mutableStateOf<com.promenar.infinity.data.git.GitStatusSnapshot?>(null)
+    }
+    LaunchedEffect(sessionId, repositoryKey) {
+        pendingChange = null
+        pendingFile = null
+        gitSnapshot = null
     }
     var revealArtifact by rememberSaveable(sessionId) { mutableStateOf(false) }
     var workspaceLocatePath by rememberSaveable(sessionId) { mutableStateOf<String?>(null) }
@@ -780,28 +791,34 @@ private fun SharedChatRouteBody(
     var paneInspector by remember { mutableStateOf(wideWindow) }
     // 远程面板请求打开后台任务列表的次数，交给会话页打开运行详情的“后台”页。
     var backgroundJobsRequest by remember(sessionId) { mutableIntStateOf(0) }
-    val setChatPages: (List<ChatPage>) -> Unit = { next ->
-        val pages = restoreChatPages(chatPagesToken)
-        wideInspectorRestored = true
-        chatPagesToken = saveChatPages(next)
-        if (paneInspector) {
-            host.chatInspectorPreferenceStore.record(
-                sessionId = sessionId,
-                open = next.isNotEmpty(),
-                root = next.firstOrNull() ?: pages.firstOrNull(),
-            )
+    val setChatPages: (List<ChatPage>) -> Unit = remember(sessionId, host) {
+        { next ->
+            val pages = restoreChatPages(chatPagesToken)
+            wideInspectorRestored = true
+            chatPagesToken = saveChatPages(next)
+            if (paneInspector) {
+                host.chatInspectorPreferenceStore.record(
+                    sessionId = sessionId,
+                    open = next.isNotEmpty(),
+                    root = next.firstOrNull() ?: pages.firstOrNull(),
+                )
+            }
+            // 离开 Git 后刷新顶栏与资源管理器入口的分支与改动；离开资源管理器后不再定位目录。
+            if (ChatPage.Git in pages && ChatPage.Git !in next) {
+                host.gitStatusCache.invalidate(sessionId)
+                gitRefresh++
+            }
+            if (ChatPage.Explorer !in next) workspaceLocatePath = null
+            if (next.lastOrNull() != ChatPage.Git) pendingChange = null
+            if (next.lastOrNull() != ChatPage.Explorer) pendingFile = null
         }
-        // 离开 Git 后刷新顶栏与资源管理器入口的分支与改动；离开资源管理器后不再定位目录。
-        if (ChatPage.Git in pages && ChatPage.Git !in next) {
-            host.gitStatusCache.invalidate(sessionId)
-            gitRefresh++
-        }
-        if (ChatPage.Explorer !in next) workspaceLocatePath = null
-        if (next.lastOrNull() != ChatPage.Git) pendingChange = null
-        if (next.lastOrNull() != ChatPage.Explorer) pendingFile = null
     }
-    val openChatPage: (ChatPage) -> Unit = { page -> setChatPages(openChatPageRoot(page)) }
-    val closeTopChatPage: () -> Unit = { setChatPages(popChatPage(restoreChatPages(chatPagesToken))) }
+    val openChatPage: (ChatPage) -> Unit = remember(setChatPages) {
+        { page -> setChatPages(openChatPageRoot(page)) }
+    }
+    val closeTopChatPage: () -> Unit = remember(setChatPages) {
+        { setChatPages(popChatPage(restoreChatPages(chatPagesToken))) }
+    }
     LaunchedEffect(sessionId, host.chatInspectorPreferenceStore) {
         host.chatInspectorPreferenceStore.consumePendingOpenPage(sessionId)?.let(openChatPage)
     }
@@ -907,17 +924,21 @@ private fun SharedChatRouteBody(
             chatViewModel.consumeRestoredDraftImages()
         }
     }
-    val requestOverlay: (ChatOverlay) -> Unit = { requested ->
-        val next = enqueueChatOverlay(
-            state = ChatOverlayQueueState(
-                active = restoreChatOverlay(activeOverlayToken),
-                queued = restoreChatOverlay(queuedOverlayToken),
-            ),
-            requested = requested,
-            hasPendingNotificationPermission = hasPendingNotificationPermission || hasGenerationInteraction,
-        )
-        activeOverlayToken = saveChatOverlay(next.active)
-        queuedOverlayToken = saveChatOverlay(next.queued)
+    val latestHasPendingNotificationPermission by rememberUpdatedState(hasPendingNotificationPermission)
+    val latestHasGenerationInteraction by rememberUpdatedState(hasGenerationInteraction)
+    val requestOverlay: (ChatOverlay) -> Unit = remember {
+        { requested ->
+            val next = enqueueChatOverlay(
+                state = ChatOverlayQueueState(
+                    active = restoreChatOverlay(activeOverlayToken),
+                    queued = restoreChatOverlay(queuedOverlayToken),
+                ),
+                requested = requested,
+                hasPendingNotificationPermission = latestHasPendingNotificationPermission || latestHasGenerationInteraction,
+            )
+            activeOverlayToken = saveChatOverlay(next.active)
+            queuedOverlayToken = saveChatOverlay(next.queued)
+        }
     }
 
     LaunchedEffect(
@@ -968,13 +989,15 @@ private fun SharedChatRouteBody(
         onOpenDefaultModels = onOpenDefaultModels,
     )
 
-    val showCommandFeedback: (String, SnackbarType) -> Unit = { message, type ->
-        val severity = when (type) {
-            SnackbarType.SUCCESS -> InfinityNoticeSeverity.SUCCESS
-            SnackbarType.ERROR -> InfinityNoticeSeverity.ERROR
-            SnackbarType.INFO -> InfinityNoticeSeverity.INFO
+    val showCommandFeedback: (String, SnackbarType) -> Unit = remember(showNotice) {
+        { message, type ->
+            val severity = when (type) {
+                SnackbarType.SUCCESS -> InfinityNoticeSeverity.SUCCESS
+                SnackbarType.ERROR -> InfinityNoticeSeverity.ERROR
+                SnackbarType.INFO -> InfinityNoticeSeverity.INFO
+            }
+            showNotice(severity, message, null, null, null)
         }
-        showNotice(severity, message, null, null, null)
     }
     val sessionExportViewModel = rememberSessionExportViewModel(sessionId)
     val slashCommands = rememberChatSlashCommands(
@@ -1107,48 +1130,57 @@ private fun SharedChatRouteBody(
             if (browserFlow == null) value = null else browserFlow.collect { value = it }
         }
         // 供三形态统一检视器（内屏固定/扩大抽屉与竖屏 93% 熏黑上滑抽屉）按页签按需渲染的页面槽位。
-        val inspectorPageSlot: @Composable (ChatPage, (() -> Unit)?) -> Unit = { page, back ->
-            when (page) {
-                ChatPage.Explorer -> ResourceExplorerPage(
-                    onBack = back,
-                    // 三形态底部均已有 Git 页签，直接切到 Git 根页。
-                    onOpenGit = { setChatPages(openChatPageRoot(ChatPage.Git)) },
-                    gitRefreshKey = gitRefresh,
-                    sessionId = sessionId,
-                    chatViewModel = chatViewModel,
-                    initialFolderPath = workspaceLocatePath,
-                    revealArtifact = revealArtifact,
-                    onOpenArtifacts = { openChatPage(ChatPage.Canvas) },
-                    gitChanges = remember(gitSnapshot?.result) { gitChangeRefs(gitSnapshot) },
-                    onOpenChange = { ref ->
-                        pendingChange = ref
-                        openChatPage(ChatPage.Git)
-                    },
-                    repositoryPath = pendingFile,
-                    onFileConsumed = {
-                        pendingFile = null
-                        workspaceLocatePath = null
-                    },
-                )
-                ChatPage.Git -> GitChangesPage(
-                    sessionId = sessionId,
-                    onExit = back,
-                    isActive = chatPages.lastOrNull() == ChatPage.Git,
-                    pendingChange = pendingChange.takeIf { chatPages.lastOrNull() == ChatPage.Git },
-                    onChangeConsumed = { pendingChange = null },
-                    onLocateFile = { path ->
-                        pendingFile = path
-                        workspaceLocatePath = null
-                        openChatPage(ChatPage.Explorer)
-                    },
-                )
-                ChatPage.Browser -> if (platformCapabilities.supportsBuiltInBrowser) {
-                    BrowserPage(
-                        sessionId = sessionId,
+        val inspectorPageSlot: @Composable (ChatPage, (() -> Unit)?) -> Unit = remember(
+            sessionId,
+            chatViewModel,
+            setChatPages,
+            openChatPage,
+            platformCapabilities.supportsBuiltInBrowser,
+        ) {
+            { page, back ->
+                val currentPages = restoreChatPages(chatPagesToken)
+                when (page) {
+                    ChatPage.Explorer -> ResourceExplorerPage(
                         onBack = back,
+                        // 三形态底部均已有 Git 页签，直接切到 Git 根页。
+                        onOpenGit = { setChatPages(openChatPageRoot(ChatPage.Git)) },
+                        gitRefreshKey = gitRefresh,
+                        sessionId = sessionId,
+                        chatViewModel = chatViewModel,
+                        initialFolderPath = workspaceLocatePath,
+                        revealArtifact = revealArtifact,
+                        onOpenArtifacts = { openChatPage(ChatPage.Canvas) },
+                        gitChanges = remember(gitSnapshot?.result) { gitChangeRefs(gitSnapshot) },
+                        onOpenChange = { ref ->
+                            pendingChange = ref
+                            openChatPage(ChatPage.Git)
+                        },
+                        repositoryPath = pendingFile,
+                        onFileConsumed = {
+                            pendingFile = null
+                            workspaceLocatePath = null
+                        },
                     )
+                    ChatPage.Git -> GitChangesPage(
+                        sessionId = sessionId,
+                        onExit = back,
+                        isActive = currentPages.lastOrNull() == ChatPage.Git,
+                        pendingChange = pendingChange.takeIf { currentPages.lastOrNull() == ChatPage.Git },
+                        onChangeConsumed = { pendingChange = null },
+                        onLocateFile = { path ->
+                            pendingFile = path
+                            workspaceLocatePath = null
+                            openChatPage(ChatPage.Explorer)
+                        },
+                    )
+                    ChatPage.Browser -> if (platformCapabilities.supportsBuiltInBrowser) {
+                        BrowserPage(
+                            sessionId = sessionId,
+                            onBack = back,
+                        )
+                    }
+                    ChatPage.Canvas, ChatPage.Production, ChatPage.Run, ChatPage.Execution, ChatPage.State -> Unit
                 }
-                ChatPage.Canvas, ChatPage.Production, ChatPage.Run, ChatPage.Execution, ChatPage.State -> Unit
             }
         }
         // 窗口宽度判定仍交由 InfinityAdaptivePaneHost 统一提供 LocalInfinityInspectorLayout，
@@ -1248,24 +1280,29 @@ private fun SharedChatRouteBody(
                 LocalImageAnnotationLauncher provides imageAnnotationLauncher,
                 LocalMotionPaused provides (chatMotionPaused || LocalMotionPaused.current),
             ) {
-                val launchBranch: (String, EditedUserMessagePayload?) -> Unit = { messageId, editedUser ->
-                    scope.launch {
-                        val result = try {
-                            chatViewModel.branchFromMessage(messageId, editedUser)
-                        } catch (cancelled: CancellationException) {
-                            throw cancelled
-                        } catch (_: Exception) {
-                            showNotice(InfinityNoticeSeverity.ERROR, branchFailedLabel, null, null, null)
-                            return@launch
-                        }
-                        when (result) {
-                            is BranchSessionResult.Success ->
-                                onNavigateToSession(result.sessionId)
-                            is BranchSessionResult.Rejected -> {
-                                val message = if (
-                                    result.reason == BranchSessionRejectReason.TargetNotStable
-                                ) branchUnstableLabel else branchFailedLabel
-                                showNotice(InfinityNoticeSeverity.ERROR, message, null, null, null)
+                val latestOnNavigateToSession by rememberUpdatedState(onNavigateToSession)
+                val latestBranchFailedLabel by rememberUpdatedState(branchFailedLabel)
+                val latestBranchUnstableLabel by rememberUpdatedState(branchUnstableLabel)
+                val launchBranch: (String, EditedUserMessagePayload?) -> Unit = remember(chatViewModel, scope, showNotice) {
+                    { messageId, editedUser ->
+                        scope.launch {
+                            val result = try {
+                                chatViewModel.branchFromMessage(messageId, editedUser)
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (_: Exception) {
+                                showNotice(InfinityNoticeSeverity.ERROR, latestBranchFailedLabel, null, null, null)
+                                return@launch
+                            }
+                            when (result) {
+                                is BranchSessionResult.Success ->
+                                    latestOnNavigateToSession(result.sessionId)
+                                is BranchSessionResult.Rejected -> {
+                                    val message = if (
+                                        result.reason == BranchSessionRejectReason.TargetNotStable
+                                    ) latestBranchUnstableLabel else latestBranchFailedLabel
+                                    showNotice(InfinityNoticeSeverity.ERROR, message, null, null, null)
+                                }
                             }
                         }
                     }
@@ -1498,6 +1535,208 @@ private fun SharedChatRouteBody(
                     }
                 }
 
+                // 稳定化传给 ChatScreenContent 的动作集引用，减少切会话初期多路状态陆续落定导致的整屏无谓重组。
+                val latestRunModeState by rememberUpdatedState(runModeState)
+                val latestWideWindow by rememberUpdatedState(wideWindow)
+                val latestCopiedLabel by rememberUpdatedState(copiedLabel)
+                val latestReadAloudController by rememberUpdatedState(readAloudController)
+                val latestOnOpenTailscaleSettings by rememberUpdatedState(onOpenTailscaleSettings)
+                val latestSlashCommands by rememberUpdatedState(slashCommands)
+                val latestLaunchImagePicker by rememberUpdatedState(launchImagePicker)
+                val latestLaunchDocumentPicker by rememberUpdatedState(launchDocumentPicker)
+                val latestIsGenerating by rememberUpdatedState(uiState.isGenerating)
+                val latestContinueTaskPrompt by rememberUpdatedState(continueTaskPrompt)
+                val latestQueueEditBlockedLabel by rememberUpdatedState(queueEditBlockedLabel)
+                val hasTailscaleSettings = onOpenTailscaleSettings != null
+                val screenActions = remember(
+                    sessionId,
+                    host,
+                    chatViewModel,
+                    sendProductionReview,
+                    sendProductionPrompt,
+                    editAttachmentBridge,
+                    imageAnnotationAvailable,
+                    hasTailscaleSettings,
+                    snackbarHostState,
+                    popoverAnchors,
+                    showNotice,
+                    setChatPages,
+                    openChatPage,
+                    closeTopChatPage,
+                    requestOverlay,
+                    launchBranch,
+                    openComposerImageEditor,
+                ) {
+                    ChatScreenActions(
+                        onOpenStartupIssues = { showStartupIssues = true },
+                        onOpenRunMode = { latestRunModeState?.onOpen?.invoke() },
+                        onDismissRunModeMenu = { latestRunModeState?.onDismissMenu?.invoke() },
+                        onSelectRunMode = { mode ->
+                            latestRunModeState?.onSelectMode?.invoke(mode) { errorMessage ->
+                                showNotice(InfinityNoticeSeverity.ERROR, errorMessage, null, null, null)
+                            }
+                        },
+                        onNavigateBack = { latestOnNavigateBack() },
+                        onResolveSubagentApproval = { id, approved -> host.subagentApprovalBroker.resolve(id, approved) },
+                        onOpenWorkspace = { openChatPage(ChatPage.Explorer) },
+                        onExecutionModeChange = { mode ->
+                            chatViewModel.updateExecutionMode(
+                                ExecutionModeCodec.serialize(ExecutionMode.valueOf(mode.name)),
+                            )
+                        },
+                        onOpenWorkspaceStatus = {
+                            workspaceSwitchFailed = false
+                            pickingWorkspace = true
+                        },
+                        onOpenGit = { openChatPage(ChatPage.Git) },
+                        onOpenBrowser = { openChatPage(ChatPage.Browser) },
+                        onOpenProduction = { openChatPage(ChatPage.Production) },
+                        onSetInspectorPages = setChatPages,
+                        onInspectorBack = closeTopChatPage,
+                        onLocateWorkspacePath = { path ->
+                            revealArtifact = false
+                            workspaceLocatePath = path
+                            openChatPage(ChatPage.Explorer)
+                        },
+                        onSendProductionReview = sendProductionReview,
+                        onSendProductionPrompt = sendProductionPrompt,
+                        onOpenSettings = { requestOverlay(ChatOverlay.ModelSettings) },
+                        onOpenModelPicker = {
+                            val anchor = popoverAnchors.model
+                            if (!anchor.consumeRecentDismiss()) {
+                                requestOverlay(if (latestWideWindow && anchor.bounds != null) ChatOverlay.ModelQuickPick else ChatOverlay.ModelSettings)
+                            }
+                        },
+                        onOpenPromptEditor = { requestOverlay(ChatOverlay.PromptEditor) },
+                        onOpenClearDialog = { requestOverlay(ChatOverlay.ClearHistory) },
+                        onOpenRenameDialog = { requestOverlay(ChatOverlay.RenameSession) },
+                        onOpenExport = { requestOverlay(ChatOverlay.ExportSession) },
+                        onOpenDeleteDialog = { requestOverlay(ChatOverlay.DeleteSession) },
+                        onContentChange = chatViewModel::updateMessageContentOnly,
+                        onCopy = { text ->
+                            host.copyToClipboard(text)
+                            showNotice(InfinityNoticeSeverity.SUCCESS, latestCopiedLabel, null, null, null)
+                        },
+                        onReadAloud = { messageId, text -> latestReadAloudController.toggle(messageId, text) },
+                        onDeleteMessage = chatViewModel::deleteMessage,
+                        onRegenerateMessage = { messageId ->
+                            if (chatViewModel.countSubsequentUserTurns(messageId) > 0) {
+                                requestOverlay(ChatOverlay.Truncate(messageId))
+                            } else {
+                                chatViewModel.regenerateMessage(messageId)
+                            }
+                        },
+                        onRetryLastMessage = chatViewModel::retryLastMessage,
+                        onOpenTailscaleSettings = if (hasTailscaleSettings) {
+                            { latestOnOpenTailscaleSettings?.invoke() }
+                        } else {
+                            null
+                        },
+                        onOpenTurnMemory = { requestOverlay(ChatOverlay.TurnMemory(it)) },
+                        onBranchMessage = { messageId -> launchBranch(messageId, null) },
+                        onEditUserMessage = { messageId, payload ->
+                            chatViewModel.editAndRegenerateMessage(
+                                messageId = messageId,
+                                newContent = payload.content,
+                                userImages = payload.userImages,
+                                userDocuments = payload.userDocuments,
+                                quotes = payload.quotes,
+                            )
+                        },
+                        onBranchWithEditMessage = { messageId, payload -> launchBranch(messageId, payload) },
+                        editAttachmentBridge = editAttachmentBridge,
+                        onApprove = { request -> chatViewModel.approveRequest(request) },
+                        onApproveAll = chatViewModel::approveAllRequests,
+                        onApproveTimed = chatViewModel::approveWithTimedGrant,
+                        onRevokeTimedGrants = chatViewModel::revokeTimedGrants,
+                        onDecline = chatViewModel::rejectRequest,
+                        onRemovePostProcessTask = chatViewModel::removePostProcessTask,
+                        onManualSummary = chatViewModel::compactNow,
+                        onReasoningEffortChange = chatViewModel::updateReasoningEffort,
+                        onDismissCompressionResult = chatViewModel::dismissCompressionResult,
+                        onTextChange = chatViewModel::updateInputText,
+                        onSend = { text, images ->
+                            latestSlashCommands.submit(text) { chatViewModel.sendMessage(text, images) }
+                        },
+                        onStop = chatViewModel::stopGeneration,
+                        onDismissGenerationError = chatViewModel::acknowledgeGenerationFailure,
+                        onPickImages = { latestLaunchImagePicker() },
+                        onPickDocuments = { latestLaunchDocumentPicker() },
+                        onRemoveDocument = chatViewModel::removeDraftDocument,
+                        onSaveDraftDocumentToWorkspace = { id -> chatViewModel.saveDraftDocumentToWorkspace(id) },
+                        onQuote = chatViewModel::addQuote,
+                        onQuoteAnnotationChange = chatViewModel::updateQuoteAnnotation,
+                        onRemoveQuote = chatViewModel::removeQuote,
+                        onEditImage = openComposerImageEditor.takeIf { imageAnnotationAvailable },
+                        onSketch = if (imageAnnotationAvailable) {
+                            {
+                                annotationTarget = AnnotationTarget.Sketch()
+                                annotationReplaceIndex = null
+                            }
+                        } else {
+                            null
+                        },
+                        onRemoveImage = { index ->
+                            selectedImageUriStrings = selectedImageUriStrings.toMutableList().apply {
+                                if (index in indices) removeAt(index)
+                            }
+                        },
+                        onSnackbarAction = {
+                            snackbarAction?.invoke()
+                            snackbarHostState.currentSnackbarData?.dismiss()
+                        },
+                        onContinueTask = {
+                            if (!latestIsGenerating) {
+                                chatViewModel.sendMessage(latestContinueTaskPrompt)
+                            }
+                        },
+                        onCompleteTask = chatViewModel::completeActivePlan,
+                        onLoadOlderHistory = chatViewModel::loadOlderHistory,
+                        onEnsureMessageVisible = chatViewModel::ensureMessageVisible,
+                        onClearCompletedTask = chatViewModel::clearCompletedPlan,
+                        onEditState = chatViewModel::editStateField,
+                        onRemoveState = chatViewModel::removeStateBoard,
+                        onSteerQueued = chatViewModel::steerQueuedMessage,
+                        onSendSteering = { text, images ->
+                            latestSlashCommands.submit(text) { chatViewModel.sendMessageSteering(text, images) }
+                        },
+                        onStopAndSend = { text, images ->
+                            latestSlashCommands.submit(text) { chatViewModel.stopAndSendNow(text, images) }
+                        },
+                        onAnswerQuestion = { question, answer -> chatViewModel.answerQuestion(question, answer) },
+                        onSubmitSecretInput = chatViewModel::submitSecretInput,
+                        onCancelSecretInput = chatViewModel::cancelSecretInput,
+                        onGitHubBrowserLogin = { showSecretGitHubLogin = true },
+                        secretOutputActions = { card ->
+                            SecretOutputActions(
+                                onReveal = { chatViewModel.revealSecret(card) },
+                                onSaveAs = { destination, username, onResult -> chatViewModel.saveSecretAs(card, destination, username, onResult) },
+                                onDestroy = { chatViewModel.destroySecret(card) },
+                                loadSaveTargets = chatViewModel::secretSaveTargets,
+                            )
+                        },
+                        onSaveComposerGitToken = chatViewModel::saveComposerGitToken,
+                        loadSecretSaveTargets = chatViewModel::secretSaveTargets,
+                        onEditQueued = { id ->
+                            if (!chatViewModel.editQueuedMessage(id)) {
+                                showNotice(InfinityNoticeSeverity.INFO, latestQueueEditBlockedLabel, null, null, null)
+                            }
+                        },
+                        onMoveQueuedToFront = chatViewModel::moveQueuedMessageToFront,
+                        onRemoveQueued = chatViewModel::removeQueuedMessage,
+                        onResumeQueue = chatViewModel::resumeComposerQueue,
+                        onLockTouch = { touchLocked = true },
+                        onUnlockTouch = { touchLocked = false },
+                        onSlashCommandPicked = { latestSlashCommands.onPick(it) },
+                        onSlashPaletteShown = { latestSlashCommands.onPaletteShown() },
+                        onPasteImages = { pasted ->
+                            if (pasted.isNotEmpty()) {
+                                selectedImageUriStrings = (selectedImageUriStrings + pasted.map(PlatformChatUri::toString)).distinct()
+                            }
+                        },
+                    )
+                }
+
                 Box(Modifier.fillMaxSize()) {
                 ChatScreenContent(
                     state = ChatScreenState(
@@ -1559,170 +1798,7 @@ private fun SharedChatRouteBody(
                         terminalWorkspaceDir = terminalWorkspaceDir,
                         terminalWorkspaceLabel = terminalWorkspaceLabel,
                     ),
-                    actions = ChatScreenActions(
-                        onOpenStartupIssues = { showStartupIssues = true },
-                        onOpenRunMode = { runModeState?.onOpen?.invoke() },
-                        onDismissRunModeMenu = { runModeState?.onDismissMenu?.invoke() },
-                        onSelectRunMode = { mode ->
-                            runModeState?.onSelectMode?.invoke(mode) { errorMessage ->
-                                showNotice(InfinityNoticeSeverity.ERROR, errorMessage, null, null, null)
-                            }
-                        },
-                        onNavigateBack = onNavigateBack,
-                        onResolveSubagentApproval = { id, approved -> host.subagentApprovalBroker.resolve(id, approved) },
-                        onOpenWorkspace = { openChatPage(ChatPage.Explorer) },
-                        onExecutionModeChange = { mode ->
-                            chatViewModel.updateExecutionMode(
-                                ExecutionModeCodec.serialize(ExecutionMode.valueOf(mode.name)),
-                            )
-                        },
-                        onOpenWorkspaceStatus = {
-                            workspaceSwitchFailed = false
-                            pickingWorkspace = true
-                        },
-                        onOpenGit = { openChatPage(ChatPage.Git) },
-                        onOpenBrowser = { openChatPage(ChatPage.Browser) },
-                        onOpenProduction = { openChatPage(ChatPage.Production) },
-                        onSetInspectorPages = setChatPages,
-                        onInspectorBack = closeTopChatPage,
-                        onLocateWorkspacePath = { path ->
-                            revealArtifact = false
-                            workspaceLocatePath = path
-                            openChatPage(ChatPage.Explorer)
-                        },
-                        onSendProductionReview = sendProductionReview,
-                        onSendProductionPrompt = sendProductionPrompt,
-                        onOpenSettings = { requestOverlay(ChatOverlay.ModelSettings) },
-                        onOpenModelPicker = {
-                            val anchor = popoverAnchors.model
-                            if (!anchor.consumeRecentDismiss()) {
-                                requestOverlay(if (wideWindow && anchor.bounds != null) ChatOverlay.ModelQuickPick else ChatOverlay.ModelSettings)
-                            }
-                        },
-                        onOpenPromptEditor = { requestOverlay(ChatOverlay.PromptEditor) },
-                        onOpenClearDialog = { requestOverlay(ChatOverlay.ClearHistory) },
-                        onOpenRenameDialog = { requestOverlay(ChatOverlay.RenameSession) },
-                        onOpenExport = { requestOverlay(ChatOverlay.ExportSession) },
-                        onOpenDeleteDialog = { requestOverlay(ChatOverlay.DeleteSession) },
-                        onContentChange = chatViewModel::updateMessageContentOnly,
-                        onCopy = { text ->
-                            host.copyToClipboard(text)
-                            showNotice(InfinityNoticeSeverity.SUCCESS, copiedLabel, null, null, null)
-                        },
-                        onReadAloud = readAloudController::toggle,
-                        onDeleteMessage = chatViewModel::deleteMessage,
-                        onRegenerateMessage = { messageId ->
-                            if (chatViewModel.countSubsequentUserTurns(messageId) > 0) {
-                                requestOverlay(ChatOverlay.Truncate(messageId))
-                            } else {
-                                chatViewModel.regenerateMessage(messageId)
-                            }
-                        },
-                        onRetryLastMessage = chatViewModel::retryLastMessage,
-                        onOpenTailscaleSettings = onOpenTailscaleSettings,
-                        onOpenTurnMemory = { requestOverlay(ChatOverlay.TurnMemory(it)) },
-                        onBranchMessage = { messageId -> launchBranch(messageId, null) },
-                        onEditUserMessage = { messageId, payload ->
-                            chatViewModel.editAndRegenerateMessage(
-                                messageId = messageId,
-                                newContent = payload.content,
-                                userImages = payload.userImages,
-                                userDocuments = payload.userDocuments,
-                                quotes = payload.quotes,
-                            )
-                        },
-                        onBranchWithEditMessage = { messageId, payload -> launchBranch(messageId, payload) },
-                        editAttachmentBridge = editAttachmentBridge,
-                        onApprove = { request -> chatViewModel.approveRequest(request) },
-                        onApproveAll = chatViewModel::approveAllRequests,
-                        onApproveTimed = chatViewModel::approveWithTimedGrant,
-                        onRevokeTimedGrants = chatViewModel::revokeTimedGrants,
-                        onDecline = chatViewModel::rejectRequest,
-                        onRemovePostProcessTask = chatViewModel::removePostProcessTask,
-                        onManualSummary = chatViewModel::compactNow,
-                        onReasoningEffortChange = chatViewModel::updateReasoningEffort,
-                        onDismissCompressionResult = chatViewModel::dismissCompressionResult,
-                        onTextChange = chatViewModel::updateInputText,
-                        onSend = { text, images ->
-                            slashCommands.submit(text) { chatViewModel.sendMessage(text, images) }
-                        },
-                        onStop = chatViewModel::stopGeneration,
-                        onDismissGenerationError = chatViewModel::acknowledgeGenerationFailure,
-                        onPickImages = launchImagePicker,
-                        onPickDocuments = launchDocumentPicker,
-                        onRemoveDocument = chatViewModel::removeDraftDocument,
-                        onSaveDraftDocumentToWorkspace = { id -> chatViewModel.saveDraftDocumentToWorkspace(id) },
-                        onQuote = chatViewModel::addQuote,
-                        onQuoteAnnotationChange = chatViewModel::updateQuoteAnnotation,
-                        onRemoveQuote = chatViewModel::removeQuote,
-                        onEditImage = openComposerImageEditor.takeIf { imageAnnotationAvailable },
-                        onSketch = if (imageAnnotationAvailable) {
-                            {
-                                annotationTarget = AnnotationTarget.Sketch()
-                                annotationReplaceIndex = null
-                            }
-                        } else {
-                            null
-                        },
-                        onRemoveImage = { index ->
-                            selectedImageUriStrings = selectedImageUriStrings.toMutableList().apply {
-                                if (index in indices) removeAt(index)
-                            }
-                        },
-                        onSnackbarAction = {
-                            snackbarAction?.invoke()
-                            snackbarHostState.currentSnackbarData?.dismiss()
-                        },
-                        onContinueTask = {
-                            if (!uiState.isGenerating) {
-                                chatViewModel.sendMessage(continueTaskPrompt)
-                            }
-                        },
-                        onCompleteTask = chatViewModel::completeActivePlan,
-                        onLoadOlderHistory = chatViewModel::loadOlderHistory,
-                        onEnsureMessageVisible = chatViewModel::ensureMessageVisible,
-                        onClearCompletedTask = chatViewModel::clearCompletedPlan,
-                        onEditState = chatViewModel::editStateField,
-                        onRemoveState = chatViewModel::removeStateBoard,
-                        onSteerQueued = chatViewModel::steerQueuedMessage,
-                        onSendSteering = { text, images ->
-                            slashCommands.submit(text) { chatViewModel.sendMessageSteering(text, images) }
-                        },
-                        onStopAndSend = { text, images ->
-                            slashCommands.submit(text) { chatViewModel.stopAndSendNow(text, images) }
-                        },
-                        onAnswerQuestion = { question, answer -> chatViewModel.answerQuestion(question, answer) },
-                        onSubmitSecretInput = chatViewModel::submitSecretInput,
-                        onCancelSecretInput = chatViewModel::cancelSecretInput,
-                        onGitHubBrowserLogin = { showSecretGitHubLogin = true },
-                        secretOutputActions = { card ->
-                            SecretOutputActions(
-                                onReveal = { chatViewModel.revealSecret(card) },
-                                onSaveAs = { destination, username, onResult -> chatViewModel.saveSecretAs(card, destination, username, onResult) },
-                                onDestroy = { chatViewModel.destroySecret(card) },
-                                loadSaveTargets = chatViewModel::secretSaveTargets,
-                            )
-                        },
-                        onSaveComposerGitToken = chatViewModel::saveComposerGitToken,
-                        loadSecretSaveTargets = chatViewModel::secretSaveTargets,
-                        onEditQueued = { id ->
-                            if (!chatViewModel.editQueuedMessage(id)) {
-                                showNotice(InfinityNoticeSeverity.INFO, queueEditBlockedLabel, null, null, null)
-                            }
-                        },
-                        onMoveQueuedToFront = chatViewModel::moveQueuedMessageToFront,
-                        onRemoveQueued = chatViewModel::removeQueuedMessage,
-                        onResumeQueue = chatViewModel::resumeComposerQueue,
-                        onLockTouch = { touchLocked = true },
-                        onUnlockTouch = { touchLocked = false },
-                        onSlashCommandPicked = slashCommands.onPick,
-                        onSlashPaletteShown = slashCommands.onPaletteShown,
-                        onPasteImages = { pasted ->
-                            if (pasted.isNotEmpty()) {
-                                selectedImageUriStrings = (selectedImageUriStrings + pasted.map(PlatformChatUri::toString)).distinct()
-                            }
-                        },
-                    ),
+                    actions = screenActions,
                     snackbarHostState = snackbarHostState,
                     snackbarData = snackbarData,
                     inspectorPageSlot = inspectorPageSlot,

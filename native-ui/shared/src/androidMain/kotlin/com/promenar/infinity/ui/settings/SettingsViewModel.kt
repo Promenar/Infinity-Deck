@@ -31,6 +31,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
@@ -86,7 +87,8 @@ class SettingsViewModel(
     application: Application,
     private val vectorRepository: IVectorRepository,
     private val tokenStatsRepository: ITokenStatsRepository,
-    private val mcpSkillRegistry: McpSkillRegistry? = null
+    private val mcpSkillRegistry: McpSkillRegistry? = null,
+    private val backgroundDispatcher: CoroutineDispatcher = backgroundDispatcherOverride ?: Dispatchers.Default,
 ) : ViewModel() {
 
     private val app = application as InfinityApplication
@@ -114,6 +116,7 @@ class SettingsViewModel(
             com.promenar.infinity.data.remote.provider.LlmProvider
                 .local(app.localInferenceEngine, config.model).listModelDescriptors()
         },
+        backgroundDispatcher = backgroundDispatcher,
     )
     val modelCatalogStatus get() = providerSettings.modelCatalogStatus
     val providerModels get() = providerSettings.providerModels
@@ -248,7 +251,7 @@ class SettingsViewModel(
                 if (revision > 0L) {
                     loadUserProfile()
                     loadPreferences()
-                    loadSkills(migrate = false)
+                    loadSkillsAsync(migrate = false)
                 }
             }
         }
@@ -258,7 +261,7 @@ class SettingsViewModel(
         loadUserProfile()
         loadPreferences()
         loadKnowledgeStats()
-        loadSkills()
+        loadSkillsAsync(migrate = true)
         observeSkills()
         // 提供商和模型已由 ProviderManager 在 init 时加载
     }
@@ -394,6 +397,16 @@ class SettingsViewModel(
 
     suspend fun revealProviderCredential(providerId: String, vertex: Boolean): CharArray? =
         providerSettings.revealProviderCredential(providerId, vertex)
+
+    private var loadSkillsJob: Job? = null
+
+    /** 将 110 次 getString 与 40+ 次偏好读取切入后台调度器，避免阻塞设置页主线程首帧。 */
+    private fun loadSkillsAsync(migrate: Boolean) {
+        loadSkillsJob?.cancel()
+        loadSkillsJob = viewModelScope.launch(backgroundDispatcher) {
+            loadSkills(migrate = migrate)
+        }
+    }
 
     private fun loadSkills(migrate: Boolean = true) {
         val allPresetSkills = setOf(
@@ -758,6 +771,10 @@ class SettingsViewModel(
     fun setPresetModel(type: String, modelId: String) = providerSettings.setPresetModel(type, modelId)
 
     companion object {
+        /** 仅供单元测试注入确定性协程调度器，生产环境保持 null 使用 Dispatchers.Default。 */
+        @Volatile
+        internal var backgroundDispatcherOverride: CoroutineDispatcher? = null
+
         fun factory(application: Application): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")

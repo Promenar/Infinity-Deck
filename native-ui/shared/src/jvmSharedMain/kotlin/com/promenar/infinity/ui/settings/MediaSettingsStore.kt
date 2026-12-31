@@ -92,6 +92,7 @@ internal class ApplicationMediaSettingsStore(
     )
 
     private val timeRevision = MutableStateFlow(0L)
+    private val credentialRevision = MutableStateFlow(0L)
 
     override fun observe(): Flow<MediaSettingsSnapshot> {
         val templateStates = combine(repository.observeTemplates(), timeRevision) { templates, _ ->
@@ -106,14 +107,25 @@ internal class ApplicationMediaSettingsStore(
         val layerStates = combine(repository.observeSubmitters(), repository.observeEffectiveWorkflows()) { subs, wfs ->
             subs to wfs
         }
-        return combine(registry.observeChannels(), modelStates, templateStates, repository.observeHosts(), layerStates) {
+        val hosts = repository.observeHosts()
+        val credentialKeys = hosts.map { rows ->
+            rows.filter { it.authKind != com.promenar.infinity.data.mediagen.comfy.ComfyAuthKind.NONE }
+                .map { it.id to it.authKind }.toSet()
+        }.distinctUntilChanged()
+        val credentials = combine(credentialKeys, credentialRevision) { keys, _ ->
+            keys.filter { (id, _) -> repository.hasHostCredential(id) }.toSet()
+        }
+        val hostsWithCredentials = combine(hosts, credentials) { rows, present ->
+            rows to rows.filter { (it.id to it.authKind) in present }.mapTo(mutableSetOf()) { it.id }
+        }
+        return combine(registry.observeChannels(), modelStates, templateStates, hostsWithCredentials, layerStates) {
                 channels, modelState, templates, hosts, layer ->
             MediaSettingsSnapshot(
                 channels = channels,
                 models = modelState.first,
                 templates = templates.first,
-                hosts = hosts,
-                credentialHosts = hosts.filter { repository.hasHostCredential(it.id) }.mapTo(mutableSetOf()) { it.id },
+                hosts = hosts.first,
+                credentialHosts = hosts.second,
                 preflightTimes = templates.second,
                 submitters = layer.first,
                 workflows = layer.second,
@@ -146,10 +158,14 @@ internal class ApplicationMediaSettingsStore(
     }
 
     override suspend fun saveHost(host: ComfyHost, credential: ComfyCredentialInput) = withContext(Dispatchers.IO) {
-        repository.saveHost(host, credential.credential(host.authKind))
+        val updatedCredential = credential.credential(host.authKind)
+        repository.saveHost(host, updatedCredential)
+        if (updatedCredential != null) credentialRevision.update { it + 1 }
     }
 
-    override suspend fun removeHost(id: String) = repository.removeHost(id)
+    override suspend fun removeHost(id: String) {
+        repository.removeHost(id)
+    }
     override suspend fun probe(id: String) { repository.checkConnection(id) }
     override suspend fun preflight(id: String) { recordTime(repository.preflight(id)) }
 

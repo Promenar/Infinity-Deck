@@ -381,4 +381,47 @@ class GenerationMotionTest {
         assertEquals(0f, motion.lastRunRate, 0f)
         assertEquals(0f, motion.lastRunLevel(0), 0f)
     }
+
+    @Test
+    fun `审批稳态启用 30fps 节流且熄灭半周期跳过重复时钟发布，流式与工具保持不节流`() {
+        val motion = GenerationMotion(GenerationMotion.Source.LIVE)
+        motion.update(GenerationMotionPhase.STREAM, retry = null, outputTokens = 10, animate = true)
+        motion.step(frame)
+        assertEquals(0L, generationMotionThrottleDelayMs(motion))
+
+        motion.update(GenerationMotionPhase.APPROVAL, retry = null, outputTokens = 10, animate = false)
+        assertTrue(motion.isSteadyApproval())
+        assertEquals(motionThrottleDelayMs(APPROVAL_MOTION_FRAME_INTERVAL_NANOS), generationMotionThrottleDelayMs(motion))
+
+        // 验证 ApprovalBlinkGate：0.0..0.58 逐帧发布，首次进入 >=0.6 放行 1 帧落灭，后续 0.65..0.98 跳过，下周期恢复。
+        val gate = ApprovalBlinkGate()
+        assertTrue(gate.shouldPublish(0.20f, steadyApproval = true))
+        assertTrue(gate.shouldPublish(0.58f, steadyApproval = true))
+        assertTrue("首帧跨入熄灭区间必须放行以真正熄灭", gate.shouldPublish(0.62f, steadyApproval = true))
+        assertTrue("同周期后续熄灭帧跳过重复重绘", !gate.shouldPublish(0.75f, steadyApproval = true))
+        assertTrue("同周期末尾熄灭帧继续跳过", !gate.shouldPublish(0.96f, steadyApproval = true))
+        assertTrue("新周期回到亮起区间立即恢复发布", gate.shouldPublish(1.02f, steadyApproval = true))
+        // 非审批稳态恒放行。
+        assertTrue(gate.shouldPublish(0.80f, steadyApproval = false))
+    }
+
+    @Test
+    fun `stepListener 在单条驱动循环步进时同步回调并支持注销`() {
+        val motion = GenerationMotion(GenerationMotion.Source.LIVE)
+        var ticks = 0
+        var totalDt = 0f
+        val listener: (Float, GenerationMotion) -> Unit = { dt, _ ->
+            ticks++
+            totalDt += dt
+        }
+        motion.addStepListener(listener)
+        motion.step(0.033f)
+        motion.step(0.033f)
+        assertEquals(2, ticks)
+        assertEquals(0.066f, totalDt, 1e-4f)
+
+        motion.removeStepListener(listener)
+        motion.step(0.033f)
+        assertEquals(2, ticks)
+    }
 }

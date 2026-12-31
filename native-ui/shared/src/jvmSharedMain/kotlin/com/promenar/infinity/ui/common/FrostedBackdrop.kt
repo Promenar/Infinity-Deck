@@ -8,7 +8,9 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.SnapshotMutationPolicy
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -50,6 +52,7 @@ import com.promenar.infinity.ui.theme.ComposerSurfaceStyle
 import com.promenar.infinity.ui.theme.InfinityPureWhite
 import com.promenar.infinity.ui.theme.LocalInfinityMotionStyles
 import com.promenar.infinity.ui.theme.infinityDomainColors
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** 毛玻璃背景模糊半径；饱和度略微提高，模糊后的正文颜色不发灰。 */
@@ -95,16 +98,79 @@ fun Modifier.backdropSource(source: BackdropSource?): Modifier =
             }
     }
 
-private class FrostedBlurRecordCache {
+internal class FrostedBlurRecordCache {
     var recorded = false
+        private set
     var sourceVersion = -1
-    var selfVersion = -1
+        private set
     var width = -1
+        private set
     var height = -1
+        private set
     var dx = Float.NaN
+        private set
     var dy = Float.NaN
+        private set
     var margin = -1
+        private set
+    var effectRadiusPx = Float.NaN
+        private set
+
+    /**
+     * 判定模糊图层是否需要重新录制：
+     * 仅当源内容版本、目标尺寸、相对位移 (dx, dy) 或模糊半径真正改变时返回 true；
+     * NavHost 页面整体推入/弹出平移期间，source 与 target 的相对位移保持不变，直接复用模糊缓存，避免逐帧重模糊尖峰。
+     */
+    fun needsRecord(
+        sourceVersion: Int,
+        width: Int,
+        height: Int,
+        dx: Float,
+        dy: Float,
+        margin: Int,
+        effectRadiusPx: Float,
+    ): Boolean {
+        if (!recorded) return true
+        if (this.sourceVersion != sourceVersion) return true
+        if (this.width != width || this.height != height || this.margin != margin) return true
+        if (this.effectRadiusPx != effectRadiusPx) return true
+        if (abs(this.dx - dx) > RELATIVE_OFFSET_EPSILON_PX) return true
+        if (abs(this.dy - dy) > RELATIVE_OFFSET_EPSILON_PX) return true
+        return false
+    }
+
+    fun markRecorded(
+        sourceVersion: Int,
+        width: Int,
+        height: Int,
+        dx: Float,
+        dy: Float,
+        margin: Int,
+        effectRadiusPx: Float,
+    ) {
+        this.recorded = true
+        this.sourceVersion = sourceVersion
+        this.width = width
+        this.height = height
+        this.dx = dx
+        this.dy = dy
+        this.margin = margin
+        this.effectRadiusPx = effectRadiusPx
+    }
+
+    companion object {
+        /** 吸收整页同步平移时 `positionInRoot()` 浮点加减引入的极微舍入噪声（< 0.05px），同时保留真实相对位移重录。 */
+        internal const val RELATIVE_OFFSET_EPSILON_PX = 0.05f
+    }
 }
+
+/** 仅按相对位移阈值判定变化：页面整体水平滑入/滑出时抑制无意义的绘制失效与模糊重录。 */
+internal val FrostedRelativeOffsetPolicy: SnapshotMutationPolicy<Offset> =
+    object : SnapshotMutationPolicy<Offset> {
+        override fun equivalent(a: Offset, b: Offset): Boolean =
+            abs(a.x - b.x) <= FrostedBlurRecordCache.RELATIVE_OFFSET_EPSILON_PX &&
+                abs(a.y - b.y) <= FrostedBlurRecordCache.RELATIVE_OFFSET_EPSILON_PX
+    }
 
 /**
  * 毛玻璃表面：先铺底色，再画 [source] 在本区域内的模糊内容，最后叠 [tint]。
@@ -114,8 +180,12 @@ private class FrostedBlurRecordCache {
 fun FrostedBackdrop(source: BackdropSource?, tint: Color, modifier: Modifier = Modifier) {
     val background = source?.background?.takeOrElse { MaterialTheme.colorScheme.background } ?: MaterialTheme.colorScheme.background
     val blurLayer = if (source != null) rememberGraphicsLayer() else null
-    val self = remember { arrayOf(Offset.Zero) }
-    val selfVersion = remember { mutableIntStateOf(0) }
+    val selfOrigin = remember { mutableStateOf(Offset.Zero) }
+    val relativeOrigin = remember(source) {
+        derivedStateOf(FrostedRelativeOffsetPolicy) {
+            if (source == null) Offset.Zero else source.origin - selfOrigin.value
+        }
+    }
     val blurCache = remember(source, blurLayer) { FrostedBlurRecordCache() }
     Spacer(
         modifier
@@ -123,36 +193,36 @@ fun FrostedBackdrop(source: BackdropSource?, tint: Color, modifier: Modifier = M
             // 模糊层四周多录了一圈采样边，必须裁到自身范围，否则会在顶栏下方漏出一条暗带。
             .clipToBounds()
             .onGloballyPositioned { coordinates ->
-                val position = coordinates.positionInRoot()
-                if (position != self[0]) {
-                    self[0] = position
-                    selfVersion.intValue++
-                }
+                selfOrigin.value = coordinates.positionInRoot()
             }
             .drawWithCache {
-                val margin = FrostedBlurRadius.toPx().roundToInt()
-                val effect = frostedRenderEffect(FrostedBlurRadius.toPx())
+                val radiusPx = FrostedBlurRadius.toPx()
+                val margin = radiusPx.roundToInt()
+                val effect = frostedRenderEffect(radiusPx)
                 blurLayer?.renderEffect = effect
                 blurLayer?.topLeft = IntOffset(-margin, -margin)
                 onDrawBehind {
                     drawRect(background)
                     if (source != null && blurLayer != null) {
-                        // 读取两个计数保持快照观察，但仅在源版本、自身位置或几何尺寸实际变化时重录模糊层。
+                        // 仅观察源版本与相对位移 (sourceOrigin - targetOrigin)：整页平移期间相对位移恒定，零重录模糊层。
                         val srcVer = source.version
-                        val ownVer = selfVersion.intValue
-                        val dx = source.origin.x - self[0].x + margin
-                        val dy = source.origin.y - self[0].y + margin
+                        val rel = relativeOrigin.value
+                        val dx = rel.x + margin
+                        val dy = rel.y + margin
                         val recW = size.width.roundToInt() + margin * 2
                         val recH = size.height.roundToInt() + margin * 2
                         if (
-                            !blurCache.recorded ||
-                            blurCache.sourceVersion != srcVer ||
-                            blurCache.selfVersion != ownVer ||
-                            blurCache.width != recW ||
-                            blurCache.height != recH ||
-                            blurCache.dx != dx ||
-                            blurCache.dy != dy ||
-                            blurCache.margin != margin
+                            recW > 0 &&
+                            recH > 0 &&
+                            blurCache.needsRecord(
+                                sourceVersion = srcVer,
+                                width = recW,
+                                height = recH,
+                                dx = dx,
+                                dy = dy,
+                                margin = margin,
+                                effectRadiusPx = radiusPx,
+                            )
                         ) {
                             blurLayer.renderEffect = effect
                             blurLayer.topLeft = IntOffset(-margin, -margin)
@@ -160,16 +230,19 @@ fun FrostedBackdrop(source: BackdropSource?, tint: Color, modifier: Modifier = M
                             blurLayer.record(size = IntSize(recW, recH)) {
                                 translate(dx, dy) { drawLayer(source.layer) }
                             }
-                            blurCache.recorded = true
-                            blurCache.sourceVersion = srcVer
-                            blurCache.selfVersion = ownVer
-                            blurCache.width = recW
-                            blurCache.height = recH
-                            blurCache.dx = dx
-                            blurCache.dy = dy
-                            blurCache.margin = margin
+                            blurCache.markRecorded(
+                                sourceVersion = srcVer,
+                                width = recW,
+                                height = recH,
+                                dx = dx,
+                                dy = dy,
+                                margin = margin,
+                                effectRadiusPx = radiusPx,
+                            )
                         }
-                        drawLayer(blurLayer)
+                        if (blurCache.recorded) {
+                            drawLayer(blurLayer)
+                        }
                     }
                     drawRect(tint)
                 }

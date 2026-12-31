@@ -925,4 +925,78 @@ class MarkdownTextTest {
             roots.forEach { node -> assertThat(node.containsWideTableDescendant()).isFalse() }
         }
     }
+
+    @Nested
+    inner class ReadingCaches {
+
+        @Test
+        fun `PreparedReadingContentCache 复用非流式预处理结果并跳过流式与超长文本`() {
+            val buildCount = java.util.concurrent.atomic.AtomicInteger(0)
+            val cache = PreparedReadingContentCache(
+                maxEntries = 2,
+                maxEntryChars = 64,
+                maxTotalChars = 128,
+                builder = { markdown, isMessageReading ->
+                    buildCount.incrementAndGet()
+                    val prepared = prepareReadingContent(markdown, streaming = false, message = isMessageReading)
+                    CachedPreparedReading(prepared, emptyList())
+                },
+            )
+
+            val first = cache.getOrPrepare("## 标题\n\n正文", isStreaming = false, isMessageReading = true)
+            val second = cache.getOrPrepare("## 标题\n\n正文", isStreaming = false, isMessageReading = true)
+            assertThat(second).isSameInstanceAs(first)
+            assertThat(buildCount.get()).isEqualTo(1)
+
+            // isMessageReading 不同按独立键隔离。
+            val nonMessage = cache.getOrPrepare("## 标题\n\n正文", isStreaming = false, isMessageReading = false)
+            assertThat(nonMessage).isNotSameInstanceAs(first)
+            assertThat(buildCount.get()).isEqualTo(2)
+            assertThat(cache.size()).isEqualTo(2)
+
+            // 流式态与超长文本不写入进程缓存。
+            cache.getOrPrepare("流式片段", isStreaming = true, isMessageReading = true)
+            cache.getOrPrepare("a".repeat(80), isStreaming = false, isMessageReading = true)
+            assertThat(cache.size()).isEqualTo(2)
+
+            // 插入新条目按 LRU 淘汰最久未用项。
+            cache.getOrPrepare("第三条", isStreaming = false, isMessageReading = true)
+            assertThat(cache.size()).isEqualTo(2)
+        }
+
+        @Test
+        fun `ParsedMarkdownStateCache 按内容复用 AST 并遵守容量与长度上限`() {
+            val cache = ParsedMarkdownStateCache(maxEntries = 2, maxEntryChars = 32, maxTotalChars = 64)
+            fun success(text: String): com.mikepenz.markdown.model.State.Success {
+                val node = MarkdownParser(GFMFlavourDescriptor()).buildMarkdownTreeFromString(text)
+                return com.mikepenz.markdown.model.State.Success(
+                    node = node,
+                    content = text,
+                    linksLookedUp = true,
+                    referenceLinkHandler = com.mikepenz.markdown.model.ReferenceLinkHandlerImpl(),
+                )
+            }
+
+            val s1 = success("# A")
+            val s2 = success("# B")
+            val s3 = success("# C")
+            cache.put("# A", s1)
+            cache.put("# B", s2)
+            assertThat(cache.get("# A")).isSameInstanceAs(s1)
+
+            // 访问 #A 后再写入 #C，应淘汰最久未用的 #B。
+            cache.put("# C", s3)
+            assertThat(cache.size()).isEqualTo(2)
+            assertThat(cache.get("# B")).isNull()
+            assertThat(cache.get("# A")).isSameInstanceAs(s1)
+            assertThat(cache.get("# C")).isSameInstanceAs(s3)
+
+            // 内容不匹配或超过 maxEntryChars 时拒绝缓存。
+            cache.put("other", s1)
+            assertThat(cache.get("other")).isNull()
+            val huge = "x".repeat(40)
+            cache.put(huge, success(huge))
+            assertThat(cache.get(huge)).isNull()
+        }
+    }
 }

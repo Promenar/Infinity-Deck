@@ -8,6 +8,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.ContentScale
 import coil3.compose.AsyncImage
+import coil3.compose.LocalPlatformContext
+import coil3.request.ImageRequest
+import coil3.request.crossfade
+import coil3.size.Size as CoilSize
 import com.promenar.infinity.ui.common.GenerationDots
 import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityIconButtonSize
@@ -520,7 +524,7 @@ internal fun TheaterHubScreen(
 
             HorizontalPager(
                 state = pagerState,
-                beyondViewportPageCount = 1,
+                beyondViewportPageCount = 0,
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
@@ -529,6 +533,7 @@ internal fun TheaterHubScreen(
                 when (subTabs[page]) {
                     TheaterHubSubTab.ROOMS -> TheaterRoomsListPane(
                         rooms = state.rooms,
+                        isLoading = state.isLoading,
                         lorebookFilters = state.roomLorebookFilters,
                         selectedLorebookKey = state.selectedLorebookKey,
                         onSelectLorebookFilter = vm::selectLorebookFilter,
@@ -540,6 +545,7 @@ internal fun TheaterHubScreen(
 
                     TheaterHubSubTab.CHARACTERS -> TheaterCharactersListPane(
                         characters = state.characters,
+                        isLoading = state.isLoading,
                         selectedCharacterId = if (widePaneMode) selectedCharacterId else null,
                         providerModels = providerModels,
                         allTags = state.allCharacterTags,
@@ -771,27 +777,30 @@ internal fun TheaterHubScreen(
                                 .padding(32.dp),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                Icon(
-                                    Icons.Rounded.TheaterComedy,
-                                    contentDescription = null,
-                                    tint = scheme.onSurfaceVariant,
-                                    modifier = Modifier.size(40.dp),
-                                )
-                                Text(
-                                    text = stringResource(Res.string.theater_select_room_hint),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = scheme.onSurfaceVariant,
-                                )
-                                InfinityButton(
-                                    text = stringResource(Res.string.theater_action_new_room),
-                                    onClick = onCreateRoom,
-                                    variant = InfinityButtonVariant.Primary,
-                                    icon = Icons.Rounded.Add,
-                                )
+                            // 首次快照未回包前保持静谧占位，避免冷启瞬闪空态文案。
+                            if (!state.isLoading) {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.TheaterComedy,
+                                        contentDescription = null,
+                                        tint = scheme.onSurfaceVariant,
+                                        modifier = Modifier.size(40.dp),
+                                    )
+                                    Text(
+                                        text = stringResource(Res.string.theater_select_room_hint),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = scheme.onSurfaceVariant,
+                                    )
+                                    InfinityButton(
+                                        text = stringResource(Res.string.theater_action_new_room),
+                                        onClick = onCreateRoom,
+                                        variant = InfinityButtonVariant.Primary,
+                                        icon = Icons.Rounded.Add,
+                                    )
+                                }
                             }
                         }
                     }
@@ -1064,6 +1073,7 @@ private sealed interface TheaterWidePanePage {
 @Composable
 private fun TheaterRoomsListPane(
     rooms: List<StoryRoomOverviewItem>,
+    isLoading: Boolean,
     lorebookFilters: List<TheaterLorebookFilterOption>,
     selectedLorebookKey: String?,
     onSelectLorebookFilter: (String?) -> Unit,
@@ -1109,7 +1119,11 @@ private fun TheaterRoomsListPane(
                 contentPadding = PaddingValues(top = 10.dp, bottom = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                if (rooms.isEmpty()) {
+                if (rooms.isEmpty() && isLoading) {
+                    item(key = "rooms-loading") {
+                        Spacer(Modifier.height(12.dp))
+                    }
+                } else if (rooms.isEmpty()) {
                     item(key = "rooms-empty") {
                         Surface(
                             modifier = Modifier
@@ -1504,6 +1518,7 @@ private fun TheaterRoomRow(
 @Composable
 private fun TheaterCharactersListPane(
     characters: List<CharacterCardEntity>,
+    isLoading: Boolean,
     selectedCharacterId: String?,
     providerModels: List<ModelInfo>,
     allTags: List<String>,
@@ -1545,7 +1560,11 @@ private fun TheaterCharactersListPane(
             contentPadding = PaddingValues(top = 10.dp, bottom = 26.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            if (characters.isEmpty()) {
+            if (characters.isEmpty() && isLoading) {
+                item(key = "char-loading") {
+                    Spacer(Modifier.height(12.dp))
+                }
+            } else if (characters.isEmpty()) {
                 item(key = "char-empty") {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
@@ -1608,9 +1627,19 @@ private fun TheaterCharactersListPane(
                     ) {
                         if (hero && art != null) {
                             TheaterLobbyDrape(card.id, Modifier.matchParentSize(), true)
-                            Box(Modifier.matchParentSize(), contentAlignment = Alignment.CenterEnd) {
+                            BoxWithConstraints(Modifier.matchParentSize(), contentAlignment = Alignment.CenterEnd) {
+                                val platformContext = LocalPlatformContext.current
+                                val targetW = (constraints.maxWidth * 0.51f).toInt().coerceIn(1, 720)
+                                val targetH = constraints.maxHeight.coerceIn(1, 720)
+                                val heroRequest = remember(art, targetW, targetH, platformContext) {
+                                    ImageRequest.Builder(platformContext)
+                                        .data(File(art))
+                                        .size(CoilSize(targetW, targetH))
+                                        .crossfade(false)
+                                        .build()
+                                }
                                 AsyncImage(
-                                    model = File(art), contentDescription = null, contentScale = ContentScale.Crop,
+                                    model = heroRequest, contentDescription = null, contentScale = ContentScale.Crop,
                                     alignment = Alignment.TopCenter, modifier = Modifier.fillMaxHeight().fillMaxWidth(.51f),
                                 )
                             }
@@ -1948,10 +1977,21 @@ private fun TheaterLobbyStagePreview(defaults: StoryDefaultModels, media: List<S
         animationSpec = if (motion) tween(220) else snap(),
         label = "theater_lobby_stage_preview",
     ) { (mode, scene, level) ->
-        Box(Modifier.fillMaxSize()) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val platformContext = LocalPlatformContext.current
+            val density = LocalDensity.current
+            val stageW = constraints.maxWidth.coerceIn(1, 960)
+            val stageH = constraints.maxHeight.coerceIn(1, 480)
             if (scene != StorySceneBackdropMode.OFF) {
                 if (stage != null) {
-                    AsyncImage(File(stage.path), null, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
+                    val stageRequest = remember(stage.path, stageW, stageH, platformContext) {
+                        ImageRequest.Builder(platformContext)
+                            .data(File(stage.path))
+                            .size(CoilSize(stageW, stageH))
+                            .crossfade(false)
+                            .build()
+                    }
+                    AsyncImage(stageRequest, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
                 } else {
                     TheaterLobbyDrape("stage", Modifier.matchParentSize(), true)
                 }
@@ -1972,8 +2012,16 @@ private fun TheaterLobbyStagePreview(defaults: StoryDefaultModels, media: List<S
                     else -> 78.dp
                 }
                 val card = mode != StoryPortraitDisplayMode.AMBIENT
+                val actorW = with(density) { width.roundToPx() }.coerceIn(1, 480)
+                val actorRequest = remember(actor.path, actorW, stageH, platformContext) {
+                    ImageRequest.Builder(platformContext)
+                        .data(File(actor.path))
+                        .size(CoilSize(actorW, stageH))
+                        .crossfade(false)
+                        .build()
+                }
                 AsyncImage(
-                    File(actor.path), null, Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, top = 8.dp, bottom = if (card) 8.dp else 0.dp)
+                    actorRequest, null, Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, top = 8.dp, bottom = if (card) 8.dp else 0.dp)
                         .width(width).fillMaxHeight().then(if (card) Modifier.clip(RoundedCornerShape(10.dp)).background(scheme.surface.copy(.74f)) else Modifier),
                     alignment = Alignment.TopCenter, contentScale = ContentScale.Crop,
                 )

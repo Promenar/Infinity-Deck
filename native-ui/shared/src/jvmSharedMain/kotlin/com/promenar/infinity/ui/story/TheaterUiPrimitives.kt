@@ -57,6 +57,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import coil3.compose.AsyncImagePainter
+import coil3.compose.LocalPlatformContext
+import coil3.request.ImageRequest
+import coil3.request.crossfade
+import coil3.size.Size as CoilSize
 import com.promenar.infinity.ui.theme.isSilver
 import com.promenar.infinity.ui.theme.LocalDeckSurfaces
 import com.promenar.infinity.data.model.ModelInfo
@@ -196,7 +201,23 @@ internal fun TheaterActorAvatar(
         cutoutRingColor != null -> Modifier.border(cutoutRingWidth, cutoutRingColor, CircleShape)
         else -> Modifier.border(1.dp, InfinityPureWhite.copy(alpha = 0.22f), CircleShape)
     }
-    val hasLocalFile = !isGm && !avatarPath.isNullOrBlank() && File(avatarPath).isFile
+    val normalizedAvatarPath = avatarPath?.takeIf { !isGm && it.isNotBlank() }
+    var imageState by remember(normalizedAvatarPath) {
+        mutableStateOf<AsyncImagePainter.State>(AsyncImagePainter.State.Empty)
+    }
+    val platformContext = LocalPlatformContext.current
+    val targetPx = with(LocalDensity.current) { size.roundToPx() }.coerceIn(1, 512)
+    // 移除组合体内同步 File.isFile 检查，按头像实际像素尺寸下采样交给 Coil 异步加载，失败自动回退首字母徽标。
+    val avatarRequest = remember(normalizedAvatarPath, targetPx, platformContext) {
+        normalizedAvatarPath?.let { path ->
+            ImageRequest.Builder(platformContext)
+                .data(File(path))
+                .size(CoilSize(targetPx, targetPx))
+                .crossfade(false)
+                .build()
+        }
+    }
+    val imageLoaded = imageState is AsyncImagePainter.State.Success
     Box(
         modifier = modifier
             .size(size)
@@ -205,33 +226,37 @@ internal fun TheaterActorAvatar(
             .then(borderMod),
         contentAlignment = Alignment.Center,
     ) {
-        if (hasLocalFile) {
+        if (avatarRequest != null && imageState !is AsyncImagePainter.State.Error) {
             AsyncImage(
-                model = File(avatarPath!!),
+                model = avatarRequest,
                 contentDescription = name,
                 contentScale = ContentScale.Crop,
+                onState = { imageState = it },
                 modifier = Modifier
                     .size(size)
                     .clip(CircleShape),
             )
-        } else if (isGm) {
-            Icon(
-                imageVector = Icons.Rounded.AutoAwesome,
-                contentDescription = name,
-                tint = InfinityAvatarInitialInk,
-                modifier = Modifier.size(size * 0.52f),
-            )
-        } else {
-            Text(
-                text = theaterActorInitial(name, isGm = false),
-                style = MaterialTheme.typography.labelMedium.copy(
-                    fontSize = (size.value * 0.38f).sp,
-                    fontWeight = FontWeight.Bold,
-                ),
-                color = InfinityAvatarInitialInk,
-                maxLines = 1,
-                softWrap = false,
-            )
+        }
+        if (!imageLoaded) {
+            if (isGm) {
+                Icon(
+                    imageVector = Icons.Rounded.AutoAwesome,
+                    contentDescription = name,
+                    tint = InfinityAvatarInitialInk,
+                    modifier = Modifier.size(size * 0.52f),
+                )
+            } else {
+                Text(
+                    text = theaterActorInitial(name, isGm = false),
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontSize = (size.value * 0.38f).sp,
+                        fontWeight = FontWeight.Bold,
+                    ),
+                    color = InfinityAvatarInitialInk,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
         }
     }
 }

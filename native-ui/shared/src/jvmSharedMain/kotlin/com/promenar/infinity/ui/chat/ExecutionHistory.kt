@@ -50,6 +50,7 @@ private data class Inputs(
 internal fun rememberExecutionHistory(
     sessionId: String?, visible: Boolean, messages: List<Message>, activity: AgentActivityState?,
     generating: Boolean, live: Set<String>,
+    mode: ExecutionProjectionMode = ExecutionProjectionMode.FULL,
 ): ExecutionHistory = key(sessionId) {
     val access = activity?.access?.takeIf { it.sessionId == sessionId }
     val prefs = access?.executionPreferences
@@ -60,12 +61,18 @@ internal fun rememberExecutionHistory(
     val error = inspectorWords("无法读取或清空执行历史", "Could not read or clear execution history")
     val updated by rememberUpdatedState(Inputs(messages, activity?.jobs.orEmpty(), activity?.schedules.orEmpty(), generating, live))
     var rows by remember { mutableStateOf<List<ExecutionRecord>?>(null) }
+    var rowsMode by remember { mutableStateOf<ExecutionProjectionMode?>(null) }
     var revision by remember { mutableIntStateOf(0) }
     val storeKey = "session.$sessionId"
-    LaunchedEffect(visible, dao, prefs, runs, revision) {
+    LaunchedEffect(visible, mode, dao, prefs, runs, revision) {
         if (!visible || sessionId == null) {
             rows = null
+            rowsMode = null
             return@LaunchedEffect
+        }
+        if (rowsMode != mode) {
+            rows = null
+            rowsMode = null
         }
         try {
             val hidden = withContext(Dispatchers.IO) { prefs?.getStringSet(storeKey).orEmpty() }
@@ -79,15 +86,26 @@ internal fun rememberExecutionHistory(
                     }
                 }
             combine(changes, entries, batches) { input, ledger, children ->
-                val history = projectExecutions(input.messages, input.jobs.filter { it.sessionId == sessionId },
-                    input.schedules.filter { it.sessionId == sessionId }, input.generating, ledger, input.live)
+                val history = projectExecutions(
+                    messages = input.messages,
+                    jobs = input.jobs.filter { it.sessionId == sessionId },
+                    schedules = input.schedules.filter { it.sessionId == sessionId },
+                    generating = input.generating,
+                    ledger = ledger,
+                    activeKeys = input.live,
+                    mode = mode,
+                )
                 val agents = projectSubagentExecutions(input.messages, children, input.live)
                 visibleExecutions(if (agents.isEmpty()) history else (history + agents).sortedByDescending { it.start }, hidden)
-            }.flowOn(Dispatchers.Default).collect { rows = it }
+            }.flowOn(Dispatchers.Default).collect {
+                rows = it
+                rowsMode = mode
+            }
         } catch (cancel: CancellationException) {
             throw cancel
         } catch (_: Exception) {
             rows = emptyList()
+            rowsMode = mode
             notice?.show(InfinityNoticeSeverity.INFO, error)
         }
     }

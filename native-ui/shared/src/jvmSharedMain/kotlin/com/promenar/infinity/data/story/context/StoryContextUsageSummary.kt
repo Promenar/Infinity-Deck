@@ -39,6 +39,9 @@ internal class StoryContextUsageEstimator(
     private val access: StoryAccessPolicy = StoryAccessPolicy(db),
     private val builder: StoryTurnContextBuilder = StoryTurnContextBuilder(db),
 ) {
+    constructor(db: InfinityDatabase, access: StoryAccessPolicy, graph: com.promenar.infinity.data.story.graph.StoryGraphService) :
+        this(db, access, StoryTurnContextBuilder(db, graph = graph))
+
     private val bridge = StoryToolBridge()
 
     suspend fun estimate(

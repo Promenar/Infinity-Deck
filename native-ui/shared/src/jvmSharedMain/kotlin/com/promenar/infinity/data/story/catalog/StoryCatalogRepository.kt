@@ -3,6 +3,7 @@ package com.promenar.infinity.data.story.catalog
 import androidx.room.useWriterConnection
 import com.promenar.infinity.data.local.db.isInPlatformDatabaseTransaction
 import com.promenar.infinity.data.local.db.runInDatabaseTransaction
+import com.promenar.infinity.data.local.db.withReadSql
 import com.promenar.infinity.data.local.db.InfinityDatabase
 import com.promenar.infinity.data.local.db.entity.AgentEntity
 import com.promenar.infinity.data.local.db.entity.MessageEntity
@@ -301,10 +302,13 @@ class StoryCatalogRepository(
             val empty = StoryPortraitManifest()
             val changesByCard = mutableMapOf<String, List<PortraitSlotChange>>()
             val updatedAt = clock()
-            rooms.getLinkedPortraitParticipants().count { seat ->
+            val seats = rooms.getLinkedPortraitParticipants()
+            val byCard = seats.mapNotNull { it.characterCardId }.distinct().chunked(500)
+                .flatMap { cards.getByIds(it) }.associateBy { it.id }
+            seats.count { seat ->
                 val cardId = seat.characterCardId ?: return@count false
                 val changes = changesByCard.getOrPut(cardId) {
-                    val available = portraits.availableManifest(cards.getById(cardId)?.portraitManifest() ?: empty)
+                    val available = portraits.availableManifest(byCard[cardId]?.portraitManifest() ?: empty)
                     portraitSlotChanges(empty, available, available)
                 }
                 updateRoomPortraitSlots(seat, changes, updatedAt)
@@ -522,6 +526,20 @@ class StoryCatalogRepository(
     suspend fun listScenes(): List<StorySceneAssetEntity> = scenes.listAllScenes()
     suspend fun getScene(id: String): StorySceneAssetEntity? = scenes.getScene(id)
     suspend fun countBoundRooms(sceneId: String): Int = scenes.countBoundRooms(sceneId)
+
+    suspend fun countBoundRoomsBySceneIds(sceneIds: Collection<String>): Map<String, Int> =
+        db.runInDatabaseTransaction {
+            val counts = sceneIds.associateWith { 0 }.toMutableMap()
+            counts.keys.toList().chunked(500).forEach { ids ->
+                db.withReadSql(
+                    "SELECT source_scene_id, COUNT(DISTINCT session_id) FROM session_scene_assets WHERE source_scene_id IN (${ids.joinToString { "?" }}) GROUP BY source_scene_id",
+                    ids.toTypedArray(),
+                ) { cursor ->
+                    while (cursor.step()) counts[cursor.getString(0)] = cursor.getInt(1)
+                }
+            }
+            counts
+        }
     fun observeRoomScenes(sessionId: String): Flow<List<SessionSceneAssetEntity>> = scenes.observeRoomScenes(sessionId)
     suspend fun listRoomScenes(sessionId: String): List<SessionSceneAssetEntity> = scenes.listRoomScenes(sessionId)
 

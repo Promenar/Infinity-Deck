@@ -22,6 +22,8 @@ import com.promenar.infinity.domain.model.ExecutionModeCodec
 import com.promenar.infinity.domain.model.SessionRunMode
 import com.promenar.infinity.utils.InfinityLogger
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.serializer
@@ -96,23 +98,39 @@ open class SessionRepository(
         sessionDao.deleteById(id)
     }
 
-    override suspend fun getById(id: String): Session? {
-        return sessionDao.getContextSnapshot(id)?.toSession()
+    override suspend fun getById(id: String): Session? = withContext(Dispatchers.Default) {
+        sessionDao.getContextSnapshot(id)?.toSession()
+    }
+
+    /** 同一事务读取首屏窗口及总数，消息保持正序。 */
+    suspend fun getByIdWindowed(id: String, recentLimit: Int): Pair<Session, Int>? = withContext(Dispatchers.Default) {
+        require(recentLimit >= 0)
+        val read: suspend () -> Pair<SessionContextSnapshot, Int>? = read@{
+            val session = sessionDao.getById(id) ?: return@read null
+            val summary = sessionDao.getCurrentContextSummary(id)?.takeIf { it.summaryContent.isNotBlank() }
+            val messages = sessionDao.getRecentContextMessages(id, recentLimit).asReversed()
+            // 没有有效摘要时，首屏归档状态与全量读取的恢复语义一致。
+            val visible = if (summary == null) messages.map { it.copy(isArchived = 0) } else messages
+            SessionContextSnapshot(session, visible, summary) to sessionDao.countContextMessages(id)
+        }
+        val window = if (database != null) database.runInDatabaseTransaction { read() } else read()
+        window?.let { (snapshot, total) -> snapshot.toSession() to total }
     }
 
     /** 配置工具不加载消息、草稿或上下文摘要。 */
-    suspend fun getConfigurationById(id: String): Session? = sessionDao.getById(id)?.toDomain()?.configurationOnly()
+    suspend fun getConfigurationById(id: String): Session? = withContext(Dispatchers.Default) { sessionDao.getById(id)?.toDomain()?.configurationOnly() }
 
-    suspend fun getAllConfigurations(): List<Session> = sessionDao.getAll().map { it.toDomain().configurationOnly() }
+    suspend fun getAllConfigurations(): List<Session> = withContext(Dispatchers.Default) { sessionDao.getAll().map { it.toDomain().configurationOnly() } }
 
     private fun Session.configurationOnly() = copy(messages = emptyList(), draft = null, summary = null, lastMessage = null)
 
-    suspend fun getAllSummaries(): List<Session> = sessionDao.getAll().map { it.toDomain() }
+    suspend fun getAllSummaries(): List<Session> = withContext(Dispatchers.Default) { sessionDao.getAll().map { it.toDomain() } }
 
     override suspend fun getAll(): List<Session> {
         return sessionDao.getAll().mapNotNull { entity ->
             try {
-                sessionDao.getContextSnapshot(entity.id)?.toSession()
+                val snapshot = sessionDao.getContextSnapshot(entity.id) ?: return@mapNotNull null
+                withContext(Dispatchers.Default) { snapshot.toSession() }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {

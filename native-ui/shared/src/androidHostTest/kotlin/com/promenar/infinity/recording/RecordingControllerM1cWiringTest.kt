@@ -49,6 +49,41 @@ class RecordingControllerM1cWiringTest {
     }
 
     @Test
+    fun `初始化后短时间内重复调用 refreshCloudModelState 合并去重，超时或强制刷新后重新拉取`() = withFixture {
+        val nowMs = java.util.concurrent.atomic.AtomicLong(10_000L)
+        val cloudOptionReads = java.util.concurrent.atomic.AtomicInteger(0)
+        val controller = createController(
+            elapsedRealtime = { nowMs.get() },
+            listCloudModelOptions = {
+                cloudOptionReads.incrementAndGet()
+                emptyList()
+            },
+        )
+        assertEquals(1, cloudOptionReads.get())
+
+        // 模拟设置页 LaunchedEffect 紧跟 init 触发 refreshCloudModelState()：在防抖窗口内直接跳过。
+        nowMs.set(10_200L)
+        controller.refreshCloudModelState()
+        delay(50)
+        assertEquals(1, cloudOptionReads.get())
+
+        // 超过防抖合并窗口后重新拉取一次。
+        nowMs.set(10_000L + CLOUD_MODEL_REFRESH_COALESCE_MS + 10L)
+        controller.refreshCloudModelState()
+        withTimeout(2_000) {
+            while (cloudOptionReads.get() < 2) delay(10)
+        }
+        assertEquals(2, cloudOptionReads.get())
+
+        // 显式 force=true（如用户更改模型）不受防抖窗口限制。
+        controller.refreshCloudModelState(force = true)
+        withTimeout(2_000) {
+            while (cloudOptionReads.get() < 3) delay(10)
+        }
+        assertEquals(3, cloudOptionReads.get())
+    }
+
+    @Test
     fun finishWithArchiveDisabledKeepsOnlyPcm() = withFixture {
         val controller = createController()
         controller.setArchivePolicy(RecordingArchivePolicy.DISABLED)
@@ -341,6 +376,8 @@ class RecordingControllerM1cWiringTest {
         suspend fun createController(
             archiveCoordinator: RecordingAudioArchiveCoordinator? = coordinator,
             captureResilience: FakeCaptureResilienceBridge? = null,
+            elapsedRealtime: () -> Long = { System.nanoTime() / 1_000_000L },
+            listCloudModelOptions: () -> List<com.promenar.infinity.ui.common.ModelSelectionUiModel> = { emptyList() },
         ): RecordingController {
             val asr = mockk<RecordingAsrModelManager> {
                 every { state } returns MutableStateFlow<RecordingAsrModelState>(RecordingAsrModelState.Installed)
@@ -407,10 +444,12 @@ class RecordingControllerM1cWiringTest {
                     assessHardware = {
                         RecordingHardwareAdvisor.assess(DeviceHardwareMetrics(false, 0L, 0L, true, 1, 0, 0L, "测试设备"))
                     },
+                    elapsedRealtime = elapsedRealtime,
                 ),
                 organizationEnabled = false,
                 archiveCoordinator = archiveCoordinator,
                 captureResilience = captureResilience,
+                listCloudModelOptions = listCloudModelOptions,
             ).also { controller -> controller.state.first { it.ready } }
         }
 

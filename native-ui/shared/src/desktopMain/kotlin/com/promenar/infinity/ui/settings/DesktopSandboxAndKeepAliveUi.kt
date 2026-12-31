@@ -95,7 +95,9 @@ fun DesktopKeepAliveSettingsSection(
     val activeGreen = MaterialTheme.infinityDomainColors.success
 
     LaunchedEffect(Unit) {
-        val osState = runCatching { MacChromeBridge.isLaunchAtLoginEnabled() }.getOrDefault(false)
+        val osState = withContext(Dispatchers.IO) {
+            runCatching { MacChromeBridge.isLaunchAtLoginEnabled() }.getOrDefault(false)
+        }
         if (osState && !settings.launchAtLogin) {
             graph.settingsStore.setLaunchAtLogin(true)
         }
@@ -131,7 +133,9 @@ fun DesktopKeepAliveSettingsSection(
                 checked = settings.launchAtLogin,
                 onCheckedChange = { checked ->
                     scope.launch {
-                        val applied = runCatching { MacChromeBridge.setLaunchAtLogin(checked) }.getOrDefault(false)
+                        val applied = withContext(Dispatchers.IO) {
+                            runCatching { MacChromeBridge.setLaunchAtLogin(checked) }.getOrDefault(false)
+                        }
                         graph.settingsStore.setLaunchAtLogin(if (applied) checked else false)
                         if (!applied && checked) {
                             onNotify("请在 /Applications 安装打包版应用后启用开机自启")

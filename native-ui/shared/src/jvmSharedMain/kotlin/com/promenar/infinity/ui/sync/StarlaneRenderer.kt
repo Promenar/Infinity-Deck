@@ -33,10 +33,33 @@ private class Hull(val mesh: DeviceMesh) {
 private val notebook by lazy { DeviceMesh(true) }
 private val phone by lazy { DeviceMesh(false) }
 
-/** 设备坐标、视角、景深、双股星流来自星渡原型。将同材质微晶分批投影，逐帧复用坐标缓冲。 */
+/** 单帧星链软光栅输入快照（不可变值对象，供后台线程安全读取并支持同参数帧复用）。 */
+internal data class StarlaneFrameSpec(
+    val widthPx: Float,
+    val heightPx: Float,
+    val density: Float,
+    val poses: List<DevicePose>,
+    val peers: List<ConstellationPeer>,
+    val enabled: Boolean,
+    val weights: List<Float>,
+    val connections: List<Float>,
+    val time: Float,
+    val motion: Boolean,
+) {
+    val width: Int get() = widthPx.roundToInt()
+    val height: Int get() = heightPx.roundToInt()
+}
+
+/**
+ * 设备坐标、视角、景深、双股星流来自星渡原型。将同材质微晶分批投影，逐帧复用坐标缓冲。
+ * 支持在后台线程（Dispatchers.Default）串行双缓冲软光栅并交替上传到两套独立 [StarlaneSurface]，
+ * 确保主线程 `Canvas` 绘制前缓冲时，后台线程只写入另一槽位的像素数组与位图，零跨线程读写竞争。
+ */
 internal class StarlaneRenderer {
     private lateinit var raster: StarlaneRaster
-    private lateinit var surface: StarlaneSurface
+    private lateinit var pixelBuffers: Array<IntArray>
+    private lateinit var surfaces: Array<StarlaneSurface>
+    private var writeSlot = 0
     private val computer by lazy { Hull(notebook) }
     private val handset by lazy { Hull(phone) }
     private val seed = SyncSeeds()
@@ -62,39 +85,50 @@ internal class StarlaneRenderer {
 
     // 同一时刻父层重绘时直接复用最近一次上传，保持实时传输与聚焦变化即时响应。
     private var previous: ImageBitmap? = null
-    private var lastTime = Float.NaN
-    private var lastDensity = 0f
-    private var lastEnabled = false
-    private var lastMotion = false
-    private var lastPoses = emptyList<DevicePose>()
-    private var lastPeers = emptyList<ConstellationPeer>()
-    private var lastWeights = emptyList<Float>()
-    private var lastConnections = emptyList<Float>()
+    private var lastSpec: StarlaneFrameSpec? = null
 
-    fun draw(
-        canvas: DrawScope, poses: List<DevicePose>, peers: List<ConstellationPeer>,
-        enabled: Boolean, weights: List<Float>, connections: List<Float>, time: Float, motion: Boolean,
-    ) = with(canvas) {
-        val w = size.width.roundToInt()
-        val h = size.height.roundToInt()
-        if (w <= 0 || h <= 0) return@with
-        if (!this@StarlaneRenderer::raster.isInitialized || raster.width != w || raster.height != h) {
+    /** 最近一次后台写入后下一次将写入的双缓冲槽位（0 或 1），供单元测试验证交替切换。 */
+    internal val nextWriteSlot: Int get() = writeSlot
+
+    /**
+     * 在调用方线程（生产运行时为 `Dispatchers.Default` 后台单通道协程）执行完整软光栅与双缓冲上传，
+     * 返回可直接交给 UI 线程 `Canvas.drawImage` 的完成帧；尺寸无效时返回 null。
+     */
+    internal fun renderOffscreen(spec: StarlaneFrameSpec): ImageBitmap? {
+        val w = spec.width
+        val h = spec.height
+        if (w <= 0 || h <= 0) return null
+        if (!this::raster.isInitialized || raster.width != w || raster.height != h) {
             raster = StarlaneRaster(w, h)
-            surface = StarlaneSurface(w, h)
+            pixelBuffers = arrayOf(raster.pixels, IntArray(w * h))
+            surfaces = Array(2) { StarlaneSurface(w, h) }
+            writeSlot = 0
+            previous = null
+            lastSpec = null
         }
-        val frame = previous
-        if (frame != null && time == lastTime && density == lastDensity && w == frame.width && h == frame.height &&
-            enabled == lastEnabled && motion == lastMotion && poses == lastPoses && peers == lastPeers &&
-            connections == lastConnections && weights == lastWeights
-        ) {
-            drawImage(frame)
-            return@with
+        val cached = previous
+        if (cached != null && spec == lastSpec && w == cached.width && h == cached.height) {
+            return cached
         }
+        val slot = writeSlot
+        val targetPixels = pixelBuffers[slot]
+        raster.bindPixels(targetPixels)
         raster.clear(StarlaneInk.space.toArgb())
+        val widthPx = spec.widthPx
+        val heightPx = spec.heightPx
+        val density = spec.density
+        val poses = spec.poses
+        val peers = spec.peers
+        val enabled = spec.enabled
+        val weights = spec.weights
+        val connections = spec.connections
+        val time = spec.time
+        val motion = spec.motion
+
         val a = time * TAU / 6
         for (i in 0 until 1100) {
-            val x = dust[i * 2] * size.width + 2.2f * density * sin(a + dust[i] * TAU)
-            val y = dust[i * 2 + 1] * size.height + 1.3f * density * cos(a + dust[i + 1] * TAU)
+            val x = dust[i * 2] * widthPx + 2.2f * density * sin(a + dust[i] * TAU)
+            val y = dust[i * 2 + 1] * heightPx + 1.3f * density * cos(a + dust[i + 1] * TAU)
             if (i < 980) sky.set(i, x, y) else sparks.set(i - 980, x, y)
         }
         sky.emit(raster, StarlaneInk.blue, .145f, .53f * density)
@@ -110,37 +144,52 @@ internal class StarlaneRenderer {
             }
             val hue = StarlaneInk.devices[i + 1]
             val gain = connections[i] * weights[i + 1] * if (peers.size == 1) 1f else .83f
-            stream(poses.first(), poses[i + 1], a, bend, gain, hue)
+            stream(poses.first(), poses[i + 1], a, bend, gain, hue, density)
             fun phase(starts: MutableMap<DeviceId, Float>): Float {
                 val start = starts.getOrPut(peer.id) { time }
                 val elapsed = if (time < start) time - start + 600f else time - start
                 return elapsed / .6f % 1f
             }
-            if (peer.activity.send) burst(outgoing, phase(sending), gain, motion)
-            if (peer.activity.receive) burst(incoming, phase(receiving), gain, motion)
+            if (peer.activity.send) burst(outgoing, phase(sending), gain, motion, density)
+            if (peer.activity.receive) burst(incoming, phase(receiving), gain, motion, density)
         }
         poses.forEachIndexed { i, p ->
             val online = connections.getOrNull(i - 1) ?: if (enabled) 1f else 0f
             val gain = (.48f + .52f * online) * (.46f + .54f * weights[i])
             val tint = lerp(StarlaneInk.idle, StarlaneInk.devices[i], online)
-            hull(p, a, gain, tint)
+            hull(p, a, gain, tint, widthPx, density)
         }
-        val image = surface.upload(raster.pixels)
+        val image = surfaces[slot].upload(targetPixels)
+        writeSlot = 1 - slot
         previous = image
-        lastDensity = density
-        lastTime = time
-        lastEnabled = enabled
-        lastMotion = motion
-        lastPoses = poses
-        lastPeers = peers
-        lastWeights = weights
-        lastConnections = connections
-        drawImage(image)
+        lastSpec = spec
+        return image
     }
 
-    private fun DrawScope.hull(p: DevicePose, a: Float, gain: Float, tint: Color) {
+    /** 同步绘制入口：供 Compose Preview、截图测试及同步单测复用同一套渲染内核。 */
+    fun draw(
+        canvas: DrawScope, poses: List<DevicePose>, peers: List<ConstellationPeer>,
+        enabled: Boolean, weights: List<Float>, connections: List<Float>, time: Float, motion: Boolean,
+    ) {
+        val spec = StarlaneFrameSpec(
+            widthPx = canvas.size.width,
+            heightPx = canvas.size.height,
+            density = canvas.density,
+            poses = poses,
+            peers = peers,
+            enabled = enabled,
+            weights = weights,
+            connections = connections,
+            time = time,
+            motion = motion,
+        )
+        val image = renderOffscreen(spec) ?: return
+        canvas.drawImage(image)
+    }
+
+    private fun hull(p: DevicePose, a: Float, gain: Float, tint: Color, widthPx: Float, density: Float) {
         val shape = if (p.desktop) computer else handset
-        val side = if (p.x < size.width * .45f) -1 else 1
+        val side = if (p.x < widthPx * .45f) -1 else 1
         val lean = side * (.425f + .057f * sin(a))
         val tilt = .305f + .03f * cos(a)
         val co = cos(lean)
@@ -180,7 +229,7 @@ internal class StarlaneRenderer {
         }
     }
 
-    private fun DrawScope.stream(from: DevicePose, to: DevicePose, a: Float, bend: Float, gain: Float, tint: Color) {
+    private fun stream(from: DevicePose, to: DevicePose, a: Float, bend: Float, gain: Float, tint: Color, density: Float) {
         val dx = to.x - from.x
         val dy = to.y - from.y
         val length = hypot(dx, dy).coerceAtLeast(1f)
@@ -229,7 +278,7 @@ internal class StarlaneRenderer {
     }
 
     /** 只有当前链路的真实载荷活动才会触发沿其方向运动的暖色波峰。 */
-    private fun DrawScope.burst(spine: FloatArray, progress: Float, gain: Float, motion: Boolean) {
+    private fun burst(spine: FloatArray, progress: Float, gain: Float, motion: Boolean, density: Float) {
         val fraction = if (motion) progress else .67f
         val weight = gain * min(1f, sin(PI.toFloat() * fraction).coerceAtLeast(0f) * 3.8f)
         for (i in 0 until 440) {

@@ -81,6 +81,7 @@ class RagViewModelTest {
     @BeforeEach
     fun setup() {
         Dispatchers.setMain(testDispatcher)
+        RagViewModel.backgroundDispatcherOverride = testDispatcher
 
         val database = mockk<InfinityDatabase>(relaxed = true)
         sessionDao = mockk(relaxed = true)
@@ -120,6 +121,7 @@ class RagViewModelTest {
 
     @AfterEach
     fun teardown() {
+        RagViewModel.backgroundDispatcherOverride = null
         Dispatchers.resetMain()
         filesDir.deleteRecursively()
     }
@@ -1942,5 +1944,29 @@ class RagViewModelTest {
         assertThat(vm.isIndexing.value).isFalse()
         assertThat(vm.canRetryLastFailedIndex.value).isFalse()
         coVerify(exactly = 1) { vectorizationQueue.cancelAndJoin("rag-root", listOf("doc-ref")) }
+    }
+
+    @Test
+    fun `startDataObservation 仅单次订阅 observeChildren 根目录并一次性拆分文档与目录`() = runTest {
+        val entries = listOf(
+            FileEntry(
+                uuid = "dir-1", parentUuid = null, name = "目录A", hash = "",
+                physicalRootPath = "/", materializedPath = "/目录A",
+                isDirectory = true, createdAt = 100L, updatedAt = 100L,
+            ),
+            FileEntry(
+                uuid = "doc-1", parentUuid = null, name = "说明.md", hash = "h1",
+                physicalRootPath = "/", materializedPath = "/说明.md",
+                isDirectory = false, createdAt = 200L, updatedAt = 200L,
+            ),
+        )
+        every { workspaceRepository.observeChildren("rag-root", "rag-root") } returns flowOf(entries)
+
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        assertThat(vm.folders.value.map { it.id }).containsExactly("dir-1")
+        assertThat(vm.documents.value.map { it.id }).containsExactly("doc-1")
+        verify(exactly = 1) { workspaceRepository.observeChildren("rag-root", "rag-root") }
     }
 }

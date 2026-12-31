@@ -32,6 +32,45 @@ class SyncLoopbackTest {
     private val loopback = InetAddress.getByName("127.0.0.1")
     private val now = { System.nanoTime() / 1_000_000 }
 
+    @Test fun `估算刷新短期复用并可显式刷新及超时失效`() = runBlocking {
+        val calls = AtomicInteger()
+        val time = AtomicLong(1_000L)
+        val networks = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.UNLIMITED)
+        val base = repository(FixtureSource(fixture(64)), FilePending(temporary.root.toPath().resolve("estimate-pending")))
+        val store = object : SyncPackageStore by base {
+            override suspend fun estimate() = mapOf(BackupLayer.CORE to BackupLayerStats(calls.incrementAndGet(), 64L))
+        }
+        val controller = SyncSessionController(
+            this, temporary.root.toPath().resolve("estimate"), store,
+            object : SyncLanProvider {
+                override fun snapshot(): SyncLanSnapshot {
+                    networks.trySend(Unit)
+                    return SyncLanSnapshot(SyncNetworkSummary(wifiAvailable = true), listOf(loopback))
+                }
+                override val dialer = dialer()
+            },
+            SyncHotspotFactory { error("本测试不使用热点") }, "估算测试", now = time::get,
+        )
+        try {
+            suspend fun refresh(force: Boolean = false) {
+                controller.refreshEstimate(force)
+                withTimeout(5_000) {
+                    networks.receive()
+                    controller.state.first { !it.isEstimating }
+                }
+            }
+            refresh()
+            assertEquals(1, calls.get())
+            refresh()
+            assertEquals(1, calls.get())
+            refresh(force = true)
+            assertEquals(2, calls.get())
+            time.addAndGet(16_000L)
+            refresh()
+            assertEquals(3, calls.get())
+        } finally { controller.close(); networks.close() }
+    }
+
     @Test fun `真实 TLS 分块传输经过实际备份编解码和文件暂存入口`() = runBlocking {
         val directory = temporary.root.toPath()
         val bytes = fixture(SyncDefaults.CHUNK_BYTES * 2 + 347)

@@ -328,8 +328,14 @@ internal class DefaultChatGenerationRuntime(
     }
 
     /** 生成运行在主线程作用域；工具表要按会话扫描技能目录，统一放到 IO 上构建。 */
-    private suspend fun buildToolsOffMain(session: com.promenar.infinity.data.model.Session, modelId: String? = preparedRoute?.modelId): List<ProtocolTool> =
-        kotlinx.coroutines.withContext(toolBuildDispatcher) {
+    private suspend fun buildToolsOffMain(
+        session: com.promenar.infinity.data.model.Session,
+        modelId: String? = preparedRoute?.modelId,
+        hasEnabledSkills: Boolean? = null,
+    ): List<ProtocolTool> =
+        kotlinx.coroutines.withContext(toolBuildDispatcher + (hasEnabledSkills?.let {
+            com.promenar.infinity.ui.chat.manager.skills.ScannedSkillAvailability(it)
+        } ?: kotlin.coroutines.EmptyCoroutineContext)) {
             val secretCancelledInTurn = hasCancelledSecretInputInCurrentTurn(session.messages)
             contentStrategy.buildToolsAsync(if (modelId == null) session else session.copy(modelId = modelId)).filterNot {
                 (secretCancelledInTurn && it.function.name == SecretIoLimits.REQUEST_TOOL_NAME) ||
@@ -601,9 +607,11 @@ internal class DefaultChatGenerationRuntime(
                 null, model, result.failure, modelId = model, supportsToolCalls = false,
             )
         }
-        val tools = if (preparedRoute?.supportsToolCalls == true) buildToolsOffMain(session) else emptyList()
         val workspace = sessionWorkspace?.invoke(sessionId)
         val storedSkills = scanSkills(workspace)
+        val tools = if (preparedRoute?.supportsToolCalls == true) buildToolsOffMain(
+            session, hasEnabledSkills = skillCatalog?.let { storedSkills.entries.any { it.enabled } },
+        ) else emptyList()
         val prompt = PromptRequest(
             model = preparedRoute?.remoteModelId ?: model,
             messages = emptyList(),
@@ -906,8 +914,8 @@ internal class DefaultChatGenerationRuntime(
                 prepareRouteContext(route)
                 // Vertex 的多轮函数调用要求 thought signature 原样回传；夹具闭环前保持能力关闭。
                 routeTools = if (route.supportsToolCalls) buildToolsOffMain(toolSession, route.modelId) else emptyList()
-                val toolNames = routeTools.mapTo(linkedSetOf()) { it.function.name }
                 val skills = scanSkills(params.workspace)
+                val toolNames = routeTools.mapTo(linkedSetOf()) { it.function.name }
                 val contextParams = params.copy(
                     runtimeModelId = requireNotNull(route.remoteModelId),
                     availableToolNames = toolNames,

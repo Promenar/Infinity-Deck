@@ -6,6 +6,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -21,6 +22,9 @@ import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.floor
 import kotlin.math.pow
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 /**
  * 生成过程的动效阶段，浮岛光效与生成状态指示共用；每种样式在各阶段保持同一视觉家族，只换节奏与颜色。
@@ -63,6 +67,39 @@ internal fun generationMotionPhase(phase: GenerationPhase?, awaitingUser: Boolea
         GenerationPhase.FAILED,
         GenerationPhase.CANCELLED,
         GenerationPhase.PERSISTENCE_FAILED -> null
+    }
+}
+
+/** 等待审批/回答阶段稳态慢闪目标帧间隔（~30fps），避免 120Hz 屏幕多循环空转。 */
+internal const val APPROVAL_MOTION_FRAME_INTERVAL_NANOS = 33_333_333L
+
+/** 设置页浮岛预览统一节流目标帧间隔（~30fps）。 */
+internal const val MOTION_PREVIEW_FRAME_INTERVAL_NANOS = 33_333_333L
+
+/** 审批慢闪 `slowBlink(t)` 恒定熄灭半周期（0.6..1.0）的起点。 */
+internal const val APPROVAL_BLINK_OFF_START = 0.6f
+
+/**
+ * 审批慢闪熄灭窗口去重门控：
+ * `slowBlink(t)` 在每周期 `0.6..1.0` 恒定为 0；首次进入熄灭窗口时放行一帧以真正落灭，
+ * 同周期内后续熄灭帧返回 false 跳过重复快照写入与 Canvas 失效重绘。
+ */
+internal class ApprovalBlinkGate {
+    private var latchedOff = false
+
+    fun shouldPublish(time: Float, steadyApproval: Boolean): Boolean {
+        if (!steadyApproval) {
+            latchedOff = false
+            return true
+        }
+        val inOffWindow = fract(time) >= APPROVAL_BLINK_OFF_START
+        if (inOffWindow && latchedOff) return false
+        latchedOff = inOffWindow
+        return true
+    }
+
+    fun reset() {
+        latchedOff = false
     }
 }
 
@@ -265,6 +302,10 @@ class GenerationMotion internal constructor(
     private val lastRunHistory = FloatArray(OutputRateMeter.HistorySize)
     private var lastRunCount = 0
     private var lastRunAverage = 0f
+    private val approvalBlinkGate = ApprovalBlinkGate()
+    private val stepListeners = mutableListOf<(Float, GenerationMotion) -> Unit>()
+    private var ownClockDriven by mutableStateOf(false)
+    private var indicatorFrameTime by mutableFloatStateOf(0f)
 
     /** 真实阶段（已叠加重试倒计时）；没有进行中的生成时为 null。值相同时写入不触发重组，组合中可以读取。 */
     var actual: GenerationMotionPhase? by mutableStateOf(
@@ -278,9 +319,54 @@ class GenerationMotion internal constructor(
 
     init {
         // 演示从脚本里的思考段开始，系统关闭动画时停在流式。
-        if (source == Source.DEMO) clock = DemoStreamStart
+        if (source == Source.DEMO) {
+            clock = DemoStreamStart
+            indicatorFrameTime = DemoStreamStart
+        }
         // 固定来源不推进，阶段权重停在快照上。
         if (source == Source.PINNED) controller.snap(requireNotNull(pinned)) else if (source != Source.LIVE) controller.snap(GenerationMotionPhase.STREAM)
+    }
+
+    /** 是否已收敛到纯等待审批/回答慢闪稳态（无跨阶段交叉淡入淡出）。 */
+    internal fun isSteadyApproval(): Boolean =
+        actual == GenerationMotionPhase.APPROVAL &&
+            shown == GenerationMotionPhase.APPROVAL &&
+            weight(GenerationMotionPhase.APPROVAL) >= 0.999f
+
+    /** 当前是否存在活跃的外层主驱动循环（用于指示器与浮岛光效复用单一时钟，消除多循环叠加）。 */
+    internal val isClockDriven: Boolean
+        get() = when (source) {
+            Source.PINNED -> delegate?.isClockDriven == true
+            else -> ownClockDriven
+        }
+
+    /** 供指示器绘制期读取的共享时钟：审批稳态熄灭半周期（0.6..1.0）不重复触发 Canvas 失效重绘。 */
+    internal val indicatorTime: Float
+        get() = when (source) {
+            Source.PINNED -> requireNotNull(delegate).indicatorTime
+            else -> indicatorFrameTime
+        }
+
+    internal fun setClockDriven(driven: Boolean) {
+        if (source == Source.PINNED) return
+        if (ownClockDriven != driven) ownClockDriven = driven
+        if (!driven) approvalBlinkGate.reset()
+    }
+
+    internal fun addStepListener(listener: (Float, GenerationMotion) -> Unit) {
+        if (source == Source.PINNED) {
+            delegate?.addStepListener(listener)
+            return
+        }
+        if (listener !in stepListeners) stepListeners += listener
+    }
+
+    internal fun removeStepListener(listener: (Float, GenerationMotion) -> Unit) {
+        if (source == Source.PINNED) {
+            delegate?.removeStepListener(listener)
+            return
+        }
+        stepListeners.remove(listener)
     }
 
     /** [phase] 在当前画面中的权重，0..1；各阶段之和为 1。还没有显示过任何阶段时按流式显示。 */
@@ -467,6 +553,16 @@ class GenerationMotion internal constructor(
         }
         controller.step(dt, actual)
         if (displayed != controller.shown) displayed = controller.shown
+        if (approvalBlinkGate.shouldPublish(clock, isSteadyApproval())) {
+            indicatorFrameTime = clock
+        }
+        if (stepListeners.isNotEmpty()) {
+            var idx = 0
+            while (idx < stepListeners.size) {
+                stepListeners[idx](dt, this)
+                idx++
+            }
+        }
     }
 
     /** 演示脚本：首字前 → 思考 → 流式 → 工具（含三次连续短调用）→ 等待审批 → 工具 → 重试 → 首字前 → 流式，循环。 */
@@ -538,6 +634,15 @@ class GenerationMotion internal constructor(
 /** 当前界面的生成动效状态；会话界面提供实时状态，其余位置为固定流式的环境状态。 */
 val LocalGenerationMotion = staticCompositionLocalOf { GenerationMotion.Ambient }
 
+/** 计算生成动效主循环的帧间真实休眠毫秒数：审批稳态按 ~30fps 节流，流式/思考/工具保持无损流畅。 */
+internal fun generationMotionThrottleDelayMs(
+    motion: GenerationMotion,
+    minFrameIntervalNanos: Long = 0L,
+): Long {
+    val approvalInterval = if (motion.isSteadyApproval()) APPROVAL_MOTION_FRAME_INTERVAL_NANOS else 0L
+    return motionThrottleDelayMs(maxOf(minFrameIntervalNanos, approvalInterval))
+}
+
 /**
  * 会话界面的实时生成动效：[phase] 为 [generationMotionPhase] 的结果，[retry] 为正在等待的自动重试，
  * [outputTokens] 为已到达的估算 Token 数；[tokenInput] 提供正文与思考增量及可校准的用量。只在有进行中的生成时逐帧推进；
@@ -557,35 +662,69 @@ internal fun rememberGenerationMotion(phase: GenerationMotionPhase?, retry: Gene
         active = phase != null
     }
     LaunchedEffect(motion, animate, workspaceVisible) {
-        if (!animate || !workspaceVisible) return@LaunchedEffect
-        snapshotFlow { active }.collect { running ->
-            if (!running) return@collect
-            var last = -1L
-            while (active) {
-                withInfiniteAnimationFrameNanos { now ->
-                    if (last > 0) motion.step(((now - last) / 1_000_000_000f).coerceAtMost(0.1f))
-                    last = now
+        if (!animate || !workspaceVisible) {
+            motion.setClockDriven(false)
+            return@LaunchedEffect
+        }
+        try {
+            snapshotFlow { active }
+                .distinctUntilChanged()
+                .collectLatest { running ->
+                    if (!running) {
+                        motion.setClockDriven(false)
+                        return@collectLatest
+                    }
+                    motion.setClockDriven(true)
+                    try {
+                        var last = withInfiniteAnimationFrameNanos { it }
+                        while (true) {
+                            val throttleMs = generationMotionThrottleDelayMs(motion)
+                            if (throttleMs > 0L) delay(throttleMs)
+                            withInfiniteAnimationFrameNanos { now ->
+                                val elapsed = now - last
+                                if (elapsed > 0L) motion.step((elapsed / 1_000_000_000f).coerceAtMost(0.1f))
+                                last = now
+                            }
+                        }
+                    } finally {
+                        motion.setClockDriven(false)
+                    }
                 }
-            }
+        } finally {
+            motion.setClockDriven(false)
         }
     }
     return motion
 }
 
-/** 设置页预览用：按演示脚本轮播五个阶段，从思考段开始。系统关闭动画时停在流式。 */
+/** 设置页预览用：按演示脚本轮播五个阶段，从思考段开始。系统关闭动画、滚出视口或离屏时立即停帧。 */
 @Composable
-internal fun rememberDemoGenerationMotion(): GenerationMotion {
+internal fun rememberDemoGenerationMotion(
+    running: Boolean = true,
+    minFrameIntervalNanos: Long = 0L,
+): GenerationMotion {
     val motion = remember { GenerationMotion(GenerationMotion.Source.DEMO) }
     val animate = rememberAnimationsEnabled() && !LocalInspectionMode.current
-    val workspaceVisible = LocalWorkspaceVisible.current && !LocalMotionPaused.current
-    LaunchedEffect(motion, animate, workspaceVisible) {
-        if (!animate || !workspaceVisible) return@LaunchedEffect
-        var last = -1L
-        while (true) {
-            withInfiniteAnimationFrameNanos { now ->
-                if (last > 0) motion.step(((now - last) / 1_000_000_000f).coerceAtMost(0.1f))
-                last = now
+    val active = running && animate && LocalWorkspaceVisible.current && !LocalMotionPaused.current
+    LaunchedEffect(motion, active, minFrameIntervalNanos) {
+        if (!active) {
+            motion.setClockDriven(false)
+            return@LaunchedEffect
+        }
+        motion.setClockDriven(true)
+        try {
+            var last = withInfiniteAnimationFrameNanos { it }
+            while (true) {
+                val throttleMs = motionThrottleDelayMs(minFrameIntervalNanos)
+                if (throttleMs > 0L) delay(throttleMs)
+                withInfiniteAnimationFrameNanos { now ->
+                    val elapsed = now - last
+                    if (elapsed > 0L) motion.step((elapsed / 1_000_000_000f).coerceAtMost(0.1f))
+                    last = now
+                }
             }
+        } finally {
+            motion.setClockDriven(false)
         }
     }
     return motion

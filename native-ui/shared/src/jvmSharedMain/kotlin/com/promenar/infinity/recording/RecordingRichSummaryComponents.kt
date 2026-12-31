@@ -150,22 +150,443 @@ private val DefaultRecordingExportFormats = listOf(
     SessionExportFormat.TXT,
 )
 
+/** 长整理稿拆分到 LazyColumn 子项时的目标块大小（字符数）。 */
+internal const val RECORDING_CHUNK_TARGET_CHARS = 1_200
+
+/** `RecordingOrganizedList` 外层 `LazyColumn` 的基础项间距（dp）。 */
+internal const val RECORDING_ORGANIZED_LAZY_BASE_GAP_DP = 10
+
+internal enum class RecordingBlockKind {
+    HEADING,
+    MEDIA,
+    LIST,
+    PARAGRAPH,
+}
+
 internal sealed interface RecordingBodyBlock {
-    data class MarkdownChunk(val markdown: String) : RecordingBodyBlock
+    data class MarkdownChunk(
+        val markdown: String,
+        /** 该块与前一块之间的精确阅读间距（dp）；首块为 0，与单块 `MarkdownText` 的 `markdownReadingGap` 完全一致。 */
+        val topGapDp: Int = 0,
+    ) : RecordingBodyBlock
+}
+
+/** 与 `MarkdownText` 中 `markdownReadingGap(..., compact = false, message = false)` 完全一致的块间距计算。 */
+internal fun recordingBlockGapDp(
+    previous: RecordingBlockKind,
+    next: RecordingBlockKind,
+): Int {
+    val gap = when {
+        next == RecordingBlockKind.HEADING -> 24
+        previous == RecordingBlockKind.MEDIA || next == RecordingBlockKind.MEDIA -> 16
+        previous == RecordingBlockKind.LIST || next == RecordingBlockKind.LIST -> 12
+        previous == RecordingBlockKind.HEADING -> 10
+        else -> 16
+    }
+    val listDeduction = (if (previous == RecordingBlockKind.LIST) 5 else 0) +
+        (if (next == RecordingBlockKind.LIST) 5 else 0)
+    return gap - listDeduction
+}
+
+private data class ParsedTopLevelBlock(
+    val text: String,
+    val kind: RecordingBlockKind,
+)
+
+private val recordingAtxHeadingPattern = Regex("""^ {0,3}#{1,6}(?:[ \t]+.*|[ \t]*)$""")
+private val recordingSetextUnderlinePattern = Regex("""^ {0,3}(?:=+|-+)[ \t]*$""")
+private val recordingTableSeparatorPattern = Regex("""^ {0,3}\|?(?:[ \t]*:?-+:?[ \t]*\|)+[ \t]*:?-+:?[ \t]*\|?[ \t]*$|^ {0,3}\|(?:[ \t]*:?-+:?[ \t]*\|)+[ \t]*$""")
+private val recordingUnorderedListPattern = Regex("""^ {0,3}[-*+][ \t]+\S.*$|^ {0,3}[-*+][ \t]*$""")
+private val recordingOrderedListPattern = Regex("""^ {0,3}\d{1,9}[.)][ \t]+\S.*$|^ {0,3}\d{1,9}[.)][ \t]*$""")
+private val recordingLinkReferenceDefPattern = Regex("""^ {0,3}\[[^\]\n]+\]:[ \t]*\S""")
+private val recordingHorizontalRulePattern = Regex("""^ {0,3}(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$""")
+
+private data class RecordingFenceOpen(val marker: Char, val length: Int)
+
+private fun openingRecordingFence(line: String): RecordingFenceOpen? {
+    val trimmed = line.trimStart(' ')
+    if (line.length - trimmed.length > 3) return null
+    val marker = trimmed.firstOrNull()?.takeIf { it == '`' || it == '~' } ?: return null
+    val run = trimmed.takeWhile { it == marker }.length
+    if (run < 3) return null
+    // 反引号围栏的 info string 不能再包含反引号（CommonMark 规则，否则是行内代码段）。
+    if (marker == '`' && trimmed.substring(run).contains('`')) return null
+    return RecordingFenceOpen(marker, run)
+}
+
+private fun isClosingRecordingFence(open: RecordingFenceOpen, line: String): Boolean {
+    val trimmed = line.trimStart(' ')
+    if (line.length - trimmed.length > 3) return false
+    if (trimmed.firstOrNull() != open.marker) return false
+    val run = trimmed.takeWhile { it == open.marker }.length
+    return run >= open.length && trimmed.substring(run).isBlank()
+}
+
+private fun isRecordingBlockMathOpen(line: String): Boolean {
+    val trimmed = line.trim()
+    return trimmed.startsWith("$$")
+}
+
+private fun isSingleLineRecordingBlockMath(line: String): Boolean {
+    val trimmed = line.trim()
+    return trimmed.length >= 4 && trimmed.startsWith("$$") && trimmed.endsWith("$$")
+}
+
+private fun isRecordingTableStart(lines: List<String>, index: Int): Boolean {
+    if (index + 1 >= lines.size) return false
+    val header = lines[index]
+    val separator = lines[index + 1]
+    return header.contains('|') && recordingTableSeparatorPattern.matches(separator)
+}
+
+private fun isRecordingQuoteLine(line: String): Boolean {
+    val trimmed = line.trimStart(' ')
+    return line.length - trimmed.length <= 3 && trimmed.startsWith('>')
+}
+
+private fun isRecordingListStart(line: String): Boolean =
+    !recordingHorizontalRulePattern.matches(line) &&
+        (recordingUnorderedListPattern.matches(line) || recordingOrderedListPattern.matches(line))
+
+private fun isRecordingIndentedCodeLine(line: String): Boolean =
+    line.isNotBlank() && (line.startsWith("    ") || line.startsWith('\t'))
+
+private fun hasTopLevelReferenceLinkDefinition(lines: List<String>): Boolean {
+    var openFence: RecordingFenceOpen? = null
+    for (line in lines) {
+        if (openFence != null) {
+            if (isClosingRecordingFence(openFence, line)) openFence = null
+            continue
+        }
+        val opened = openingRecordingFence(line)
+        if (opened != null) {
+            openFence = opened
+            continue
+        }
+        if (recordingLinkReferenceDefPattern.containsMatchIn(line)) return true
+    }
+    return false
+}
+
+private fun parseTopLevelRecordingBlocks(markdown: String): List<ParsedTopLevelBlock> {
+    val lines = markdown.split('\n')
+    val blocks = mutableListOf<ParsedTopLevelBlock>()
+    var index = 0
+    while (index < lines.size) {
+        if (lines[index].isBlank()) {
+            index++
+            continue
+        }
+        val line = lines[index]
+
+        // 1. 围栏代码块（含 mermaid / echarts / plantuml 等富块），整块保护不拆碎。
+        val fence = openingRecordingFence(line)
+        if (fence != null) {
+            val start = index
+            index++
+            while (index < lines.size) {
+                if (isClosingRecordingFence(fence, lines[index])) {
+                    index++
+                    break
+                }
+                index++
+            }
+            blocks += ParsedTopLevelBlock(lines.subList(start, index).joinToString("\n"), RecordingBlockKind.MEDIA)
+            continue
+        }
+
+        // 2. 块级数学公式 `$$...$$`，整块保护不拆碎。
+        if (isRecordingBlockMathOpen(line)) {
+            val start = index
+            index++
+            if (!isSingleLineRecordingBlockMath(line)) {
+                while (index < lines.size) {
+                    val current = lines[index].trim()
+                    index++
+                    if (current == "$$" || current.endsWith("$$")) break
+                }
+            }
+            blocks += ParsedTopLevelBlock(lines.subList(start, index).joinToString("\n"), RecordingBlockKind.MEDIA)
+            continue
+        }
+
+        // 3. ATX 标题。
+        if (recordingAtxHeadingPattern.matches(line)) {
+            blocks += ParsedTopLevelBlock(line, RecordingBlockKind.HEADING)
+            index++
+            continue
+        }
+
+        // 4. GFM 表格（表头 + 分隔行 + 连续数据行），整表保护不拆碎。
+        if (isRecordingTableStart(lines, index)) {
+            val start = index
+            index += 2
+            while (index < lines.size) {
+                val candidate = lines[index]
+                if (candidate.isBlank() ||
+                    !candidate.contains('|') ||
+                    openingRecordingFence(candidate) != null ||
+                    recordingAtxHeadingPattern.matches(candidate) ||
+                    isRecordingQuoteLine(candidate)
+                ) {
+                    break
+                }
+                index++
+            }
+            blocks += ParsedTopLevelBlock(lines.subList(start, index).joinToString("\n"), RecordingBlockKind.MEDIA)
+            continue
+        }
+
+        // 5. 引用块。
+        if (isRecordingQuoteLine(line)) {
+            val start = index
+            index++
+            while (index < lines.size) {
+                val candidate = lines[index]
+                if (candidate.isBlank()) break
+                if (!isRecordingQuoteLine(candidate) &&
+                    (openingRecordingFence(candidate) != null ||
+                        recordingAtxHeadingPattern.matches(candidate) ||
+                        isRecordingTableStart(lines, index) ||
+                        isRecordingListStart(candidate))
+                ) {
+                    break
+                }
+                index++
+            }
+            blocks += ParsedTopLevelBlock(lines.subList(start, index).joinToString("\n"), RecordingBlockKind.MEDIA)
+            continue
+        }
+
+        // 6. 列表（含宽松列表项间的空行与缩进续行），避免拆断有序列表编号。
+        if (isRecordingListStart(line)) {
+            val start = index
+            val isOrdered = recordingOrderedListPattern.matches(line)
+            index++
+            while (index < lines.size) {
+                val candidate = lines[index]
+                if (candidate.isBlank()) {
+                    var lookAhead = index + 1
+                    while (lookAhead < lines.size && lines[lookAhead].isBlank()) lookAhead++
+                    if (lookAhead >= lines.size) break
+                    val nextLine = lines[lookAhead]
+                    val sameList = if (isOrdered) {
+                        recordingOrderedListPattern.matches(nextLine)
+                    } else {
+                        recordingUnorderedListPattern.matches(nextLine)
+                    }
+                    val indentedContinuation = nextLine.startsWith("  ") || nextLine.startsWith('\t')
+                    if (sameList || indentedContinuation) {
+                        index = lookAhead
+                        continue
+                    }
+                    break
+                }
+                if (openingRecordingFence(candidate) != null ||
+                    recordingAtxHeadingPattern.matches(candidate) ||
+                    isRecordingTableStart(lines, index) ||
+                    isRecordingQuoteLine(candidate)
+                ) {
+                    break
+                }
+                index++
+            }
+            blocks += ParsedTopLevelBlock(lines.subList(start, index).joinToString("\n"), RecordingBlockKind.LIST)
+            continue
+        }
+
+        // 7. 缩进代码块。
+        if (isRecordingIndentedCodeLine(line)) {
+            val start = index
+            index++
+            while (index < lines.size) {
+                val candidate = lines[index]
+                if (candidate.isBlank()) {
+                    var lookAhead = index + 1
+                    while (lookAhead < lines.size && lines[lookAhead].isBlank()) lookAhead++
+                    if (lookAhead < lines.size && isRecordingIndentedCodeLine(lines[lookAhead])) {
+                        index = lookAhead
+                        continue
+                    }
+                    break
+                }
+                if (!isRecordingIndentedCodeLine(candidate)) break
+                index++
+            }
+            blocks += ParsedTopLevelBlock(lines.subList(start, index).joinToString("\n"), RecordingBlockKind.MEDIA)
+            continue
+        }
+
+        // 8. 分隔线。
+        if (recordingHorizontalRulePattern.matches(line)) {
+            blocks += ParsedTopLevelBlock(line, RecordingBlockKind.PARAGRAPH)
+            index++
+            continue
+        }
+
+        // 9. 普通段落（兼容 Setext 标题下划线）。
+        val start = index
+        index++
+        var isSetextHeading = false
+        while (index < lines.size) {
+            val candidate = lines[index]
+            if (candidate.isBlank()) break
+            if (recordingSetextUnderlinePattern.matches(candidate)) {
+                index++
+                isSetextHeading = true
+                break
+            }
+            if (openingRecordingFence(candidate) != null ||
+                isRecordingBlockMathOpen(candidate) ||
+                recordingAtxHeadingPattern.matches(candidate) ||
+                isRecordingTableStart(lines, index) ||
+                isRecordingQuoteLine(candidate) ||
+                isRecordingListStart(candidate) ||
+                recordingHorizontalRulePattern.matches(candidate)
+            ) {
+                break
+            }
+            index++
+        }
+        blocks += ParsedTopLevelBlock(
+            text = lines.subList(start, index).joinToString("\n"),
+            kind = if (isSetextHeading) RecordingBlockKind.HEADING else RecordingBlockKind.PARAGRAPH,
+        )
+    }
+    return blocks
 }
 
 /**
- * 净化整理稿中历史残留的孤立时间戳链接行并返回富格式 Markdown 正文段，保证代码围栏内部不被改动。
+ * 净化整理稿中历史残留的孤立时间戳链接行，并按顶级 Markdown 块切分为适合 `LazyColumn` 懒加载的片段：
+ * - 完整保护围栏代码块（含 Mermaid/ECharts/PlantUML）、块级公式 `$$...$$`、GFM 表格、引用块与列表不被拆碎；
+ * - 仅在满足 `LazyColumn` 间距下限的安全边界切分（标题前或超阈值后的段落/媒体块前），并记录精确 [topGapDp] 以保证与单块渲染像素一致；
+ * - 短整理稿与单标题文档保持单块，零额外拆分开销。
  */
-internal fun splitRecordingBodyBlocks(markdown: String): List<RecordingBodyBlock> {
+internal fun splitRecordingBodyBlocks(
+    markdown: String,
+    chunkTargetChars: Int = RECORDING_CHUNK_TARGET_CHARS,
+): List<RecordingBodyBlock> {
     val sanitized = normalizeLeadingRecordingSummaryHeading(stripStandaloneRecordingSeekLines(markdown))
     if (sanitized.isBlank()) return emptyList()
-    return listOf(RecordingBodyBlock.MarkdownChunk(sanitized))
+    val normalized = sanitized.replace("\r\n", "\n").replace('\r', '\n')
+    val rawLines = normalized.split('\n')
+    if (hasTopLevelReferenceLinkDefinition(rawLines)) {
+        return listOf(RecordingBodyBlock.MarkdownChunk(sanitized))
+    }
+    val topBlocks = parseTopLevelRecordingBlocks(normalized)
+    if (topBlocks.size <= 1) {
+        return listOf(RecordingBodyBlock.MarkdownChunk(sanitized))
+    }
+
+    val chunks = mutableListOf<RecordingBodyBlock.MarkdownChunk>()
+    val currentText = StringBuilder()
+    var currentChunkTopGap = 0
+    var lastBlockKind: RecordingBlockKind? = null
+
+    fun flushCurrent() {
+        if (currentText.isEmpty()) return
+        chunks += RecordingBodyBlock.MarkdownChunk(
+            markdown = currentText.toString(),
+            topGapDp = currentChunkTopGap,
+        )
+        currentText.setLength(0)
+    }
+
+    for (block in topBlocks) {
+        val prevKind = lastBlockKind
+        if (prevKind != null) {
+            val gapDp = recordingBlockGapDp(prevKind, block.kind)
+            // 不在标题后直接切分（避免孤立标题），且只在间距 >= LazyColumn 基础间距的安全边界切分。
+            val canSplitHere = prevKind != RecordingBlockKind.HEADING &&
+                gapDp >= RECORDING_ORGANIZED_LAZY_BASE_GAP_DP
+            val shouldSplitHere = canSplitHere && (
+                block.kind == RecordingBlockKind.HEADING ||
+                    currentText.length >= chunkTargetChars ||
+                    (block.kind == RecordingBlockKind.MEDIA && currentText.length >= chunkTargetChars / 2)
+                )
+            if (shouldSplitHere) {
+                flushCurrent()
+                currentChunkTopGap = gapDp
+            }
+        }
+        if (currentText.isNotEmpty()) currentText.append("\n\n")
+        currentText.append(block.text)
+        lastBlockKind = block.kind
+    }
+    flushCurrent()
+    return if (chunks.size <= 1) {
+        listOf(RecordingBodyBlock.MarkdownChunk(sanitized))
+    } else {
+        chunks
+    }
 }
 
 private fun parseRecordingSeekMs(uri: String): Long? {
     if (!uri.startsWith("recording://seek/", ignoreCase = true)) return null
     return uri.substringAfter("recording://seek/").substringBefore('?').toLongOrNull()
+}
+
+@Composable
+internal fun rememberRecordingSeekUriHandler(
+    validSegmentStarts: Set<Long>,
+    onPlayAtMs: (Long) -> Unit,
+): UriHandler {
+    val baseUriHandler = LocalUriHandler.current
+    return remember(baseUriHandler, validSegmentStarts, onPlayAtMs) {
+        object : UriHandler {
+            override fun openUri(uri: String) {
+                val seekMs = parseRecordingSeekMs(uri)
+                if (seekMs != null) {
+                    if (validSegmentStarts.isEmpty() || seekMs in validSegmentStarts) {
+                        onPlayAtMs(seekMs)
+                    }
+                    return
+                }
+                val scheme = runCatching { URI(uri).scheme?.lowercase() }.getOrNull()
+                if (scheme == "http" || scheme == "https" || scheme == "mailto") {
+                    runCatching { baseUriHandler.openUri(uri) }
+                }
+            }
+        }
+    }
+}
+
+/** 渲染单个已切分的录音整理稿块，供 `LazyColumn` 懒加载与内联预览共用。 */
+@Composable
+internal fun RecordingRichSummaryBlock(
+    block: RecordingBodyBlock,
+    seekUriHandler: UriHandler,
+    alpha: Float = 1f,
+    modifier: Modifier = Modifier,
+) {
+    val inspecting = LocalInspectionMode.current
+    val alphaModifier = if (alpha < 0.999f) Modifier.graphicsLayer { this.alpha = alpha } else Modifier
+    CompositionLocalProvider(LocalUriHandler provides seekUriHandler) {
+        Column(modifier = modifier.fillMaxWidth().then(alphaModifier)) {
+            RecordingRichSummaryBlockContent(block = block, inspecting = inspecting)
+        }
+    }
+}
+
+@Composable
+private fun RecordingRichSummaryBlockContent(
+    block: RecordingBodyBlock,
+    inspecting: Boolean,
+) {
+    when (block) {
+        is RecordingBodyBlock.MarkdownChunk -> {
+            if (!inspecting) {
+                MarkdownText(
+                    markdown = block.markdown,
+                    fontSize = 15,
+                    compactSpacing = false,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            } else {
+                InspectionRichMarkdownChunk(block.markdown)
+            }
+        }
+    }
 }
 
 /**
@@ -183,47 +604,19 @@ internal fun RecordingRichSummaryBody(
     modifier: Modifier = Modifier,
 ) {
     val inspecting = LocalInspectionMode.current
-    val baseUriHandler = LocalUriHandler.current
-    val seekUriHandler = remember(baseUriHandler, validSegmentStarts, onPlayAtMs) {
-        object : UriHandler {
-            override fun openUri(uri: String) {
-                val seekMs = parseRecordingSeekMs(uri)
-                if (seekMs != null) {
-                    if (validSegmentStarts.isEmpty() || seekMs in validSegmentStarts) {
-                        onPlayAtMs(seekMs)
-                    }
-                    return
-                }
-                val scheme = runCatching { URI(uri).scheme?.lowercase() }.getOrNull()
-                if (scheme == "http" || scheme == "https" || scheme == "mailto") {
-                    runCatching { baseUriHandler.openUri(uri) }
-                }
-            }
-        }
-    }
+    val seekUriHandler = rememberRecordingSeekUriHandler(validSegmentStarts, onPlayAtMs)
     val blocks = remember(markdown) { splitRecordingBodyBlocks(markdown) }
     val alphaModifier = if (alpha < 0.999f) Modifier.graphicsLayer { this.alpha = alpha } else Modifier
 
     CompositionLocalProvider(LocalUriHandler provides seekUriHandler) {
         Column(
             modifier = modifier.fillMaxWidth().then(alphaModifier),
-            verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
         ) {
-            blocks.forEach { block ->
-                when (block) {
-                    is RecordingBodyBlock.MarkdownChunk -> {
-                        if (!inspecting) {
-                            MarkdownText(
-                                markdown = block.markdown,
-                                fontSize = 15,
-                                compactSpacing = false,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        } else {
-                            InspectionRichMarkdownChunk(block.markdown)
-                        }
-                    }
+            blocks.forEachIndexed { index, block ->
+                if (index > 0 && block is RecordingBodyBlock.MarkdownChunk && block.topGapDp > 0) {
+                    Spacer(Modifier.height(block.topGapDp.dp))
                 }
+                RecordingRichSummaryBlockContent(block = block, inspecting = inspecting)
             }
         }
     }

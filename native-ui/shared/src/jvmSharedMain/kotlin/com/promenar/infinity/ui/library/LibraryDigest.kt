@@ -19,10 +19,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.layer.CompositingStrategy as LayerCompositingStrategy
+import androidx.compose.ui.graphics.layer.drawLayer
+import kotlin.math.ceil
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -141,21 +150,27 @@ internal fun LibraryDigest(
     }
 }
 
-/** 沿用澄境原稿的十五层纸面与三十九条弧线，画幅和主题不变时复用路径与笔刷。 */
+/** 沿用澄境原稿的十五层纸面与三十九条弧线；生产态以硬件 GraphicsLayer 离屏录制一次，后续帧单次贴图零矢量重绘。 */
 @Composable
 private fun LibraryPaper(modifier: Modifier) {
     val colors = MaterialTheme.colorScheme
     val ink = if (MaterialTheme.infinityDomainColors.isDark) InfinityIceBlueSeed else colors.primary
     val base = colors.surfaceContainerLowest
+    val inspectionMode = LocalInspectionMode.current
     Box(modifier.drawWithCache {
         val w = size.width
         val h = size.height
+        if (w <= 0f || h <= 0f) {
+            return@drawWithCache onDrawBehind {}
+        }
         val layers = (0..14).map { i ->
             val t = i / 14f
             val path = Path().apply {
                 moveTo(-.04f * w, h * (1.04f + .32f * t))
-                cubicTo(w * (.42f + .1f * t), h * (1.04f - .55f * t), w * (.82f - .13f * t),
-                    h * (-.18f + 1.48f * t), w * 1.13f, h * (-.32f + .71f * t))
+                cubicTo(
+                    w * (.42f + .1f * t), h * (1.04f - .55f * t), w * (.82f - .13f * t),
+                    h * (-.18f + 1.48f * t), w * 1.13f, h * (-.32f + .71f * t),
+                )
                 lineTo(w * 1.13f, h * 1.44f)
                 close()
             }
@@ -174,12 +189,30 @@ private fun LibraryPaper(modifier: Modifier) {
         }
         val edge = Stroke(.64.dp.toPx())
         val thread = Stroke(.43.dp.toPx())
-        onDrawBehind {
+        val drawVector: DrawScope.() -> Unit = {
             layers.forEach { (path, brush) ->
                 drawPath(path, brush)
                 drawPath(path, Color.White.copy(.56f), style = edge)
             }
             lines.forEach { drawPath(it, Color.White.copy(.51f), style = thread) }
+        }
+        val wPx = ceil(w).toInt().coerceAtLeast(1)
+        val hPx = ceil(h).toInt().coerceAtLeast(1)
+        if (!inspectionMode && wPx <= 4096 && hPx <= 4096) {
+            val leftBleedPx = ceil(w * 0.05f + 2.dp.toPx()).toInt().coerceAtLeast(0)
+            val totalWPx = (wPx + leftBleedPx).coerceAtMost(4096)
+            val staticLayer = obtainGraphicsLayer().apply {
+                compositingStrategy = LayerCompositingStrategy.Offscreen
+                topLeft = IntOffset(-leftBleedPx, 0)
+                record(density = this@drawWithCache, layoutDirection = layoutDirection, size = IntSize(totalWPx, hPx)) {
+                    translate(left = leftBleedPx.toFloat(), top = 0f) {
+                        drawVector()
+                    }
+                }
+            }
+            onDrawBehind { drawLayer(staticLayer) }
+        } else {
+            onDrawBehind { drawVector() }
         }
     })
 }

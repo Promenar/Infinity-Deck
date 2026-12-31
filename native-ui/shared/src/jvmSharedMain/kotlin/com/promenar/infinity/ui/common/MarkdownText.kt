@@ -338,8 +338,134 @@ internal fun stripBlockQuoteMarkers(text: String): String {
         .trim()
 }
 
-private data class PositionedContentSegment(val segment: ContentSegment, val start: Int, val end: Int) {
+internal data class PositionedContentSegment(val segment: ContentSegment, val start: Int, val end: Int) {
     val firstTextOffset = (segment as? ContentSegment.Markdown)?.content?.indexOfFirst { !it.isWhitespace() } ?: -1
+}
+
+internal data class CachedPreparedReading(
+    val prepared: PreparedMarkdownContent,
+    val segments: List<PositionedContentSegment>,
+)
+
+/**
+ * 线程安全的进程级有界 LRU 缓存（默认 256 条，单条上限 32K 字符，总字符上限 2M）：
+ * 仅缓存非流式态下 [prepareReadingContent] 与富媒体分段的结果，避免切回已访问会话或滚动复用时
+ * 在主线程反复执行多轮边界修复正则与首棵 GFM AST 解析。
+ */
+internal class PreparedReadingContentCache(
+    private val maxEntries: Int = DEFAULT_MAX_ENTRIES,
+    private val maxEntryChars: Int = DEFAULT_MAX_ENTRY_CHARS,
+    private val maxTotalChars: Int = DEFAULT_MAX_TOTAL_CHARS,
+    private val builder: (String, Boolean) -> CachedPreparedReading = { markdown, isMessageReading ->
+        val prepared = prepareReadingContent(markdown, streaming = false, message = isMessageReading)
+        CachedPreparedReading(prepared, splitPositionedRichSegments(prepared.text))
+    },
+) {
+    private data class CacheKey(val markdown: String, val isMessageReading: Boolean)
+
+    private val lock = Any()
+    private var totalChars: Int = 0
+    private val entries = LinkedHashMap<CacheKey, CachedPreparedReading>(64, 0.75f, true)
+
+    fun getOrPrepare(
+        markdown: String,
+        isStreaming: Boolean,
+        isMessageReading: Boolean,
+    ): CachedPreparedReading {
+        if (isStreaming || markdown.length > maxEntryChars) {
+            val prepared = prepareReadingContent(markdown, streaming = isStreaming, message = isMessageReading)
+            return CachedPreparedReading(prepared, splitPositionedRichSegments(prepared.text))
+        }
+        val key = CacheKey(markdown, isMessageReading)
+        synchronized(lock) {
+            entries[key]?.let { return it }
+        }
+        val computed = builder(markdown, isMessageReading)
+        synchronized(lock) {
+            entries[key]?.let { return it }
+            entries[key] = computed
+            totalChars += markdown.length
+            trimLocked()
+        }
+        return computed
+    }
+
+    private fun trimLocked() {
+        val iterator = entries.entries.iterator()
+        while ((entries.size > maxEntries || totalChars > maxTotalChars) && iterator.hasNext()) {
+            val eldest = iterator.next()
+            totalChars = (totalChars - eldest.key.markdown.length).coerceAtLeast(0)
+            iterator.remove()
+        }
+    }
+
+    fun clear() = synchronized(lock) {
+        entries.clear()
+        totalChars = 0
+    }
+
+    fun size(): Int = synchronized(lock) { entries.size }
+
+    companion object {
+        const val DEFAULT_MAX_ENTRIES = 256
+        const val DEFAULT_MAX_ENTRY_CHARS = 32 * 1024
+        const val DEFAULT_MAX_TOTAL_CHARS = 2 * 1024 * 1024
+        val shared = PreparedReadingContentCache()
+    }
+}
+
+/**
+ * 线程安全的进程级有界 LRU 缓存（默认 256 条，单条上限 32K 字符，总字符上限 2M）：
+ * 复用非流式态下 `rememberMarkdownState` 产出的 [MarkdownRenderState.Success]（含 GFM AST 与引用链接表），
+ * 避免滚动回收与切回已访问会话时重复构建渲染层 AST。
+ */
+internal class ParsedMarkdownStateCache(
+    private val maxEntries: Int = DEFAULT_MAX_ENTRIES,
+    private val maxEntryChars: Int = DEFAULT_MAX_ENTRY_CHARS,
+    private val maxTotalChars: Int = DEFAULT_MAX_TOTAL_CHARS,
+) {
+    private val lock = Any()
+    private var totalChars: Int = 0
+    private val entries = LinkedHashMap<String, MarkdownRenderState.Success>(64, 0.75f, true)
+
+    fun get(content: String): MarkdownRenderState.Success? {
+        if (content.length > maxEntryChars) return null
+        return synchronized(lock) { entries[content] }
+    }
+
+    fun put(content: String, state: MarkdownRenderState.Success) {
+        if (content.length > maxEntryChars || state.content != content) return
+        synchronized(lock) {
+            val previous = entries.put(content, state)
+            if (previous == null) {
+                totalChars += content.length
+                trimLocked()
+            }
+        }
+    }
+
+    private fun trimLocked() {
+        val iterator = entries.entries.iterator()
+        while ((entries.size > maxEntries || totalChars > maxTotalChars) && iterator.hasNext()) {
+            val eldest = iterator.next()
+            totalChars = (totalChars - eldest.key.length).coerceAtLeast(0)
+            iterator.remove()
+        }
+    }
+
+    fun clear() = synchronized(lock) {
+        entries.clear()
+        totalChars = 0
+    }
+
+    fun size(): Int = synchronized(lock) { entries.size }
+
+    companion object {
+        const val DEFAULT_MAX_ENTRIES = 256
+        const val DEFAULT_MAX_ENTRY_CHARS = 32 * 1024
+        const val DEFAULT_MAX_TOTAL_CHARS = 2 * 1024 * 1024
+        val shared = ParsedMarkdownStateCache()
+    }
 }
 
 internal fun splitRichSegments(text: String): List<ContentSegment> = splitPositionedRichSegments(text).map { it.segment }
@@ -438,15 +564,16 @@ fun MarkdownText(
     compactSpacing: Boolean = false
 ) {
     val message = LocalMessageReading.current
-    val prepared = remember(markdown, isStreaming, message) {
-        prepareReadingContent(markdown, isStreaming, message)
+    val preparedEntry = remember(markdown, isStreaming, message) {
+        PreparedReadingContentCache.shared.getOrPrepare(markdown, isStreaming, message)
     }
+    val prepared = preparedEntry.prepared
     val processed = prepared.text
     // 放出器始终比较原始累计文本；临时闭合与空白修复只影响解析视图和来源映射。
     val rawReveal = rememberSmoothStreamContent(content = markdown, isStreaming = isStreaming)
     val reveal = remember(prepared, rawReveal) { prepared.reveal(rawReveal) }
     // 只在上游文本变化时划分富媒体片段，帧更新只改变可见终点。
-    val mergedSegments = remember(processed) { splitPositionedRichSegments(processed) }
+    val mergedSegments = preparedEntry.segments
     val visibleSegments = mergedSegments.filter { positioned ->
         when (val segment = positioned.segment) {
             is ContentSegment.Markdown -> positioned.firstTextOffset >= 0 && reveal.text.length > positioned.start + positioned.firstTextOffset
@@ -1451,14 +1578,28 @@ private fun MarkdownSafe(
         )
     }
 
-    // 历史消息同步解析：异步解析会先以空正文布局，解析完成后条目增高，把已滚到底部的尾消息挤出视口。
-    // 流式片段与超长片段仍在后台解析，避免逐帧或单帧阻塞主线程。
-    val parseImmediately = !streaming && content.length <= SYNC_MARKDOWN_PARSE_MAX_CHARS
-    val parsedState by rememberMarkdownState(
-        content = content,
-        retainState = true,
-        immediate = parseImmediately,
-    ).state.collectAsState()
+    val cachedParsedState = remember(content, streaming) {
+        if (streaming) null else ParsedMarkdownStateCache.shared.get(content)
+    }
+    val parsedState: MarkdownRenderState = if (cachedParsedState != null) {
+        cachedParsedState
+    } else {
+        // 历史消息同步解析：异步解析会先以空正文布局，解析完成后条目增高，把已滚到底部的尾消息挤出视口。
+        // 流式片段与超长片段仍在后台解析，避免逐帧或单帧阻塞主线程。
+        val parseImmediately = !streaming && content.length <= SYNC_MARKDOWN_PARSE_MAX_CHARS
+        val liveState by rememberMarkdownState(
+            content = content,
+            retainState = true,
+            immediate = parseImmediately,
+        ).state.collectAsState()
+        val currentLiveState = liveState
+        remember(content, streaming, currentLiveState) {
+            if (!streaming && currentLiveState is MarkdownRenderState.Success && currentLiveState.content == content) {
+                ParsedMarkdownStateCache.shared.put(content, currentLiveState)
+            }
+            currentLiveState
+        }
+    }
     val compatiblePrefix = remember(parsedState, content) {
         (parsedState as? MarkdownRenderState.Success)?.content?.commonPrefixWith(content)?.length ?: 0
     }

@@ -266,7 +266,9 @@ class TheaterUiLogicTest {
             loadAgents = { emptyList() },
         )
 
+        assertThat(TheaterHubUiState().isLoading).isTrue()
         val initial = withTimeout(5_000) { vm.uiState.first { it.rooms.size == 2 } }
+        assertThat(initial.isLoading).isFalse()
         assertThat(initial.roomLorebookFilters.map { it.title }).containsExactly("雾港克苏鲁", "赛博新港")
         assertThat(initial.lorebookRoomCounts[bookA.id]).isEqualTo(1)
         assertThat(initial.lorebookRoomCounts[bookB.id]).isEqualTo(1)

@@ -28,7 +28,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -126,7 +126,7 @@ class DesktopDropRegistry {
         entries.maxWithOrNull(compareBy<Registration>({ it.handler.priority }, { it.id }))
 }
 
-val LocalDesktopDropRegistry = staticCompositionLocalOf<DesktopDropRegistry?> { null }
+val LocalDesktopDropRegistry = compositionLocalOf<DesktopDropRegistry?> { null }
 
 /** 在当前组合作用域生命周期内注册桌面原生拖放目标，卸载或禁用时自动注销并清零悬停状态。 */
 @Composable

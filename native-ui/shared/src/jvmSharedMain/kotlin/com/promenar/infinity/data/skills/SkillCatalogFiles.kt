@@ -14,8 +14,35 @@ import java.nio.file.SimpleFileVisitor
 import java.nio.file.StandardCopyOption
 import java.nio.file.attribute.BasicFileAttributes
 
+/** 平台可在交付最终目录句柄前对整条路径进行一次完整校验。 */
+internal interface SkillCatalogDirectoryTraversal {
+    fun openPath(segments: List<String>): BoundRealPathDirectory
+}
+
 /** 文件访问边界；复制、清理与读取均不跟随符号链接。 */
 internal open class SkillCatalogFiles(private val fileSystem: RealPathFileSystem = defaultRealPathFileSystem()) {
+    private data class Anchor(val root: Path, val directory: BoundRealPathDirectory)
+    private val activeAnchor = ThreadLocal<Anchor>()
+
+    fun <T> withAnchor(trustedRoot: File, skillRoot: File, block: () -> T): T {
+        val root = trustedRoot.absoluteFile.normalize().toPath()
+        val skill = skillRoot.absoluteFile.normalize().toPath()
+        require(skill.startsWith(root))
+        val absolute = root.parent?.toFile()?.canonicalFile?.toPath()
+            ?.resolve(root.fileName)?.resolve(root.relativize(skill)) ?: skill
+        val directories = mutableListOf<BoundRealPathDirectory>()
+        val previous = activeAnchor.get()
+        try {
+            val rootDirectory = fileSystem.openFileSystemRoot().also(directories::add)
+            val directory = openPath(rootDirectory, absolute.map(Path::toString), directories)
+            activeAnchor.set(Anchor(skill, directory))
+            return block()
+        } finally {
+            if (previous == null) activeAnchor.remove() else activeAnchor.set(previous)
+            directories.asReversed().forEach { runCatching { it.close() } }
+        }
+    }
+
     open fun read(file: File, limit: Int, anchor: File): ByteArray {
         val output = ByteArrayOutputStream(minOf(limit, 8192))
         stream(file, limit.toLong(), anchor) { chunk, count -> output.write(chunk, 0, count) }
@@ -31,16 +58,15 @@ internal open class SkillCatalogFiles(private val fileSystem: RealPathFileSystem
         val target = file.absoluteFile.normalize().toPath()
         require(target.startsWith(root) && target != root) { "文件不在技能读取根目录内" }
         // 只解析可信根外的系统路径别名；技能根与其内目录全部由目录句柄逐段打开。
-        val absolute = root.parent?.toFile()?.canonicalFile?.toPath()
-            ?.resolve(root.fileName)?.resolve(root.relativize(target)) ?: target
+        val cached = activeAnchor.get()?.takeIf { target.startsWith(it.root) && target != it.root && it.root.startsWith(root) }
+        val absolute = if (cached != null) cached.root.relativize(target) else
+            root.parent?.toFile()?.canonicalFile?.toPath()
+                ?.resolve(root.fileName)?.resolve(root.relativize(target)) ?: target
         val directories = mutableListOf<BoundRealPathDirectory>()
         try {
             // 从平台根目录句柄逐段打开，避免技能路径中的符号链接。
-            var directory = fileSystem.openFileSystemRoot().also(directories::add)
-            absolute.parent.forEach { segment ->
-                directory = directory.openDirectory(segment.toString())
-                directories.add(directory)
-            }
+            val rootDirectory = cached?.directory ?: fileSystem.openFileSystemRoot().also(directories::add)
+            val directory = openPath(rootDirectory, absolute.parent?.map(Path::toString).orEmpty(), directories)
             directory.openRead(absolute.fileName.toString()).use { source ->
                 val before = source.state()
                 if (!before.isRegularFile || before.isSymbolicLink) throw AgentSkillFormatException("不是普通文件：${file.name}")
@@ -63,6 +89,16 @@ internal open class SkillCatalogFiles(private val fileSystem: RealPathFileSystem
         } finally {
             directories.asReversed().forEach { directory -> runCatching { directory.close() } }
         }
+    }
+
+    private fun openPath(
+        start: BoundRealPathDirectory, segments: List<String>, directories: MutableList<BoundRealPathDirectory>,
+    ): BoundRealPathDirectory {
+        if (segments.isEmpty()) return start
+        if (start is SkillCatalogDirectoryTraversal) return start.openPath(segments).also(directories::add)
+        var directory = start
+        for (segment in segments) directory = directory.openDirectory(segment).also(directories::add)
+        return directory
     }
 
     private fun limitLabel(limit: Long): String =

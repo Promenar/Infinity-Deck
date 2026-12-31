@@ -41,6 +41,8 @@ class SyncSessionController internal constructor(
     private var active: Operation? = null
     private var restarting = false
     private var estimation: Job? = null
+    private var lastEstimateAt: Long? = null
+    private var estimateRevision = 0L
     private var selectedLayers = SyncDefaults.DEFAULT_LAYERS
     private var selectedChannel = SyncChannelMode.LAN
 
@@ -58,23 +60,45 @@ class SyncSessionController internal constructor(
         true
     }
 
-    fun refreshEstimate() = synchronized(lock) {
+    fun refreshEstimate() = refreshEstimate(force = false)
+
+    fun refreshEstimate(force: Boolean) = synchronized(lock) {
+        if (active != null || restarting) return@synchronized
+        if (!force && estimation?.isActive == true) return@synchronized
         estimation?.cancel()
+        val token = ++estimateRevision
+        val previous = lastEstimateAt
+        val cached = !force && previous != null && now() - previous in 0L until 15_000L
+        if (!cached) lastEstimateAt = null
+        mutable.update { it.copy(isEstimating = true, estimateError = null) }
         estimation = scope.launch(Dispatchers.IO) {
-            mutable.update { it.copy(isEstimating = true, estimateError = null) }
             try {
                 val network = lan.snapshot().summary
-                mutable.update { it.copy(localNetwork = network) }
+                synchronized(lock) {
+                    if (token != estimateRevision) return@launch
+                    mutable.update { it.copy(localNetwork = network) }
+                }
                 if (!canStart()) throw SyncException(SyncError.STARTUP)
-                val estimate = packages.estimate().toMap()
+                val estimate = if (cached) mutable.value.estimates else packages.estimate().toMap()
                 ensureActive()
-                mutable.update { it.copy(estimates = estimate, isEstimating = false) }
+                synchronized(lock) {
+                    if (token != estimateRevision) return@launch
+                    if (!cached) lastEstimateAt = now()
+                    estimation = null
+                    mutable.update { it.copy(estimates = estimate, isEstimating = false) }
+                }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
                 val code = error.syncError(SyncError.BACKUP)
                 logSyncFailure("estimate", code, error)
-                mutable.update { it.copy(estimateError = code, isEstimating = false) }
+                synchronized(lock) {
+                    if (token == estimateRevision) {
+                        estimation = null
+                        lastEstimateAt = null
+                        mutable.update { it.copy(estimateError = code, isEstimating = false) }
+                    }
+                }
             }
         }
     }
@@ -98,7 +122,9 @@ class SyncSessionController internal constructor(
 
     internal fun close() {
         synchronized(lock) {
+            estimateRevision++
             estimation?.cancel()
+            estimation = null
             active?.let { operation ->
                 operation.resources.close()
                 operation.job.cancel()
@@ -122,6 +148,11 @@ class SyncSessionController internal constructor(
             snapshot.session != SyncSessionState.ReadyToRestart && snapshot.session != SyncSessionState.Completed
         ) return false
         restarting = true
+        estimateRevision++
+        estimation?.cancel()
+        estimation = null
+        lastEstimateAt = null
+        mutable.update { it.copy(isEstimating = false) }
         scope.launch {
             try {
                 restart()
@@ -130,7 +161,10 @@ class SyncSessionController internal constructor(
                 logSyncFailure("restart_apply", error.syncError(SyncError.RESTORE), error)
                 // 保留已授权的恢复，等待下次进入应用或再次发起重启。
             } finally {
-                synchronized(lock) { restarting = false }
+                synchronized(lock) {
+                    restarting = false
+                    lastEstimateAt = null
+                }
             }
         }
         true
@@ -154,11 +188,16 @@ class SyncSessionController internal constructor(
             mutable.update { it.copy(role = role, session = SyncSessionState.Failed(SyncError.STARTUP)) }
             return false
         }
+        estimateRevision++
+        estimation?.cancel()
+        estimation = null
+        lastEstimateAt = null
         val operation = Operation(UUID.randomUUID().toString(), selectedChannel, selectedLayers)
         active = operation
         mutable.update {
             it.copy(
                 operationId = operation.id, role = role, channel = selectedChannel, layers = selectedLayers,
+                isEstimating = false,
                 session = if (role == SyncRole.SENDER) SyncSessionState.Preparing else SyncSessionState.Connecting,
             )
         }
@@ -358,6 +397,7 @@ class SyncSessionController internal constructor(
     }
 
     private fun finish(operation: Operation, state: SyncSessionState) = synchronized(lock) {
+        lastEstimateAt = null
         if (active === operation) {
             active = null
             publish(operation, state)

@@ -30,9 +30,13 @@ import kotlin.math.sqrt
 
 private const val SQRT_2 = 1.4142135f
 private const val BOX_SPRITE_CACHE_LIMIT = 96
+private const val BOX_SPRITE_TABLE_SIZE = 256
 private const val CIRCLE_SPRITE_CACHE_LIMIT = 48
+private const val CIRCLE_SPRITE_TABLE_SIZE = 128
 private const val DISK_SPRITE_CACHE_LIMIT = 32
+private const val DISK_SPRITE_TABLE_SIZE = 64
 private const val HALO_CACHE_LIMIT = 8
+private const val EMPTY_SPRITE_KEY = 0L
 
 /** 线程安全的有上限 LRU 缓存，跨 Android 与 Desktop 共享，不依赖 `android.util.LruCache`。 */
 private class BoundedLruCache<K, V>(private val maxSize: Int) {
@@ -42,6 +46,75 @@ private class BoundedLruCache<K, V>(private val maxSize: Int) {
 
     fun get(key: K): V? = map[key]
     fun put(key: K, value: V): V? = map.put(key, value)
+    fun forEachEntry(action: (K, V) -> Unit) {
+        for ((k, v) in map) action(k, v)
+    }
+}
+
+/**
+ * 不可变开放定址原始 `Long` 键精灵只读快照表：
+ * 热路径查询零对象分配、零 `Long` 装箱、零 `synchronized` 锁争用；仅冷未命中写入时在锁内整体重建快照。
+ * 所有合法精灵打包键在高位均含 >= 1 的量化尺寸/模糊位，永不为 [EMPTY_SPRITE_KEY]（0L）。
+ */
+private class LongSpriteTable(
+    private val keys: LongArray,
+    private val values: Array<GaussianSprite?>,
+) {
+    private val mask: Int = keys.size - 1
+
+    fun get(key: Long): GaussianSprite? {
+        if (mask < 0) return null
+        var slot = mixSlot(key, mask)
+        while (true) {
+            val existing = keys[slot]
+            if (existing == key) return values[slot]
+            if (existing == EMPTY_SPRITE_KEY) return null
+            slot = (slot + 1) and mask
+        }
+    }
+
+    companion object {
+        val Empty = LongSpriteTable(LongArray(0), emptyArray())
+
+        fun fromLru(lru: BoundedLruCache<Long, GaussianSprite>, tableSize: Int): LongSpriteTable {
+            val keys = LongArray(tableSize)
+            val values = arrayOfNulls<GaussianSprite>(tableSize)
+            val mask = tableSize - 1
+            lru.forEachEntry { key, sprite ->
+                var slot = mixSlot(key, mask)
+                while (keys[slot] != EMPTY_SPRITE_KEY) {
+                    slot = (slot + 1) and mask
+                }
+                keys[slot] = key
+                values[slot] = sprite
+            }
+            return LongSpriteTable(keys, values)
+        }
+
+        private fun mixSlot(key: Long, mask: Int): Int {
+            var h = key xor (key ushr 33)
+            h *= -49064778989728563L
+            h = h xor (h ushr 33)
+            return h.toInt() and mask
+        }
+    }
+}
+
+/** 量化方形光晕精灵宽高（0.5px 精度，13 位最大支持 4095.5px）。 */
+internal fun quantizeBoxSpriteDim(value: Float): Int =
+    (value * 2f).roundToInt().coerceIn(1, 0x1FFF)
+
+/** 量化方形光晕精灵模糊半径（0.5px 精度，14 位最大支持 8191.5px）。 */
+internal fun quantizeBoxSpriteBlur(value: Float): Int =
+    (value * 2f).roundToInt().coerceIn(1, 0x3FFF)
+
+/** 将 24 位 RGB、13 位量化宽、13 位量化高与 14 位量化模糊精确打包进单个原始 `Long`（64 位无碰撞、永不为 0）。 */
+internal fun packBoxSpriteKey(colorOpaque: Int, gwQ: Int, ghQ: Int, blurQ: Int): Long {
+    val rgb24 = (colorOpaque and 0xFFFFFF).toLong()
+    val wBits = gwQ.coerceIn(1, 0x1FFF).toLong()
+    val hBits = ghQ.coerceIn(1, 0x1FFF).toLong()
+    val bBits = blurQ.coerceIn(1, 0x3FFF).toLong()
+    return rgb24 or (wBits shl 24) or (hBits shl 37) or (bBits shl 50)
 }
 
 /** Skia `SkBlurMask::ConvertRadiusToSigma` 精确标准差换算。 */
@@ -71,24 +144,35 @@ internal fun roundedBoxSdf(px: Float, py: Float, halfW: Float, halfH: Float, r: 
 internal class GaussianSprite(val image: ImageBitmap, val halfW: Float, val halfH: Float)
 
 internal object GaussianBoxSpriteCache {
-    private data class Key(val colorOpaque: Int, val gwQ: Int, val ghQ: Int, val blurQ: Int)
-
     private val lock = Any()
-    private val cache = BoundedLruCache<Key, GaussianSprite>(BOX_SPRITE_CACHE_LIMIT)
+    private val cache = BoundedLruCache<Long, GaussianSprite>(BOX_SPRITE_CACHE_LIMIT)
+    @Volatile
+    private var readSnapshot: LongSpriteTable = LongSpriteTable.Empty
 
     fun get(colorOpaque: Int, gw: Float, gh: Float, blur: Float): GaussianSprite {
-        val key = Key(
-            colorOpaque = colorOpaque or (0xFF shl 24),
-            gwQ = (gw * 2f).roundToInt().coerceAtLeast(1),
-            ghQ = (gh * 2f).roundToInt().coerceAtLeast(1),
-            blurQ = (blur * 2f).roundToInt().coerceAtLeast(1),
-        )
+        val gwQ = quantizeBoxSpriteDim(gw)
+        val ghQ = quantizeBoxSpriteDim(gh)
+        val blurQ = quantizeBoxSpriteBlur(blur)
+        val packedKey = packBoxSpriteKey(colorOpaque, gwQ, ghQ, blurQ)
+        return getQuantized(colorOpaque, gwQ, ghQ, blurQ, packedKey)
+    }
+
+    /** 热路径直查入口：由批次合批器预量化并打包 `packedKey` 后调用，命中时零对象分配、零加锁。 */
+    fun getQuantized(
+        colorOpaque: Int,
+        gwQ: Int,
+        ghQ: Int,
+        blurQ: Int,
+        packedKey: Long,
+    ): GaussianSprite {
+        readSnapshot.get(packedKey)?.let { return it }
+        val opaque = colorOpaque or (0xFF shl 24)
+        val built = buildBoxSprite(opaque, gwQ / 2f, ghQ / 2f, blurQ / 2f)
         synchronized(lock) {
-            cache.get(key)?.let { return it }
-        }
-        val built = buildBoxSprite(key.colorOpaque, key.gwQ / 2f, key.ghQ / 2f, key.blurQ / 2f)
-        synchronized(lock) {
-            return cache.get(key) ?: built.also { cache.put(key, it) }
+            cache.get(packedKey)?.let { return it }
+            cache.put(packedKey, built)
+            readSnapshot = LongSpriteTable.fromLru(cache, BOX_SPRITE_TABLE_SIZE)
+            return built
         }
     }
 
@@ -130,19 +214,21 @@ internal object GaussianBoxSpriteCache {
 }
 
 internal object GaussianCircleSpriteCache {
-    private data class Key(val colorOpaque: Int, val blurQ: Int)
-
     private val lock = Any()
-    private val cache = BoundedLruCache<Key, GaussianSprite>(CIRCLE_SPRITE_CACHE_LIMIT)
+    private val cache = BoundedLruCache<Long, GaussianSprite>(CIRCLE_SPRITE_CACHE_LIMIT)
+    @Volatile
+    private var readSnapshot: LongSpriteTable = LongSpriteTable.Empty
 
     fun get(colorOpaque: Int, blur: Float): GaussianSprite {
-        val key = Key(colorOpaque or (0xFF shl 24), (blur * 4f).roundToInt().coerceAtLeast(1))
+        val blurQ = (blur * 4f).roundToInt().coerceIn(1, 0xFFFF)
+        val packedKey = ((colorOpaque and 0xFFFFFF).toLong()) or (blurQ.toLong() shl 24)
+        readSnapshot.get(packedKey)?.let { return it }
+        val built = buildCircleSprite(colorOpaque or (0xFF shl 24), blurQ / 4f)
         synchronized(lock) {
-            cache.get(key)?.let { return it }
-        }
-        val built = buildCircleSprite(key.colorOpaque, key.blurQ / 4f)
-        synchronized(lock) {
-            return cache.get(key) ?: built.also { cache.put(key, it) }
+            cache.get(packedKey)?.let { return it }
+            cache.put(packedKey, built)
+            readSnapshot = LongSpriteTable.fromLru(cache, CIRCLE_SPRITE_TABLE_SIZE)
+            return built
         }
     }
 
@@ -172,23 +258,22 @@ internal object GaussianCircleSpriteCache {
 
 /** 实心圆盘高斯卷积精灵贴图缓存：用精确柱面高斯基元为桌宠云朵光晕等大半径圆盘生成无模糊滤镜贴图。 */
 internal object GaussianDiskSpriteCache {
-    private data class Key(val colorOpaque: Int, val radiusQ: Int, val blurQ: Int)
-
     private val lock = Any()
-    private val cache = BoundedLruCache<Key, GaussianSprite>(DISK_SPRITE_CACHE_LIMIT)
+    private val cache = BoundedLruCache<Long, GaussianSprite>(DISK_SPRITE_CACHE_LIMIT)
+    @Volatile
+    private var readSnapshot: LongSpriteTable = LongSpriteTable.Empty
 
     fun get(colorOpaque: Int, diskRadius: Float, blur: Float): GaussianSprite {
-        val key = Key(
-            colorOpaque = colorOpaque or (0xFF shl 24),
-            radiusQ = diskRadius.roundToInt().coerceAtLeast(1),
-            blurQ = blur.roundToInt().coerceAtLeast(1),
-        )
+        val radiusQ = diskRadius.roundToInt().coerceIn(1, 0xFFFF)
+        val blurQ = blur.roundToInt().coerceIn(1, 0xFFFF)
+        val packedKey = ((colorOpaque and 0xFFFFFF).toLong()) or (radiusQ.toLong() shl 24) or (blurQ.toLong() shl 40)
+        readSnapshot.get(packedKey)?.let { return it }
+        val built = buildDiskSprite(colorOpaque or (0xFF shl 24), radiusQ.toFloat(), blurQ.toFloat())
         synchronized(lock) {
-            cache.get(key)?.let { return it }
-        }
-        val built = buildDiskSprite(key.colorOpaque, key.radiusQ.toFloat(), key.blurQ.toFloat())
-        synchronized(lock) {
-            return cache.get(key) ?: built.also { cache.put(key, it) }
+            cache.get(packedKey)?.let { return it }
+            cache.put(packedKey, built)
+            readSnapshot = LongSpriteTable.fromLru(cache, DISK_SPRITE_TABLE_SIZE)
+            return built
         }
     }
 

@@ -193,6 +193,12 @@ interface SessionDao {
     @Query("SELECT * FROM messages WHERE session_id = :sessionId ORDER BY created_at ASC, rowid ASC")
     suspend fun getContextMessages(sessionId: String): List<MessageEntity>
 
+    @Query("SELECT * FROM messages WHERE session_id = :sessionId ORDER BY created_at DESC, rowid DESC LIMIT :limit")
+    suspend fun getRecentContextMessages(sessionId: String, limit: Int): List<MessageEntity>
+
+    @Query("SELECT COUNT(*) FROM messages WHERE session_id = :sessionId")
+    suspend fun countContextMessages(sessionId: String): Int
+
     @Transaction
     suspend fun getContextSnapshot(sessionId: String): SessionContextSnapshot? {
         val session = getById(sessionId) ?: return null

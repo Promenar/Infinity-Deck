@@ -31,10 +31,13 @@ import com.promenar.infinity.ui.remote.RemoteSettingsLink
 import com.promenar.infinity.ui.ssh.DesktopSshTerminalScreen
 import com.promenar.infinity.ui.story.DesktopTheaterWorkspaceHost
 import com.promenar.infinity.ui.sync.DesktopSyncQrScannerCard
+import com.promenar.infinity.ui.sync.LocalWorkspaceVisible
 import com.promenar.infinity.ui.sync.RealtimeQrPairingDialog
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.LocalDesktopReduceMotion
 import java.net.URLDecoder
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** 跨工作区整页覆盖目的地（SSH 终端、知识图谱、资料文档详情、文档编辑器、远程面板）。 */
 sealed interface DesktopFullPaneDestination {
@@ -97,12 +100,11 @@ fun DesktopTheaterHost(
     onOpenChatSession: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    val activeRoomId = selectedRoomRequest?.first ?: initialRoomId
-    val roomRevision = selectedRoomRequest?.second ?: 0
-    key(graph.paths.dataDir.path, roomRevision) {
+    key(graph.paths.dataDir.path) {
         DesktopTheaterWorkspaceHost(
             graph = graph,
-            initialRoomId = activeRoomId,
+            initialRoomId = initialRoomId,
+            selectedRoomRequest = selectedRoomRequest,
             onOpenDefaultModels = onOpenDefaultModels,
             onOpenChatSession = onOpenChatSession,
             modifier = modifier,

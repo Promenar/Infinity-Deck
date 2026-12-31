@@ -1,13 +1,18 @@
 package com.promenar.infinity.ui.story
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -51,12 +56,14 @@ import com.promenar.infinity.navigation.InfinityPageStack
 import com.promenar.infinity.navigation.NavDestinations
 import com.promenar.infinity.navigation.TheaterPaneTarget
 import com.promenar.infinity.navigation.parseTheaterPaneTarget
+import com.promenar.infinity.platform.KeyValueStore
 import com.promenar.infinity.platform.LocalKeyValueStoreFactory
 import com.promenar.infinity.platform.LocalPlatformUiActions
 import com.promenar.infinity.ui.chat.ChatInspectorPreferenceStore
 import com.promenar.infinity.ui.chat.ChatPage
 import com.promenar.infinity.ui.chat.LocalDesktopReadAloudCacheDir
 import com.promenar.infinity.ui.chat.LocalInspectorStripLiftStore
+import com.promenar.infinity.ui.theme.InfinityThemePreferences
 import com.promenar.infinity.ui.theme.ThemePreferenceStore
 import com.promenar.infinity.utils.InfinityLogger
 import io.ktor.client.HttpClient
@@ -74,6 +81,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** 桌面端剧场直连网络放行器：不依赖 Android 内置 Tailscale 运行时，由系统网络路由请求。 */
 private object DesktopDirectTailnetConnector : TailnetConnector {
@@ -95,23 +103,31 @@ internal class DesktopTheaterRuntimeHost(
     private val embeddingHttp: HttpClient? = null,
 ) : AutoCloseable {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val ownedEmbeddingHttp = lazy { ModelHttp.client { install(HttpTimeout) } }
-    private val settingsPreferences = graph.preferences.open("infinity_settings")
-    private val themePreferenceStore = ThemePreferenceStore(
-        preferences = graph.preferences.open(ThemePreferenceStore.PREFERENCES_NAME),
-        observeScope = scope,
-        remoteChanges = graph.settingsRemoteSyncBridge.changes("settings"),
-    )
-    private val inspectorKeyValueStore = graph.preferences.open(ChatInspectorPreferenceStore.PREFS_NAME)
-    private val externalKnowledgeService = StoryExternalKnowledgeService(graph.database)
-    private val retrievalService = StoryRetrievalService(graph.database)
-    private val graphService = StoryGraphService(graph.database)
-    private val turnContextBuilder = StoryTurnContextBuilder(
-        db = graph.database,
-        retrieval = retrievalService,
-        graph = graphService,
-        externalKnowledgeService = externalKnowledgeService,
-    )
+    private val ownedEmbeddingHttp = lazy(LazyThreadSafetyMode.SYNCHRONIZED) { ModelHttp.client { install(HttpTimeout) } }
+    private val settingsPreferences by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        graph.preferences.open("infinity_settings")
+    }
+    private val themePreferences = MutableStateFlow(InfinityThemePreferences())
+    private val inspectorKeyValueStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        graph.preferences.open(ChatInspectorPreferenceStore.PREFS_NAME)
+    }
+    private val externalKnowledgeService by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        StoryExternalKnowledgeService(graph.database)
+    }
+    private val retrievalService by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        StoryRetrievalService(graph.database)
+    }
+    private val graphService by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        StoryGraphService(graph.database)
+    }
+    private val turnContextBuilder by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        StoryTurnContextBuilder(
+            db = graph.database,
+            retrieval = retrievalService,
+            graph = graphService,
+            externalKnowledgeService = externalKnowledgeService,
+        )
+    }
     private val defaultModelStore get() = graph.theaterRuntime.defaultModels
 
     private fun freezeEmbeddingRoute(): TheaterEmbeddingRoute? {
@@ -144,100 +160,134 @@ internal class DesktopTheaterRuntimeHost(
         return StoryTurnEmbedding(route.modelKey, vector)
     }
 
-    private val loreIndex = StoryLoreEmbeddingService(graph.database, scope, route = {
-        freezeEmbeddingRoute()?.let { route ->
-            StoryLoreEmbeddingRoute(route.modelKey, { texts -> route.client.embedDocuments(texts).embeddings }, route.isCurrent)
-        }
-    })
-    private val avatarDirectory = graph.paths.portraitsDir.resolve("avatars")
-    private val avatarFiles = StoryAvatarFiles(avatarDirectory)
-    private val catalog = StoryCatalogRepository(
-        graph.database, avatarDirectory, graph.storyPortraitStore, loreIndex = loreIndex,
-    )
-
-    private val storyLlmGateway = RoutedStoryLlmGateway(
-        routeGate = ChatProviderRouteGate(graph.providerRouter),
-        defaultModelId = {
-            val manager = graph.providerManager
-            resolveStoryDefaultChatModelId(
-                theaterDefaultModelId = defaultModelStore.current().chatModelId,
-                legacyModelId = settingsPreferences.getString("default_model", null),
-                summaryModelId = manager.summaryModelId.value,
-                mainConfiguredModelId = manager::getMainConfiguredModelId,
-                providerModels = graph.currentProviderModelsWithLocal(),
-            ) { id -> graph.providerRouter.resolve(id) is ProviderResolution.Success }
-        },
-        localProviderFactory = graph::createLocalLlmProvider,
-        tailnetGate = TailnetConnectGate(DesktopDirectTailnetConnector),
-        contextLength = { id ->
-            graph.currentProviderModelsWithLocal().firstOrNull { it.id == id }?.contextLength
-        },
-    )
-
-    private val postTurnProcessor = StoryPostTurnProcessor(
-        db = graph.database,
-        applicationScope = scope,
-        access = graph.storyAccessPolicy,
-        retrieval = retrievalService,
-        graph = graphService,
-        embed = { storyEmbedding(it, query = false) },
-        gateway = storyLlmGateway,
-        summaryModelId = {
-            graph.providerManager.summaryModelId.value.takeIf {
-                it.isNotBlank() && graph.providerRouter.resolve(it) is ProviderResolution.Success
+    private val loreIndex by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        StoryLoreEmbeddingService(graph.database, scope, route = {
+            freezeEmbeddingRoute()?.let { route ->
+                StoryLoreEmbeddingRoute(route.modelKey, { texts -> route.client.embedDocuments(texts).embeddings }, route.isCurrent)
             }
-        },
-        lore = loreIndex,
-    )
+        })
+    }
+    private val avatarDirectory = graph.paths.portraitsDir.resolve("avatars")
+    private val avatarFiles by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { StoryAvatarFiles(avatarDirectory) }
+    private val catalog by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        StoryCatalogRepository(
+            graph.database, avatarDirectory, graph.storyPortraitStore, loreIndex = loreIndex,
+        )
+    }
+    private val tailnetGate by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        TailnetConnectGate(DesktopDirectTailnetConnector)
+    }
 
-    private lateinit var roomOrchestrator: StoryRoomOrchestrator
+    private val storyLlmGateway by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        RoutedStoryLlmGateway(
+            routeGate = ChatProviderRouteGate(graph.providerRouter),
+            defaultModelId = {
+                val manager = graph.providerManager
+                resolveStoryDefaultChatModelId(
+                    theaterDefaultModelId = defaultModelStore.current().chatModelId,
+                    legacyModelId = settingsPreferences.getString("default_model", null),
+                    summaryModelId = manager.summaryModelId.value,
+                    mainConfiguredModelId = manager::getMainConfiguredModelId,
+                    providerModels = graph.currentProviderModelsWithLocal(),
+                ) { id -> graph.providerRouter.resolve(id) is ProviderResolution.Success }
+            },
+            localProviderFactory = graph::createLocalLlmProvider,
+            tailnetGate = tailnetGate,
+            contextLength = { id ->
+                graph.currentProviderModelsWithLocal().firstOrNull { it.id == id }?.contextLength
+            },
+        )
+    }
 
-    private val roomManager = StoryRoomManager(
-        db = graph.database,
-        catalog = catalog,
-        onRoomDeleted = { id ->
-            if (::roomOrchestrator.isInitialized) roomOrchestrator.beginRoomDeletion(id)
-            graphService.evictSession(id)
-        },
-        onRoomDeletionFinished = { id ->
-            graphService.evictSession(id)
-            if (::roomOrchestrator.isInitialized) roomOrchestrator.endRoomDeletion(id)
-            graph.theaterInspectorPreferenceStore.deleteRoom(id)
-        },
-        externalKnowledgeService = externalKnowledgeService,
-        graph = graphService,
-        studioWorkspaceDeletion = graph.storyStudioWorkspaceDeletion,
-    )
+    private val postTurnProcessor by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        StoryPostTurnProcessor(
+            db = graph.database,
+            applicationScope = scope,
+            access = graph.storyAccessPolicy,
+            retrieval = retrievalService,
+            graph = graphService,
+            embed = { storyEmbedding(it, query = false) },
+            gateway = storyLlmGateway,
+            summaryModelId = {
+                graph.providerManager.summaryModelId.value.takeIf {
+                    it.isNotBlank() && graph.providerRouter.resolve(it) is ProviderResolution.Success
+                }
+            },
+            lore = loreIndex,
+        )
+    }
 
-    private val orchestrator: StoryRoomOrchestrator = StoryRoomOrchestrator(
-        db = graph.database,
-        gateway = storyLlmGateway,
-        access = graph.storyAccessPolicy,
-        contextBuilder = turnContextBuilder,
-        postTurnProcessor = postTurnProcessor,
-        queryEmbed = { storyEmbedding(it, query = true) },
-        externalKnowledgeService = externalKnowledgeService,
-        applicationScope = scope,
-        defaultHostModelId = { defaultModelStore.current().hostModelId },
-        roomManager = roomManager,
-    ).also { roomOrchestrator = it }
+    @Volatile
+    private var roomOrchestrator: StoryRoomOrchestrator? = null
+    private val registrationLock = Any()
+    @Volatile
+    private var closed = false
+    private var liveStateRegistration: AutoCloseable? = null
+
+    private val roomManager by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        StoryRoomManager(
+            db = graph.database,
+            catalog = catalog,
+            onRoomDeleted = { id ->
+                roomOrchestrator?.beginRoomDeletion(id)
+                graphService.evictSession(id)
+            },
+            onRoomDeletionFinished = { id ->
+                graphService.evictSession(id)
+                roomOrchestrator?.endRoomDeletion(id)
+                graph.theaterInspectorPreferenceStore.deleteRoom(id)
+            },
+            externalKnowledgeService = externalKnowledgeService,
+            graph = graphService,
+            studioWorkspaceDeletion = graph.storyStudioWorkspaceDeletion,
+        )
+    }
+
+    private val orchestrator: StoryRoomOrchestrator by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        StoryRoomOrchestrator(
+            db = graph.database,
+            gateway = storyLlmGateway,
+            access = graph.storyAccessPolicy,
+            contextBuilder = turnContextBuilder,
+            postTurnProcessor = postTurnProcessor,
+            queryEmbed = { storyEmbedding(it, query = true) },
+            externalKnowledgeService = externalKnowledgeService,
+            applicationScope = scope,
+            defaultHostModelId = { defaultModelStore.current().hostModelId },
+            roomManager = roomManager,
+        ).also { instance ->
+            roomOrchestrator = instance
+            val registration = graph.registerTheaterLiveState(hostId, instance.liveState)
+            val shouldCloseImmediately = synchronized(registrationLock) {
+                if (closed) true else {
+                    liveStateRegistration = registration
+                    false
+                }
+            }
+            if (shouldCloseImmediately) {
+                registration.close()
+            }
+        }
+    }
 
     private val providerConfigVersion = MutableStateFlow(ProviderConfigurationRevision.current())
 
-    private val snapshotService = StoryRoomSnapshotService(
-        db = graph.database,
-        access = graph.storyAccessPolicy,
-        graph = graphService,
-        liveState = orchestrator.liveState,
-        defaultModels = defaultModelStore.state,
-        loreIndex = loreIndex,
-        gateway = storyLlmGateway,
-        modelChanges = providerConfigVersion,
-        externalKnowledgeService = externalKnowledgeService,
-        catalog = catalog,
-    )
+    private val snapshotService by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        StoryRoomSnapshotService(
+            db = graph.database,
+            access = graph.storyAccessPolicy,
+            graph = graphService,
+            liveState = orchestrator.liveState,
+            defaultModels = defaultModelStore.state,
+            loreIndex = loreIndex,
+            gateway = storyLlmGateway,
+            modelChanges = providerConfigVersion,
+            externalKnowledgeService = externalKnowledgeService,
+            catalog = catalog,
+        )
+    }
 
-    private val readAloudBackend = lazy {
+    private val readAloudBackend = lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         val models = ProviderCloudMediaModelSource(graph.providerManager)
         val http = KtorCloudMediaHttp(graph.providerManager)
         val inputs = WorkspaceCloudMediaInputSource(graph.s2WorkspaceFiles)
@@ -257,42 +307,52 @@ internal class DesktopTheaterRuntimeHost(
 
     private val draftStore = TheaterComposerDraftStore()
 
-    private val studioBridge = TheaterStudioBridge(
-        db = graph.database,
-        catalog = catalog,
-        mediaStore = graph.s2WorkspaceFiles,
-        mediaResolver = graph.s2WorkspaceFiles,
-        productionRepository = graph.productionRepository,
-        productionWorkspaceFiles = graph.s2WorkspaceFiles,
-        chatStore = graph.wave2S2.store,
-        messageBridge = graph.wave2S2.messageBridge,
-        coordinator = graph.generationCoordinator,
-        loadAgent = { agentId -> graph.agentRepository.getById(agentId) },
-        loadSession = { id ->
-            if (!graph.database.sessionDao().existsById(id)) null
-            else {
-                graph.ensurePrivateRoot(id)
-                graph.sessionRepository.getById(id)
-            }
-        },
-        ensureSessionWorkspace = { sid ->
-            val root = graph.ensurePrivateRoot(sid)
-            root.uuid to root.physicalRootPath
-        },
-        resolveDefaultModelId = {
-            val manager = graph.providerManager
-            manager.summaryModelId.value.takeIf { it.isNotBlank() } ?: manager.getMainConfiguredModelId()
-        },
-        stagingCacheDir = graph.paths.cachesDir,
-        scope = scope,
-    )
+    private val studioBridge by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        TheaterStudioBridge(
+            db = graph.database,
+            catalog = catalog,
+            mediaStore = graph.s2WorkspaceFiles,
+            mediaResolver = graph.s2WorkspaceFiles,
+            productionRepository = graph.productionRepository,
+            productionWorkspaceFiles = graph.s2WorkspaceFiles,
+            chatStore = graph.wave2S2.store,
+            messageBridge = graph.wave2S2.messageBridge,
+            coordinator = graph.generationCoordinator,
+            loadAgent = { agentId -> graph.agentRepository.getById(agentId) },
+            loadSession = { id ->
+                if (!graph.database.sessionDao().existsById(id)) null
+                else {
+                    graph.ensurePrivateRoot(id)
+                    graph.sessionRepository.getById(id)
+                }
+            },
+            ensureSessionWorkspace = { sid ->
+                val root = graph.ensurePrivateRoot(sid)
+                root.uuid to root.physicalRootPath
+            },
+            resolveDefaultModelId = {
+                val manager = graph.providerManager
+                manager.summaryModelId.value.takeIf { it.isNotBlank() } ?: manager.getMainConfiguredModelId()
+            },
+            stagingCacheDir = graph.paths.cachesDir,
+            scope = scope,
+        )
+    }
 
     private val hostId = UUID.randomUUID().toString()
-    private val liveStateRegistration = graph.registerTheaterLiveState(hostId, orchestrator.liveState)
 
     init {
         scope.coroutineContext[Job]?.invokeOnCompletion {
             if (ownedEmbeddingHttp.isInitialized()) ownedEmbeddingHttp.value.close()
+        }
+        // 在后台 IO 线程异步水合主题偏好流，避免首次点击剧场在 AWT EDT 上同步读盘。
+        scope.launch {
+            val store = ThemePreferenceStore(
+                preferences = graph.preferences.open(ThemePreferenceStore.PREFERENCES_NAME),
+                observeScope = scope,
+                remoteChanges = graph.settingsRemoteSyncBridge.changes("settings"),
+            )
+            store.state.collect { themePreferences.value = it }
         }
         scope.launch {
             try {
@@ -315,52 +375,62 @@ internal class DesktopTheaterRuntimeHost(
         }
     }
 
-    val inspectorLiftStore get() = inspectorKeyValueStore
+    val inspectorLiftStore: KeyValueStore get() = inspectorKeyValueStore
 
-    val dependencies: TheaterHostDependencies = TheaterHostDependencies(
-        catalog = catalog,
-        roomManager = roomManager,
-        snapshotService = snapshotService,
-        orchestrator = orchestrator,
-        defaultModelStore = defaultModelStore,
-        externalKnowledgeService = externalKnowledgeService,
-        avatarFiles = avatarFiles,
-        providerManager = graph.providerManager,
-        themePreferencesFlow = themePreferenceStore.state,
-        readAloudBackend = { readAloudBackend.value },
-        loadAgents = { graph.database.agentDao().getAll() },
-        roomDao = graph.database.storyRoomDao(),
-        artifactDao = graph.database.storyArtifactDao(),
-        backgroundStatusFlow = postTurnProcessor.status,
-        onRetryBackgroundTasks = { sessionId -> postTurnProcessor.retryBackgroundTasks(sessionId) },
-        onEnsureLoreIndexed = loreIndex::ensureIndexed,
-        draftStore = draftStore,
-        draftPersistScope = scope,
-        stagingCacheDir = graph.paths.cachesDir,
-        copyToClipboard = copyToClipboard,
-        inspectorPreferenceStore = graph.theaterInspectorPreferenceStore,
-        studioActions = buildTheaterStudioActions(
-            bridge = studioBridge,
-            db = graph.database,
-            openStudioSession = { studioSessionId, openProductionPanel ->
-                if (openProductionPanel) {
-                    graph.wave2S2.inspectorPreferences.requestOpenPage(studioSessionId, ChatPage.Production)
-                }
-                openChatSession(studioSessionId)
-            },
-            openExternalVideo = { file ->
-                runCatching {
-                    if (java.awt.Desktop.isDesktopSupported() && java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.OPEN)) {
-                        java.awt.Desktop.getDesktop().open(file)
-                        true
-                    } else false
-                }.getOrDefault(false)
-            },
-        ),
-    )
+    val dependencies: TheaterHostDependencies by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        TheaterHostDependencies(
+            catalog = catalog,
+            roomManager = roomManager,
+            snapshotService = snapshotService,
+            orchestrator = orchestrator,
+            defaultModelStore = defaultModelStore,
+            externalKnowledgeService = externalKnowledgeService,
+            avatarFiles = avatarFiles,
+            providerManager = graph.providerManager,
+            themePreferencesFlow = themePreferences.asStateFlow(),
+            readAloudBackend = { readAloudBackend.value },
+            loadAgents = { graph.database.agentDao().getAll() },
+            roomDao = graph.database.storyRoomDao(),
+            artifactDao = graph.database.storyArtifactDao(),
+            backgroundStatusFlow = postTurnProcessor.status,
+            onRetryBackgroundTasks = { sessionId -> postTurnProcessor.retryBackgroundTasks(sessionId) },
+            onEnsureLoreIndexed = loreIndex::ensureIndexed,
+            draftStore = draftStore,
+            draftPersistScope = scope,
+            stagingCacheDir = graph.paths.cachesDir,
+            copyToClipboard = copyToClipboard,
+            inspectorPreferenceStore = graph.theaterInspectorPreferenceStore,
+            studioActions = buildTheaterStudioActions(
+                bridge = studioBridge,
+                db = graph.database,
+                openStudioSession = { studioSessionId, openProductionPanel ->
+                    if (openProductionPanel) {
+                        graph.wave2S2.inspectorPreferences.requestOpenPage(studioSessionId, ChatPage.Production)
+                    }
+                    openChatSession(studioSessionId)
+                },
+                openExternalVideo = { file ->
+                    runCatching {
+                        if (java.awt.Desktop.isDesktopSupported() && java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.OPEN)) {
+                            java.awt.Desktop.getDesktop().open(file)
+                            true
+                        } else false
+                    }.getOrDefault(false)
+                },
+            ),
+        )
+    }
+
+    /** 在 IO 线程预热剧场全部重型依赖，避免首次进入剧场阻塞 AWT-EventQueue-0。 */
+    suspend fun warmDependencies(): Pair<TheaterHostDependencies, KeyValueStore> =
+        withContext(Dispatchers.IO) { dependencies to inspectorLiftStore }
 
     override fun close() {
-        liveStateRegistration.close()
+        val registration = synchronized(registrationLock) {
+            closed = true
+            liveStateRegistration.also { liveStateRegistration = null }
+        }
+        registration?.close()
         scope.cancel()
     }
 }
@@ -384,11 +454,24 @@ private fun ProvideDesktopTheaterHost(
     DisposableEffect(runtime) {
         onDispose { runtime.close() }
     }
+    val warmed by produceState<Pair<TheaterHostDependencies, KeyValueStore>?>(initialValue = null, runtime) {
+        value = runtime.warmDependencies()
+    }
+
+    val ready = warmed
+    if (ready == null) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background),
+        )
+        return
+    }
 
     CompositionLocalProvider(
-        LocalTheaterHostDependencies provides runtime.dependencies,
+        LocalTheaterHostDependencies provides ready.first,
         LocalDesktopReadAloudCacheDir provides graph.paths.cachesDir,
-        LocalInspectorStripLiftStore provides runtime.inspectorLiftStore,
+        LocalInspectorStripLiftStore provides ready.second,
         LocalKeyValueStoreFactory provides graph.preferences,
         content = content,
     )
@@ -409,18 +492,33 @@ private sealed interface DesktopTheaterNarrowPage {
 fun DesktopTheaterWorkspaceHost(
     graph: DesktopAppGraph,
     initialRoomId: String? = null,
+    selectedRoomRequest: Pair<String, Int>? = null,
     onOpenDefaultModels: () -> Unit = {},
     onOpenChatSession: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val graphKey = graph.paths.dataDir.path
-    var selectedRoomId by rememberSaveable(graphKey) { mutableStateOf(initialRoomId) }
+    var selectedRoomId by rememberSaveable(graphKey) { mutableStateOf(selectedRoomRequest?.first ?: initialRoomId) }
     var detailRoute by rememberSaveable(graphKey) { mutableStateOf<String?>(null) }
     var narrowTargetRoute by rememberSaveable(graphKey) { mutableStateOf<String?>(null) }
+    var handledRoomSeq by rememberSaveable(graphKey) { mutableIntStateOf(0) }
 
     ProvideDesktopTheaterHost(graph = graph, onOpenChatSession = onOpenChatSession) {
         BoxWithConstraints(modifier = modifier.fillMaxSize()) {
             val widePane = maxWidth >= 680.dp
+
+            // 响应外部 ⌘K 跳房请求，直接切换选中房间而不重建整个剧场运行时宿主。
+            LaunchedEffect(selectedRoomRequest, widePane) {
+                val (roomId, seq) = selectedRoomRequest ?: return@LaunchedEffect
+                if (seq != handledRoomSeq && roomId.isNotBlank()) {
+                    handledRoomSeq = seq
+                    detailRoute = null
+                    selectedRoomId = roomId
+                    if (!widePane) {
+                        narrowTargetRoute = NavDestinations.theaterRoom(roomId)
+                    }
+                }
+            }
 
             // 窗口从窄拉宽时，将栈顶房间或编辑器无缝回收到宽屏右侧承载列。
             LaunchedEffect(widePane, narrowTargetRoute) {

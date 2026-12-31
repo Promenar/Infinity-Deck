@@ -73,7 +73,6 @@ import com.promenar.infinity.data.sync.engine.SyncTransferPhase
 import com.promenar.infinity.data.sync.engine.SyncUiSnapshot
 import com.promenar.infinity.data.sync.realtime.RealtimeSyncCoordinator
 import com.promenar.infinity.platform.LocalPlatformCapabilities
-import com.promenar.infinity.platform.LocalPlatformCapabilities
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.desktop_sync_layer_secrets_desc
 import com.promenar.infinity.resources.desktop_sync_layer_secrets_title
@@ -236,8 +235,11 @@ internal fun CrossDeviceSyncScreen(
     val showRealtimeMode = hasRealtime && snapshot.session == SyncSessionState.Idle && selectedMode == SyncModeTab.REALTIME
     var showQrPairingDialog by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) {
-        viewModel.refreshEstimate()
+    // 仅在无实时同步或用户实际切到整机迁移页签时才触发全库容量估算，避免默认实时同步页签产生额外扫库开销。
+    LaunchedEffect(selectedMode, hasRealtime) {
+        if (!hasRealtime || selectedMode == SyncModeTab.MIGRATION) {
+            viewModel.refreshEstimate()
+        }
     }
 
     val switchToHotspot: () -> Unit = {

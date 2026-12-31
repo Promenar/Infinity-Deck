@@ -79,6 +79,26 @@ class BackupViewModelTest {
     }
 
     @Test
+    fun `估算短期复用 强制刷新和导出使缓存失效`() = runTest(dispatcher) {
+        val operations = FakeOperations()
+        val vm = newViewModel(operations = operations)
+        assertThat(vm.refreshEstimates()).isTrue()
+        advanceUntilIdle()
+        assertThat(operations.estimateCalls).isEqualTo(1)
+        assertThat(vm.refreshEstimates()).isTrue()
+        advanceUntilIdle()
+        assertThat(operations.estimateCalls).isEqualTo(1)
+        assertThat(vm.refreshEstimates(force = true)).isTrue()
+        advanceUntilIdle()
+        assertThat(operations.estimateCalls).isEqualTo(2)
+        vm.export(ByteArrayOutputStream(), null, null)
+        advanceUntilIdle()
+        assertThat(vm.refreshEstimates()).isTrue()
+        advanceUntilIdle()
+        assertThat(operations.estimateCalls).isEqualTo(3)
+    }
+
+    @Test
     fun `每层估算刷新为独立状态且密钥勾选同步层选择`() = runTest(dispatcher) {
         val vm = newViewModel()
         vm.setIncludeKeys(true)
@@ -1637,6 +1657,11 @@ class BackupViewModelTest {
         private val readInputUntilClosed: Boolean = false,
     ) : BackupOperations {
         var exportCalls = 0
+        var estimateCalls = 0
+        override suspend fun estimate(): Map<BackupLayer, com.promenar.infinity.data.backup.BackupLayerStats> {
+            estimateCalls++
+            return mapOf(BackupLayer.CORE to com.promenar.infinity.data.backup.BackupLayerStats(1, 10L))
+        }
         var stageRemoteCalls = 0
         var lastConfig: WebDavConfig? = null
         var observedPassword: CharArray? = null

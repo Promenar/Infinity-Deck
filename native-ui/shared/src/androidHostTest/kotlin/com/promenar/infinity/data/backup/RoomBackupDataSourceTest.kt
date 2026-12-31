@@ -219,7 +219,8 @@ class RoomBackupDataSourceTest {
         original.setAdvancedYaml("proxies: []", emptyList())
         original.setMode(com.promenar.infinity.data.proxy.ProxyMode.FALLBACK)
         original.setEnabled(true)
-        assertThat(from.estimate().getValue(BackupLayer.SECRETS).entryCount).isEqualTo(1)
+        // 代理导出时才合成密钥包；免解密估算只统计 SecretStore 已登记的标识。
+        assertThat(from.estimate().getValue(BackupLayer.SECRETS).entryCount).isEqualTo(0)
         assertThat(fromEmpty.estimate().getValue(BackupLayer.SECRETS).entryCount).isEqualTo(0)
 
         val cache = Files.createTempDirectory(sourceBase, "proxy-backup")
@@ -627,8 +628,10 @@ class RoomBackupDataSourceTest {
             export(allLayers, encrypted = true).use { full ->
                 source.validateStaged(full)
                 assertThat(full.fileBlobs().keys).containsExactly("knowledge-file", "file-1")
-                assertThat(source.estimate().getValue(BackupLayer.SESSIONS).sizeBytes)
-                    .isEqualTo(full.manifest.layers!!.getValue(BackupLayer.SESSIONS).sizeBytes)
+                val estimatedSessionBytes = source.estimate().getValue(BackupLayer.SESSIONS).sizeBytes
+                val actualSessionBytes = full.manifest.layers!!.getValue(BackupLayer.SESSIONS).sizeBytes
+                assertThat(estimatedSessionBytes).isAtLeast(actualSessionBytes / 2)
+                assertThat(estimatedSessionBytes).isAtMost(actualSessionBytes * 2)
                 val partitions = graphPartitions(full, allLayers)
                 fun ids(table: String) = partitions.filterKeys { it.startsWith("database/$table/") }
                     .values.flatMap { it.second }.map { it.getValue("id").jsonPrimitive.content }
@@ -1319,6 +1322,24 @@ class RoomBackupDataSourceTest {
             }
             assertThat(db.sessionDao().getById("history")?.agentId).isEqualTo("deleted-agent")
         } finally { BackupStreams.deleteTree(cache) }
+    }
+
+    @Test
+    fun `估算只使用密钥登记索引且不触发解密快照`() = runBlocking {
+        val indexed = FakeSecretStore().apply {
+            put(SecretCatalog.webDavPassword, byteArrayOf(1, 2, 3))
+            put(SecretCatalog.automaticBackupPassword, byteArrayOf(4))
+            failSnapshot = true
+        }
+        try {
+            val estimate = newDataSource(secretStore = indexed).estimate()
+            assertThat(estimate.keys).containsExactlyElementsIn(BackupLayer.entries)
+            assertThat(estimate.getValue(BackupLayer.SECRETS).entryCount).isEqualTo(1)
+            assertThat(estimate.getValue(BackupLayer.SECRETS).sizeBytes).isGreaterThan(0L)
+            assertThat(estimate.values.all { it.entryCount >= 0 && it.sizeBytes >= 0L }).isTrue()
+        } finally {
+            indexed.failSnapshot = false
+        }
     }
 
     @Test

@@ -16,10 +16,15 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.text.style.TextOverflow
@@ -42,6 +47,8 @@ import com.promenar.infinity.ui.chat.components.RunDockScope
 import com.promenar.infinity.ui.chat.components.RunDockScopeMode
 import com.promenar.infinity.ui.chat.rememberComposerBackdrop
 import com.promenar.infinity.ui.chat.rememberComposerGlowState
+import com.promenar.infinity.ui.common.motion.LocalMotionPaused
+import com.promenar.infinity.ui.common.motion.MOTION_PREVIEW_FRAME_INTERVAL_NANOS
 import com.promenar.infinity.ui.theme.ComposerGlowStyle
 import com.promenar.infinity.ui.theme.LocalInfinityMotionStyles
 import org.jetbrains.compose.resources.stringResource
@@ -59,12 +66,27 @@ internal actual fun MotionComposerPreview(
         composer = style,
         runDockScope = showRunDockScope && LocalInfinityMotionStyles.current.runDockScope,
     )
-    CompositionLocalProvider(LocalInfinityMotionStyles provides styles) {
-        val glow = rememberComposerGlowState(generating = generating, error = false)
+    var viewportVisible by remember { mutableStateOf(true) }
+    val pausedByViewport = LocalMotionPaused.current || !viewportVisible
+    CompositionLocalProvider(
+        LocalInfinityMotionStyles provides styles,
+        LocalMotionPaused provides pausedByViewport,
+    ) {
+        // 当外层演示时钟在驱动时自动复用同一条 30fps 循环，单独调用时亦按 30fps 真实节流；滚出视口立即暂停。
+        val glow = rememberComposerGlowState(
+            generating = generating,
+            error = false,
+            minFrameIntervalNanos = MOTION_PREVIEW_FRAME_INTERVAL_NANOS,
+        )
         val material = composerIslandMaterial()
         val backdrop = rememberComposerBackdrop(styles.surface)
         backdrop?.background = MaterialTheme.colorScheme.surfaceContainerLow
-        Box(Modifier.fillMaxWidth().clipToBounds()) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .clipToBounds()
+                .onGloballyPositioned { viewportVisible = !it.boundsInWindow().isEmpty },
+        ) {
             Text(
                 stringResource(Res.string.motion_preview_backdrop),
                 style = MaterialTheme.typography.bodyMedium,

@@ -69,6 +69,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -80,6 +81,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
+import coil3.size.Size as CoilSize
 import com.promenar.infinity.data.story.catalog.StoryMood
 import com.promenar.infinity.data.story.catalog.StoryOpaquePortraitScenePolicy
 import com.promenar.infinity.data.story.catalog.StoryPortraitAsset
@@ -566,6 +568,7 @@ internal fun TheaterPortraitMediaSurface(
     contentScaleFit: Boolean = false,
     cropAlignment: Alignment = Alignment.TopCenter,
     modifier: Modifier = Modifier,
+    targetSize: CoilSize? = null,
 ) {
     val animationsEnabled = rememberAnimationsEnabled()
     val lifecycleResumed = rememberLifecycleResumed()
@@ -580,6 +583,7 @@ internal fun TheaterPortraitMediaSurface(
                 cropAlignment = cropAlignment,
                 crossfade = animationsEnabled,
                 modifier = modifier,
+                targetSize = targetSize,
             )
         }
 
@@ -596,7 +600,7 @@ internal fun TheaterPortraitMediaSurface(
 
         StoryPortraitMediaKind.LOOP_VIDEO -> {
             Box(modifier = modifier) {
-                val poster = asset.posterPath?.takeIf { File(it).isFile }
+                val poster = asset.posterPath?.takeIf(String::isNotBlank)
                 if (poster != null) {
                     StaticPortraitImage(
                         path = poster,
@@ -605,6 +609,7 @@ internal fun TheaterPortraitMediaSurface(
                         cropAlignment = cropAlignment,
                         crossfade = false,
                         modifier = Modifier.fillMaxSize(),
+                        targetSize = targetSize,
                     )
                 }
                 TheaterLoopVideoPortraitSurface(
@@ -627,11 +632,21 @@ internal fun StaticPortraitImage(
     cropAlignment: Alignment = Alignment.TopCenter,
     crossfade: Boolean,
     modifier: Modifier = Modifier,
+    targetSize: CoilSize? = null,
 ) {
     val platformContext = LocalPlatformContext.current
-    val request = remember(path, crossfade, platformContext) {
+    val containerSize = LocalWindowInfo.current.containerSize
+    // 若调用方未给出精确尺寸，按当前视口尺寸（上限 2048px）下采样，杜绝高像素原图直接全尺寸解码。
+    val effectiveSize = remember(targetSize, containerSize) {
+        targetSize ?: CoilSize(
+            containerSize.width.takeIf { it > 0 }?.coerceAtMost(2048) ?: 1440,
+            containerSize.height.takeIf { it > 0 }?.coerceAtMost(2048) ?: 1440,
+        )
+    }
+    val request = remember(path, crossfade, platformContext, effectiveSize) {
         ImageRequest.Builder(platformContext)
             .data(File(path))
+            .size(effectiveSize)
             .crossfade(crossfade)
             .build()
     }

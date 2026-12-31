@@ -13,12 +13,15 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -26,6 +29,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -54,6 +58,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -79,6 +84,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -122,6 +128,8 @@ import com.promenar.infinity.ui.common.InfinityPillTone
 import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.common.InfinitySegment
 import com.promenar.infinity.ui.common.InfinitySegmentedControl
+import com.promenar.infinity.ui.common.InfinitySequenceBody
+import com.promenar.infinity.ui.common.InfinitySequenceHeader
 import com.promenar.infinity.ui.common.InfinitySettingsItem
 import com.promenar.infinity.ui.common.InfinitySettingsPageLayout
 import com.promenar.infinity.ui.common.InfinitySettingsSection
@@ -129,9 +137,12 @@ import com.promenar.infinity.ui.common.InfinityStatusKind
 import com.promenar.infinity.ui.common.InfinityStatusStrip
 import com.promenar.infinity.ui.common.InfinityTextField
 import com.promenar.infinity.ui.common.InfinityTypographicFootnote
+import com.promenar.infinity.ui.common.LocalCompactSequence
 import com.promenar.infinity.ui.common.LocalInfinityNoticeController
+import com.promenar.infinity.ui.common.LocalSettingsSectionAnchor
 import com.promenar.infinity.ui.common.SettingsToggle
 import com.promenar.infinity.ui.common.UnifiedPromptEditor
+import com.promenar.infinity.ui.common.sequenceRailWidth
 import com.promenar.infinity.ui.production.ProductionStatusChip
 import com.promenar.infinity.ui.production.ProductionTone
 import com.promenar.infinity.ui.theme.InfinityMonospace
@@ -411,113 +422,148 @@ internal fun ProxySettingsContent(
             if (step != 0f) {
                 val consumed = listState.scrollBy(step)
                 if (consumed != 0f && reorderState.onDragDelta(consumed)) {
+                    // 虚拟化节点跨首可见项换位时锁定当前视觉滚位，避免 LazyListState 追随被移走项的 key 导致拖拽中断或跳变。
+                    listState.requestScrollToItem(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
                     haptics.perform(com.promenar.infinity.ui.common.InfinityHapticEvent.STEP)
                 }
             }
         }
     }
 
-    LazyColumn(
-        state = listState,
-        modifier = modifier
-            .fillMaxSize()
-            .onGloballyPositioned { coords ->
-                val rect = coords.boundsInWindow()
-                listTopInWindow = rect.top
-                listBottomInWindow = rect.bottom
-            }
-            .testTag(ProxyTags.LIST),
-        contentPadding = contentPadding,
-    ) {
-        item("service") {
-            InfinitySettingsSection(
-                ordinal = 1,
-                title = stringResource(R.string.proxy_section_service),
-                footer = stringResource(R.string.proxy_service_footer),
-            ) {
-                SettingsToggle(
-                    title = stringResource(R.string.proxy_enable),
-                    description = if (state.available) null else stringResource(R.string.proxy_unavailable_desc),
-                    checked = state.available && settings.enabled,
-                    enabled = state.available,
-                    onCheckedChange = actions.onEnabledChange,
-                    icon = Icons.Rounded.Public,
-                    modifier = Modifier.testTag(ProxyTags.ENABLE_SWITCH),
-                )
-                ProxyStatusContent(
-                    state = state,
-                    enabledCount = enabledNodes.size,
-                    onTestAllLatency = actions.onTestAllLatency,
-                    onOpenAdvancedYaml = actions.onOpenAdvancedYaml,
-                )
+    val displayedNodes = reorderState.displayNodes(settings.nodes)
+    val isAnyDragging = reorderState.isDragging
+    // 提前一次性计算各启用节点的顺序位次，避免 LazyColumn 乱序复用时动态累加漂移。
+    val nodeRanks = remember(displayedNodes) {
+        buildMap(displayedNodes.size) {
+            var rank = 0
+            for (node in displayedNodes) {
+                if (node.enabled) put(node.id, ++rank)
             }
         }
+    }
 
-        item("mode") {
-            InfinitySettingsSection(
-                ordinal = 2,
-                title = stringResource(R.string.proxy_section_mode),
-                footer = stringResource(
-                    if (fallbackMode) R.string.proxy_mode_fallback_footer else R.string.proxy_mode_single_footer,
-                ),
-            ) {
-                InfinitySegmentedControl(
-                    segments = listOf(
-                        InfinitySegment(ProxyMode.SINGLE, stringResource(R.string.proxy_mode_single), tag = ProxyTags.MODE_SINGLE),
-                        InfinitySegment(ProxyMode.FALLBACK, stringResource(R.string.proxy_mode_fallback), tag = ProxyTags.MODE_FALLBACK),
-                    ),
-                    selected = settings.mode,
-                    onSelect = actions.onModeChange,
-                    fillWidth = true,
-                    contentPadding = PaddingValues(horizontal = InfinitySpacing.Medium, vertical = InfinitySpacing.Small),
-                    modifier = Modifier.testTag(ProxyTags.MODE_CONTROL),
-                )
-            }
-        }
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val layoutDirection = LocalLayoutDirection.current
+        val anchor = LocalSettingsSectionAnchor.current
+        val bodyWidth = (
+            maxWidth -
+                contentPadding.calculateStartPadding(layoutDirection) -
+                contentPadding.calculateEndPadding(layoutDirection)
+            ).coerceAtLeast(0.dp)
+        val rail = sequenceRailWidth(bodyWidth, density.fontScale, desktopDetail = anchor != null)
+        val compactSeq = bodyWidth - rail < 440.dp * density.fontScale.coerceAtLeast(1f)
+        val virtualizeNodes = rail == 0.dp || settings.nodes.size > 12
 
-        item("subscriptions") {
-            InfinitySettingsSection(title = stringResource(R.string.proxy_section_subscriptions), ordinal = 3) {
-                if (settings.hasAdvancedYaml) {
-                    ProxyAdvancedModeBanner(onSyncManaged = actions.onSyncAdvancedYaml)
-                    InfinityGroupDivider()
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .fillMaxSize()
+                .onGloballyPositioned { coords ->
+                    val rect = coords.boundsInWindow()
+                    listTopInWindow = rect.top
+                    listBottomInWindow = rect.bottom
                 }
-                settings.subscriptions.forEach { subscription ->
-                    ProxySubscriptionRow(
-                        subscription = subscription,
-                        refreshing = subscription.id in state.refreshingSubscriptionIds,
-                        onRefresh = { actions.onRefreshSubscription(subscription.id) },
-                        onDelete = { pendingDeleteSub = subscription },
+                .testTag(ProxyTags.LIST),
+            contentPadding = contentPadding,
+        ) {
+            item("service") {
+                InfinitySettingsSection(
+                    ordinal = 1,
+                    title = stringResource(R.string.proxy_section_service),
+                    footer = stringResource(R.string.proxy_service_footer),
+                ) {
+                    SettingsToggle(
+                        title = stringResource(R.string.proxy_enable),
+                        description = if (state.available) null else stringResource(R.string.proxy_unavailable_desc),
+                        checked = state.available && settings.enabled,
+                        enabled = state.available,
+                        onCheckedChange = actions.onEnabledChange,
+                        icon = Icons.Rounded.Public,
+                        modifier = Modifier.testTag(ProxyTags.ENABLE_SWITCH),
                     )
-                    InfinityGroupDivider()
+                    ProxyStatusContent(
+                        state = state,
+                        enabledCount = enabledNodes.size,
+                        onTestAllLatency = actions.onTestAllLatency,
+                        onOpenAdvancedYaml = actions.onOpenAdvancedYaml,
+                    )
                 }
-                InfinitySettingsItem(
-                    icon = Icons.Rounded.Add,
-                    title = stringResource(R.string.proxy_import_entry),
-                    subtitle = stringResource(R.string.proxy_import_entry_desc),
-                    subtitleMaxLines = 1,
-                    onClick = actions.onOpenImport,
-                    showChevron = true,
-                    modifier = Modifier.testTag(ProxyTags.IMPORT_ENTRY),
-                )
             }
-        }
 
-        item("nodes") {
-            val sectionTitle = stringResource(
-                if (fallbackMode) R.string.proxy_section_nodes_fallback else R.string.proxy_section_nodes_single,
-                enabledNodes.size,
-            )
-            InfinitySettingsSection(title = sectionTitle, ordinal = 4) {
+            item("mode") {
+                InfinitySettingsSection(
+                    ordinal = 2,
+                    title = stringResource(R.string.proxy_section_mode),
+                    footer = stringResource(
+                        if (fallbackMode) R.string.proxy_mode_fallback_footer else R.string.proxy_mode_single_footer,
+                    ),
+                ) {
+                    InfinitySegmentedControl(
+                        segments = listOf(
+                            InfinitySegment(ProxyMode.SINGLE, stringResource(R.string.proxy_mode_single), tag = ProxyTags.MODE_SINGLE),
+                            InfinitySegment(ProxyMode.FALLBACK, stringResource(R.string.proxy_mode_fallback), tag = ProxyTags.MODE_FALLBACK),
+                        ),
+                        selected = settings.mode,
+                        onSelect = actions.onModeChange,
+                        fillWidth = true,
+                        contentPadding = PaddingValues(horizontal = InfinitySpacing.Medium, vertical = InfinitySpacing.Small),
+                        modifier = Modifier.testTag(ProxyTags.MODE_CONTROL),
+                    )
+                }
+            }
+
+            item("subscriptions") {
+                InfinitySettingsSection(title = stringResource(R.string.proxy_section_subscriptions), ordinal = 3) {
+                    if (settings.hasAdvancedYaml) {
+                        ProxyAdvancedModeBanner(onSyncManaged = actions.onSyncAdvancedYaml)
+                        InfinityGroupDivider()
+                    }
+                    settings.subscriptions.forEach { subscription ->
+                        ProxySubscriptionRow(
+                            subscription = subscription,
+                            refreshing = subscription.id in state.refreshingSubscriptionIds,
+                            onRefresh = { actions.onRefreshSubscription(subscription.id) },
+                            onDelete = { pendingDeleteSub = subscription },
+                        )
+                        InfinityGroupDivider()
+                    }
+                    InfinitySettingsItem(
+                        icon = Icons.Rounded.Add,
+                        title = stringResource(R.string.proxy_import_entry),
+                        subtitle = stringResource(R.string.proxy_import_entry_desc),
+                        subtitleMaxLines = 1,
+                        onClick = actions.onOpenImport,
+                        showChevron = true,
+                        modifier = Modifier.testTag(ProxyTags.IMPORT_ENTRY),
+                    )
+                }
+            }
+
+            if (virtualizeNodes) {
+                item(key = "nodes_header", contentType = "section_header") {
+                    val sectionTitle = stringResource(
+                        if (fallbackMode) R.string.proxy_section_nodes_fallback else R.string.proxy_section_nodes_single,
+                        enabledNodes.size,
+                    )
+                    InfinitySequenceHeader(ordinal = 4, title = sectionTitle)
+                }
                 if (settings.nodes.isEmpty()) {
-                    ProxyEmptyNodesCard(onImport = actions.onOpenImport)
+                    item(key = "nodes_empty", contentType = "empty_row") {
+                        CompositionLocalProvider(LocalCompactSequence provides compactSeq) {
+                            InfinitySequenceBody {
+                                ProxyEmptyNodesCard(onImport = actions.onOpenImport)
+                            }
+                        }
+                    }
                 } else {
-                    val displayedNodes = reorderState.displayNodes(settings.nodes)
-                    val isAnyDragging = reorderState.isDragging
-                    var rank = 0
-                    displayedNodes.forEachIndexed { index, node ->
+                    itemsIndexed(
+                        items = displayedNodes,
+                        key = { _, node -> "node:${node.id}" },
+                        contentType = { _, _ -> "proxy_node" },
+                    ) { index, node ->
                         val isDragging = reorderState.draggingId == node.id
                         val prevDragging = index > 0 && reorderState.draggingId == displayedNodes[index - 1].id
-                        val nodeRank = if (node.enabled) ++rank else null
+                        val nodeRank = nodeRanks[node.id]
                         val isSelected = if (fallbackMode) {
                             if (isAnyDragging) {
                                 nodeRank == 1
@@ -527,11 +573,9 @@ internal fun ProxySettingsContent(
                         } else {
                             settings.activeNode == node.id
                         }
-                        key(node.id) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .zIndex(if (isDragging) 2f else 0f),
+                        CompositionLocalProvider(LocalCompactSequence provides compactSeq) {
+                            InfinitySequenceBody(
+                                modifier = Modifier.zIndex(if (isDragging) 2f else 0f),
                             ) {
                                 if (index > 0) {
                                     // 保持分隔线恒定占位，拖拽相邻项时仅隐去可见度，避免容器总高跳变。
@@ -565,6 +609,10 @@ internal fun ProxySettingsContent(
                                     },
                                     onDragDelta = { deltaY ->
                                         if (reorderState.draggingId == node.id && reorderState.onDragDelta(deltaY)) {
+                                            listState.requestScrollToItem(
+                                                listState.firstVisibleItemIndex,
+                                                listState.firstVisibleItemScrollOffset,
+                                            )
                                             haptics.perform(com.promenar.infinity.ui.common.InfinityHapticEvent.STEP)
                                         }
                                     },
@@ -592,16 +640,107 @@ internal fun ProxySettingsContent(
                         }
                     }
                 }
+                item(key = "nodes_gap", contentType = "section_gap") {
+                    Spacer(Modifier.height(InfinitySpacing.SequenceGap))
+                }
+            } else item("nodes") {
+                val sectionTitle = stringResource(
+                    if (fallbackMode) R.string.proxy_section_nodes_fallback else R.string.proxy_section_nodes_single,
+                    enabledNodes.size,
+                )
+                InfinitySettingsSection(title = sectionTitle, ordinal = 4) {
+                    if (settings.nodes.isEmpty()) {
+                        ProxyEmptyNodesCard(onImport = actions.onOpenImport)
+                    } else {
+                        displayedNodes.forEachIndexed { index, node ->
+                            val isDragging = reorderState.draggingId == node.id
+                            val prevDragging = index > 0 && reorderState.draggingId == displayedNodes[index - 1].id
+                            val nodeRank = nodeRanks[node.id]
+                            val isSelected = if (fallbackMode) {
+                                if (isAnyDragging) {
+                                    nodeRank == 1
+                                } else {
+                                    proxyState.activeNode == node.id || (proxyState.activeNode == null && nodeRank == 1)
+                                }
+                            } else {
+                                settings.activeNode == node.id
+                            }
+                            key(node.id) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .zIndex(if (isDragging) 2f else 0f),
+                                ) {
+                                    if (index > 0) {
+                                        // 保持分隔线恒定占位，拖拽相邻项时仅隐去可见度，避免容器总高跳变。
+                                        Box(Modifier.alpha(if (isDragging || prevDragging) 0f else 1f)) {
+                                            InfinityGroupDivider()
+                                        }
+                                    }
+                                    ProxyNodeRow(
+                                        node = node,
+                                        rank = nodeRank,
+                                        index = index,
+                                        totalCount = displayedNodes.size,
+                                        fallbackMode = fallbackMode,
+                                        selected = isSelected,
+                                        hasAdvancedYaml = settings.hasAdvancedYaml,
+                                        sourceLabel = resolveNodeSourceLabel(node, subscriptionNames, settings.hasAdvancedYaml),
+                                        latency = state.latencies[node.id],
+                                        testing = node.id in state.testingNodeIds,
+                                        isDragging = isDragging,
+                                        isAnyDragging = isAnyDragging,
+                                        dragOffsetY = if (isDragging) reorderState.dragOffsetY else 0f,
+                                        onMeasuredHeight = { heightPx -> reorderState.updateRowHeight(node.id, heightPx) },
+                                        onDraggedLayout = { topY, heightPx ->
+                                            draggedRowBaseTopInWindow = topY
+                                            draggedRowHeightPx = heightPx
+                                        },
+                                        onDragStart = {
+                                            if (!reorderState.isDragging && reorderState.startDrag(node.id, latestNodes)) {
+                                                haptics.perform(com.promenar.infinity.ui.common.InfinityHapticEvent.SELECTION)
+                                            }
+                                        },
+                                        onDragDelta = { deltaY ->
+                                            if (reorderState.draggingId == node.id && reorderState.onDragDelta(deltaY)) {
+                                                haptics.perform(com.promenar.infinity.ui.common.InfinityHapticEvent.STEP)
+                                            }
+                                        },
+                                        onDragEnd = {
+                                            if (reorderState.draggingId == node.id) {
+                                                reorderState.finishDrag()?.let { (movedId, delta) ->
+                                                    latestOnMoveNode(movedId, delta)
+                                                }
+                                            }
+                                        },
+                                        onDragCancel = {
+                                            if (reorderState.draggingId == node.id) {
+                                                reorderState.cancelDrag()
+                                            }
+                                        },
+                                        onSelect = { if (node.enabled) actions.onSelectNode(node.id) },
+                                        onEnabledChange = { actions.onNodeEnabledChange(node.id, it) },
+                                        onMoveTop = { if (index > 0) latestOnMoveNode(node.id, -index) },
+                                        onMoveUp = { if (index > 0) latestOnMoveNode(node.id, -1) },
+                                        onMoveDown = { if (index < displayedNodes.lastIndex) latestOnMoveNode(node.id, 1) },
+                                        onTestLatency = { actions.onTestSingleLatency(node.id) },
+                                        onDelete = { pendingDeleteNode = node },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
-        }
 
-        item("scope") {
-            InfinityTypographicFootnote(
-                text = stringResource(R.string.proxy_scope_summary_footnote),
-            )
-        }
+            item("scope") {
+                InfinityTypographicFootnote(
+                    text = stringResource(R.string.proxy_scope_summary_footnote),
+                )
+            }
 
-        item("bottom_space") { Spacer(Modifier.height(24.dp)) }
+            item("bottom_space") { Spacer(Modifier.height(24.dp)) }
+        }
     }
 
     pendingDeleteSub?.let { sub ->

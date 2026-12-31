@@ -29,4 +29,25 @@ class StarlaneRasterTest {
         assertTrue(sample(4.7f) < sample(5.1f))
         assertTrue(sample(5.1f) < sample(5.5f))
     }
+
+    @Test fun bindPixelsIsolatesDoubleBuffersAndReusesBrushTable() {
+        val raster = StarlaneRaster(10, 10)
+        val bufferA = raster.pixels
+        val bufferB = IntArray(100)
+
+        raster.clear(0xff000000.toInt())
+        raster.points(floatArrayOf(4.5f, 4.5f), 0x33aaff, 1f, 1.5f)
+        val snapshotA = bufferA.copyOf()
+        val brushesAfterA = raster.cachedBrushCount
+        assertTrue(brushesAfterA > 0)
+
+        // 切换到双缓冲 B 后仅写入 B，原缓冲 A 逐像素不受污染且复用既有 64-bin 笔刷表。
+        raster.bindPixels(bufferB)
+        raster.clear(0xff112233.toInt())
+        raster.points(floatArrayOf(2.5f, 2.5f), 0xffaa33, 1f, 1.5f)
+
+        assertTrue(bufferA.contentEquals(snapshotA))
+        assertEquals(brushesAfterA, raster.cachedBrushCount)
+        assertTrue(!bufferB.contentEquals(bufferA))
+    }
 }

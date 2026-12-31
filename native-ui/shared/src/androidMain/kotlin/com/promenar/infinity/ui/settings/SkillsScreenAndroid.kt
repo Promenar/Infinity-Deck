@@ -28,7 +28,7 @@ internal actual fun rememberPlatformSkillImporter(viewModel: AgentSkillsViewMode
     }
 }
 
-/** Android NavGraph 入口薄壳：装配 [SettingsViewModel] 与商店更新计数后委托跨端 [SkillsScreenHost]。 */
+/** Android NavGraph 入口薄壳：按当前 [section] 按需装配对应 ViewModel 后委托跨端 [SkillsScreenHost]。 */
 @Composable
 fun SkillsScreen(
     onNavigateBack: () -> Unit,
@@ -38,52 +38,77 @@ fun SkillsScreen(
     val context = LocalContext.current
     val application = context.applicationContext as Application
     val app = application as InfinityApplication
-    val storeUpdateCount by app.skillStore.updateCount.collectAsState()
-    val viewModel: SettingsViewModel = viewModel(factory = SettingsViewModel.factory(application))
-    val agentSkillsViewModel: AgentSkillsViewModel = viewModel(factory = AgentSkillsViewModel.factory(application))
-    val skillCatalogViewModel: SkillCatalogViewModel = viewModel(factory = SkillCatalogViewModel.factory(application))
-    val searchConfigViewModel: SearchConfigViewModel = viewModel(factory = SearchConfigViewModel.factory(application))
 
-    val presetSkills by viewModel.skills.collectAsState()
-    val mcpServers by viewModel.mcpServers.collectAsState()
-    val mcpConfigError by viewModel.mcpConfigError.collectAsState()
-    val loopLimit by viewModel.loopLimit.collectAsState()
-    val tokenLimit by viewModel.taskTokenLimit.collectAsState()
-    val repeatLimit by viewModel.toolLoopRepeatLimit.collectAsState()
-    val retryLimit by viewModel.streamRetryLimit.collectAsState()
+    when (section) {
+        AgentRuntimeSection.SkillPacks -> {
+            val storeUpdateCount by app.skillStore.updateCount.collectAsState()
+            val agentSkillsViewModel: AgentSkillsViewModel = viewModel(factory = AgentSkillsViewModel.factory(application))
+            val skillCatalogViewModel: SkillCatalogViewModel = viewModel(factory = SkillCatalogViewModel.factory(application))
+            SkillsScreenHost(
+                section = section,
+                onNavigateBack = onNavigateBack,
+                agentSkillsViewModel = agentSkillsViewModel,
+                skillCatalogViewModel = skillCatalogViewModel,
+                storeUpdateCount = storeUpdateCount,
+                onOpenStore = onOpenStore,
+            )
+        }
 
-    val builtinEntries = remember(presetSkills) { presetSkills.map { it.toBuiltinToolEntry() } }
-    val mcpEntries = remember(mcpServers) { mcpServers.map { it.toMcpServerEntry() } }
+        AgentRuntimeSection.Budget -> {
+            val viewModel: SettingsViewModel = viewModel(factory = SettingsViewModel.factory(application))
+            val loopLimit by viewModel.loopLimit.collectAsState()
+            val tokenLimit by viewModel.taskTokenLimit.collectAsState()
+            val repeatLimit by viewModel.toolLoopRepeatLimit.collectAsState()
+            val retryLimit by viewModel.streamRetryLimit.collectAsState()
+            SkillsScreenHost(
+                section = section,
+                onNavigateBack = onNavigateBack,
+                budgetState = SkillsSettingsVisualState(
+                    loopLimit = loopLimit,
+                    tokenLimit = tokenLimit,
+                    repeatLimit = repeatLimit,
+                    retryLimit = retryLimit,
+                ),
+                onLoopLimitChange = viewModel::updateLoopLimit,
+                onTokenLimitChange = viewModel::updateTaskTokenLimit,
+                onRepeatLimitChange = viewModel::updateToolLoopRepeatLimit,
+                onRetryLimitChange = viewModel::updateStreamRetryLimit,
+                onResetConsent = viewModel::resetUnlimitedAutoConsent,
+            )
+        }
 
-    SkillsScreenHost(
-        section = section,
-        onNavigateBack = onNavigateBack,
-        agentSkillsViewModel = agentSkillsViewModel,
-        skillCatalogViewModel = skillCatalogViewModel,
-        searchConfigViewModel = searchConfigViewModel,
-        storeUpdateCount = storeUpdateCount,
-        onOpenStore = onOpenStore,
-        budgetState = SkillsSettingsVisualState(
-            loopLimit = loopLimit,
-            tokenLimit = tokenLimit,
-            repeatLimit = repeatLimit,
-            retryLimit = retryLimit,
-        ),
-        onLoopLimitChange = viewModel::updateLoopLimit,
-        onTokenLimitChange = viewModel::updateTaskTokenLimit,
-        onRepeatLimitChange = viewModel::updateToolLoopRepeatLimit,
-        onRetryLimitChange = viewModel::updateStreamRetryLimit,
-        onResetConsent = viewModel::resetUnlimitedAutoConsent,
-        builtinTools = builtinEntries,
-        onToggleTool = viewModel::toggleSkill,
-        mcpServers = mcpEntries,
-        mcpConfigError = mcpConfigError?.toMcpServerConfigError(),
-        onClearMcpConfigError = viewModel::clearMcpConfigError,
-        onToggleMcpServer = viewModel::toggleMcpServer,
-        onDeleteMcpServer = viewModel::deleteMcpServer,
-        onSyncMcpServer = viewModel::syncMcpServer,
-        onAddMcpServer = viewModel::addMcpServer,
-    )
+        AgentRuntimeSection.BuiltinTools -> {
+            val viewModel: SettingsViewModel = viewModel(factory = SettingsViewModel.factory(application))
+            val searchConfigViewModel: SearchConfigViewModel = viewModel(factory = SearchConfigViewModel.factory(application))
+            val presetSkills by viewModel.skills.collectAsState()
+            val builtinEntries = remember(presetSkills) { presetSkills.map { it.toBuiltinToolEntry() } }
+            SkillsScreenHost(
+                section = section,
+                onNavigateBack = onNavigateBack,
+                searchConfigViewModel = searchConfigViewModel,
+                builtinTools = builtinEntries,
+                onToggleTool = viewModel::toggleSkill,
+            )
+        }
+
+        AgentRuntimeSection.Mcp -> {
+            val viewModel: SettingsViewModel = viewModel(factory = SettingsViewModel.factory(application))
+            val mcpServers by viewModel.mcpServers.collectAsState()
+            val mcpConfigError by viewModel.mcpConfigError.collectAsState()
+            val mcpEntries = remember(mcpServers) { mcpServers.map { it.toMcpServerEntry() } }
+            SkillsScreenHost(
+                section = section,
+                onNavigateBack = onNavigateBack,
+                mcpServers = mcpEntries,
+                mcpConfigError = mcpConfigError?.toMcpServerConfigError(),
+                onClearMcpConfigError = viewModel::clearMcpConfigError,
+                onToggleMcpServer = viewModel::toggleMcpServer,
+                onDeleteMcpServer = viewModel::deleteMcpServer,
+                onSyncMcpServer = viewModel::syncMcpServer,
+                onAddMcpServer = viewModel::addMcpServer,
+            )
+        }
+    }
 }
 
 /** Android 兼容入口：保留单参数 [SearchConfigBottomSheet] 供无障碍测试与设置路由直接调用。 */

@@ -944,10 +944,21 @@ private fun ChatScreenContentBody(
     var executionFilter by remember(activeSessionId) { mutableStateOf(ExecutionFilter.ALL) }
     var executionRequest by remember(activeSessionId) { mutableIntStateOf(0) }
     val turnNumbers = remember(activeSessionId, fullSessionMessages) { numberTurns(fullSessionMessages) }
+    // 总览页仅用轻量摘要投影（跳过大段 stdout/stderr 正则脱敏），进入执行详情页再启用全量脱敏投影。
+    val executionProjectionMode = when {
+        inspectorTerminalSelected -> null
+        activeInspectorRoot == ChatPage.Execution -> ExecutionProjectionMode.FULL
+        activeInspectorRoot == ChatPage.Run -> ExecutionProjectionMode.SUMMARY
+        else -> null
+    }
     val executionHistory = rememberExecutionHistory(
-        activeSessionId, !inspectorTerminalSelected && (activeInspectorRoot == ChatPage.Run || activeInspectorRoot == ChatPage.Execution),
+        activeSessionId,
+        executionProjectionMode != null,
         if (uiState.session?.id == activeSessionId) fullSessionMessages else emptyList(),
-        agentActivity, uiState.isGenerating, liveToolKeys,
+        agentActivity,
+        uiState.isGenerating,
+        liveToolKeys,
+        mode = executionProjectionMode ?: ExecutionProjectionMode.SUMMARY,
     )
     val showExecutions: (String?, ExecutionFilter) -> Unit = { question, filter ->
         inspectorTerminalSelected = false
@@ -2106,7 +2117,12 @@ private fun ChatScreenContentBody(
                             .animateItem(fadeInSpec = chatFadeInSpec, placementSpec = null, fadeOutSpec = null)
                             .padding(top = spacing.beforeDp.dp),
                     ) {
-                    CompositionLocalProvider(LocalMessageQuoteActions provides quoteActions, LocalPlanCallSnapshots provides planSnapshots) {
+                    val deferCanvasWebViewMount = !androidx.compose.ui.platform.LocalInspectionMode.current
+                    CompositionLocalProvider(
+                        LocalMessageQuoteActions provides quoteActions,
+                        LocalPlanCallSnapshots provides planSnapshots,
+                        LocalDeferCanvasWebViewMount provides deferCanvasWebViewMount,
+                    ) {
                         val questionId = group.messages.first().id
                         LedgerQuestion(
                             turnNumbers[questionId]?.takeIf { group.isUser && uiState.session?.options?.toolsEnabled == true },
@@ -2173,8 +2189,8 @@ private fun ChatScreenContentBody(
                             hasPendingApproval = hasPendingApproval,
                             interruptedByError = groupInterruptedByError(pipelineGroups, idx),
                             status = uiState.status,
-                            streamingContent = uiState.streamingContent,
-                            streamingMessageId = uiState.streamingMessageId,
+                            streamingContent = if (isGeneratingGroup) uiState.streamingContent else "",
+                            streamingMessageId = if (isGeneratingGroup) uiState.streamingMessageId else null,
                             fontSize = uiState.session?.options?.fontSize ?: 15,
                             modelDisplayNames = state.modelDisplayNames,
                             providerDisplayNames = state.providerDisplayNames,

@@ -426,6 +426,122 @@ internal fun streamingReasoningPreview(reasoning: String, maxChars: Int = 180): 
         .replace(Regex("\\s+"), " ")
         .trim()
 
+/**
+ * 计算 [ExecutionStep] 列表的轻量内容签名（不遍历比较 `FileChangeHunk` 逐行 diff），
+ * 配合引用快速路径，避免 `remember(steps)` 在重组或副本重建时触发主线程 `ExecutionStep.equals` / `FileChangeHunk.equals`。
+ */
+internal fun executionStepsShallowSignature(steps: List<ExecutionStep>): Long {
+    var hash = 1125899906842597L
+    fun mix(value: Long) {
+        hash = (hash * 31L) xor value
+    }
+    fun mixStr(value: String?) {
+        if (value == null) {
+            mix(-1L)
+        } else {
+            mix(value.length.toLong())
+            mix(value.hashCode().toLong())
+        }
+    }
+    mix(steps.size.toLong())
+    for (step in steps) {
+        mixStr(step.id)
+        mixStr(step.type)
+        mixStr(step.toolName)
+        mixStr(step.toolArgs)
+        mixStr(step.toolCallId)
+        mixStr(step.content)
+        mixStr(step.data)
+        mix(step.timestamp)
+        mix(step.throttledUntil ?: -1L)
+        mixStr(step.taskStepId)
+        val changes = step.fileChanges
+        if (changes == null) {
+            mix(-1L)
+        } else {
+            mix(changes.size.toLong())
+            for (change in changes) {
+                mixStr(change.path)
+                mix(change.change.ordinal.toLong())
+                mixStr(change.fromPath)
+                mix(change.added?.toLong() ?: -1L)
+                mix(change.removed?.toLong() ?: -1L)
+                mix(
+                    (if (change.binary) 1L else 0L) or
+                        (if (change.large) 2L else 0L) or
+                        (if (change.approximate) 4L else 0L) or
+                        (if (change.directory) 8L else 0L),
+                )
+                mix(change.hunks?.size?.toLong() ?: -1L)
+                mix(change.hunksOmitted?.ordinal?.toLong() ?: -1L)
+            }
+        }
+        mix(step.media?.size?.toLong() ?: -1L)
+    }
+    return hash
+}
+
+internal class StableExecutionStepsHolder {
+    private var lastInput: List<ExecutionStep>? = null
+    private var lastCanonical: List<ExecutionStep>? = null
+    private var lastSignature: Long = 0L
+
+    fun resolve(steps: List<ExecutionStep>): List<ExecutionStep> {
+        val canonical = lastCanonical
+        if (canonical != null && lastInput === steps) return canonical
+        val previousInput = lastInput
+        if (canonical != null && previousInput != null &&
+            previousInput.size == steps.size &&
+            steps.indices.all { steps[it] === previousInput[it] }
+        ) {
+            lastInput = steps
+            return canonical
+        }
+        val signature = executionStepsShallowSignature(steps)
+        if (canonical != null && signature == lastSignature && canonical.size == steps.size) {
+            lastInput = steps
+            return canonical
+        }
+        lastInput = steps
+        lastCanonical = steps
+        lastSignature = signature
+        return steps
+    }
+}
+
+@Composable
+internal fun rememberStableExecutionSteps(steps: List<ExecutionStep>): List<ExecutionStep> {
+    val holder = remember { StableExecutionStepsHolder() }
+    return holder.resolve(steps)
+}
+
+internal class StableMessagesHolder {
+    private var lastInput: List<Message>? = null
+    private var lastCanonical: List<Message>? = null
+
+    fun resolve(messages: List<Message>): List<Message> {
+        val canonical = lastCanonical
+        if (canonical != null && lastInput === messages) return canonical
+        val previousInput = lastInput
+        if (canonical != null && previousInput != null &&
+            previousInput.size == messages.size &&
+            messages.indices.all { messages[it] === previousInput[it] }
+        ) {
+            lastInput = messages
+            return canonical
+        }
+        lastInput = messages
+        lastCanonical = messages
+        return messages
+    }
+}
+
+@Composable
+internal fun rememberStableMessages(messages: List<Message>): List<Message> {
+    val holder = remember { StableMessagesHolder() }
+    return holder.resolve(messages)
+}
+
 // ─────────────────────────────────────────────────────────────────
 //  PipelineBubble — 单轮 AI 对话的线性格局
 // ─────────────────────────────────────────────────────────────────
@@ -545,26 +661,29 @@ fun PipelineBubble(
         return
     }
 
+    val stableMessages = rememberStableMessages(group.messages)
+    val effectiveHasStreamingContent = isGenerating && streamingContent.isNotEmpty()
+    val effectiveStreamingMessageId = if (isGenerating) streamingMessageId else null
     val renderPlan = remember(
-        group.messages,
+        stableMessages,
         isGenerating,
-        streamingContent.isNotEmpty(),
-        streamingMessageId,
+        effectiveHasStreamingContent,
+        effectiveStreamingMessageId,
         hasPendingApproval,
     ) {
         buildPipelineRenderPlan(
-            messages = group.messages,
+            messages = stableMessages,
             isGenerating = isGenerating,
-            hasStreamingContent = streamingContent.isNotEmpty(),
+            hasStreamingContent = effectiveHasStreamingContent,
             hasPendingApproval = hasPendingApproval,
-            streamingMessageId = streamingMessageId,
+            streamingMessageId = effectiveStreamingMessageId,
         )
     }
     val allSteps = renderPlan.steps
-    val finalAssistantId = group.messages.lastOrNull { it.role == MessageRole.ASSISTANT }?.id
-    val knownUuidPaths = remember(group.messages) { extractKnownUuidPaths(group.messages) }
-    val rawSecretCallIds = remember(group.messages) { rawToolCallIdMap(group.messages) }
-    val unrecordedStreamingCalls = remember(group.messages) { unrecordedStreamingToolCalls(group.messages) }
+    val finalAssistantId = stableMessages.lastOrNull { it.role == MessageRole.ASSISTANT }?.id
+    val knownUuidPaths = remember(stableMessages) { extractKnownUuidPaths(stableMessages) }
+    val rawSecretCallIds = remember(stableMessages) { rawToolCallIdMap(stableMessages) }
+    val unrecordedStreamingCalls = remember(stableMessages) { unrecordedStreamingToolCalls(stableMessages) }
     val lastStepIsToolExec = allSteps.lastOrNull() is PipelineStep.ToolExec
     // 首轮尚未落库成 ToolExec 时的流式文件编辑行：直接替代流末尾“正在准备工具调用”，与落库后的 ToolExec 等高接棒。
     val standaloneStreamingFileBatch = remember(
@@ -603,9 +722,9 @@ fun PipelineBubble(
     }
     val liveFileEditOwnsTail = standaloneStreamingFileBatch != null ||
         (tailToolExecFileBatch?.let { it.isLiveBatch && it.hasActiveRow } == true)
-    val collapsePlan = remember(allSteps, group.messages, isGenerating, hasPendingApproval, interruptedByError, collapseFinishedTurn) {
+    val collapsePlan = remember(allSteps, stableMessages, isGenerating, hasPendingApproval, interruptedByError, collapseFinishedTurn) {
         buildCollapsedTurnPlan(
-            messages = group.messages,
+            messages = stableMessages,
             steps = allSteps,
             isGenerating = isGenerating,
             hasPendingApproval = hasPendingApproval,
@@ -736,18 +855,23 @@ fun PipelineBubble(
                         trace = flowTracePosition(steps, index),
                     )
                     is PipelineStep.ToolExec -> Column {
+                        val stableStepSteps = rememberStableExecutionSteps(step.steps)
                         // 已答的提问以摘要卡呈现，其余调用照常显示为工具行；待回答时提问卡在会话流底部，这里不重复。
-                        val asks = remember(step.steps) { askUserSteps(step.steps) }
+                        val asks = remember(stableStepSteps) { askUserSteps(stableStepSteps) }
                         // 分支方案同理：已处理的显示为分支卡片或选择摘要，待处理时方案卡在会话流底部。
-                        val branches = remember(step.steps) { branchPlanSteps(step.steps) }
+                        val branches = remember(stableStepSteps) { branchPlanSteps(stableStepSteps) }
                         // 保密输入回执与输出卡同样内联停留在发起调用的对应步骤。
-                        val secrets = remember(step.steps, secretReceipts, secretOutputCards, rawSecretCallIds) {
-                            inlineSecretSteps(step.steps, secretReceipts, secretOutputCards, rawSecretCallIds)
+                        val secrets = remember(stableStepSteps, secretReceipts, secretOutputCards, rawSecretCallIds) {
+                            inlineSecretSteps(stableStepSteps, secretReceipts, secretOutputCards, rawSecretCallIds)
                         }
-                        val hidden = asks.hidden + branches.hidden + secrets.hidden + remember(step.steps) { sessionSendHiddenSteps(step.steps) }
-                        val toolSteps = if (hidden.isEmpty()) step.steps else step.steps.filterNot { it.id in hidden }
+                        val hidden = remember(stableStepSteps, asks, branches, secrets) {
+                            asks.hidden + branches.hidden + secrets.hidden + sessionSendHiddenSteps(stableStepSteps)
+                        }
+                        val toolSteps = remember(stableStepSteps, hidden) {
+                            if (hidden.isEmpty()) stableStepSteps else stableStepSteps.filterNot { it.id in hidden }
+                        }
                         val secretReceiptsLead = secrets.receipts.isNotEmpty() &&
-                            step.steps.firstOrNull()?.id in secrets.hidden
+                            stableStepSteps.firstOrNull()?.id in secrets.hidden
                         if (secretReceiptsLead) {
                             secrets.receipts.forEach { receipt ->
                                 key("inline_secret_receipt", receipt.toolCallId) { SecretInputReceiptCard(receipt) }
@@ -861,9 +985,13 @@ fun PipelineBubble(
                 immediateExit = immediateLiveTailExit,
             )
         }
+        val allStepsForCanvas = remember(allSteps) {
+            allSteps.filterIsInstance<PipelineStep.ToolExec>().flatMap { it.steps }
+        }
+        val turnMessageIds = remember(stableMessages) { stableMessages.map { it.id }.toSet() }
         if (!isGenerating) CanvasInvocationCards(
-            allSteps.filterIsInstance<PipelineStep.ToolExec>().flatMap { it.steps },
-            messageIds = remember(group.messages) { group.messages.map { it.id }.toSet() },
+            allStepsForCanvas,
+            messageIds = turnMessageIds,
         )
         if (footerOwner != null) {
             val lastMsg = footerOwner
@@ -880,14 +1008,14 @@ fun PipelineBubble(
                 ?.takeIf(String::isNotBlank)
                 ?.let(providerDisplayNames::get)
             // 统计只在打开浮卡时计算，列表渲染时每个气泡只保留一个轻量工厂。
-            val statsFactory = remember(group.messages, modelDisplayName, providerName, lastMsg.createdAt) {
+            val statsFactory = remember(stableMessages, modelDisplayName, providerName, lastMsg.createdAt) {
                 {
                     GenerationStatsCardModel(
                         modelName = modelDisplayName,
                         providerName = providerName,
                         generatedAt = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.getDefault())
                             .format(java.util.Date(lastMsg.createdAt)),
-                        summary = summarizeGenerationStats(group.messages),
+                        summary = summarizeGenerationStats(stableMessages),
                     )
                 }
             }
@@ -2168,7 +2296,8 @@ internal fun InlineToolRow(
     trace: FlowTracePosition? = null,
 ) {
     var isExpanded by rememberSaveable { mutableStateOf(initiallyExpanded) }
-    val invocations = remember(steps) { toolInvocations(steps) }
+    val stableSteps = rememberStableExecutionSteps(steps)
+    val invocations = remember(stableSteps) { toolInvocations(stableSteps) }
     // 审批通过后的调用不在生成任务内执行，以实时输出通道判断它是否正在运行。
     val liveKeys = LocalToolLiveOutput.current?.activeKeys?.collectAsState()?.value.orEmpty()
     val liveInvocations = activeToolOutputs(invocations, liveKeys)

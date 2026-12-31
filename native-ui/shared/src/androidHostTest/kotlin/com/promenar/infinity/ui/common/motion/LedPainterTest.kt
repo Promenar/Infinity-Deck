@@ -16,6 +16,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.graphics.Canvas as ComposeCanvas
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.lifecycle.Lifecycle
@@ -27,6 +28,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -60,6 +62,7 @@ class LedPainterTest {
     private class RecordingCanvas : Canvas() {
         val rects = mutableListOf<DrawnRect>()
         val bitmaps = mutableListOf<DrawnBitmap>()
+        val bitmapRefs = mutableListOf<Bitmap>()
         var pathDraws = 0
 
         override fun drawPath(path: Path, paint: Paint) {
@@ -72,6 +75,7 @@ class LedPainterTest {
 
         override fun drawBitmap(bitmap: Bitmap, src: Rect?, dst: RectF, paint: Paint?) {
             bitmaps += DrawnBitmap(RectF(dst), paint?.alpha ?: 255, paint?.blendMode)
+            bitmapRefs += bitmap
         }
     }
 
@@ -333,6 +337,117 @@ class LedPainterTest {
 
             assertThat(requireNotNull(clockRef).time).isEqualTo(0f)
             assertThat(frameClock.hasWaiters).isFalse()
+        } finally {
+            composition.dispose()
+            recomposer.cancel()
+            recomposerJob.join()
+        }
+    }
+
+    @Test
+    fun `LedBatch ComposeCanvas 按光晕贴图合批连续提交并复用零分配原始键缓存`() {
+        val batch = LedBatch(levels = 8, glowFrom = 4, colors = 2)
+        val palette = listOf(Color(0xFF33AAFF), Color(0xFFFFAA33))
+        // 交错插入两种不同尺寸的亮灯（小、大、小、大、小），验证输出时同贴图连续合批，仅 2 次纹理切换。
+        batch.dot(color = 0, intensity = 0.65f, x = 10f, y = 10f, size = 3f, glowSize = 5.4f)
+        batch.dot(color = 0, intensity = 0.90f, x = 20f, y = 10f, size = 5f, glowSize = 9.0f)
+        batch.dot(color = 0, intensity = 0.78f, x = 30f, y = 10f, size = 3f, glowSize = 5.4f)
+        batch.dot(color = 0, intensity = 0.62f, x = 40f, y = 10f, size = 5f, glowSize = 9.0f)
+        batch.dot(color = 0, intensity = 0.95f, x = 50f, y = 10f, size = 3f, glowSize = 5.4f)
+
+        val recording = RecordingCanvas()
+        batch.draw(
+            canvas = ComposeCanvas(recording),
+            palette = palette,
+            dark = true,
+            blur = 7.5f,
+            whitenFrom = 6,
+            glowAlpha = 0.7f,
+        )
+
+        assertThat(recording.pathDraws).isEqualTo(0)
+        assertThat(recording.rects).hasSize(5)
+        assertThat(recording.bitmapRefs).hasSize(5)
+        // 统计相邻位图引用切换次数：交错输入 5 颗（原本 4 次切换）合并为仅 1 次切换（2 个连续贴图段）。
+        val textureSwitches = recording.bitmapRefs.zipWithNext().count { (a, b) -> a !== b }
+        assertThat(textureSwitches).isEqualTo(1)
+        assertThat(recording.bitmaps.all { it.blendMode == BlendMode.PLUS }).isTrue()
+    }
+
+    @Test
+    fun `rememberMotionClock 启用节流时帧间真实挂起不向 FrameClock 空转申请帧，并支持 shouldPublish 抑制重绘`() = runTest {
+        assertThat(motionThrottleDelayMs(0L)).isEqualTo(0L)
+        assertThat(motionThrottleDelayMs(33_333_333L)).isEqualTo(30L)
+        assertThat(motionThrottleDelayMs(16_666_667L)).isEqualTo(13L)
+
+        val frameClock = ManualFrameClock()
+        val recomposer = Recomposer(coroutineContext + frameClock)
+        val recomposerJob = launch(frameClock, start = CoroutineStart.UNDISPATCHED) {
+            recomposer.runRecomposeAndApplyChanges()
+        }
+        val composition = Composition(NoOpApplier(), recomposer)
+        val owner = ControlledLifecycleOwner(Lifecycle.State.RESUMED)
+        var publishAllowed = true
+        var clockRef: MotionClock? = null
+        var nowNanos = 1_000_000_000L
+
+        fun settle() {
+            Snapshot.sendApplyNotifications()
+            testScheduler.runCurrent()
+        }
+
+        fun stepFrame(deltaMs: Long) {
+            nowNanos += deltaMs * 1_000_000L
+            frameClock.sendFrame(nowNanos)
+            settle()
+        }
+
+        try {
+            composition.setContent {
+                CompositionLocalProvider(
+                    LocalLifecycleOwner provides owner,
+                    LocalMotionPaused provides false,
+                ) {
+                    clockRef = rememberMotionClock(
+                        running = true,
+                        frameIntervalNanos = { 33_333_333L },
+                        shouldPublish = { publishAllowed },
+                    )
+                }
+            }
+            settle()
+            val clock = requireNotNull(clockRef)
+
+            // 首帧对齐基准后立即进入 30ms 真实挂起，期间不向 FrameClock 注册 waiter。
+            assertThat(frameClock.hasWaiters).isTrue()
+            stepFrame(16L)
+            assertThat(frameClock.hasWaiters).isFalse()
+            advanceTimeBy(20L)
+            testScheduler.runCurrent()
+            assertThat(frameClock.hasWaiters).isFalse()
+
+            // 满 30ms 唤醒并请求单帧推进。
+            advanceTimeBy(10L)
+            testScheduler.runCurrent()
+            assertThat(frameClock.hasWaiters).isTrue()
+            stepFrame(33L)
+            assertThat(clock.time).isWithin(1e-4f).of(0.033f)
+            assertThat(frameClock.hasWaiters).isFalse()
+
+            // shouldPublish 返回 false 时不写入快照 time，避免触发无意义 Canvas 失效。
+            publishAllowed = false
+            val held = clock.time
+            advanceTimeBy(30L)
+            testScheduler.runCurrent()
+            stepFrame(33L)
+            assertThat(clock.time).isEqualTo(held)
+
+            // 恢复 publish 后直接反映真实累计时长。
+            publishAllowed = true
+            advanceTimeBy(30L)
+            testScheduler.runCurrent()
+            stepFrame(33L)
+            assertThat(clock.time).isWithin(1e-4f).of(0.099f)
         } finally {
             composition.dispose()
             recomposer.cancel()

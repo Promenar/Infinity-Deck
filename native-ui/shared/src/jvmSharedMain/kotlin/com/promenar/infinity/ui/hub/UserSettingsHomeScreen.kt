@@ -1010,6 +1010,7 @@ private fun ProfileBrandMark(onClick: () -> Unit) {
             .dimOnPress(press)
             .clickable(interactionSource = press, indication = null, role = Role.Button, onClickLabel = menuLabel, onClick = onClick),
         centerFraction = 0.5f,
+        adaptiveFrameRate = true,
     )
 }
 

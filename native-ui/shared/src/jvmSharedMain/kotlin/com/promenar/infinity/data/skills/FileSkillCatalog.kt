@@ -69,6 +69,8 @@ class FileSkillCatalog internal constructor(
     private val states = SkillCatalogStateStore(stateDir, files)
     private val locations = mutableMapOf<String, Location>()
     private val cache = mutableMapOf<Location, Cached>()
+    private val rejectedMigrations = mutableMapOf<Location, Pair<String, String>>()
+
     // 按工作区分别记录，避免不同工作区的扫描交替时互相判定为变化、反复递增修订号。
     private val lastObservations = mutableMapOf<String?, Observation>()
     private var trashCleaned = false
@@ -93,11 +95,10 @@ class FileSkillCatalog internal constructor(
             }
             val confirmed = if (location.scope == SkillScope.USER) state.userConfirmed[location.name]
                 else state.projectTrusted[location.projectKey!!]
+            if (confirmed == null || confirmed == inspection.hash || inspection.hash == null) rejectedMigrations.remove(location)
             // 只有当前完整旧摘要仍匹配时才能证明变化仅来自摘要规则，随后保存排除缓存的新摘要。
             if (inspection.hash != null && confirmed != null && confirmed != inspection.hash &&
-                runCatching { migrationHashes(location) }.getOrNull()?.let {
-                    it.first == confirmed && it.second == inspection.hash
-                } == true
+                isLegacyMigration(location, confirmed, inspection.hash)
             ) {
                 state = if (location.scope == SkillScope.USER) {
                     state.copy(userConfirmed = state.userConfirmed + (location.name to inspection.hash))
@@ -110,8 +111,26 @@ class FileSkillCatalog internal constructor(
         })
         // 正文变化也属于可观察变化，即使元数据与停用状态恰好没有变化。
         val observation = Observation(snapshot, inspected.map { (location, inspection) -> location.id to inspection.hash })
-        if (lastObservations.put(workspace?.key, observation) != observation) changes.value++
+        val previous = lastObservations[workspace?.key]
+        if (previous != null && previous == observation) return@locked previous.snapshot
+        lastObservations[workspace?.key] = observation
+        changes.value++
         snapshot
+    }
+
+    private fun isLegacyMigration(location: Location, confirmed: String, hash: String): Boolean {
+        val candidate = confirmed to hash
+        if (rejectedMigrations[location] == candidate) return false
+        val hashes = try {
+            migrationHashes(location)
+        } catch (failure: CancellationException) {
+            throw failure
+        } catch (_: Exception) {
+            return false
+        }
+        val matches = hashes.first == confirmed && hashes.second == hash
+        if (matches) rejectedMigrations.remove(location) else rejectedMigrations[location] = candidate
+        return matches
     }
 
     override suspend fun readDocument(skill: DiscoveredSkill): ParsedSkillDocument? = locked {
@@ -215,6 +234,7 @@ class FileSkillCatalog internal constructor(
             throw failure
         }
         cache.remove(location)
+        rejectedMigrations.remove(location)
         changes.value++
         // 状态提交成功后清除暂存目录；清理失败要向调用方报告。
         target?.let(files::deleteTree)
@@ -282,6 +302,7 @@ class FileSkillCatalog internal constructor(
                 val location = Location(SkillScope.USER, name, userRoot, null)
                 locations[location.id] = location
                 cache.remove(location)
+                rejectedMigrations.remove(location)
                 changes.value++
                 asDiscovered(location, inspected!!, next, nextEnabled)
             }
@@ -305,6 +326,7 @@ class FileSkillCatalog internal constructor(
     private fun updateState(previous: SkillCatalogState, next: SkillCatalogState) {
         if (previous != next) {
             states.write(next)
+            rejectedMigrations.clear()
             changes.value++
         }
     }
@@ -363,32 +385,39 @@ class FileSkillCatalog internal constructor(
 
     private fun inspect(location: Location, force: Boolean = false): Inspection {
         return try {
-            val signature = inventory(location)
             val cached = cache[location]
-            if (!force && cached?.signature == signature) return cached.inspection
+            if (!force && cached != null && runCatching { matchesInventory(location, cached.inventory) }.getOrDefault(false)) return cached.inspection
+            val currentInventory = inventory(location)
+            val signature = currentInventory.files
+            if (!force && cached != null && cached.inventory.files == signature) {
+                cache[location] = Cached(currentInventory, cached.inspection)
+                return cached.inspection
+            }
             val digest = MessageDigest.getInstance("SHA-256")
             var markdown: ByteArray? = null
             var yaml: ByteArray? = null
-            signature.forEach { entry ->
-                val file = safeFile(location, entry.path)
-                val path = entry.path.toByteArray(Charsets.UTF_8)
-                // 长度前缀隔开路径、字节边界，避免不同文件组合产生相同输入序列。
-                digest.update(ByteBuffer.allocate(4).putInt(path.size).array())
-                digest.update(path)
-                digest.update(ByteBuffer.allocate(8).putLong(entry.size).array())
-                // 只有 SKILL.md 与 openai.yaml 需要解析，其余文件流式进入摘要，不整体读入内存。
-                val keep = isMetadataFile(entry.path)
-                val kept = if (keep) ByteArrayOutputStream() else null
-                val streamLimit = if (keep) limits.maxMetadataFileBytes.toLong() else limits.maxFileBytes
-                val read = files.stream(file, streamLimit, location.workspace?.root ?: location.root) { chunk, count ->
-                    digest.update(chunk, 0, count)
-                    kept?.write(chunk, 0, count)
+            files.withAnchor(location.workspace?.root ?: location.root, location.dir) {
+                signature.forEach { entry ->
+                    val file = safeFile(location, entry.path)
+                    val path = entry.path.toByteArray(Charsets.UTF_8)
+                    // 长度前缀隔开路径、字节边界，避免不同文件组合产生相同输入序列。
+                    digest.update(ByteBuffer.allocate(4).putInt(path.size).array())
+                    digest.update(path)
+                    digest.update(ByteBuffer.allocate(8).putLong(entry.size).array())
+                    // 只有 SKILL.md 与 openai.yaml 需要解析，其余文件流式进入摘要，不整体读入内存。
+                    val keep = isMetadataFile(entry.path)
+                    val kept = if (keep) ByteArrayOutputStream() else null
+                    val streamLimit = if (keep) limits.maxMetadataFileBytes.toLong() else limits.maxFileBytes
+                    val read = files.stream(file, streamLimit, location.workspace?.root ?: location.root) { chunk, count ->
+                        digest.update(chunk, 0, count)
+                        kept?.write(chunk, 0, count)
+                    }
+                    if (read != entry.size) throw IOException("扫描期间文件发生变化：${entry.path}")
+                    if (entry.path == AgentSkillStore.SKILL_FILE) markdown = kept!!.toByteArray()
+                    if (entry.path == "agents/openai.yaml") yaml = kept!!.toByteArray()
                 }
-                if (read != entry.size) throw IOException("扫描期间文件发生变化：${entry.path}")
-                if (entry.path == AgentSkillStore.SKILL_FILE) markdown = kept!!.toByteArray()
-                if (entry.path == "agents/openai.yaml") yaml = kept!!.toByteArray()
             }
-            if (signature != inventory(location)) throw IOException("扫描期间技能目录发生变化")
+            if (currentInventory != inventory(location)) throw IOException("扫描期间技能目录发生变化")
             val bytes = markdown ?: throw AgentSkillFormatException("技能包缺少 SKILL.md")
             val text = AgentSkillStore.decodeText(bytes) ?: throw AgentSkillFormatException("SKILL.md 不是 UTF-8 文本")
             val document = SkillMarkdownParser.parse(text)
@@ -400,38 +429,42 @@ class FileSkillCatalog internal constructor(
                 digest.digest().joinToString("") { "%02x".format(it) },
                 presentation,
             )
-            cache[location] = Cached(signature, inspection)
+            cache[location] = Cached(currentInventory, inspection)
             inspection
         } catch (failure: Exception) {
             if (failure is CancellationException) throw failure
             cache.remove(location)
+            rejectedMigrations.remove(location)
             Inspection(brokenReason = failure.message ?: "无法读取技能目录")
         }
     }
 
     private fun migrationHashes(location: Location): Pair<String, String> {
-        val signature = inventory(location, includePythonCache = true)
+        val currentInventory = inventory(location, includePythonCache = true)
+        val signature = currentInventory.files
         val digest = MessageDigest.getInstance("SHA-256")
         val normalized = MessageDigest.getInstance("SHA-256")
-        signature.forEach { entry ->
-            val path = entry.path.toByteArray(Charsets.UTF_8)
-            val included = !isPythonCache(entry.path)
-            if (included) {
-                normalized.update(ByteBuffer.allocate(4).putInt(path.size).array())
-                normalized.update(path)
-                normalized.update(ByteBuffer.allocate(8).putLong(entry.size).array())
+        files.withAnchor(location.workspace?.root ?: location.root, location.dir) {
+            signature.forEach { entry ->
+                val path = entry.path.toByteArray(Charsets.UTF_8)
+                val included = !isPythonCache(entry.path)
+                if (included) {
+                    normalized.update(ByteBuffer.allocate(4).putInt(path.size).array())
+                    normalized.update(path)
+                    normalized.update(ByteBuffer.allocate(8).putLong(entry.size).array())
+                }
+                digest.update(ByteBuffer.allocate(4).putInt(path.size).array())
+                digest.update(path)
+                digest.update(ByteBuffer.allocate(8).putLong(entry.size).array())
+                val streamLimit = if (isMetadataFile(entry.path)) limits.maxMetadataFileBytes.toLong() else limits.maxFileBytes
+                val read = files.stream(safeFile(location, entry.path), streamLimit, location.workspace?.root ?: location.root) { bytes, count ->
+                    digest.update(bytes, 0, count)
+                    if (included) normalized.update(bytes, 0, count)
+                }
+                check(read == entry.size) { "迁移期间技能文件变化" }
             }
-            digest.update(ByteBuffer.allocate(4).putInt(path.size).array())
-            digest.update(path)
-            digest.update(ByteBuffer.allocate(8).putLong(entry.size).array())
-            val streamLimit = if (isMetadataFile(entry.path)) limits.maxMetadataFileBytes.toLong() else limits.maxFileBytes
-            val read = files.stream(safeFile(location, entry.path), streamLimit, location.workspace?.root ?: location.root) { bytes, count ->
-                digest.update(bytes, 0, count)
-                if (included) normalized.update(bytes, 0, count)
-            }
-            check(read == entry.size) { "迁移期间技能文件变化" }
         }
-        check(signature == inventory(location, includePythonCache = true)) { "迁移期间技能目录变化" }
+        check(currentInventory == inventory(location, includePythonCache = true)) { "迁移期间技能目录变化" }
         return digest.digest().joinToString("") { "%02x".format(it) } to normalized.digest().joinToString("") { "%02x".format(it) }
     }
 
@@ -439,16 +472,41 @@ class FileSkillCatalog internal constructor(
 
     private fun isMetadataFile(path: String): Boolean = path == AgentSkillStore.SKILL_FILE || path == "agents/openai.yaml"
 
-    private fun inventory(location: Location, includePythonCache: Boolean = false): List<FileStamp> {
+    private fun matchesInventory(location: Location, previous: Inventory): Boolean {
+        checkParents(location)
+        val root = location.dir.toPath()
+        val nowMs = clock()
+        // 近期 2 秒内改动过的目录/文件回退全量走树，规避 Linux ext4/f2fs 粗粒度 mtime 同 tick 新增文件或符号链接漏检。
+        fun isSettled(attrs: BasicFileAttributes): Boolean {
+            val delta = nowMs - attrs.lastModifiedTime().toMillis()
+            return delta >= 2_000L
+        }
+        return previous.directories.all { entry ->
+            val attrs = attributes(root.resolve(entry.path))
+            attrs.isDirectory && !attrs.isSymbolicLink && isSettled(attrs) && entry == stamp(entry.path, attrs)
+        } && previous.files.all { entry ->
+            val attrs = attributes(root.resolve(entry.path))
+            attrs.isRegularFile && !attrs.isSymbolicLink && isSettled(attrs) && entry == stamp(entry.path, attrs)
+        }
+    }
+
+    private fun stamp(relative: String, attrs: BasicFileAttributes) =
+        FileStamp(relative, attrs.size(), attrs.lastModifiedTime(), attrs.fileKey()?.toString())
+
+    private fun inventory(location: Location, includePythonCache: Boolean = false): Inventory {
         checkParents(location)
         requireDirectory(location.dir.toPath())
         val signature = mutableListOf<FileStamp>()
+        val directories = mutableListOf<FileStamp>()
         var total = 0L
         val root = location.dir.toPath()
         Files.walkFileTree(root, object : SimpleFileVisitor<Path>() {
-            override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult =
+            override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult {
                 if (dir != root && (dir.fileName.toString() == ".git" ||
-                        !includePythonCache && dir.fileName.toString() == "__pycache__")) FileVisitResult.SKIP_SUBTREE else FileVisitResult.CONTINUE
+                        !includePythonCache && dir.fileName.toString() == "__pycache__")) return FileVisitResult.SKIP_SUBTREE
+                directories += stamp(root.relativize(dir).toString(), attrs)
+                return FileVisitResult.CONTINUE
+            }
 
             override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
                 val relative = root.relativize(file).toString().replace(File.separatorChar, '/')
@@ -472,7 +530,7 @@ class FileSkillCatalog internal constructor(
                 return FileVisitResult.CONTINUE
             }
         })
-        return signature.sortedBy { it.path }
+        return Inventory(signature.sortedBy { it.path }, directories.sortedBy { it.path })
     }
 
     private fun readText(location: Location, relative: String, limit: Int): String {
@@ -575,7 +633,8 @@ class FileSkillCatalog internal constructor(
     ) {
         val fileSet: Set<String> = if (files.isEmpty()) emptySet() else files.toHashSet()
     }
-    private data class Cached(val signature: List<FileStamp>, val inspection: Inspection)
+    private data class Inventory(val files: List<FileStamp>, val directories: List<FileStamp>)
+    private data class Cached(val inventory: Inventory, val inspection: Inspection)
     private data class Observation(val snapshot: SkillSnapshot, val hashes: List<Pair<String, String?>>)
 
     private companion object {

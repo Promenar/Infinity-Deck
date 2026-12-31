@@ -26,10 +26,12 @@ import com.promenar.infinity.data.model.effectiveMediaSettings
 import com.promenar.infinity.data.local.SessionHeaderPreferences
 import com.promenar.infinity.data.remote.ModelTimeoutKind
 import com.promenar.infinity.data.remote.ModelTimeoutSettings
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -44,6 +46,7 @@ class ProviderSettingsViewModel(
     requestRouter: () -> ProviderRequestRouter = { DefaultProviderRequestRouter(pm) },
     private val listLocalModels: suspend (ProviderConfig) -> List<RemoteModelDescriptor> = { emptyList() },
     remoteHeaderChanges: kotlinx.coroutines.flow.Flow<Long>? = null,
+    backgroundDispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : ViewModel() {
     private val scope = ownerScope ?: viewModelScope
 
@@ -71,10 +74,12 @@ class ProviderSettingsViewModel(
     private val sessionHeaderEdits = com.promenar.infinity.data.local.SessionHeaderModelEdits(sessionHeaderPreferences) { id ->
         pm.providerModels.value.any { it.id == id }
     }
+    // 初始值直接沿用 pm.providerModels，逐模型会话头偏好读取切入后台调度器异步水合，避免构造期阻塞主线程。
     val providerModels: StateFlow<List<ModelInfo>> = kotlinx.coroutines.flow.combine(pm.providerModels, sessionHeaderRevision) { models, _ ->
         models.map { it.copy(sessionHeaderMode = sessionHeaderPreferences.model(it.id)) }
-    }.stateIn(scope, kotlinx.coroutines.flow.SharingStarted.Eagerly,
-        pm.providerModels.value.map { it.copy(sessionHeaderMode = sessionHeaderPreferences.model(it.id)) })
+    }
+        .flowOn(backgroundDispatcher)
+        .stateIn(scope, kotlinx.coroutines.flow.SharingStarted.Eagerly, pm.providerModels.value)
 
     init {
         if (remoteHeaderChanges != null) scope.launch {

@@ -81,19 +81,65 @@ internal class StoryArtifactStore(
         })
     }
 
+    internal data class SourceFields(
+        val id: String, val authorKind: String?, val participantId: String?, val audience: String?, val content: String,
+    ) {
+        fun stamp() = StorySourceStamp(id, storyFingerprint(id, authorKind, participantId, audience, content))
+    }
+
+    internal data class ReadInputs(
+        val rows: List<StoryArtifactEntity>,
+        val links: Map<String, List<StoryArtifactSourceEntity>>,
+        val sources: Map<String, SourceFields>,
+    )
+
+    internal fun MessageEntity.sourceFields() = SourceFields(id, storyAuthorKind, storyParticipantId, visibleToJson, content)
+
+    /** 分片读取完整来源关系，再批量读取摘要所依赖的消息列。 */
+    suspend fun readInputs(scope: StoryScope, kind: StoryArtifactKind): ReadInputs {
+        access.requireCurrent(scope)
+        val rows = dao.getArtifacts(scope.sessionId, kind.name)
+        val links = rows.map { it.id }.chunked(500).flatMap { ids ->
+            db.withReadSql(
+                "SELECT artifact_id, session_id, message_id, ordinal FROM story_artifact_sources WHERE artifact_id IN (${ids.joinToString { "?" }}) ORDER BY artifact_id, ordinal",
+                ids.toTypedArray(),
+            ) { cursor ->
+                buildList {
+                    while (cursor.step()) add(StoryArtifactSourceEntity(cursor.getString(0), cursor.getString(1), cursor.getString(2), cursor.getInt(3)))
+                }
+            }
+        }
+        val sources = links.map { it.messageId }.distinct().chunked(500).flatMap { ids ->
+            db.withReadSql(
+                "SELECT id, story_author_kind, story_participant_id, visible_to_json, content FROM messages WHERE session_id = ? AND id IN (${ids.joinToString { "?" }})",
+                (listOf(scope.sessionId) + ids).toTypedArray(),
+            ) { cursor ->
+                buildList {
+                    while (cursor.step()) add(SourceFields(
+                        cursor.getString(0), cursor.getNullableString(1), cursor.getNullableString(2),
+                        cursor.getNullableString(3), cursor.getString(4),
+                    ))
+                }
+            }
+        }.associateBy { it.id }
+        return ReadInputs(rows, links.groupBy { it.artifactId }, sources)
+    }
+
     suspend inline fun <reified T> read(
         scope: StoryScope,
         kind: StoryArtifactKind,
         scopeKey: String? = null,
+        inputs: ReadInputs? = null,
     ): List<ProjectedArtifact<T>> = db.runInDatabaseTransaction {
-        access.requireCurrent(scope)
+        val current = inputs ?: readInputs(scope, kind)
         val liveStamps = mutableMapOf<String, StorySourceStamp?>()
-        dao.getArtifacts(scope.sessionId, kind.name).mapNotNull { row ->
+        val scopeStamps = mutableMapOf<String, StorySourceStamp>()
+        current.rows.mapNotNull { row ->
             if (row.sessionId != scope.sessionId || row.anchorMessageId !in scope.activeAncestorIds ||
                 (scopeKey != null && row.scopeKey != scopeKey) || !scope.allows(row.visibleToJson)
             ) return@mapNotNull null
 
-            val links = allSourceLinks(row.id)
+            val links = current.links[row.id].orEmpty()
             if (links.isEmpty() || links.last().messageId != row.anchorMessageId) return@mapNotNull null
             val stamps = ArrayList<StorySourceStamp>(links.size)
             var previous = -1
@@ -103,9 +149,9 @@ internal class StoryArtifactStore(
                 if (link.sessionId != scope.sessionId || link.artifactId != row.id || link.ordinal != index ||
                     position <= previous || !scope.allows(message.visibleToJson) || !scope.knows(message)
                 ) return@mapNotNull null
-                val stamp = liveStamps.getOrPut(link.messageId) { rooms.getMessage(scope.sessionId, link.messageId)?.stamp() }
+                val stamp = liveStamps.getOrPut(link.messageId) { current.sources[link.messageId]?.stamp() }
                     ?: return@mapNotNull null
-                if (stamp != message.stamp()) return@mapNotNull null
+                if (stamp != scopeStamps.getOrPut(message.id) { message.stamp() }) return@mapNotNull null
                 previous = position
                 stamps += stamp
             }
@@ -113,18 +159,6 @@ internal class StoryArtifactStore(
                 ?: return@mapNotNull null
             if (envelope.sources != stamps) return@mapNotNull null
             ProjectedArtifact(row, stamps, envelope.payload)
-        }
-    }
-
-    // WP1 的 DAO 按房间过滤链接。此处必须检查完整集合，才能识别错误挂接的异房间来源。
-    private suspend fun allSourceLinks(artifactId: String): List<StoryArtifactSourceEntity> = db.withReadSql(
-        "SELECT artifact_id, session_id, message_id, ordinal FROM story_artifact_sources WHERE artifact_id = ? ORDER BY ordinal",
-        arrayOf(artifactId),
-    ) { cursor ->
-        buildList {
-            while (cursor.step()) {
-                add(StoryArtifactSourceEntity(cursor.getString(0), cursor.getString(1), cursor.getString(2), cursor.getInt(3)))
-            }
         }
     }
 }

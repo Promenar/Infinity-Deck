@@ -1,5 +1,6 @@
 package com.promenar.infinity.data.storage
 
+import com.promenar.infinity.data.skills.SkillCatalogDirectoryTraversal
 import com.promenar.infinity.domain.storage.ExternalFolderBackend
 import com.promenar.infinity.domain.storage.ExternalFolderException
 import java.io.File
@@ -30,7 +31,7 @@ private object DesktopRealPathFileSystem : RealPathFileSystem {
         DesktopBoundDirectory(Path.of(File.separator), null)
 }
 
-private class DesktopBoundDirectory(private val path: Path, private val parent: DesktopBoundDirectory?) : BoundRealPathDirectory {
+private class DesktopBoundDirectory(private val path: Path, private val parent: DesktopBoundDirectory?) : BoundRealPathDirectory, SkillCatalogDirectoryTraversal {
     private val key = requireNotNull(fileState(path)).also {
         if (!it.isDirectory || it.isSymbolicLink) invalid()
     }.objectId
@@ -51,7 +52,18 @@ private class DesktopBoundDirectory(private val path: Path, private val parent: 
     }
 
     override fun openDirectory(name: String): BoundRealPathDirectory = DesktopBoundDirectory(child(name), this).also {
+        it.state()
+    }
+
+    override fun openPath(segments: List<String>): BoundRealPathDirectory {
         state()
+        var directory = this
+        // 中间段仅读取不跟随链接的元信息，返回最终句柄前重新校验完整祖先链。
+        for (segment in segments) {
+            directory = DesktopBoundDirectory(directory.path.resolve(validName(segment)), directory)
+        }
+        directory.state()
+        return directory
     }
 
     override fun openRead(name: String): BoundRealPathRead {
@@ -150,9 +162,11 @@ private class DesktopBoundDirectory(private val path: Path, private val parent: 
 
     private fun checked() = path.also { state() }
 
-    private fun child(name: String): Path {
+    private fun child(name: String): Path = checked().resolve(validName(name))
+
+    private fun validName(name: String): String {
         if (name.isEmpty() || name in setOf(".", "..") || '/' in name || '\\' in name || '\u0000' in name) invalid()
-        return checked().resolve(name)
+        return name
     }
 
     private fun verifyFile(file: Path, expected: String): RealPathFileState {

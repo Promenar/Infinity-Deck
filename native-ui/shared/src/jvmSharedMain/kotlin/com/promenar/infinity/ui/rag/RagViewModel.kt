@@ -43,6 +43,7 @@ import com.promenar.infinity.ui.common.status.UiStatusNotice
 import com.promenar.infinity.utils.InfinityLogger
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -226,6 +227,9 @@ class RagViewModel(
     @Volatile
     private var observedQueue: VectorizationQueue? = null
 
+    private val ioDispatcher: CoroutineDispatcher = backgroundDispatcherOverride ?: Dispatchers.IO
+    private val defaultDispatcher: CoroutineDispatcher = backgroundDispatcherOverride ?: Dispatchers.Default
+
     private val _config = MutableStateFlow(RagConfiguration())
     private val libraryIndexer by lazy {
         host.createLibraryIndexer(graphEnabled = { _config.value.enableKnowledgeGraph })
@@ -249,8 +253,10 @@ class RagViewModel(
     val indexedChunkSettings: StateFlow<ChunkSettings?> = _indexedChunkSettings.asStateFlow()
 
     init {
-        loadConfig(initializeBaseline = true)
-        viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+        viewModelScope.launch(ioDispatcher) {
+            synchronized(configUpdateLock) { loadConfig(initializeBaseline = true) }
+        }
+        viewModelScope.launch(ioDispatcher) {
             prefs.observeKeys().collect {
                 synchronized(configUpdateLock) { loadConfig(initializeBaseline = false) }
             }
@@ -261,7 +267,7 @@ class RagViewModel(
         ensureRagWorkspaceRoot()
         val coordinator = pendingIndexCoordinator
         if (coordinator != null) {
-            viewModelScope.launch {
+            viewModelScope.launch(defaultDispatcher) {
                 coordinator.pendingTargets.collect {
                     synchronizeSharedPendingTargets()
                 }
@@ -299,7 +305,7 @@ class RagViewModel(
 
     /** 为全局知识库建立不可见的系统 Session owner，再通过统一 repository 认领真实 root。 */
     private fun ensureRagWorkspaceRoot() {
-        viewModelScope.launch {
+        viewModelScope.launch(ioDispatcher) {
             try {
                 val root = host.ensureGlobalKnowledgeRoot()
                 _selectedWorkspaceSessionId.value = RagWorkspaceProvisioner.SESSION_ID
@@ -615,20 +621,7 @@ class RagViewModel(
     }
 
     private fun startDataObservation() {
-        viewModelScope.launch {
-            workspaceRootUuid.flatMapLatest { root ->
-                if (root == null) {
-                    flowOf<Pair<String?, List<FileEntry>>>(null to emptyList())
-                } else {
-                    workspaceRepository.observeChildren(root, root).map { entries -> root to entries }
-                }
-            }.collect { (root, roots) ->
-                val allFiles = roots.filter { !it.isDirectory }
-                _documents.value = allFiles.map { it.toDocument() }
-                if (root == null) _folderStats.value = emptyMap()
-            }
-        }
-
+        // 合并为单条 observeChildren(root, root) 订阅，并在后台调度器一次性分离文档与目录，消除重复查询与主线程映射。
         viewModelScope.launch {
             workspaceRootUuid.flatMapLatest { root ->
                 if (root == null) {
@@ -637,9 +630,25 @@ class RagViewModel(
                     workspaceRepository.observeChildren(root, root).map { entries -> root to entries }
                 }
             }.collect { (root, entries) ->
-                val dirs = entries.filter { it.isDirectory }
-                _folders.value = dirs.map { it.toFolder() }
-                updateFolderStats(root, _folders.value)
+                val (docs, dirs) = withContext(defaultDispatcher) {
+                    val fileDocs = ArrayList<Document>()
+                    val folderItems = ArrayList<Folder>()
+                    for (entry in entries) {
+                        if (entry.isDirectory) {
+                            folderItems.add(entry.toFolder())
+                        } else {
+                            fileDocs.add(entry.toDocument())
+                        }
+                    }
+                    fileDocs to folderItems
+                }
+                _documents.value = docs
+                _folders.value = dirs
+                if (root == null) {
+                    _folderStats.value = emptyMap()
+                } else {
+                    updateFolderStats(root, dirs)
+                }
             }
         }
     }
@@ -657,7 +666,7 @@ class RagViewModel(
             _folderStats.value = emptyMap()
             return
         }
-        folderStatsJob = viewModelScope.launch {
+        folderStatsJob = viewModelScope.launch(ioDispatcher) {
             val stats = mutableMapOf<String, Int>()
             for (folder in folderList) {
                 val children = workspaceRepository.observeChildren(rootUuid, folder.id).first()
@@ -814,7 +823,7 @@ class RagViewModel(
     }
 
     private fun loadStats() {
-        viewModelScope.launch {
+        viewModelScope.launch(ioDispatcher) {
             try {
                 val docCount = _documents.value.size
                 val nodeCount = kgRepository.getNodeCount()
@@ -1649,6 +1658,10 @@ class RagViewModel(
     )
 
     companion object {
+        /** 仅供单元测试注入确定性协程调度器，生产环境保持 null 使用 Dispatchers.IO / Default。 */
+        @Volatile
+        internal var backgroundDispatcherOverride: CoroutineDispatcher? = null
+
         fun factory(
             workspaceRepository: IWorkspaceRepository,
             vectorRepository: IVectorRepository,

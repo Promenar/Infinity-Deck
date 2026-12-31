@@ -4,8 +4,11 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.runtime.MonotonicFrameClock
 import androidx.compose.ui.graphics.Color
 import com.google.common.truth.Truth.assertThat
+import com.promenar.infinity.ui.common.motion.APPROVAL_MOTION_FRAME_INTERVAL_NANOS
 import com.promenar.infinity.ui.common.motion.GenerationMotion
 import com.promenar.infinity.ui.common.motion.GenerationMotionPhase
+import com.promenar.infinity.ui.common.motion.MOTION_PREVIEW_FRAME_INTERVAL_NANOS
+import com.promenar.infinity.ui.common.motion.motionThrottleDelayMs
 import kotlin.math.max
 import kotlin.math.min
 import kotlinx.coroutines.launch
@@ -74,6 +77,19 @@ class ComposerIslandGlowTest {
         assertThat(speedIn(GenerationMotionPhase.STREAM, 1f)).isGreaterThan(speedIn(GenerationMotionPhase.STREAM, 0.3f))
         assertThat(speedIn(GenerationMotionPhase.TOOL, 1f)).isEqualTo(0f)
         assertThat(speedIn(GenerationMotionPhase.APPROVAL, 1f)).isEqualTo(0f)
+    }
+
+    @Test
+    fun `浮岛光效在审批稳态与预览模式走 30fps 真实节流，流式与工具保持不降频`() {
+        val motion = GenerationMotion(GenerationMotion.Source.LIVE)
+        motion.update(GenerationMotionPhase.STREAM, retry = null, outputTokens = 8, animate = false)
+        assertThat(composerGlowThrottleDelayMs(motion)).isEqualTo(0L)
+        assertThat(composerGlowThrottleDelayMs(motion, MOTION_PREVIEW_FRAME_INTERVAL_NANOS))
+            .isEqualTo(motionThrottleDelayMs(MOTION_PREVIEW_FRAME_INTERVAL_NANOS))
+
+        motion.update(GenerationMotionPhase.APPROVAL, retry = null, outputTokens = 8, animate = false)
+        assertThat(composerGlowThrottleDelayMs(motion))
+            .isEqualTo(motionThrottleDelayMs(APPROVAL_MOTION_FRAME_INTERVAL_NANOS))
     }
 
     @Test

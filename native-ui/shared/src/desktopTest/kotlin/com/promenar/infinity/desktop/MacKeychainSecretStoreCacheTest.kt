@@ -42,6 +42,24 @@ class MacKeychainSecretStoreCacheTest {
     }
 
     @Test
+    fun `存在性正缓存不解密且跨实例删除立即失效`() {
+        val runner = TestSecurityCli()
+        runner.seed(byteArrayOf(3))
+        val index = directory.resolve("presence.json").toFile()
+        val store = MacKeychainSecretStore(index, null, runner)
+        val other = MacKeychainSecretStore(index, null, runner)
+        repeat(3) { assertEquals(true, store.contains(id)) }
+        assertEquals(1, runner.statusChecks)
+        assertEquals(0, runner.reads)
+        other.remove(id)
+        assertEquals(false, store.contains(id))
+        assertEquals(0, runner.reads)
+        other.put(id, byteArrayOf(5))
+        assertEquals(true, store.contains(id))
+        assertEquals(1, runner.reads)
+    }
+
+    @Test
     fun `临时读取故障可以重试 写入回执校验绕过缓存`() {
         val runner = TestSecurityCli()
         val store = MacKeychainSecretStore(directory.resolve("index.json").toFile(), null, runner)
@@ -57,9 +75,14 @@ class MacKeychainSecretStoreCacheTest {
 
     private class TestSecurityCli : SecurityCliRunner {
         var reads = 0
+        var statusChecks = 0
         var ignoreWrite = false
         var failRead = false
         private var password: ByteArray? = null
+
+        fun seed(bytes: ByteArray) {
+            password = "InfinityDeck:1:".encodeToByteArray() + java.util.Base64.getEncoder().encode(bytes)
+        }
 
         override fun run(args: List<String>, stdin: ByteArray?): SecurityCliResult = when (args.first()) {
             "-i" -> {
@@ -74,7 +97,7 @@ class MacKeychainSecretStoreCacheTest {
                 if ("-w" in args) {
                     reads++
                     if (failRead) throw IOException("模拟读取故障")
-                }
+                } else statusChecks++
                 val stored = password
                 if (stored == null) SecurityCliResult(44)
                 else SecurityCliResult(0, if ("-w" in args) stored.copyOf() else ByteArray(0))

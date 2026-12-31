@@ -2,6 +2,7 @@ package com.promenar.infinity.ui.library
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -18,8 +19,9 @@ import com.promenar.infinity.ui.common.LocalInfinityNoticeController
 import com.promenar.infinity.ui.memory.LongTermMemoryViewModel
 import com.promenar.infinity.ui.memory.factory
 import com.promenar.infinity.ui.rag.KnowledgeGraphViewModel
-import com.promenar.infinity.ui.rag.RagViewModel
+import com.promenar.infinity.ui.rag.RagWorkspaceProvisioner
 import com.promenar.infinity.ui.rag.factory
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
  * macOS / Desktop 资料库主工作台入口：
@@ -57,17 +59,20 @@ fun LibraryScreen(
         key = "desktop-library-vm",
         factory = LibraryViewModel.factory(runtime),
     )
-    val ragViewModel: RagViewModel = viewModel(
-        key = "desktop-library-rag-vm",
-        factory = RagViewModel.factory(
-            runtime = graph.wave3,
-            database = graph.database,
-            workspaceRepository = graph.indexedWorkspace,
-            fileOperationRepository = graph.fileOperationRepository,
-            preferences = graph.preferences,
-            filesDir = graph.platformPaths.filesDir,
-        ),
-    )
+    // 资料库主屏仅需全局知识库根 UUID，直接经轻量 RagWorkspaceProvisioner 在 IO 线程获取，避免整套实例化 RagViewModel。
+    val workspaceRootUuid = remember(graph) { MutableStateFlow<String?>(null) }
+    LaunchedEffect(graph) {
+        val root = runCatching {
+            RagWorkspaceProvisioner(
+                filesDir = graph.platformPaths.filesDir,
+                database = graph.database,
+                workspaceRepository = graph.indexedWorkspace,
+            ).ensureRoot()
+        }.getOrNull()
+        if (root != null) {
+            workspaceRootUuid.value = root.uuid
+        }
+    }
     val askViewModel: LibraryAskViewModel = viewModel(
         key = "desktop-library-ask-vm",
         factory = LibraryAskViewModel.factory(runtime),
@@ -103,7 +108,7 @@ fun LibraryScreen(
                 layout = layout,
                 viewModel = viewModel,
                 askViewModel = askViewModel,
-                workspaceRootUuid = ragViewModel.workspaceRootUuid,
+                workspaceRootUuid = workspaceRootUuid,
                 collections = collections,
                 fileManagerServices = runtime.fileManagerServices,
                 externalFolderManager = runtime.externalFolderManager,

@@ -19,6 +19,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -34,8 +35,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -2534,13 +2533,13 @@ private fun TheaterRoomSettingsTab(
     var cutoffChapters by remember { mutableStateOf<List<StoryExternalChapterItem>>(emptyList()) }
     var editingPersonaInline by remember(room.sessionId) { mutableStateOf(false) }
 
-    val lorebooksBringIntoView = remember { BringIntoViewRequester() }
-    val externalBringIntoView = remember { BringIntoViewRequester() }
+    val settingsListState = rememberLazyListState()
     LaunchedEffect(settingsSectionTarget, settingsSectionNonce) {
         if (settingsSectionNonce <= 0) return@LaunchedEffect
+        // 分区索引顺序：0=scenario, 1=stage-presentation, 2=hud, 3=studio, 4=memory-rag, 5=narrative-intent, 6=external-mounts, 7=room-models, 8=lorebooks
         when (settingsSectionTarget) {
-            TheaterSettingsSectionTarget.LOREBOOKS -> lorebooksBringIntoView.bringIntoView()
-            TheaterSettingsSectionTarget.EXTERNAL_KNOWLEDGE -> externalBringIntoView.bringIntoView()
+            TheaterSettingsSectionTarget.EXTERNAL_KNOWLEDGE -> settingsListState.animateScrollToItem(6)
+            TheaterSettingsSectionTarget.LOREBOOKS -> settingsListState.animateScrollToItem(8)
             TheaterSettingsSectionTarget.NONE -> Unit
         }
     }
@@ -2574,363 +2573,382 @@ private fun TheaterRoomSettingsTab(
         libraryLorebooks.filter { it.id !in boundSourceIds }
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(12.dp),
+    LazyColumn(
+        state = settingsListState,
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            TheaterInspectorSectionTitle(stringResource(Res.string.theater_room_scenario_section), 1)
-            InspectorChapterThread(snapshot.bookmarks, Modifier.weight(1f))
-        }
-        val hasGmSecret = isDirectorView && (
-            scenario.hiddenTruth.isNotBlank() ||
-                scenario.worldTimeline.isNotBlank() ||
-                scenario.privateObjective.isNotBlank()
-            )
-        val scenarioTitle = scenario.currentAct.ifBlank { stringResource(Res.string.theater_room_scenario_empty_title) }
-        val scenarioPreview = scenario.publicObjective
-            .ifBlank { scenario.premise }
-            .ifBlank { stringResource(Res.string.theater_room_scenario_empty_desc) }
-        Box(Modifier.fillMaxWidth()) {
-            Spacer(
-                Modifier.matchParentSize().wrapContentWidth(Alignment.Start)
-                    .width(1.dp).background(scheme.primary.copy(alpha = 0.22f)),
-            )
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(start = 15.dp, top = 8.dp, end = 6.dp, bottom = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
+        item(key = "scenario") {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Icon(Icons.Rounded.AutoStories, contentDescription = null, tint = scheme.primary, modifier = Modifier.size(16.dp))
-                    Text(
-                        text = scenarioTitle,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = scheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
+                    TheaterInspectorSectionTitle(stringResource(Res.string.theater_room_scenario_section), 1)
+                    InspectorChapterThread(snapshot.bookmarks, Modifier.weight(1f))
+                }
+                val hasGmSecret = isDirectorView && (
+                    scenario.hiddenTruth.isNotBlank() ||
+                        scenario.worldTimeline.isNotBlank() ||
+                        scenario.privateObjective.isNotBlank()
                     )
-                    if (hasGmSecret) {
-                        TheaterTagBadge(
-                            text = stringResource(Res.string.theater_room_scenario_has_secret),
-                            accent = domain.warning,
-                            icon = Icons.Rounded.Lock,
+                val scenarioTitle = scenario.currentAct.ifBlank { stringResource(Res.string.theater_room_scenario_empty_title) }
+                val scenarioPreview = scenario.publicObjective
+                    .ifBlank { scenario.premise }
+                    .ifBlank { stringResource(Res.string.theater_room_scenario_empty_desc) }
+                Box(Modifier.fillMaxWidth()) {
+                    Spacer(
+                        Modifier.matchParentSize().wrapContentWidth(Alignment.Start)
+                            .width(1.dp).background(scheme.primary.copy(alpha = 0.22f)),
+                    )
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(start = 15.dp, top = 8.dp, end = 6.dp, bottom = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(Icons.Rounded.AutoStories, contentDescription = null, tint = scheme.primary, modifier = Modifier.size(16.dp))
+                            Text(
+                                text = scenarioTitle,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = scheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (hasGmSecret) {
+                                TheaterTagBadge(
+                                    text = stringResource(Res.string.theater_room_scenario_has_secret),
+                                    accent = domain.warning,
+                                    icon = Icons.Rounded.Lock,
+                                )
+                            }
+                        }
+                        Text(
+                            text = scenarioPreview,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = scheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        InfinityButton(
+                            text = stringResource(
+                                if (isDirectorView) Res.string.theater_room_scenario_edit_btn
+                                else Res.string.theater_room_scenario_edit_public_btn,
+                            ),
+                            onClick = { showScenarioEditor = true },
+                            variant = InfinityButtonVariant.Surface,
+                            size = InfinityButtonSize.Compact,
+                            icon = Icons.Rounded.Edit,
+                            modifier = Modifier.fillMaxWidth(),
                         )
                     }
                 }
-                Text(
-                    text = scenarioPreview,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = scheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                InfinityButton(
-                    text = stringResource(
-                        if (isDirectorView) Res.string.theater_room_scenario_edit_btn
-                        else Res.string.theater_room_scenario_edit_public_btn,
-                    ),
-                    onClick = { showScenarioEditor = true },
-                    variant = InfinityButtonVariant.Surface,
-                    size = InfinityButtonSize.Compact,
-                    icon = Icons.Rounded.Edit,
-                    modifier = Modifier.fillMaxWidth(),
+            }
+        }
+
+        item(key = "stage-presentation") {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                TheaterInspectorSectionTitle(stringResource(Res.string.theater_stage_presentation_section), 2)
+                TheaterStagePresentationSection(
+                    showHeader = false,
+                    portraitModeOverride = room.portraitDisplayModeOverride(),
+                    defaultPortraitMode = theaterDefaultModels.portraitDisplayMode,
+                    sceneBackdropModeOverride = config.sceneBackdropModeOverride,
+                    defaultSceneBackdropMode = theaterDefaultModels.sceneBackdropMode,
+                    sceneScrimLevelOverride = config.sceneScrimLevelOverride,
+                    defaultSceneScrimLevel = theaterDefaultModels.sceneScrimLevel,
+                    opaquePolicyOverride = config.opaquePortraitScenePolicyOverride,
+                    defaultOpaquePolicy = theaterDefaultModels.opaquePortraitScenePolicy,
+                    allowFollowDefault = true,
+                    onSelectPortraitMode = onUpdateRoomPortraitMode,
+                    onSelectSceneBackdropMode = { next ->
+                        onUpdateScenePresentation(next, config.sceneScrimLevelOverride, config.opaquePortraitScenePolicyOverride)
+                    },
+                    onSelectSceneScrimLevel = { next ->
+                        onUpdateScenePresentation(config.sceneBackdropModeOverride, next, config.opaquePortraitScenePolicyOverride)
+                    },
+                    onSelectOpaquePolicy = { next ->
+                        onUpdateScenePresentation(config.sceneBackdropModeOverride, config.sceneScrimLevelOverride, next)
+                    },
                 )
             }
         }
 
-        TheaterInspectorSectionTitle(stringResource(Res.string.theater_stage_presentation_section), 2)
-        TheaterStagePresentationSection(
-            showHeader = false,
-            portraitModeOverride = room.portraitDisplayModeOverride(),
-            defaultPortraitMode = theaterDefaultModels.portraitDisplayMode,
-            sceneBackdropModeOverride = config.sceneBackdropModeOverride,
-            defaultSceneBackdropMode = theaterDefaultModels.sceneBackdropMode,
-            sceneScrimLevelOverride = config.sceneScrimLevelOverride,
-            defaultSceneScrimLevel = theaterDefaultModels.sceneScrimLevel,
-            opaquePolicyOverride = config.opaquePortraitScenePolicyOverride,
-            defaultOpaquePolicy = theaterDefaultModels.opaquePortraitScenePolicy,
-            allowFollowDefault = true,
-            onSelectPortraitMode = onUpdateRoomPortraitMode,
-            onSelectSceneBackdropMode = { next ->
-                onUpdateScenePresentation(next, config.sceneScrimLevelOverride, config.opaquePortraitScenePolicyOverride)
-            },
-            onSelectSceneScrimLevel = { next ->
-                onUpdateScenePresentation(config.sceneBackdropModeOverride, next, config.opaquePortraitScenePolicyOverride)
-            },
-            onSelectOpaquePolicy = { next ->
-                onUpdateScenePresentation(config.sceneBackdropModeOverride, config.sceneScrimLevelOverride, next)
-            },
-        )
-
-        TheaterHudSettings()
+        item(key = "hud") {
+            TheaterHudSettings()
+        }
 
         // 0.35 视觉画室（绑定普通智能体会话、默认画幅、画风锚点与触发方式）
-        TheaterRoomSettingsStudioSection(
-            snapshot = snapshot,
-            onOpenBindStudio = onOpenBindStudio,
-            onUpdateStudioConfig = onUpdateStudioConfig,
-        )
+        item(key = "studio") {
+            TheaterRoomSettingsStudioSection(
+                snapshot = snapshot,
+                onOpenBindStudio = onOpenBindStudio,
+                onUpdateStudioConfig = onUpdateStudioConfig,
+            )
+        }
 
         // 0.5 记忆、RAG 与自动压缩（取消 4K/16K/40K 强控，统一 RAG 召回条数与模型窗口占比自动压缩）
-        TheaterInspectorSectionTitle(stringResource(Res.string.theater_settings_memory_section_v3), 3)
-        val ragTopK = config.ragTopK.coerceIn(0, 20)
-        val thresholdPct = (config.autoCompactionThreshold * 100.0).roundToInt().coerceIn(50, 95)
-        val keepRecent = config.keepRecentMessages.coerceIn(6, 30)
-        BettboxListGroup {
-            InfinityStepperSetting(
-                title = stringResource(Res.string.theater_settings_rag_top_k_title),
-                description = stringResource(Res.string.theater_settings_rag_top_k_desc),
-                value = if (ragTopK == 0) {
-                    stringResource(Res.string.theater_settings_count_off)
-                } else {
-                    stringResource(Res.string.theater_settings_count_items, ragTopK)
-                },
-                onDecrease = {
-                    if (ragTopK > 0) onUpdateRoomConfig(TheaterRoomConfigPatch(ragTopK = ragTopK - 1))
-                },
-                onIncrease = {
-                    if (ragTopK < 20) onUpdateRoomConfig(TheaterRoomConfigPatch(ragTopK = ragTopK + 1))
-                },
-                canDecrease = ragTopK > 0,
-                canIncrease = ragTopK < 20,
-            )
-            InfinityGroupDivider()
-            InfinityStepperSetting(
-                title = stringResource(Res.string.theater_settings_compaction_threshold_title),
-                description = stringResource(Res.string.theater_settings_compaction_threshold_desc),
-                value = "$thresholdPct%",
-                onDecrease = {
-                    val next = (thresholdPct - 5).coerceAtLeast(50)
-                    if (next != thresholdPct) {
-                        onUpdateRoomConfig(TheaterRoomConfigPatch(autoCompactionThreshold = next / 100.0))
+        item(key = "memory-rag") {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                TheaterInspectorSectionTitle(stringResource(Res.string.theater_settings_memory_section_v3), 3)
+                val ragTopK = config.ragTopK.coerceIn(0, 20)
+                val thresholdPct = (config.autoCompactionThreshold * 100.0).roundToInt().coerceIn(50, 95)
+                val keepRecent = config.keepRecentMessages.coerceIn(6, 30)
+                BettboxListGroup {
+                    InfinityStepperSetting(
+                        title = stringResource(Res.string.theater_settings_rag_top_k_title),
+                        description = stringResource(Res.string.theater_settings_rag_top_k_desc),
+                        value = if (ragTopK == 0) {
+                            stringResource(Res.string.theater_settings_count_off)
+                        } else {
+                            stringResource(Res.string.theater_settings_count_items, ragTopK)
+                        },
+                        onDecrease = {
+                            if (ragTopK > 0) onUpdateRoomConfig(TheaterRoomConfigPatch(ragTopK = ragTopK - 1))
+                        },
+                        onIncrease = {
+                            if (ragTopK < 20) onUpdateRoomConfig(TheaterRoomConfigPatch(ragTopK = ragTopK + 1))
+                        },
+                        canDecrease = ragTopK > 0,
+                        canIncrease = ragTopK < 20,
+                    )
+                    InfinityGroupDivider()
+                    InfinityStepperSetting(
+                        title = stringResource(Res.string.theater_settings_compaction_threshold_title),
+                        description = stringResource(Res.string.theater_settings_compaction_threshold_desc),
+                        value = "$thresholdPct%",
+                        onDecrease = {
+                            val next = (thresholdPct - 5).coerceAtLeast(50)
+                            if (next != thresholdPct) {
+                                onUpdateRoomConfig(TheaterRoomConfigPatch(autoCompactionThreshold = next / 100.0))
+                            }
+                        },
+                        onIncrease = {
+                            val next = (thresholdPct + 5).coerceAtMost(95)
+                            if (next != thresholdPct) {
+                                onUpdateRoomConfig(TheaterRoomConfigPatch(autoCompactionThreshold = next / 100.0))
+                            }
+                        },
+                        canDecrease = thresholdPct > 50,
+                        canIncrease = thresholdPct < 95,
+                    )
+                    InfinityGroupDivider()
+                    InfinityStepperSetting(
+                        title = stringResource(Res.string.theater_settings_keep_recent_title),
+                        description = stringResource(Res.string.theater_settings_keep_recent_desc),
+                        value = stringResource(Res.string.theater_settings_count_items, keepRecent),
+                        onDecrease = {
+                            val next = (keepRecent - 2).coerceAtLeast(6)
+                            if (next != keepRecent) {
+                                onUpdateRoomConfig(TheaterRoomConfigPatch(keepRecentMessages = next))
+                            }
+                        },
+                        onIncrease = {
+                            val next = (keepRecent + 2).coerceAtMost(30)
+                            if (next != keepRecent) {
+                                onUpdateRoomConfig(TheaterRoomConfigPatch(keepRecentMessages = next))
+                            }
+                        },
+                        canDecrease = keepRecent > 6,
+                        canIncrease = keepRecent < 30,
+                    )
+                    InfinityGroupDivider()
+                    TheaterRoomConfigSwitchRow(
+                        title = stringResource(Res.string.theater_toggle_rag_title),
+                        subtitle = stringResource(Res.string.theater_toggle_rag_desc),
+                        checked = config.ragEnabled,
+                        onCheckedChange = { onUpdateRoomConfig(TheaterRoomConfigPatch(ragEnabled = it)) },
+                    )
+                    InfinityGroupDivider()
+                    TheaterRoomConfigSwitchRow(
+                        title = stringResource(Res.string.theater_toggle_graph_title),
+                        subtitle = stringResource(Res.string.theater_toggle_graph_desc),
+                        checked = config.graphEnabled,
+                        onCheckedChange = { onUpdateRoomConfig(TheaterRoomConfigPatch(graphEnabled = it)) },
+                    )
+                    if (!snapshot.isDirectorParticipation) {
+                        InfinityGroupDivider()
+                        TheaterRoomConfigSwitchRow(
+                            title = stringResource(Res.string.theater_toggle_choices_title),
+                            subtitle = stringResource(Res.string.theater_toggle_choices_desc),
+                            checked = config.quickChoicesEnabled,
+                            onCheckedChange = { onUpdateRoomConfig(TheaterRoomConfigPatch(quickChoicesEnabled = it)) },
+                        )
                     }
-                },
-                onIncrease = {
-                    val next = (thresholdPct + 5).coerceAtMost(95)
-                    if (next != thresholdPct) {
-                        onUpdateRoomConfig(TheaterRoomConfigPatch(autoCompactionThreshold = next / 100.0))
-                    }
-                },
-                canDecrease = thresholdPct > 50,
-                canIncrease = thresholdPct < 95,
-            )
-            InfinityGroupDivider()
-            InfinityStepperSetting(
-                title = stringResource(Res.string.theater_settings_keep_recent_title),
-                description = stringResource(Res.string.theater_settings_keep_recent_desc),
-                value = stringResource(Res.string.theater_settings_count_items, keepRecent),
-                onDecrease = {
-                    val next = (keepRecent - 2).coerceAtLeast(6)
-                    if (next != keepRecent) {
-                        onUpdateRoomConfig(TheaterRoomConfigPatch(keepRecentMessages = next))
-                    }
-                },
-                onIncrease = {
-                    val next = (keepRecent + 2).coerceAtMost(30)
-                    if (next != keepRecent) {
-                        onUpdateRoomConfig(TheaterRoomConfigPatch(keepRecentMessages = next))
-                    }
-                },
-                canDecrease = keepRecent > 6,
-                canIncrease = keepRecent < 30,
-            )
-            InfinityGroupDivider()
-            TheaterRoomConfigSwitchRow(
-                title = stringResource(Res.string.theater_toggle_rag_title),
-                subtitle = stringResource(Res.string.theater_toggle_rag_desc),
-                checked = config.ragEnabled,
-                onCheckedChange = { onUpdateRoomConfig(TheaterRoomConfigPatch(ragEnabled = it)) },
-            )
-            InfinityGroupDivider()
-            TheaterRoomConfigSwitchRow(
-                title = stringResource(Res.string.theater_toggle_graph_title),
-                subtitle = stringResource(Res.string.theater_toggle_graph_desc),
-                checked = config.graphEnabled,
-                onCheckedChange = { onUpdateRoomConfig(TheaterRoomConfigPatch(graphEnabled = it)) },
-            )
-            if (!snapshot.isDirectorParticipation) {
-                InfinityGroupDivider()
-                TheaterRoomConfigSwitchRow(
-                    title = stringResource(Res.string.theater_toggle_choices_title),
-                    subtitle = stringResource(Res.string.theater_toggle_choices_desc),
-                    checked = config.quickChoicesEnabled,
-                    onCheckedChange = { onUpdateRoomConfig(TheaterRoomConfigPatch(quickChoicesEnabled = it)) },
-                )
+                    InfinityGroupDivider()
+                    TheaterRoomConfigSwitchRow(
+                        title = stringResource(Res.string.theater_toggle_presence_iso_title),
+                        subtitle = stringResource(Res.string.theater_toggle_presence_iso_desc),
+                        checked = config.presenceIsolationEnabled,
+                        onCheckedChange = { onUpdateRoomConfig(TheaterRoomConfigPatch(presenceIsolationEnabled = it)) },
+                    )
+                    InfinityGroupDivider()
+                    TheaterRoomConfigSwitchRow(
+                        title = stringResource(Res.string.theater_toggle_host_cast_proposals_title),
+                        subtitle = stringResource(Res.string.theater_toggle_host_cast_proposals_desc),
+                        checked = config.hostCastProposalsEnabled,
+                        onCheckedChange = { onUpdateRoomConfig(TheaterRoomConfigPatch(hostCastProposalsEnabled = it)) },
+                    )
+                }
             }
-            InfinityGroupDivider()
-            TheaterRoomConfigSwitchRow(
-                title = stringResource(Res.string.theater_toggle_presence_iso_title),
-                subtitle = stringResource(Res.string.theater_toggle_presence_iso_desc),
-                checked = config.presenceIsolationEnabled,
-                onCheckedChange = { onUpdateRoomConfig(TheaterRoomConfigPatch(presenceIsolationEnabled = it)) },
-            )
-            InfinityGroupDivider()
-            TheaterRoomConfigSwitchRow(
-                title = stringResource(Res.string.theater_toggle_host_cast_proposals_title),
-                subtitle = stringResource(Res.string.theater_toggle_host_cast_proposals_desc),
-                checked = config.hostCastProposalsEnabled,
-                onCheckedChange = { onUpdateRoomConfig(TheaterRoomConfigPatch(hostCastProposalsEnabled = it)) },
-            )
         }
 
         // 0.65 叙事风格与篇幅引导（导演模式隐藏主角指令扩写，保留叙事风格与角色/旁白篇幅）
-        TheaterInspectorSectionTitle(stringResource(Res.string.theater_settings_intent_section), 4)
-        val protagonistDisplayName = playerProfile.name.ifBlank { stringResource(Res.string.theater_state_filter_player) }
-        var narrativeStyleMenuOpen by remember { mutableStateOf(false) }
-        BettboxListGroup {
-            Box(modifier = Modifier.infinityMenuHost(active = narrativeStyleMenuOpen)) {
-                val styleLabel = stringResource(
-                    if (config.narrativeStyle == StoryNarrativeStyle.NOVEL_ENSEMBLE) {
-                        Res.string.theater_narrative_style_novel
-                    } else {
-                        Res.string.theater_narrative_style_rpg
-                    },
-                )
-                val styleDesc = stringResource(
-                    if (config.narrativeStyle == StoryNarrativeStyle.NOVEL_ENSEMBLE) {
-                        Res.string.theater_narrative_style_novel_desc
-                    } else {
-                        Res.string.theater_narrative_style_rpg_desc
-                    },
-                )
-                InfinitySettingsItem(
-                    title = stringResource(Res.string.theater_narrative_style_title),
-                    subtitle = styleDesc,
-                    icon = Icons.Rounded.AutoStories,
-                    trailingContent = {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        item(key = "narrative-intent") {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                TheaterInspectorSectionTitle(stringResource(Res.string.theater_settings_intent_section), 4)
+                val protagonistDisplayName = playerProfile.name.ifBlank { stringResource(Res.string.theater_state_filter_player) }
+                var narrativeStyleMenuOpen by remember { mutableStateOf(false) }
+                BettboxListGroup {
+                    Box(modifier = Modifier.infinityMenuHost(active = narrativeStyleMenuOpen)) {
+                        val styleLabel = stringResource(
+                            if (config.narrativeStyle == StoryNarrativeStyle.NOVEL_ENSEMBLE) {
+                                Res.string.theater_narrative_style_novel
+                            } else {
+                                Res.string.theater_narrative_style_rpg
+                            },
+                        )
+                        val styleDesc = stringResource(
+                            if (config.narrativeStyle == StoryNarrativeStyle.NOVEL_ENSEMBLE) {
+                                Res.string.theater_narrative_style_novel_desc
+                            } else {
+                                Res.string.theater_narrative_style_rpg_desc
+                            },
+                        )
+                        InfinitySettingsItem(
+                            title = stringResource(Res.string.theater_narrative_style_title),
+                            subtitle = styleDesc,
+                            icon = Icons.Rounded.AutoStories,
+                            trailingContent = {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Text(
+                                        text = styleLabel,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = scheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Rounded.ExpandMore,
+                                        contentDescription = null,
+                                        tint = scheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            },
+                            onClick = { narrativeStyleMenuOpen = true },
+                        )
+                        InfinityDropdownMenu(
+                            expanded = narrativeStyleMenuOpen,
+                            onDismissRequest = { narrativeStyleMenuOpen = false },
+                            alignToAnchorEnd = true,
+                            minWidth = 220.dp,
                         ) {
-                            Text(
-                                text = styleLabel,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = scheme.onSurfaceVariant,
-                                maxLines = 1,
-                                softWrap = false,
+                            InfinityMenuItem(
+                                leadingIcon = { Icon(Icons.Rounded.Forum, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                                text = {
+                                    Column {
+                                        Text(stringResource(Res.string.theater_narrative_style_rpg), maxLines = 1, softWrap = false)
+                                        Text(
+                                            text = stringResource(Res.string.theater_narrative_style_rpg_desc),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = scheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                },
+                                selected = config.narrativeStyle == StoryNarrativeStyle.RPG_DIALOGUE,
+                                onClick = {
+                                    narrativeStyleMenuOpen = false
+                                    if (config.narrativeStyle != StoryNarrativeStyle.RPG_DIALOGUE) {
+                                        onUpdateRoomConfig(TheaterRoomConfigPatch(narrativeStyle = StoryNarrativeStyle.RPG_DIALOGUE))
+                                    }
+                                },
                             )
-                            Icon(
-                                imageVector = Icons.Rounded.ExpandMore,
-                                contentDescription = null,
-                                tint = scheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp),
+                            InfinityMenuItem(
+                                leadingIcon = { Icon(Icons.Rounded.AutoStories, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                                text = {
+                                    Column {
+                                        Text(stringResource(Res.string.theater_narrative_style_novel), maxLines = 1, softWrap = false)
+                                        Text(
+                                            text = stringResource(Res.string.theater_narrative_style_novel_desc),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = scheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                },
+                                selected = config.narrativeStyle == StoryNarrativeStyle.NOVEL_ENSEMBLE,
+                                onClick = {
+                                    narrativeStyleMenuOpen = false
+                                    if (config.narrativeStyle != StoryNarrativeStyle.NOVEL_ENSEMBLE) {
+                                        onUpdateRoomConfig(TheaterRoomConfigPatch(narrativeStyle = StoryNarrativeStyle.NOVEL_ENSEMBLE))
+                                    }
+                                },
                             )
                         }
-                    },
-                    onClick = { narrativeStyleMenuOpen = true },
-                )
-                InfinityDropdownMenu(
-                    expanded = narrativeStyleMenuOpen,
-                    onDismissRequest = { narrativeStyleMenuOpen = false },
-                    alignToAnchorEnd = true,
-                    minWidth = 220.dp,
-                ) {
-                    InfinityMenuItem(
-                        leadingIcon = { Icon(Icons.Rounded.Forum, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                        text = {
-                            Column {
-                                Text(stringResource(Res.string.theater_narrative_style_rpg), maxLines = 1, softWrap = false)
-                                Text(
-                                    text = stringResource(Res.string.theater_narrative_style_rpg_desc),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = scheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        },
-                        selected = config.narrativeStyle == StoryNarrativeStyle.RPG_DIALOGUE,
-                        onClick = {
-                            narrativeStyleMenuOpen = false
-                            if (config.narrativeStyle != StoryNarrativeStyle.RPG_DIALOGUE) {
-                                onUpdateRoomConfig(TheaterRoomConfigPatch(narrativeStyle = StoryNarrativeStyle.RPG_DIALOGUE))
-                            }
+                    }
+                    if (!snapshot.isDirectorParticipation) {
+                        InfinityGroupDivider()
+                        TheaterIntentPovSelectorRow(
+                            selectedPov = config.playerIntentPov,
+                            protagonistName = protagonistDisplayName,
+                            onSelectPov = { pov ->
+                                if (pov != config.playerIntentPov) {
+                                    onUpdateRoomConfig(TheaterRoomConfigPatch(playerIntentPov = pov))
+                                }
+                            },
+                        )
+                        InfinityGroupDivider()
+                        TheaterWordTargetSliderRow(
+                            title = stringResource(Res.string.theater_settings_intent_word_target),
+                            savedValue = config.playerIntentWordTarget,
+                            maxWords = 1000,
+                            stepWords = 20,
+                            onCommit = { target ->
+                                onUpdateRoomConfig(TheaterRoomConfigPatch(playerIntentWordTarget = target))
+                            },
+                            description = stringResource(Res.string.theater_settings_intent_word_target_desc),
+                        )
+                    }
+                    InfinityGroupDivider()
+                    TheaterWordTargetSliderRow(
+                        title = stringResource(Res.string.theater_settings_char_word_target),
+                        savedValue = config.characterWordTarget,
+                        maxWords = 2000,
+                        stepWords = 50,
+                        onCommit = { target ->
+                            onUpdateRoomConfig(TheaterRoomConfigPatch(characterWordTarget = target))
                         },
                     )
-                    InfinityMenuItem(
-                        leadingIcon = { Icon(Icons.Rounded.AutoStories, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                        text = {
-                            Column {
-                                Text(stringResource(Res.string.theater_narrative_style_novel), maxLines = 1, softWrap = false)
-                                Text(
-                                    text = stringResource(Res.string.theater_narrative_style_novel_desc),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = scheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        },
-                        selected = config.narrativeStyle == StoryNarrativeStyle.NOVEL_ENSEMBLE,
-                        onClick = {
-                            narrativeStyleMenuOpen = false
-                            if (config.narrativeStyle != StoryNarrativeStyle.NOVEL_ENSEMBLE) {
-                                onUpdateRoomConfig(TheaterRoomConfigPatch(narrativeStyle = StoryNarrativeStyle.NOVEL_ENSEMBLE))
-                            }
+                    InfinityGroupDivider()
+                    TheaterWordTargetSliderRow(
+                        title = stringResource(Res.string.theater_settings_narrator_word_target),
+                        savedValue = config.narratorWordTarget,
+                        maxWords = 3000,
+                        stepWords = 100,
+                        onCommit = { target ->
+                            onUpdateRoomConfig(TheaterRoomConfigPatch(narratorWordTarget = target))
                         },
                     )
                 }
             }
-            if (!snapshot.isDirectorParticipation) {
-                InfinityGroupDivider()
-                TheaterIntentPovSelectorRow(
-                    selectedPov = config.playerIntentPov,
-                    protagonistName = protagonistDisplayName,
-                    onSelectPov = { pov ->
-                        if (pov != config.playerIntentPov) {
-                            onUpdateRoomConfig(TheaterRoomConfigPatch(playerIntentPov = pov))
-                        }
-                    },
-                )
-                InfinityGroupDivider()
-                TheaterWordTargetSliderRow(
-                    title = stringResource(Res.string.theater_settings_intent_word_target),
-                    savedValue = config.playerIntentWordTarget,
-                    maxWords = 1000,
-                    stepWords = 20,
-                    onCommit = { target ->
-                        onUpdateRoomConfig(TheaterRoomConfigPatch(playerIntentWordTarget = target))
-                    },
-                    description = stringResource(Res.string.theater_settings_intent_word_target_desc),
-                )
-            }
-            InfinityGroupDivider()
-            TheaterWordTargetSliderRow(
-                title = stringResource(Res.string.theater_settings_char_word_target),
-                savedValue = config.characterWordTarget,
-                maxWords = 2000,
-                stepWords = 50,
-                onCommit = { target ->
-                    onUpdateRoomConfig(TheaterRoomConfigPatch(characterWordTarget = target))
-                },
-            )
-            InfinityGroupDivider()
-            TheaterWordTargetSliderRow(
-                title = stringResource(Res.string.theater_settings_narrator_word_target),
-                savedValue = config.narratorWordTarget,
-                maxWords = 3000,
-                stepWords = 100,
-                onCommit = { target ->
-                    onUpdateRoomConfig(TheaterRoomConfigPatch(narratorWordTarget = target))
-                },
-            )
         }
 
         // 0.75 Phase B: Read-Only External Library & Canon Mounts
-        Box(modifier = Modifier.bringIntoViewRequester(externalBringIntoView)) {
+        item(key = "external-mounts") {
             TheaterExternalMountsSection(
                 externalConfig = config.externalKnowledge,
                 diagnostics = snapshot.externalMountDiagnostics,
@@ -2946,337 +2964,359 @@ private fun TheaterRoomSettingsTab(
         }
 
         // 1. 房间模型（含内置旁白独立模型）
-        TheaterInspectorSectionTitle(stringResource(Res.string.theater_room_model_section), 5)
-        BettboxListGroup {
-            TheaterSelectRow(
-                icon = Icons.Rounded.SmartToy,
-                title = stringResource(Res.string.theater_room_chat_model),
-                subtitle = stringResource(Res.string.theater_settings_room_model_desc),
-                value = roomModelLabel,
-                onClick = { showRoomModelPicker = true },
-            )
-            InfinityGroupDivider()
-            TheaterSelectRow(
-                icon = Icons.Rounded.Psychology,
-                title = stringResource(Res.string.theater_settings_host_model),
-                subtitle = stringResource(Res.string.theater_settings_host_model_desc),
-                value = hostModelLabel,
-                accentValue = effectiveHostModelId != null,
-                onClick = { showHostModelPicker = true },
-            )
-            InfinityGroupDivider()
-            TheaterSelectRow(
-                icon = Icons.Rounded.Campaign,
-                title = stringResource(Res.string.theater_settings_narrator_model),
-                subtitle = stringResource(Res.string.theater_settings_narrator_model_desc),
-                value = narratorModelLabel,
-                accentValue = !config.narratorModelId.isNullOrBlank(),
-                onClick = { showNarratorModelPicker = true },
-            )
-            if (!snapshot.isDirectorParticipation) {
-                InfinityGroupDivider()
-                TheaterSelectRow(
-                    icon = Icons.Rounded.AutoFixHigh,
-                    title = stringResource(Res.string.theater_settings_expander_model),
-                    subtitle = stringResource(Res.string.theater_settings_expander_model_desc),
-                    value = expanderModelLabel,
-                    accentValue = !config.intentExpanderModelId.isNullOrBlank(),
-                    onClick = { showExpanderModelPicker = true },
-                )
+        item(key = "room-models") {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                TheaterInspectorSectionTitle(stringResource(Res.string.theater_room_model_section), 5)
+                BettboxListGroup {
+                    TheaterSelectRow(
+                        icon = Icons.Rounded.SmartToy,
+                        title = stringResource(Res.string.theater_room_chat_model),
+                        subtitle = stringResource(Res.string.theater_settings_room_model_desc),
+                        value = roomModelLabel,
+                        onClick = { showRoomModelPicker = true },
+                    )
+                    InfinityGroupDivider()
+                    TheaterSelectRow(
+                        icon = Icons.Rounded.Psychology,
+                        title = stringResource(Res.string.theater_settings_host_model),
+                        subtitle = stringResource(Res.string.theater_settings_host_model_desc),
+                        value = hostModelLabel,
+                        accentValue = effectiveHostModelId != null,
+                        onClick = { showHostModelPicker = true },
+                    )
+                    InfinityGroupDivider()
+                    TheaterSelectRow(
+                        icon = Icons.Rounded.Campaign,
+                        title = stringResource(Res.string.theater_settings_narrator_model),
+                        subtitle = stringResource(Res.string.theater_settings_narrator_model_desc),
+                        value = narratorModelLabel,
+                        accentValue = !config.narratorModelId.isNullOrBlank(),
+                        onClick = { showNarratorModelPicker = true },
+                    )
+                    if (!snapshot.isDirectorParticipation) {
+                        InfinityGroupDivider()
+                        TheaterSelectRow(
+                            icon = Icons.Rounded.AutoFixHigh,
+                            title = stringResource(Res.string.theater_settings_expander_model),
+                            subtitle = stringResource(Res.string.theater_settings_expander_model_desc),
+                            value = expanderModelLabel,
+                            accentValue = !config.intentExpanderModelId.isNullOrBlank(),
+                            onClick = { showExpanderModelPicker = true },
+                        )
+                    }
+                }
             }
         }
 
         // 2. Bound Lorebooks
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .bringIntoViewRequester(lorebooksBringIntoView),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            TheaterInspectorSectionTitle(stringResource(Res.string.theater_room_lorebooks_section, snapshot.lorebookInfos.size), 6, Modifier.weight(1f))
-            InfinityButton(
-                text = stringResource(Res.string.theater_room_lorebooks_bind),
-                onClick = { showLorebookPicker = true },
-                variant = InfinityButtonVariant.AccentSurface,
-                size = InfinityButtonSize.Compact,
-                icon = Icons.Rounded.Add,
-            )
-        }
-        if (snapshot.lorebookInfos.isEmpty()) {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = InfinityShapeTokens.Large,
-                color = palette.card,
-                border = BorderStroke(0.75.dp, palette.hairline),
-            ) {
-                Text(
-                    text = stringResource(Res.string.theater_room_lorebooks_empty),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = scheme.onSurfaceVariant,
-                    modifier = Modifier.padding(12.dp),
-                )
-            }
-        } else {
-            BettboxListGroup {
-                snapshot.lorebookInfos.forEachIndexed { idx, info ->
-                    if (idx > 0) InfinityGroupDivider()
-                    BoundLorebookRow(
-                        info = info,
-                        showSemanticStatus = config.ragEnabled,
-                        onRefresh = { onRefreshLorebook(info.bindingId, info.title) },
-                        onUnbind = { onUnbindLorebook(info.bindingId, info.title) },
+        item(key = "lorebooks") {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    TheaterInspectorSectionTitle(stringResource(Res.string.theater_room_lorebooks_section, snapshot.lorebookInfos.size), 6, Modifier.weight(1f))
+                    InfinityButton(
+                        text = stringResource(Res.string.theater_room_lorebooks_bind),
+                        onClick = { showLorebookPicker = true },
+                        variant = InfinityButtonVariant.AccentSurface,
+                        size = InfinityButtonSize.Compact,
+                        icon = Icons.Rounded.Add,
                     )
+                }
+                if (snapshot.lorebookInfos.isEmpty()) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = InfinityShapeTokens.Large,
+                        color = palette.card,
+                        border = BorderStroke(0.75.dp, palette.hairline),
+                    ) {
+                        Text(
+                            text = stringResource(Res.string.theater_room_lorebooks_empty),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onSurfaceVariant,
+                            modifier = Modifier.padding(12.dp),
+                        )
+                    }
+                } else {
+                    BettboxListGroup {
+                        snapshot.lorebookInfos.forEachIndexed { idx, info ->
+                            if (idx > 0) InfinityGroupDivider()
+                            BoundLorebookRow(
+                                info = info,
+                                showSemanticStatus = config.ragEnabled,
+                                onRefresh = { onRefreshLorebook(info.bindingId, info.title) },
+                                onUnbind = { onUnbindLorebook(info.bindingId, info.title) },
+                            )
+                        }
+                    }
                 }
             }
         }
 
         // 3. In-room Player Persona (switch + inline hot-edit; hidden in Director Mode)
         if (!snapshot.isDirectorParticipation) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            TheaterInspectorSectionTitle(stringResource(Res.string.theater_room_player_persona_section), 7, Modifier.weight(1f))
-            InfinityButton(
-                text = stringResource(Res.string.theater_room_player_persona_switch),
-                onClick = { showPersonaPicker = true },
-                variant = InfinityButtonVariant.Surface,
-                size = InfinityButtonSize.Compact,
-                icon = Icons.Rounded.SwapHoriz,
-            )
-        }
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = InfinityShapeTokens.Large,
-            color = palette.card,
-            border = BorderStroke(0.75.dp, palette.hairline),
-        ) {
-            Column(
-                modifier = Modifier.padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Icon(Icons.Rounded.Person, contentDescription = null, tint = scheme.primary, modifier = Modifier.size(18.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = playerProfile.name,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = scheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+            item(key = "player-persona") {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        TheaterInspectorSectionTitle(stringResource(Res.string.theater_room_player_persona_section), 7, Modifier.weight(1f))
+                        InfinityButton(
+                            text = stringResource(Res.string.theater_room_player_persona_switch),
+                            onClick = { showPersonaPicker = true },
+                            variant = InfinityButtonVariant.Surface,
+                            size = InfinityButtonSize.Compact,
+                            icon = Icons.Rounded.SwapHoriz,
                         )
-                        if (playerProfile.description.isNotBlank()) {
+                    }
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = InfinityShapeTokens.Large,
+                        color = palette.card,
+                        border = BorderStroke(0.75.dp, palette.hairline),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(Icons.Rounded.Person, contentDescription = null, tint = scheme.primary, modifier = Modifier.size(18.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = playerProfile.name,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = scheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    if (playerProfile.description.isNotBlank()) {
+                                        Text(
+                                            text = playerProfile.description,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = scheme.onSurfaceVariant,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                                InfinityButton(
+                                    text = stringResource(
+                                        if (editingPersonaInline) Res.string.theater_room_player_persona_collapse
+                                        else Res.string.theater_room_player_persona_edit,
+                                    ),
+                                    onClick = { editingPersonaInline = !editingPersonaInline },
+                                    variant = InfinityButtonVariant.Subtle,
+                                    size = InfinityButtonSize.Compact,
+                                )
+                            }
+                            AnimatedVisibility(
+                                visible = editingPersonaInline,
+                                enter = InfinityMotion.expandIn,
+                                exit = InfinityMotion.shrinkOut,
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    InfinityTextField(
+                                        value = playerNameDraft,
+                                        onValueChange = { playerNameDraft = it },
+                                        label = { Text(stringResource(Res.string.theater_room_player_name_label)) },
+                                        singleLine = true,
+                                        compact = true,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                    InfinityTextField(
+                                        value = playerDescDraft,
+                                        onValueChange = { playerDescDraft = it },
+                                        label = { Text(stringResource(Res.string.theater_room_player_desc_label)) },
+                                        minLines = 2,
+                                        maxLines = 4,
+                                        compact = true,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                    if (isDirectorView) {
+                                        InfinityTextField(
+                                            value = playerSecretDraft,
+                                            onValueChange = { playerSecretDraft = it },
+                                            label = { Text(stringResource(Res.string.theater_seat_secret_director_label)) },
+                                            minLines = 2,
+                                            maxLines = 3,
+                                            compact = true,
+                                            modifier = Modifier.fillMaxWidth(),
+                                        )
+                                    }
+                                    if (canWriteBackPersona) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text(
+                                                text = stringResource(Res.string.theater_room_player_writeback),
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = scheme.onSurface,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                            InfinitySwitch(checked = writeBackPersona, onCheckedChange = { writeBackPersona = it })
+                                        }
+                                    }
+                                    InfinityButton(
+                                        text = stringResource(Res.string.theater_room_player_apply),
+                                        onClick = {
+                                            onUpdatePlayerPersona(
+                                                playerNameDraft.trim(),
+                                                playerDescDraft,
+                                                if (isDirectorView) playerSecretDraft else null,
+                                                canWriteBackPersona && writeBackPersona,
+                                            )
+                                            editingPersonaInline = false
+                                        },
+                                        enabled = playerNameDraft.isNotBlank(),
+                                        variant = InfinityButtonVariant.Primary,
+                                        size = InfinityButtonSize.Compact,
+                                        icon = Icons.Rounded.Check,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 4. Scheduling & Rules
+        item(key = "pacing") {
+            val pacingSection = if (snapshot.isDirectorParticipation) 7 else 8
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                TheaterInspectorSectionTitle(stringResource(Res.string.theater_room_pacing_section), pacingSection)
+                val modes = buildList {
+                    add(StoryScheduling.MANUAL)
+                    add(StoryScheduling.ROUND_ROBIN)
+                    add(StoryScheduling.NATURAL)
+                    if (hasPresentGm) add(StoryScheduling.GM_LED)
+                }
+                InfinitySegmentedControl(
+                    segments = modes.map { InfinitySegment(it, stringResource(schedulingShortLabelRes(it.name))) },
+                    selected = StoryScheduling.valueOf(room.schedulingMode),
+                    onSelect = { onUpdateRoomSettings(it, null, null, null) },
+                    fillWidth = true,
+                    compact = true,
+                )
+                BettboxListGroup {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = theaterTwoLineRowMinHeight())
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        InfinityScrollingLine(Modifier.weight(1f)) {
                             Text(
-                                text = playerProfile.description,
+                                text = stringResource(Res.string.theater_max_auto_replies_label),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = scheme.onSurface,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                        InfinityInlineStepper(
+                            title = stringResource(Res.string.theater_max_auto_replies_label),
+                            value = room.maxAutoReplies.toString(),
+                            onDecrease = {
+                                if (room.maxAutoReplies > 1) onUpdateRoomSettings(null, room.maxAutoReplies - 1, null, null)
+                            },
+                            onIncrease = {
+                                if (room.maxAutoReplies < 8) onUpdateRoomSettings(null, room.maxAutoReplies + 1, null, null)
+                            },
+                            canDecrease = room.maxAutoReplies > 1,
+                            canIncrease = room.maxAutoReplies < 8,
+                        )
+                    }
+                    InfinityGroupDivider()
+                    TheaterRoomConfigSwitchRow(
+                        title = stringResource(Res.string.theater_allow_backstage_title),
+                        subtitle = stringResource(Res.string.theater_allow_backstage_desc),
+                        checked = room.allowBackstageActions,
+                        onCheckedChange = { onUpdateRoomSettings(null, null, it, null) },
+                    )
+                    InfinityGroupDivider()
+                    TheaterRoomConfigSwitchRow(
+                        title = stringResource(Res.string.theater_allow_self_state_title),
+                        subtitle = stringResource(Res.string.theater_allow_self_state_desc),
+                        checked = room.allowSelfStateWrite,
+                        onCheckedChange = { onUpdateRoomSettings(null, null, null, it) },
+                    )
+                }
+            }
+        }
+
+        // 5. 试演与草稿（#8 克隆为新草稿 & 重置回开场草稿）
+        item(key = "rehearsal") {
+            val pacingSection = if (snapshot.isDirectorParticipation) 7 else 8
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                TheaterInspectorSectionTitle(stringResource(Res.string.theater_rehearsal_section_title), pacingSection + 1)
+                val canCloneRoom = !(isSpoilerLocked && !isDirectorView)
+                val canResetRoom = !room.spoilerLocked
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = InfinityShapeTokens.Large,
+                    color = palette.card,
+                    border = BorderStroke(0.75.dp, palette.hairline),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            InfinityButton(
+                                text = stringResource(Res.string.theater_menu_clone_draft),
+                                onClick = onRequestCloneRoom,
+                                enabled = canCloneRoom,
+                                variant = InfinityButtonVariant.AccentSurface,
+                                size = InfinityButtonSize.Compact,
+                                icon = Icons.Rounded.ContentCopy,
+                                modifier = Modifier.weight(1f),
+                            )
+                            InfinityButton(
+                                text = stringResource(Res.string.theater_menu_reset_draft),
+                                onClick = onRequestResetRoom,
+                                enabled = canResetRoom,
+                                variant = InfinityButtonVariant.DestructiveSurface,
+                                size = InfinityButtonSize.Compact,
+                                icon = Icons.Rounded.RestartAlt,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        if (!canCloneRoom || !canResetRoom) {
+                            Text(
+                                text = stringResource(
+                                    if (!canCloneRoom) Res.string.theater_clone_locked_hint
+                                    else Res.string.theater_reset_locked_hint,
+                                ),
                                 style = MaterialTheme.typography.labelSmall,
-                                color = scheme.onSurfaceVariant,
-                                maxLines = 2,
+                                color = domain.warning,
+                                maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
-                    InfinityButton(
-                        text = stringResource(
-                            if (editingPersonaInline) Res.string.theater_room_player_persona_collapse
-                            else Res.string.theater_room_player_persona_edit,
-                        ),
-                        onClick = { editingPersonaInline = !editingPersonaInline },
-                        variant = InfinityButtonVariant.Subtle,
-                        size = InfinityButtonSize.Compact,
-                    )
-                }
-                AnimatedVisibility(
-                    visible = editingPersonaInline,
-                    enter = InfinityMotion.expandIn,
-                    exit = InfinityMotion.shrinkOut,
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        InfinityTextField(
-                            value = playerNameDraft,
-                            onValueChange = { playerNameDraft = it },
-                            label = { Text(stringResource(Res.string.theater_room_player_name_label)) },
-                            singleLine = true,
-                            compact = true,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        InfinityTextField(
-                            value = playerDescDraft,
-                            onValueChange = { playerDescDraft = it },
-                            label = { Text(stringResource(Res.string.theater_room_player_desc_label)) },
-                            minLines = 2,
-                            maxLines = 4,
-                            compact = true,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        if (isDirectorView) {
-                            InfinityTextField(
-                                value = playerSecretDraft,
-                                onValueChange = { playerSecretDraft = it },
-                                label = { Text(stringResource(Res.string.theater_seat_secret_director_label)) },
-                                minLines = 2,
-                                maxLines = 3,
-                                compact = true,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
-                        if (canWriteBackPersona) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = stringResource(Res.string.theater_room_player_writeback),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = scheme.onSurface,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                InfinitySwitch(checked = writeBackPersona, onCheckedChange = { writeBackPersona = it })
-                            }
-                        }
-                        InfinityButton(
-                            text = stringResource(Res.string.theater_room_player_apply),
-                            onClick = {
-                                onUpdatePlayerPersona(
-                                    playerNameDraft.trim(),
-                                    playerDescDraft,
-                                    if (isDirectorView) playerSecretDraft else null,
-                                    canWriteBackPersona && writeBackPersona,
-                                )
-                                editingPersonaInline = false
-                            },
-                            enabled = playerNameDraft.isNotBlank(),
-                            variant = InfinityButtonVariant.Primary,
-                            size = InfinityButtonSize.Compact,
-                            icon = Icons.Rounded.Check,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
                 }
             }
-        }
         }
 
-        // 4. Scheduling & Rules
-        val pacingSection = if (snapshot.isDirectorParticipation) 7 else 8
-        TheaterInspectorSectionTitle(stringResource(Res.string.theater_room_pacing_section), pacingSection)
-        val modes = buildList {
-            add(StoryScheduling.MANUAL)
-            add(StoryScheduling.ROUND_ROBIN)
-            add(StoryScheduling.NATURAL)
-            if (hasPresentGm) add(StoryScheduling.GM_LED)
+        item(key = "bottom-spacer") {
+            Spacer(Modifier.height(12.dp))
         }
-        InfinitySegmentedControl(
-            segments = modes.map { InfinitySegment(it, stringResource(schedulingShortLabelRes(it.name))) },
-            selected = StoryScheduling.valueOf(room.schedulingMode),
-            onSelect = { onUpdateRoomSettings(it, null, null, null) },
-            fillWidth = true,
-            compact = true,
-        )
-        BettboxListGroup {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = theaterTwoLineRowMinHeight())
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                InfinityScrollingLine(Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(Res.string.theater_max_auto_replies_label),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = scheme.onSurface,
-                        maxLines = 1,
-                        softWrap = false,
-                    )
-                }
-                InfinityInlineStepper(
-                    title = stringResource(Res.string.theater_max_auto_replies_label),
-                    value = room.maxAutoReplies.toString(),
-                    onDecrease = {
-                        if (room.maxAutoReplies > 1) onUpdateRoomSettings(null, room.maxAutoReplies - 1, null, null)
-                    },
-                    onIncrease = {
-                        if (room.maxAutoReplies < 8) onUpdateRoomSettings(null, room.maxAutoReplies + 1, null, null)
-                    },
-                    canDecrease = room.maxAutoReplies > 1,
-                    canIncrease = room.maxAutoReplies < 8,
-                )
-            }
-            InfinityGroupDivider()
-            TheaterRoomConfigSwitchRow(
-                title = stringResource(Res.string.theater_allow_backstage_title),
-                subtitle = stringResource(Res.string.theater_allow_backstage_desc),
-                checked = room.allowBackstageActions,
-                onCheckedChange = { onUpdateRoomSettings(null, null, it, null) },
-            )
-            InfinityGroupDivider()
-            TheaterRoomConfigSwitchRow(
-                title = stringResource(Res.string.theater_allow_self_state_title),
-                subtitle = stringResource(Res.string.theater_allow_self_state_desc),
-                checked = room.allowSelfStateWrite,
-                onCheckedChange = { onUpdateRoomSettings(null, null, null, it) },
-            )
-        }
-
-        // 5. 试演与草稿（#8 克隆为新草稿 & 重置回开场草稿）
-        TheaterInspectorSectionTitle(stringResource(Res.string.theater_rehearsal_section_title), pacingSection + 1)
-        val canCloneRoom = !(isSpoilerLocked && !isDirectorView)
-        val canResetRoom = !room.spoilerLocked
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = InfinityShapeTokens.Large,
-            color = palette.card,
-            border = BorderStroke(0.75.dp, palette.hairline),
-        ) {
-            Column(
-                modifier = Modifier.padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    InfinityButton(
-                        text = stringResource(Res.string.theater_menu_clone_draft),
-                        onClick = onRequestCloneRoom,
-                        enabled = canCloneRoom,
-                        variant = InfinityButtonVariant.AccentSurface,
-                        size = InfinityButtonSize.Compact,
-                        icon = Icons.Rounded.ContentCopy,
-                        modifier = Modifier.weight(1f),
-                    )
-                    InfinityButton(
-                        text = stringResource(Res.string.theater_menu_reset_draft),
-                        onClick = onRequestResetRoom,
-                        enabled = canResetRoom,
-                        variant = InfinityButtonVariant.DestructiveSurface,
-                        size = InfinityButtonSize.Compact,
-                        icon = Icons.Rounded.RestartAlt,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-                if (!canCloneRoom || !canResetRoom) {
-                    Text(
-                        text = stringResource(
-                            if (!canCloneRoom) Res.string.theater_clone_locked_hint
-                            else Res.string.theater_reset_locked_hint,
-                        ),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = domain.warning,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-        }
-        Spacer(Modifier.height(12.dp))
     }
 
     TheaterModelPickerSheet(

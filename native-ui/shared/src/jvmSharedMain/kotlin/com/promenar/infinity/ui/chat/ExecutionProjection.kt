@@ -104,6 +104,70 @@ internal class ExecutionTurns {
     operator fun get(id: String) = anchors[id]
 }
 
+/** 执行投影粒度：总览页仅需计数、状态与最近标题，执行详情页才执行大段 stdout/stderr 全量脱敏。 */
+internal enum class ExecutionProjectionMode {
+    SUMMARY,
+    FULL,
+}
+
+/** 计算字符串轻量内容指纹，不保留大段原始文本。 */
+internal fun executionContentSignature(value: String?): Long {
+    if (value == null) return -1L
+    val len = value.length
+    val h1 = value.hashCode().toLong() and 0xFFFFFFFFL
+    val sample = if (len == 0) {
+        0L
+    } else {
+        ((value[0].code.toLong() and 0xFFL) shl 24) or
+            ((value[len ushr 1].code.toLong() and 0xFFL) shl 16) or
+            ((value[len - 1].code.toLong() and 0xFFL) shl 8) or
+            (len.toLong() and 0xFFL)
+    }
+    return (h1 shl 32) xor sample xor (len.toLong() shl 17)
+}
+
+internal data class ExecutionRowCacheKey(
+    val messageId: String,
+    val callId: String,
+    val stepId: String?,
+    val mode: ExecutionProjectionMode,
+    val stepContentSignature: Long,
+)
+
+/**
+ * 线程安全的进程级有界 LRU 缓存（默认 512 条）：按 `(messageId, stepId, stepContentSignature)` 复用
+ * 已脱敏的 [ExecutionRecord]，切会话或单条刷新时避免对历史调用重复解析 JSON 与正则脱敏。
+ */
+internal class ExecutionProjectionCache(
+    private val maxEntries: Int = DEFAULT_MAX_ENTRIES,
+) {
+    internal data class CachedEntry(val record: ExecutionRecord?)
+
+    private val lock = Any()
+    private val entries = object : LinkedHashMap<ExecutionRowCacheKey, CachedEntry>(64, 0.75f, true) {
+        override fun removeEldestEntry(
+            eldest: MutableMap.MutableEntry<ExecutionRowCacheKey, CachedEntry>?,
+        ): Boolean = size > maxEntries
+    }
+
+    fun get(key: ExecutionRowCacheKey): CachedEntry? = synchronized(lock) { entries[key] }
+
+    fun put(key: ExecutionRowCacheKey, record: ExecutionRecord?) {
+        synchronized(lock) {
+            entries[key] = CachedEntry(record)
+        }
+    }
+
+    fun clear() = synchronized(lock) { entries.clear() }
+
+    fun size(): Int = synchronized(lock) { entries.size }
+
+    companion object {
+        const val DEFAULT_MAX_ENTRIES = 512
+        val shared = ExecutionProjectionCache()
+    }
+}
+
 private class ExecutionCallSource(val owner: Message, val callId: String, val anchor: ExecutionAnchor?) {
     var call: ToolCall? = null
     var invocation: ToolInvocationPresentation? = null
@@ -119,6 +183,8 @@ internal fun projectExecutions(
     generating: Boolean,
     ledger: List<ToolExecutionLedgerEntity> = emptyList(),
     activeKeys: Set<String> = emptySet(),
+    mode: ExecutionProjectionMode = ExecutionProjectionMode.FULL,
+    cache: ExecutionProjectionCache = ExecutionProjectionCache.shared,
 ): List<ExecutionRecord> {
     val sources = linkedMapOf<Pair<String, String>, ExecutionCallSource>()
     val entries = ledger.groupBy { it.assistantMessageId }
@@ -164,9 +230,18 @@ internal fun projectExecutions(
 
     val remaining = jobs.associateByTo(mutableMapOf()) { it.id }
     val byStep = jobs.groupBy { it.originStepId }
+    val hasAnyUnlinkedJob = jobs.any { it.originStepId == null }
     val records = mutableListOf<ExecutionRecord>()
     for (source in sources.values) {
-        val row = source.project(generating && assistant === source.owner, activeKeys, remaining, byStep)
+        val row = source.project(
+            current = generating && assistant === source.owner,
+            activeKeys = activeKeys,
+            remaining = remaining,
+            jobsByStep = byStep,
+            hasAnyUnlinkedJob = hasAnyUnlinkedJob,
+            mode = mode,
+            cache = cache,
+        )
         if (row != null) records += row
     }
     remaining.values.forEach { records += it.standaloneRecord() }
@@ -174,22 +249,99 @@ internal fun projectExecutions(
     return records.sortedByDescending { it.start }
 }
 
+private fun ExecutionCallSource.buildCacheKey(
+    mode: ExecutionProjectionMode,
+    current: Boolean,
+    isLive: Boolean,
+    isPendingApproval: Boolean,
+): ExecutionRowCacheKey {
+    val entry = ledger
+    val step = invocation?.call
+    val result = invocation?.results?.lastOrNull()
+    val message = receipt
+    var sig = 1125899906842597L
+    fun mix(value: Long) {
+        sig = (sig * 31L) xor value
+    }
+    fun mixStr(value: String?) {
+        mix(executionContentSignature(value))
+    }
+    mix(owner.createdAt)
+    mixStr(call?.name)
+    mixStr(call?.arguments)
+    mixStr(step?.toolName)
+    mixStr(step?.toolArgs)
+    mix(step?.timestamp ?: -1L)
+    mixStr(invocation?.name)
+    mix(if (invocation?.failed == true) 1L else 0L)
+    mix(if (invocation?.complete == true) 1L else 0L)
+    mixStr(result?.id)
+    mixStr(result?.toolName)
+    mixStr(result?.content)
+    mixStr(result?.data)
+    mix(result?.timestamp ?: -1L)
+    mixStr(message?.id)
+    mixStr(message?.name)
+    mixStr(message?.content)
+    mix(if (message?.isError == true) 1L else 0L)
+    mixStr(message?.status)
+    mix(message?.createdAt ?: -1L)
+    mixStr(entry?.toolName)
+    mixStr(entry?.runtimeToolId)
+    mix(entry?.status?.ordinal?.toLong() ?: -1L)
+    mix(entry?.createdAt ?: -1L)
+    mix(entry?.updatedAt ?: -1L)
+    mix(anchor?.number?.toLong() ?: -1L)
+    mixStr(anchor?.userMessageId)
+    mix(if (anchor?.timed == true) 1L else 0L)
+    mix((if (current) 1L else 0L) or (if (isLive) 2L else 0L) or (if (isPendingApproval) 4L else 0L))
+    return ExecutionRowCacheKey(
+        messageId = owner.id,
+        callId = callId,
+        stepId = step?.id,
+        mode = mode,
+        stepContentSignature = sig,
+    )
+}
+
 private fun ExecutionCallSource.project(
     current: Boolean,
     activeKeys: Set<String>,
     remaining: MutableMap<String, BackgroundJob>,
     jobsByStep: Map<String?, List<BackgroundJob>>,
+    hasAnyUnlinkedJob: Boolean,
+    mode: ExecutionProjectionMode,
+    cache: ExecutionProjectionCache,
 ): ExecutionRecord? {
     val entry = ledger
     val step = invocation?.call
     val result = invocation?.results?.lastOrNull()
     val message = receipt
+    val content = message?.content?.takeIf(String::isNotBlank) ?: result?.content
+    // 无关联后台作业时优先查进程级 LRU，避免重复解析 64KB JSON 与正则脱敏。
+    val mayAttachJob = remaining.isNotEmpty() && (
+        (step?.id != null && jobsByStep[step.id]?.singleOrNull() != null) ||
+            (hasAnyUnlinkedJob && content?.contains("\"job_id\"") == true)
+        )
+    val cacheKey = if (!mayAttachJob) {
+        buildCacheKey(
+            mode = mode,
+            current = current,
+            isLive = step?.id != null && step.id in activeKeys,
+            isPendingApproval = callId in owner.pendingApprovalToolIds.orEmpty(),
+        )
+    } else null
+    if (cacheKey != null) {
+        cache.get(cacheKey)?.let { return it.record }
+    }
     val names = listOfNotNull(call?.name, step?.toolName, entry?.toolName, message?.name, result?.toolName)
-    val name = names.firstOrNull() ?: invocation?.name ?: return null
+    val name = names.firstOrNull() ?: invocation?.name ?: run {
+        if (cacheKey != null) cache.put(cacheKey, null)
+        return null
+    }
     val command = name in commandTools
     val rawArgs = call?.arguments ?: step?.toolArgs
     val args = rawArgs.executionJson()
-    val content = message?.content?.takeIf(String::isNotBlank) ?: result?.content
     val metadata = if (command || name in transferTools || content?.contains("\"job_id\"") == true)
         content?.removePrefix(ToolFailureSummary.PREFIX).executionJson() else null
     // 查询、等待、停止等回执中的 job_id 是操作对象，不是这条调用创建的作业。
@@ -202,14 +354,20 @@ private fun ExecutionCallSource.project(
     val receiptData = result?.data.executionJson()
     if (names.any(::privateTool) || privateTool(entry?.runtimeToolId) || privateTool(name) ||
         message?.id?.startsWith("secret_result_") == true || privateTool(receiptData.text("kind")) ||
-        privateTool(receiptData.text("type"))) return null
+        privateTool(receiptData.text("type"))) {
+        if (cacheKey != null) cache.put(cacheKey, null)
+        return null
+    }
 
     // 输入含敏感值时，输出也可能回显该值，整组隐藏并断开实时通道。
     val rawCommand = if (command) args?.commandText(name) else null
     val safeCommand = executionText(rawCommand)
     val hidden = safeCommand != rawCommand || (rawArgs != null && (args == null || args.privateArguments())) ||
         (step?.toolArgs != null && step.toolArgs != rawArgs && isPrivateExecution(name, step.toolArgs))
-    val toolName = executionText(name) ?: return null
+    val toolName = executionText(name) ?: run {
+        if (cacheKey != null) cache.put(cacheKey, null)
+        return null
+    }
     val source = safeCommand?.takeUnless { hidden }
     val title = if (!hidden && command) {
         executionText(args.text("title"))?.replace(titleWhitespace, " ")?.trim()?.take(40)
@@ -221,11 +379,12 @@ private fun ExecutionCallSource.project(
     val begin = step?.timestamp?.takeIf { it > 0 } ?: entry?.createdAt ?: owner.createdAt
     val start = job?.startedAtMillis ?: begin
     val end = if (job != null) job.endedAtMillis else result?.timestamp ?: message?.createdAt ?: entry?.updatedAt
-    val output = if (command && !hidden) {
+    val includeFullDetails = mode == ExecutionProjectionMode.FULL
+    val output = if (includeFullDetails && command && !hidden) {
         listOfNotNull(metadata.text("stdout"), metadata.text("stderr")).mapNotNull(::executionText)
             .joinToString("\n").trimEnd().ifBlank { null }
     } else null
-    return ExecutionRecord(
+    val record = ExecutionRecord(
         id = "call:${owner.id.length}:${owner.id}:$callId",
         title = title ?: source?.lineSequence()?.firstOrNull()?.take(80) ?: toolName,
         command = source ?: toolName,
@@ -233,11 +392,15 @@ private fun ExecutionCallSource.project(
         turn = anchor?.number, userMessageId = anchor?.userMessageId,
         duration = end?.minus(start)?.takeIf { it >= 0 && status.terminal },
         output = output, exitCode = job?.exitCode ?: exit,
-        host = if (!hidden && (name == "ssh_exec" || name in transferTools)) executionText(args.text("host") ?: job?.remoteHost) else null,
+        host = if (includeFullDetails && !hidden && (name == "ssh_exec" || name in transferTools)) {
+            executionText(args.text("host") ?: job?.remoteHost)
+        } else null,
         timed = anchor?.timed == true, tool = !command, background = background,
-        job = job?.takeUnless { hidden }?.forDisplay(),
+        job = if (includeFullDetails) job?.takeUnless { hidden }?.forDisplay() else null,
         liveKey = live?.takeIf { status == RUNNING && !background },
     )
+    if (cacheKey != null) cache.put(cacheKey, record)
+    return record
 }
 
 private fun ExecutionCallSource.executionStatus(

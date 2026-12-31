@@ -17,9 +17,11 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -47,6 +49,7 @@ import com.promenar.infinity.ui.testing.UiTags
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.InfinityTypography
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -193,6 +196,21 @@ internal class CanvasInvocationCache(
     }
 }
 
+/** 进页滑入过渡期间延迟挂载内嵌 HTML 画布 WebView 的等待时长（毫秒）。 */
+internal const val CANVAS_WEBVIEW_MOUNT_DEFER_MS = 220L
+
+/**
+ * 会话页运行态延迟挂载内嵌 HTML 画布 WebView 开关：
+ * 默认关闭以保证静态预览与截图测试直接呈现；实际会话流经由 ChatScreen 提供 true。
+ */
+internal val LocalDeferCanvasWebViewMount = staticCompositionLocalOf { false }
+
+/** 仅在允许挂载 WebView 后透传 HTML；延迟窗口内返回 null，复用卡片内置的“正在加载产物...”占位框。 */
+internal fun resolveCanvasDisplayHtml(
+    html: String?,
+    allowWebViewMount: Boolean,
+): String? = if (allowWebViewMount) html else null
+
 /**
  * 画布入口有两种位置：生成中 [inline] 为 true，紧凑卡锚定在产生它的工具步骤下方；
  * 回合结束后在正文之后汇总为“本轮产物”，独立于执行过程折叠，避免已完成轮次把画布入口一同隐藏。
@@ -204,9 +222,11 @@ internal fun CanvasInvocationCards(
     inline: Boolean = false,
     /** 保留参数兼容既有调用方；消息流已不再展示未收录候选提示行。 */
     @Suppress("UNUSED_PARAMETER") messageIds: Set<String> = emptySet(),
+    deferInteractiveMount: Boolean = LocalDeferCanvasWebViewMount.current,
 ) {
     val access = LocalCanvasSession.current ?: return
-    val parsed = remember(steps) { CanvasInvocationCache.shared.getOrPut(steps) }
+    val stableSteps = rememberStableExecutionSteps(steps)
+    val parsed = remember(stableSteps) { CanvasInvocationCache.shared.getOrPut(stableSteps) }
     val references = parsed.references
     val files = if (inline) emptyList() else parsed.files
     if (references.isEmpty() && files.isEmpty()) return
@@ -214,7 +234,9 @@ internal fun CanvasInvocationCards(
         Column(modifier = Modifier.padding(top = 6.dp, bottom = 2.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             for (index in references.indices) {
                 val reference = references[index]
-                key(index, reference.id) { CanvasReferenceCard(access, reference, inline = true) }
+                key(index, reference.id) {
+                    CanvasReferenceCard(access, reference, inline = true, deferInteractiveMount = deferInteractiveMount)
+                }
             }
         }
         return
@@ -232,7 +254,9 @@ internal fun CanvasInvocationCards(
         )
         for (index in references.indices) {
             val reference = references[index]
-            key(index, reference.id) { CanvasReferenceCard(access, reference, inline = false) }
+            key(index, reference.id) {
+                CanvasReferenceCard(access, reference, inline = false, deferInteractiveMount = deferInteractiveMount)
+            }
         }
         for (file in files) {
             key(file.id) {
@@ -288,7 +312,13 @@ private object CanvasPresentedPathCache {
 }
 
 @Composable
-internal fun CanvasReferenceCard(access: CanvasSessionAccess, reference: CanvasInvocation, inline: Boolean, versioned: Boolean = true) {
+internal fun CanvasReferenceCard(
+    access: CanvasSessionAccess,
+    reference: CanvasInvocation,
+    inline: Boolean,
+    versioned: Boolean = true,
+    deferInteractiveMount: Boolean = LocalDeferCanvasWebViewMount.current,
+) {
     val metadata = access.canvases.find { it.id == reference.id }
     val extras = LocalConversationExtras.current
     if (versioned && !inline && extras != null && metadata?.kind == CanvasKind.PAGE) {
@@ -300,6 +330,16 @@ internal fun CanvasReferenceCard(access: CanvasSessionAccess, reference: CanvasI
     val thumbnailController = LocalCanvasThumbnailController.current
     val palette = rememberRichContentPalette()
     val isDark = palette.isDark
+    val shouldDeferWebViewMount = deferInteractiveMount && !LocalInspectionMode.current
+    var allowWebViewMount by remember(access.sessionId, reference.id, targetVersion, shouldDeferWebViewMount) {
+        mutableStateOf(!shouldDeferWebViewMount)
+    }
+    LaunchedEffect(access.sessionId, reference.id, targetVersion, shouldDeferWebViewMount) {
+        if (shouldDeferWebViewMount && !allowWebViewMount) {
+            delay(CANVAS_WEBVIEW_MOUNT_DEFER_MS)
+            allowWebViewMount = true
+        }
+    }
     // 首帧优先命中内存缩略图 LRU，零 WebView、零读盘瞬时呈现。
     var thumbnailBitmap by remember(access.sessionId, reference.id, targetVersion, isDark, thumbnailController) {
         mutableStateOf<ImageBitmap?>(thumbnailController?.peekLatest(access.sessionId, reference.id, targetVersion, isDark))
@@ -368,11 +408,12 @@ internal fun CanvasReferenceCard(access: CanvasSessionAccess, reference: CanvasI
         }
     }
     val fallback = CanvasMetadata(reference.id, reference.title, 0, 0, reference.version, "", listOf(reference.version))
+    val displayHtml = resolveCanvasDisplayHtml(html, allowWebViewMount)
     if (inline) {
         CanvasInlineCard(
             metadata = metadata ?: fallback,
             version = reference.version,
-            html = html,
+            html = displayHtml,
             onOpen = { access.openVersion(reference.id, reference.version) },
             previewFailed = failed,
             thumbnailBitmap = thumbnailBitmap,
@@ -382,7 +423,7 @@ internal fun CanvasReferenceCard(access: CanvasSessionAccess, reference: CanvasI
     CanvasCard(
         metadata = metadata ?: fallback,
         version = reference.version,
-        html = html,
+        html = displayHtml,
         onOpen = { access.openVersion(reference.id, reference.version) },
         previewFailed = failed,
         workspacePath = metadata?.workspacePath?.let { presentedPath ?: it },

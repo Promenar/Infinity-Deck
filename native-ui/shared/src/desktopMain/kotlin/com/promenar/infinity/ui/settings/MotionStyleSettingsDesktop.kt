@@ -21,10 +21,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,6 +41,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.promenar.infinity.platform.platformBlurEffect
@@ -46,9 +51,11 @@ import com.promenar.infinity.resources.chat_progress_running
 import com.promenar.infinity.resources.motion_preview_backdrop
 import com.promenar.infinity.resources.motion_preview_placeholder
 import com.promenar.infinity.ui.common.GenerationDots
+import com.promenar.infinity.ui.common.motion.GenerationMotion
 import com.promenar.infinity.ui.common.motion.GenerationMotionPhase
 import com.promenar.infinity.ui.common.motion.LocalGenerationMotion
 import com.promenar.infinity.ui.common.motion.LocalMotionPaused
+import com.promenar.infinity.ui.common.motion.MOTION_PREVIEW_FRAME_INTERVAL_NANOS
 import com.promenar.infinity.ui.common.motion.MotionPalette
 import com.promenar.infinity.ui.sync.LocalWorkspaceVisible
 import com.promenar.infinity.ui.common.motion.breath
@@ -56,6 +63,7 @@ import com.promenar.infinity.ui.common.motion.clamp01
 import com.promenar.infinity.ui.common.motion.evenBlink
 import com.promenar.infinity.ui.common.motion.fract
 import com.promenar.infinity.ui.common.motion.heartbeat
+import com.promenar.infinity.ui.common.motion.motionThrottleDelayMs
 import com.promenar.infinity.ui.common.motion.pingPong
 import com.promenar.infinity.ui.common.motion.rememberMotionPalette
 import com.promenar.infinity.ui.common.motion.slowBlink
@@ -69,24 +77,27 @@ import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.min
 import kotlin.math.sin
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.stringResource
 
 private const val STATIC_PREVIEW_TIME_SECONDS = 0.65f
 private val PREVIEW_CORNER_RADIUS = 24.dp
 
-/** 判定桌面端浮岛流光预览是否应申请动画帧；仅在前台可见、未暂停且允许动效时运行，杜绝后台保活空转。 */
+/** 判定桌面端浮岛流光预览是否应申请动画帧；仅在前台可见、视口内、未暂停且允许动效时运行，杜绝后台与滚出视口空转。 */
 internal fun shouldRunMotionComposerPreview(
     generating: Boolean,
     animationsEnabled: Boolean,
     reduceMotion: Boolean,
     workspaceVisible: Boolean,
     motionPaused: Boolean,
-): Boolean = generating && animationsEnabled && !reduceMotion && workspaceVisible && !motionPaused
+    viewportVisible: Boolean = true,
+): Boolean = generating && animationsEnabled && !reduceMotion && workspaceVisible && !motionPaused && viewportVisible
 
 /**
  * 桌面端浮岛样式预览：纯跨端 Compose 实现，为 6 种流光样式提供实时动画与独立视觉特征，
- * 响应 `rememberAnimationsEnabled()` / `LocalDesktopReduceMotion` / `LocalWorkspaceVisible` / `LocalMotionPaused`，
- * 并在毛玻璃材质下反映光效浸润开关。
+ * 响应 `rememberAnimationsEnabled()` / `LocalDesktopReduceMotion` / `LocalWorkspaceVisible` / `LocalMotionPaused` 及视口可见性，
+ * 并在毛玻璃材质下反映光效浸润开关。动画时钟仅在 `Canvas` 绘制期读取，杜绝组合阶段逐帧重组。
  */
 @Composable
 internal actual fun MotionComposerPreview(
@@ -98,47 +109,68 @@ internal actual fun MotionComposerPreview(
         composer = style,
         runDockScope = showRunDockScope && LocalInfinityMotionStyles.current.runDockScope,
     )
+    var viewportVisible by remember { mutableStateOf(true) }
     val shouldAnimate = shouldRunMotionComposerPreview(
         generating = generating,
         animationsEnabled = rememberAnimationsEnabled(),
         reduceMotion = LocalDesktopReduceMotion.current,
         workspaceVisible = LocalWorkspaceVisible.current,
         motionPaused = LocalMotionPaused.current,
+        viewportVisible = viewportVisible,
     )
     val palette = rememberMotionPalette()
     val scheme = MaterialTheme.colorScheme
     val frosted = styles.surface == ComposerSurfaceStyle.FROSTED
     val infiltration = frosted && styles.glassLightInfiltration
-    val phase = LocalGenerationMotion.current.displayed ?: GenerationMotionPhase.STREAM
+    val motion = LocalGenerationMotion.current
+    val phase = motion.displayed ?: GenerationMotionPhase.STREAM
+    val phaseState = rememberUpdatedState(phase)
     val targetAccent = palette.phaseAccent(phase)
-    val accent = if (shouldAnimate) {
+    val accentState = if (shouldAnimate) {
         animateColorAsState(
             targetValue = targetAccent,
             animationSpec = tween(InfinityMotion.DurationMedium, easing = LinearEasing),
             label = "输入框预览阶段光色",
-        ).value
+        )
     } else {
-        targetAccent
+        rememberUpdatedState(targetAccent)
     }
 
-    var timeSeconds by remember(style, generating, shouldAnimate) {
+    // 动画时钟状态仅传入 Canvas 绘制期读取，禁止在组合阶段解包，彻底消除 120Hz 全量重组。
+    val timeState = remember(style, generating, shouldAnimate) {
         mutableFloatStateOf(STATIC_PREVIEW_TIME_SECONDS)
     }
-    LaunchedEffect(style, shouldAnimate) {
+    val externalDriven = motion.isClockDriven
+    LaunchedEffect(style, shouldAnimate, motion, externalDriven) {
         if (!shouldAnimate) {
-            timeSeconds = STATIC_PREVIEW_TIME_SECONDS
+            timeState.floatValue = STATIC_PREVIEW_TIME_SECONDS
             return@LaunchedEffect
         }
-        var startNanos = -1L
-        while (true) {
-            withInfiniteAnimationFrameNanos { frameNanos ->
-                if (startNanos < 0L) startNanos = frameNanos
-                timeSeconds = (frameNanos - startNanos) / 1_000_000_000f
+        if (externalDriven) {
+            // 复用外层 30fps 演示时钟单条循环，不再额外起第二条协程。
+            val listener: (Float, GenerationMotion) -> Unit = { dt, _ ->
+                timeState.floatValue += dt
+            }
+            motion.addStepListener(listener)
+            try {
+                awaitCancellation()
+            } finally {
+                motion.removeStepListener(listener)
+            }
+        } else {
+            val delayMs = motionThrottleDelayMs(MOTION_PREVIEW_FRAME_INTERVAL_NANOS)
+            var last = withInfiniteAnimationFrameNanos { it }
+            while (true) {
+                if (delayMs > 0L) delay(delayMs)
+                withInfiniteAnimationFrameNanos { now ->
+                    val dt = ((now - last) / 1_000_000_000f).coerceIn(0f, 0.1f)
+                    if (dt > 0f) timeState.floatValue += dt
+                    last = now
+                }
             }
         }
     }
 
-    val breatheIntensity = rememberPhaseBreath(phase, timeSeconds)
     val containerColor = when {
         !frosted -> scheme.surfaceContainerHigh
         infiltration -> scheme.surfaceContainerHigh.copy(alpha = 0.66f)
@@ -149,7 +181,12 @@ internal actual fun MotionComposerPreview(
         color = if (infiltration) palette.a.copy(alpha = 0.34f) else scheme.outlineVariant.copy(alpha = 0.65f),
     )
 
-    Box(Modifier.fillMaxWidth().clipToBounds()) {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .clipToBounds()
+            .onGloballyPositioned { viewportVisible = !it.boundsInWindow().isEmpty },
+    ) {
         Text(
             text = stringResource(Res.string.motion_preview_backdrop),
             style = MaterialTheme.typography.bodyMedium,
@@ -162,12 +199,13 @@ internal actual fun MotionComposerPreview(
         Box(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 40.dp, bottom = 18.dp)) {
             if (generating && style != ComposerGlowStyle.MATERIAL_ONLY) {
                 Canvas(Modifier.matchParentSize()) {
+                    val timeSeconds = timeState.floatValue
                     drawOuterStyleHalo(
                         style = style,
                         timeSeconds = timeSeconds,
-                        breatheIntensity = breatheIntensity,
+                        breatheIntensity = rememberPhaseBreath(phaseState.value, timeSeconds),
                         palette = palette,
-                        accent = accent,
+                        accent = accentState.value,
                     )
                 }
             }
@@ -180,15 +218,16 @@ internal actual fun MotionComposerPreview(
                 Box {
                     // 浮岛材质与浸润层：毛玻璃开启光效浸润时沿顶缘与角隅透入柔和折光，关闭时仅保留干净冷玻璃面。
                     Canvas(Modifier.matchParentSize()) {
+                        val timeSeconds = timeState.floatValue
                         drawSurfaceInfiltration(
                             frosted = frosted,
                             infiltration = infiltration,
                             generating = generating,
                             style = style,
                             timeSeconds = timeSeconds,
-                            breatheIntensity = breatheIntensity,
+                            breatheIntensity = rememberPhaseBreath(phaseState.value, timeSeconds),
                             palette = palette,
-                            accent = accent,
+                            accent = accentState.value,
                         )
                     }
                     Column {
@@ -205,19 +244,22 @@ internal actual fun MotionComposerPreview(
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f),
                                 )
-                                GenerationDots(style = styles.indicator)
+                                CompositionLocalProvider(LocalMotionPaused provides (LocalMotionPaused.current || !viewportVisible)) {
+                                    GenerationDots(style = styles.indicator)
+                                }
                             }
                             HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.45f))
                         }
                         Box(Modifier.fillMaxWidth().height(88.dp)) {
                             if (generating && style != ComposerGlowStyle.MATERIAL_ONLY) {
                                 Canvas(Modifier.matchParentSize()) {
+                                    val timeSeconds = timeState.floatValue
                                     drawInnerStyleLights(
                                         style = style,
                                         timeSeconds = timeSeconds,
-                                        breatheIntensity = breatheIntensity,
+                                        breatheIntensity = rememberPhaseBreath(phaseState.value, timeSeconds),
                                         palette = palette,
-                                        accent = accent,
+                                        accent = accentState.value,
                                     )
                                 }
                             }

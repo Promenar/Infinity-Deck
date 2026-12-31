@@ -64,6 +64,47 @@ class FileSkillCatalogTest {
         throw AssertionError("应抛出 ${T::class.simpleName}")
     }
 
+    @Test fun `同一技能树摘要计算只打开一次技能根目录`() = runTest {
+        val dir = install(userRoot, "anchor")
+        repeat(12) { index ->
+            dir.resolve("refs/$index.txt").apply { parentFile.mkdirs(); writeText("参考 $index") }
+        }
+        val fileSystem = JvmBoundRealPathFileSystem()
+        var rootOpens = 0
+        fileSystem.beforeOperation = { operation, path ->
+            if (operation == "directory" && path.fileName.toString() == dir.name) rootOpens++
+        }
+        val catalog = catalog(SkillCatalogFiles(fileSystem))
+        assertThat(skill(catalog, "anchor").files).hasSize(12)
+        assertThat(rootOpens).isEqualTo(1)
+        skill(catalog, "anchor")
+        assertThat(rootOpens).isEqualTo(1)
+    }
+
+    @Test fun `真实变更的旧摘要迁移只尝试一次且再次改盘即时失效`() = runTest {
+        val dir = install(userRoot, "migration-negative")
+        enable("migration-negative")
+        val access = CountingFiles()
+        val catalog = catalog(access)
+        val original = skill(catalog, "migration-negative")
+        assertThat(original.modifiedSinceConfirmed).isFalse()
+
+        val nested = dir.resolve("references/guide.md").apply { parentFile.mkdirs(); writeText("首次修改") }
+        val changed = skill(catalog, "migration-negative")
+        assertThat(changed.modifiedSinceConfirmed).isTrue()
+        val reads = access.reads
+        repeat(3) { assertThat(skill(catalog, "migration-negative")).isEqualTo(changed) }
+        assertThat(access.reads).isEqualTo(reads)
+
+        nested.appendText("再次修改")
+        val second = skill(catalog, "migration-negative")
+        assertThat(second.contentHash).isNotEqualTo(changed.contentHash)
+        assertThat(second.modifiedSinceConfirmed).isTrue()
+        assertThat(access.reads).isGreaterThan(reads)
+        catalog.acknowledgeModified(second)
+        assertThat(skill(catalog, "migration-negative").modifiedSinceConfirmed).isFalse()
+    }
+
     @Test fun `两级同名并列且用户优先按名称排序`() = runTest {
         install(userRoot, "zulu")
         install(userRoot, "alpha")

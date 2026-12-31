@@ -9,6 +9,9 @@ import com.promenar.infinity.ui.chat.manager.registry.AsyncSkillRegistry
 import com.promenar.infinity.ui.chat.manager.registry.stringArgument
 import com.promenar.infinity.ui.chat.manager.registry.toProtocolTool
 import com.promenar.infinity.utils.InfinityLogger
+import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -141,6 +144,11 @@ class ReadSkillFileTool(
     }
 }
 
+/** 仅本次工具广告使用已完成的会话技能扫描，执行前仍重新核验。 */
+internal class ScannedSkillAvailability(val enabled: Boolean) : AbstractCoroutineContextElement(Key) {
+    companion object Key : CoroutineContext.Key<ScannedSkillAvailability>
+}
+
 /** 广告时只扫描用户级与所绑定会话的项目级技能，执行入口始终保留以便重验。 */
 class AgentSkillToolRegistry(
     catalog: SkillToolCatalog,
@@ -157,7 +165,7 @@ class AgentSkillToolRegistry(
         runBlocking { getAllToolsAsync(allowedIds) }
 
     override suspend fun getAllToolsAsync(allowedIds: List<String>?): List<ProtocolTool> {
-        val enabled = try {
+        val enabled = coroutineContext[ScannedSkillAvailability]?.enabled ?: try {
             access.scan(sessionId).any { it.enabled }
         } catch (cancelled: CancellationException) {
             throw cancelled

@@ -44,4 +44,20 @@ class LosslessGlowMathTest {
             .toList()
         assertThat(offenders).isEmpty()
     }
+
+    @Test
+    fun `packBoxSpriteKey 精确打包 64 位原始 Long 键，永不为零且四字段严格隔离`() {
+        val k1 = packBoxSpriteKey(0xFF33AAFF.toInt(), quantizeBoxSpriteDim(6.5f), quantizeBoxSpriteDim(6.5f), quantizeBoxSpriteBlur(7.5f))
+        val k1DifferentAlpha = packBoxSpriteKey(0x1033AAFF, quantizeBoxSpriteDim(6.5f), quantizeBoxSpriteDim(6.5f), quantizeBoxSpriteBlur(7.5f))
+        val kDiffColor = packBoxSpriteKey(0xFFFFAA33.toInt(), quantizeBoxSpriteDim(6.5f), quantizeBoxSpriteDim(6.5f), quantizeBoxSpriteBlur(7.5f))
+        val kDiffW = packBoxSpriteKey(0xFF33AAFF.toInt(), quantizeBoxSpriteDim(7.0f), quantizeBoxSpriteDim(6.5f), quantizeBoxSpriteBlur(7.5f))
+        val kDiffH = packBoxSpriteKey(0xFF33AAFF.toInt(), quantizeBoxSpriteDim(6.5f), quantizeBoxSpriteDim(7.0f), quantizeBoxSpriteBlur(7.5f))
+        val kDiffBlur = packBoxSpriteKey(0xFF33AAFF.toInt(), quantizeBoxSpriteDim(6.5f), quantizeBoxSpriteDim(6.5f), quantizeBoxSpriteBlur(8.0f))
+        val kZeroRgb = packBoxSpriteKey(0x00000000, quantizeBoxSpriteDim(0f), quantizeBoxSpriteDim(0f), quantizeBoxSpriteBlur(0f))
+
+        assertThat(k1).isNotEqualTo(0L)
+        assertThat(kZeroRgb).isNotEqualTo(0L)
+        assertThat(k1DifferentAlpha).isEqualTo(k1)
+        assertThat(setOf(k1, kDiffColor, kDiffW, kDiffH, kDiffBlur, kZeroRgb)).hasSize(6)
+    }
 }

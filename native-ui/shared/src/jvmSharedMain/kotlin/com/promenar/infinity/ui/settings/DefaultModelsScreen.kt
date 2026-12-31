@@ -17,10 +17,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.promenar.infinity.data.model.ModelInfo
 import com.promenar.infinity.data.model.catalog.ModelCatalogRuntime
 import com.promenar.infinity.data.remote.ModelTimeoutKind
@@ -126,17 +129,12 @@ internal fun DefaultModelsScreenHost(
     var activePickerRole by remember { mutableStateOf<DefaultModelRole?>(null) }
 
     val resolver = ModelCatalogRuntime.resolver
-    val resolvedModels = remember(allModels, resolver) {
-        allModels.map { model -> model.toModelSelectionUiModel(resolver) }
-    }
-    val modelItems = remember(allModels, resolvedModels) {
-        resolvedModels.filter { resolved ->
-            allModels.firstOrNull { it.id == resolved.selectionId }?.enabled == true
-        }
-    }
+    // 建 O(1) 模型索引，主界面仅解析当前绑定的 7 个模型 ID，彻底消除主线程全量 ModelMetadataResolver.resolve 与 O(N^2) 过滤。
+    val modelsById = remember(allModels) { allModels.associateBy { it.id } }
 
     val state = remember(
-        resolvedModels,
+        modelsById,
+        resolver,
         summaryModelId,
         embeddingModelId,
         rerankModelId,
@@ -146,21 +144,23 @@ internal fun DefaultModelsScreenHost(
         musicModelId,
         timeouts,
     ) {
-        val summaryInfo = resolvedModels.firstOrNull { it.selectionId == summaryModelId }
-        val embeddingInfo = resolvedModels.firstOrNull { it.selectionId == embeddingModelId }
-        val rerankInfo = resolvedModels.firstOrNull { it.selectionId == rerankModelId }
-        val imageInfo = resolvedModels.firstOrNull { it.selectionId == imageModelId }
-        val videoInfo = resolvedModels.firstOrNull { it.selectionId == videoModelId }
-        val speechInfo = resolvedModels.firstOrNull { it.selectionId == speechModelId }
-        val musicInfo = resolvedModels.firstOrNull { it.selectionId == musicModelId }
+        fun resolveBound(id: String): ModelSelectionUiModel? =
+            if (id.isEmpty()) null else modelsById[id]?.toModelSelectionUiModel(resolver)
+        val summaryInfo = resolveBound(summaryModelId)
+        val embeddingInfo = resolveBound(embeddingModelId)
+        val rerankInfo = resolveBound(rerankModelId)
+        val imageInfo = resolveBound(imageModelId)
+        val videoInfo = resolveBound(videoModelId)
+        val speechInfo = resolveBound(speechModelId)
+        val musicInfo = resolveBound(musicModelId)
         DefaultModelsScreenState(
-            summaryModelName = resolveDefaultModelName(resolvedModels, summaryModelId),
-            embeddingModelName = resolveDefaultModelName(resolvedModels, embeddingModelId),
-            rerankModelName = resolveDefaultModelName(resolvedModels, rerankModelId),
-            imageModelName = resolveDefaultModelName(resolvedModels, imageModelId),
-            videoModelName = resolveDefaultModelName(resolvedModels, videoModelId),
-            speechModelName = resolveDefaultModelName(resolvedModels, speechModelId),
-            musicModelName = resolveDefaultModelName(resolvedModels, musicModelId),
+            summaryModelName = if (summaryModelId.isEmpty()) "" else summaryInfo?.displayName ?: summaryModelId,
+            embeddingModelName = if (embeddingModelId.isEmpty()) "" else embeddingInfo?.displayName ?: embeddingModelId,
+            rerankModelName = if (rerankModelId.isEmpty()) "" else rerankInfo?.displayName ?: rerankModelId,
+            imageModelName = if (imageModelId.isEmpty()) "" else imageInfo?.displayName ?: imageModelId,
+            videoModelName = if (videoModelId.isEmpty()) "" else videoInfo?.displayName ?: videoModelId,
+            speechModelName = if (speechModelId.isEmpty()) "" else speechInfo?.displayName ?: speechModelId,
+            musicModelName = if (musicModelId.isEmpty()) "" else musicInfo?.displayName ?: musicModelId,
             summaryProviderName = summaryInfo?.providerName,
             embeddingProviderName = embeddingInfo?.providerName,
             rerankProviderName = rerankInfo?.providerName,
@@ -170,6 +170,26 @@ internal fun DefaultModelsScreenHost(
             musicProviderName = musicInfo?.providerName,
             timeouts = timeouts,
         )
+    }
+
+    // 完整候选模型列表仅在打开选择器时于后台线程按需构建，避免主页面进页解析数百模型。
+    val pickerModelItems by produceState<List<ModelSelectionUiModel>>(
+        initialValue = emptyList(),
+        activePickerRole,
+        allModels,
+        resolver,
+    ) {
+        if (activePickerRole == null) {
+            value = emptyList()
+            return@produceState
+        }
+        value = withContext(Dispatchers.Default) {
+            allModels
+                .asSequence()
+                .filter { it.enabled }
+                .map { model -> model.toModelSelectionUiModel(resolver) }
+                .toList()
+        }
     }
 
     val actions = remember(onNavigateBack, onSetPresetModel, onSetModelTimeout) {
@@ -206,7 +226,7 @@ internal fun DefaultModelsScreenHost(
             title = stringResource(role.labelRes),
             filterTag = role.filter,
             currentModelId = currentId,
-            models = modelItems,
+            models = pickerModelItems,
             onDismiss = { activePickerRole = null },
             onSelect = { id, _ ->
                 onSetPresetModel(role.type, id)

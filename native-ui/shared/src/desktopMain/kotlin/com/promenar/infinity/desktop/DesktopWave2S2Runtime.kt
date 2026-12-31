@@ -377,7 +377,7 @@ class DesktopWave2S2Runtime internal constructor(
                 ).skills
                 AgentConfigCatalog(
                     models = providers.providerModels.value.filter { it.providerId in configured }.associate { it.id to it.name } +
-                        graph.currentVisibleLocalModels().associate { it.id to it.name },
+                        withContext(Dispatchers.IO) { graph.currentVisibleLocalModels().associate { it.id to it.name } },
                     skills = systems.skillRepository.getAllCustomSkills().first().associate { it.id to it.name } +
                         fileSkills.associate { it.id to (it.displayName ?: it.name) },
                     mcpServers = systems.skillRepository.getAllMcpServers().first().associate { it.id to it.name },

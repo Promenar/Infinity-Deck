@@ -30,7 +30,11 @@ class LocalModelStorage(
     /** 本机模型目录发生导入、删除或下载落盘后的递增版本，供导航侧栏与提供商列表实时刷新统计。 */
     val changeVersion: StateFlow<Long> = _changeVersion.asStateFlow()
 
+    private val inventoryLock = Any()
+    private var inventoryCache: ModelInventory? = null
+
     fun notifyChanged() {
+        synchronized(inventoryLock) { inventoryCache = null }
         _changeVersion.update { it + 1L }
     }
 
@@ -38,13 +42,16 @@ class LocalModelStorage(
         private val importCommit = Any()
         private val shardPattern = Regex("^(.+)-(\\d{5})-of-(\\d{5})\\.gguf$", RegexOption.IGNORE_CASE)
 
-        private data class CacheKey(val path: String, val size: Long, val modified: Long)
+        private data class CacheKey(val path: String, val size: Long, val modified: java.nio.file.attribute.FileTime, val key: String?)
         private val parsedCache = ConcurrentHashMap<CacheKey, GgufMetadata>()
         private val quantizationSuffix = Regex("[-_.](?:UD[-_.])?(?:IQ|Q|TQ)[0-9][A-Z0-9_]*$|[-_.](?:BF16|F16|F32|MXFP4|NVFP4)$", RegexOption.IGNORE_CASE)
 
         private fun metadata(file: File): GgufMetadata? {
-            if (!file.isFile) return null
-            val key = CacheKey(file.absolutePath, file.length(), file.lastModified())
+            val attrs = runCatching {
+                Files.readAttributes(file.toPath(), java.nio.file.attribute.BasicFileAttributes::class.java)
+            }.getOrNull() ?: return null
+            if (!attrs.isRegularFile) return null
+            val key = CacheKey(file.absolutePath, attrs.size(), attrs.lastModifiedTime(), attrs.fileKey()?.toString())
             return parsedCache[key] ?: runCatching { GgufParser.parse(file.absolutePath) }.getOrNull()
                 ?.also { parsedCache[key] = it }
         }
@@ -79,11 +86,62 @@ class LocalModelStorage(
         overrides: Map<String, LocalModelOverride>,
         recommendedProjectorLookup: (String) -> String? = { null },
     ): List<StoredModel> {
-        if (!modelsDir.isDirectory) return emptyList()
-        val files = modelsDir.listFiles()
-            ?.filter { it.isFile && it.extension.equals("gguf", ignoreCase = true) && !isProjector(it) }
-            .orEmpty()
-        if (files.isEmpty()) return emptyList()
+        val inventory = inventorySnapshot()
+        return inventory.models.map { model ->
+            val projector = resolveProjector(
+                model.fileName, overrides[model.fileName]?.mmprojFileName,
+                recommendedProjectorLookup(model.fileName), inventory.projectors,
+            )
+            model.copy(
+                mmprojPath = projector?.filePath,
+                mmprojFileName = projector?.fileName,
+                mmprojSizeBytes = projector?.sizeBytes ?: 0L,
+            )
+        }
+    }
+
+    private data class ModelFileStamp(val name: String, val size: Long, val modified: java.nio.file.attribute.FileTime, val key: String?)
+    private data class ModelInventory(
+        val rootModified: java.nio.file.attribute.FileTime?,
+        val rootKey: String?,
+        val stamps: List<ModelFileStamp>,
+        val models: List<StoredModel>,
+        val projectors: List<StoredProjector>,
+    )
+
+    private fun inventorySnapshot(): ModelInventory = synchronized(inventoryLock) {
+        val rootAttributes = runCatching {
+            Files.readAttributes(modelsDir.toPath(), java.nio.file.attribute.BasicFileAttributes::class.java)
+        }.getOrNull()
+        val rootModified = rootAttributes?.lastModifiedTime()
+        val rootKey = rootAttributes?.fileKey()?.toString()
+        fun fileStamp(file: File): ModelFileStamp? {
+            val attrs = runCatching {
+                Files.readAttributes(file.toPath(), java.nio.file.attribute.BasicFileAttributes::class.java,
+                    java.nio.file.LinkOption.NOFOLLOW_LINKS)
+            }.getOrNull() ?: return null
+            if (attrs.isSymbolicLink) {
+                val target = runCatching {
+                    Files.readAttributes(file.toPath(), java.nio.file.attribute.BasicFileAttributes::class.java)
+                }.getOrNull() ?: return null
+                if (!target.isRegularFile) return null
+                return ModelFileStamp(file.name, target.size(), target.lastModifiedTime(), "${attrs.fileKey()}:${target.fileKey()}")
+            }
+            if (!attrs.isRegularFile) return null
+            return ModelFileStamp(file.name, attrs.size(), attrs.lastModifiedTime(), attrs.fileKey()?.toString())
+        }
+        val cached = inventoryCache
+        if (cached != null && rootModified != null && cached.rootKey == rootKey && rootModified == cached.rootModified &&
+            cached.stamps.all { fileStamp(File(modelsDir, it.name)) == it }) return@synchronized cached
+        val listed = modelsDir.listFiles()?.filter { it.extension.equals("gguf", ignoreCase = true) }
+        val stamps = listed.orEmpty().mapNotNull(::fileStamp).sortedBy { it.name }
+        val candidates = stamps.map { File(modelsDir, it.name) }
+        val files = candidates.filterNot(::isProjector)
+        val projectors = candidates.filter(::isInsideModelsDir).mapNotNull { file ->
+            val meta = metadata(file) ?: return@mapNotNull null
+            if (!meta.isProjector && !GgufParser.isProjectorFileName(file.name)) return@mapNotNull null
+            buildStoredProjector(file, meta)
+        }.sortedByDescending { it.addedAt }
 
         val shardedGroups = linkedMapOf<String, MutableList<Pair<File, ShardMatch>>>()
         val standalone = mutableListOf<File>()
@@ -105,18 +163,8 @@ class LocalModelStorage(
             val primary = ordered.first()
             models.add(buildStoredModel(primaryFile = primary, shards = ordered))
         }
-        val projectors = listProjectorsSnapshot()
-        return models.sortedByDescending { it.addedAt }.map { model ->
-            val projector = resolveProjector(
-                model.fileName, overrides[model.fileName]?.mmprojFileName,
-                recommendedProjectorLookup(model.fileName), projectors,
-            )
-            model.copy(
-                mmprojPath = projector?.filePath,
-                mmprojFileName = projector?.fileName,
-                mmprojSizeBytes = projector?.sizeBytes ?: 0L,
-            )
-        }
+        ModelInventory(rootModified, rootKey, stamps, models.sortedByDescending { it.addedAt }, projectors)
+            .also { inventoryCache = it.takeIf { listed != null && listed.size == stamps.size } }
     }
 
     private fun isProjector(file: File): Boolean =
@@ -126,14 +174,7 @@ class LocalModelStorage(
         !Files.isSymbolicLink(file.toPath()) && file.canonicalFile.parentFile == modelsDir.canonicalFile
     }.getOrDefault(false)
 
-    fun listProjectorsSnapshot(): List<StoredProjector> = modelsDir.listFiles().orEmpty()
-        .filter { it.isFile && it.extension.equals("gguf", ignoreCase = true) && isInsideModelsDir(it) }
-        .mapNotNull { file ->
-            val meta = metadata(file) ?: return@mapNotNull null
-            if (!meta.isProjector && !GgufParser.isProjectorFileName(file.name)) return@mapNotNull null
-            buildStoredProjector(file, meta)
-        }
-        .sortedByDescending { it.addedAt }
+    fun listProjectorsSnapshot(): List<StoredProjector> = inventorySnapshot().projectors.toList()
 
     suspend fun listProjectors(): List<StoredProjector> = withContext(Dispatchers.IO) {
         listProjectorsSnapshot()

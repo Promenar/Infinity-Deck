@@ -11,14 +11,18 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -39,6 +43,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -53,6 +58,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -119,9 +125,12 @@ import com.promenar.infinity.ui.common.InfinityMenuItem
 import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityPageSearch
 import com.promenar.infinity.ui.common.InfinityScrollingLine
+import com.promenar.infinity.ui.common.InfinitySequenceBody
+import com.promenar.infinity.ui.common.InfinitySequenceHeader
 import com.promenar.infinity.ui.common.InfinitySettingsPageLayout
 import com.promenar.infinity.ui.common.InfinitySettingsSection
 import com.promenar.infinity.ui.common.LocalCompactSequence
+import com.promenar.infinity.ui.common.LocalSettingsSectionAnchor
 import com.promenar.infinity.ui.common.ModelBrandIcon
 import com.promenar.infinity.ui.common.ModelBrandResolver
 import com.promenar.infinity.ui.common.ModelBrandTile
@@ -129,6 +138,7 @@ import com.promenar.infinity.ui.common.brandAccentColor
 import com.promenar.infinity.ui.common.infinityMenuHost
 import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import com.promenar.infinity.ui.common.providerDisplayName
+import com.promenar.infinity.ui.common.sequenceRailWidth
 import com.promenar.infinity.ui.testing.UiTags
 import com.promenar.infinity.ui.theme.InfinityMonospace
 import com.promenar.infinity.ui.theme.InfinityMotion
@@ -320,8 +330,20 @@ internal fun ProviderListScreenContent(
         },
     ) { contentPadding ->
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-            val compact = maxWidth < 480.dp || LocalDensity.current.fontScale > 1.1f
+            val scale = LocalDensity.current.fontScale
+            val layoutDirection = LocalLayoutDirection.current
+            val anchor = LocalSettingsSectionAnchor.current
+            val compact = maxWidth < 480.dp || scale > 1.1f
             val compactHeightEmptyState = maxHeight < 480.dp
+            val bodyWidth = (
+                maxWidth -
+                    contentPadding.calculateStartPadding(layoutDirection) -
+                    contentPadding.calculateEndPadding(layoutDirection)
+                ).coerceAtLeast(0.dp)
+            val rail = sequenceRailWidth(bodyWidth, scale, desktopDetail = anchor != null)
+            val compactSeq = bodyWidth - rail < 440.dp * scale.coerceAtLeast(1f)
+            // 窄屏与长提供商列表拆出单 item 逐条惰性渲染；宽屏小列表保留侧栏排布以维持像素基线一致。
+            val virtualizeProviders = rail == 0.dp || total > 8
             LazyColumn(
                 state = list,
                 verticalArrangement = Arrangement.spacedBy(0.dp),
@@ -337,55 +359,131 @@ internal fun ProviderListScreenContent(
                         LocalInferenceProviderCard(local, actions.onOpenLocalModels)
                     }
                 }
-                if (total > 0) item("provider-group") {
-                    InfinitySettingsSection(
-                        ordinal = if (local == null) 1 else 2,
-                        title = stringResource(Res.string.provider_cloud_section_title),
-                        headerActions = {
-                            InfinityMetaLine(
-                                segments = listOf(
-                                    stringResource(
-                                        if (compact) Res.string.provider_list_short_count else Res.string.provider_list_providers_count,
-                                        total,
-                                    ),
-                                    stringResource(
-                                        if (compact) Res.string.provider_list_short_enabled else Res.string.provider_list_enabled_models_count,
-                                        enabled,
-                                    ),
+                if (total > 0) {
+                    if (virtualizeProviders) {
+                        item(key = "provider-group-header", contentType = "section_header") {
+                            InfinitySequenceHeader(
+                                ordinal = if (local == null) 1 else 2,
+                                title = stringResource(Res.string.provider_cloud_section_title),
+                                headerActions = {
+                                    InfinityMetaLine(
+                                        segments = listOf(
+                                            stringResource(
+                                                if (compact) Res.string.provider_list_short_count else Res.string.provider_list_providers_count,
+                                                total,
+                                            ),
+                                            stringResource(
+                                                if (compact) Res.string.provider_list_short_enabled else Res.string.provider_list_enabled_models_count,
+                                                enabled,
+                                            ),
+                                        ),
+                                        modifier = Modifier.widthIn(max = 184.dp).padding(top = 2.dp),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                },
+                                modifier = Modifier.testTag(UiTags.PROVIDER_LIST_SUMMARY).then(
+                                    if (animate) Modifier.animateItem().animateContentSize(
+                                        tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate),
+                                    ) else Modifier,
                                 ),
-                                modifier = Modifier.widthIn(max = 184.dp).padding(top = 2.dp),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
-                        },
-                        modifier = Modifier.testTag(UiTags.PROVIDER_LIST_SUMMARY).then(
-                            if (animate) Modifier.animateItem().animateContentSize(
-                                tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate),
-                            ) else Modifier,
-                        ),
-                    ) {
-                        providers.forEachIndexed { index, provider ->
-                            key(provider.id) {
-                                if (index > 0) InfinityGroupDivider(startInset = ProviderDividerInset)
-                                ProviderCard(
-                                    provider = provider,
-                                    counts = state.modelCounts[provider.id] ?: ProviderModelCount(0, 0),
-                                    status = state.statuses[provider.id],
-                                    onTailnet = provider.id in state.tailnetProviderIds,
-                                    onClick = { actions.onProviderModels(provider.id) },
-                                    onEdit = { actions.onEditProvider(provider.id) },
-                                    onDelete = { actions.onRequestDeleteProvider(provider.id) },
-                                )
+                        }
+                        itemsIndexed(
+                            items = providers,
+                            key = { _, provider -> "provider:${provider.id}" },
+                            contentType = { _, _ -> "provider" },
+                        ) { index, provider ->
+                            CompositionLocalProvider(LocalCompactSequence provides compactSeq) {
+                                InfinitySequenceBody(
+                                    modifier = if (animate) Modifier.animateItem() else Modifier,
+                                ) {
+                                    if (index > 0) InfinityGroupDivider(startInset = ProviderDividerInset)
+                                    ProviderCard(
+                                        provider = provider,
+                                        counts = state.modelCounts[provider.id] ?: ProviderModelCount(0, 0),
+                                        status = state.statuses[provider.id],
+                                        onTailnet = provider.id in state.tailnetProviderIds,
+                                        onClick = { actions.onProviderModels(provider.id) },
+                                        onEdit = { actions.onEditProvider(provider.id) },
+                                        onDelete = { actions.onRequestDeleteProvider(provider.id) },
+                                    )
+                                }
                             }
                         }
-                        unsupported.forEachIndexed { index, provider ->
-                            key(provider.id) {
-                                if (providers.isNotEmpty() || index > 0) InfinityGroupDivider(startInset = ProviderDividerInset)
-                                UnsupportedProviderCard(
-                                    provider = provider,
-                                    onEdit = { actions.onEditProvider(provider.id) },
-                                    onDelete = { actions.onRequestDeleteProvider(provider.id) },
+                        itemsIndexed(
+                            items = unsupported,
+                            key = { _, provider -> "unsupported:${provider.id}" },
+                            contentType = { _, _ -> "unsupported_provider" },
+                        ) { index, provider ->
+                            CompositionLocalProvider(LocalCompactSequence provides compactSeq) {
+                                InfinitySequenceBody(
+                                    modifier = if (animate) Modifier.animateItem() else Modifier,
+                                ) {
+                                    if (providers.isNotEmpty() || index > 0) {
+                                        InfinityGroupDivider(startInset = ProviderDividerInset)
+                                    }
+                                    UnsupportedProviderCard(
+                                        provider = provider,
+                                        onEdit = { actions.onEditProvider(provider.id) },
+                                        onDelete = { actions.onRequestDeleteProvider(provider.id) },
+                                    )
+                                }
+                            }
+                        }
+                        item(key = "provider-group-gap", contentType = "section_gap") {
+                            Spacer(Modifier.height(InfinitySpacing.SequenceGap))
+                        }
+                    } else item("provider-group") {
+                        InfinitySettingsSection(
+                            ordinal = if (local == null) 1 else 2,
+                            title = stringResource(Res.string.provider_cloud_section_title),
+                            headerActions = {
+                                InfinityMetaLine(
+                                    segments = listOf(
+                                        stringResource(
+                                            if (compact) Res.string.provider_list_short_count else Res.string.provider_list_providers_count,
+                                            total,
+                                        ),
+                                        stringResource(
+                                            if (compact) Res.string.provider_list_short_enabled else Res.string.provider_list_enabled_models_count,
+                                            enabled,
+                                        ),
+                                    ),
+                                    modifier = Modifier.widthIn(max = 184.dp).padding(top = 2.dp),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
+                            },
+                            modifier = Modifier.testTag(UiTags.PROVIDER_LIST_SUMMARY).then(
+                                if (animate) Modifier.animateItem().animateContentSize(
+                                    tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate),
+                                ) else Modifier,
+                            ),
+                        ) {
+                            providers.forEachIndexed { index, provider ->
+                                key(provider.id) {
+                                    if (index > 0) InfinityGroupDivider(startInset = ProviderDividerInset)
+                                    ProviderCard(
+                                        provider = provider,
+                                        counts = state.modelCounts[provider.id] ?: ProviderModelCount(0, 0),
+                                        status = state.statuses[provider.id],
+                                        onTailnet = provider.id in state.tailnetProviderIds,
+                                        onClick = { actions.onProviderModels(provider.id) },
+                                        onEdit = { actions.onEditProvider(provider.id) },
+                                        onDelete = { actions.onRequestDeleteProvider(provider.id) },
+                                    )
+                                }
+                            }
+                            unsupported.forEachIndexed { index, provider ->
+                                key(provider.id) {
+                                    if (providers.isNotEmpty() || index > 0) InfinityGroupDivider(startInset = ProviderDividerInset)
+                                    UnsupportedProviderCard(
+                                        provider = provider,
+                                        onEdit = { actions.onEditProvider(provider.id) },
+                                        onDelete = { actions.onRequestDeleteProvider(provider.id) },
+                                    )
+                                }
                             }
                         }
                     }

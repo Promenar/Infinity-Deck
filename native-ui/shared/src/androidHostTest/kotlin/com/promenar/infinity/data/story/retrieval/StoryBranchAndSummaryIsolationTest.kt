@@ -16,6 +16,29 @@ import org.robolectric.annotation.Config
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [33])
 class StoryBranchAndSummaryIsolationTest : StoryTestRoom() {
+    @Test fun `图谱缓存命中并识别同时间覆盖及来源正文原位修改`() = runBlocking<Unit> {
+        val room = room()
+        val id = room.sessionId
+        val actor = StoryReader.Character(db.storyRoomDao().getParticipants(id).single().id)
+        val access = StoryAccessPolicy(db)
+        val scope = access.openScope(id, StoryReader.Player, actor)
+        val anchor = requireNotNull(room.activeHeadMessageId)
+        val graph = StoryGraphService(db) { 123L }
+
+        graph.record(scope, listOf(anchor), listOf(StoryGraphFact("城门", "通往", "旧港口")))
+        val first = graph.query(scope, "城门")
+        assertThat(graph.query(scope, "城门")).isSameInstanceAs(first)
+        graph.record(scope, listOf(anchor), listOf(StoryGraphFact("城门", "通往", "新港口")))
+        assertThat(graph.query(scope, "城门").edges.single().target).isEqualTo("新港口")
+
+        db.withTransaction {
+            db.openHelper.writableDatabase.execSQL("UPDATE messages SET content = ? WHERE id = ?", arrayOf("覆盖正文", anchor))
+        }
+        assertThat(graph.query(scope, "城门").edges).isEmpty()
+        val refreshed = access.openScope(id, StoryReader.Player, actor)
+        assertThat(graph.query(refreshed, "城门").edges).isEmpty()
+    }
+
     @Test fun `重说保留旧分支 但旧分支五类产物立即退出新投影`() = runBlocking<Unit> {
         val room = room()
         val id = room.sessionId

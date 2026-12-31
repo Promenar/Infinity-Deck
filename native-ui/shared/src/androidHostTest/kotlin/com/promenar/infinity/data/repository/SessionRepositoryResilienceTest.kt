@@ -41,6 +41,41 @@ class SessionRepositoryResilienceTest {
     fun tearDown() = database.close()
 
     @Test
+    fun `首屏只读取最近窗口且同时间消息保持插入顺序`() = runBlocking {
+        database.sessionDao().insert(session("window", 1))
+        for (index in 0..4) {
+            database.messageDao().insert(message("window").copy(id = "m$index", createdAt = 5L, isArchived = 1))
+        }
+        val windowRepository = SessionRepository(database.sessionDao(), database.messageDao(), database = database)
+        val (window, count) = checkNotNull(windowRepository.getByIdWindowed("window", 2))
+        assertThat(count).isEqualTo(5)
+        assertThat(window.messages.map { it.id }).containsExactly("m3", "m4").inOrder()
+        assertThat(window.messages.all { !it.isArchived }).isTrue()
+        assertThat(windowRepository.getByIdWindowed("window", 0)?.first?.messages).isEmpty()
+        assertThat(windowRepository.getByIdWindowed("absent", 2)).isNull()
+        assertThat(repository.getById("window")?.messages).hasSize(5)
+    }
+
+    @Test
+    fun `读取会话映射入口切换到后台调度器`() = runBlocking {
+        val caller = Thread.currentThread()
+        val sessions = mockk<com.promenar.infinity.data.local.db.dao.SessionDao>()
+        coEvery { sessions.getContextSnapshot("background") } coAnswers {
+            assertThat(Thread.currentThread()).isNotSameInstanceAs(caller)
+            com.promenar.infinity.data.local.db.dao.SessionContextSnapshot(
+                session("background", 1), listOf(message("background")), null,
+            )
+        }
+        coEvery { sessions.getAll() } coAnswers {
+            assertThat(Thread.currentThread()).isNotSameInstanceAs(caller)
+            listOf(session("background", 1))
+        }
+        val repository = SessionRepository(sessions, database.messageDao())
+        assertThat(repository.getById("background")?.messages).hasSize(1)
+        assertThat(repository.getAllSummaries()).hasSize(1)
+    }
+
+    @Test
     fun `会话摘要只读取会话行`() = runBlocking {
         val sessions = mockk<com.promenar.infinity.data.local.db.dao.SessionDao>()
         val messages = mockk<com.promenar.infinity.data.local.db.dao.MessageDao>()

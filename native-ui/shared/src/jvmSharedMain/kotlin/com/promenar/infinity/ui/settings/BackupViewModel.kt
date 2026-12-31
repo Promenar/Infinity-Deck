@@ -40,6 +40,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.emptyFlow
@@ -381,6 +382,8 @@ class BackupViewModel internal constructor(
     val optionalLayers: Set<BackupLayer> get() = BackupLayer.OPTIONAL
     val defaultLayers: Set<BackupLayer> get() = BackupLayer.DEFAULT
     private var estimateJob: Job? = null
+    private var lastEstimateAt: Long? = null
+    private var estimateRevision = 0L
 
     fun setSelectedLayers(layers: Set<BackupLayer>): Boolean = synchronized(operationLock) {
         if (!initialized || isBusyLocked()) return false
@@ -395,18 +398,33 @@ class BackupViewModel internal constructor(
         true
     }
 
-    fun refreshEstimates(): Boolean = synchronized(operationLock) {
+    fun refreshEstimates(): Boolean = refreshEstimates(force = false)
+
+    fun refreshEstimates(force: Boolean): Boolean = synchronized(operationLock) {
         if (!initialized || isBusyLocked() || estimateJob?.isActive == true) return false
+        val previous = lastEstimateAt
+        if (!force && previous != null && clock() - previous in 0L until 15_000L) return true
+        val token = ++estimateRevision
+        lastEstimateAt = null
         _uiState.update { it.copy(estimating = true, estimateFailed = false) }
         estimateJob = operationScope.launch {
             try {
                 val estimate = withContext(ioDispatcher) { operations.estimate() }
-                _uiState.update { it.copy(layerEstimates = estimate, estimating = false) }
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                synchronized(operationLock) {
+                    if (token != estimateRevision) return@launch
+                    lastEstimateAt = clock()
+                    _uiState.update { it.copy(layerEstimates = estimate, estimating = false) }
+                }
             } catch (error: CancellationException) {
-                _uiState.update { it.copy(estimating = false) }
+                synchronized(operationLock) {
+                    if (token == estimateRevision) _uiState.update { it.copy(estimating = false) }
+                }
                 throw error
             } catch (_: Exception) {
-                _uiState.update { it.copy(estimating = false, estimateFailed = true) }
+                synchronized(operationLock) {
+                    if (token == estimateRevision) _uiState.update { it.copy(estimating = false, estimateFailed = true) }
+                }
             }
         }
         true
@@ -1054,6 +1072,14 @@ class BackupViewModel internal constructor(
             if (!initialized || currentJob != null || configMutationRevision != null || restoreBlocked || cleared || restoreControl?.restartAuthorized == true) return false
             if (webDavRevision != null && webDavRevision != configRevision.get()) return false
             token = generation.incrementAndGet()
+            if (phase == BackupOperation.Exporting || phase == BackupOperation.Uploading ||
+                phase == BackupOperation.StagingRestore || phase == BackupOperation.Restarting) {
+                estimateRevision++
+                estimateJob?.cancel()
+                estimateJob = null
+                lastEstimateAt = null
+                _uiState.update { it.copy(estimating = false, estimateFailed = false) }
+            }
             _uiState.update { it.copy(operation = phase) }
             if (restoreOperationId != null) restoreControl = RestoreControl(restoreOperationId)
             operationScope.launch(start = CoroutineStart.LAZY) {

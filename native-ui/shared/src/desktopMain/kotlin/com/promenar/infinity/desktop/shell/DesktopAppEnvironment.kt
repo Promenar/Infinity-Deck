@@ -277,6 +277,7 @@ fun applyDesktopThemeMode(graph: DesktopAppGraph, dark: Boolean) {
 @Composable
 fun ProvideDesktopWorkspaceVisibility(
     visible: Boolean,
+    motionPaused: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val parentVisible = LocalWorkspaceVisible.current
@@ -284,7 +285,7 @@ fun ProvideDesktopWorkspaceVisibility(
     val effectiveVisible = parentVisible && visible
     CompositionLocalProvider(
         LocalWorkspaceVisible provides effectiveVisible,
-        LocalMotionPaused provides (parentPaused || !effectiveVisible),
+        LocalMotionPaused provides (parentPaused || !effectiveVisible || motionPaused),
         content = content,
     )
 }

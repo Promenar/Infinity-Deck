@@ -48,6 +48,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
+import com.promenar.infinity.ui.sync.LocalWorkspaceVisible
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
@@ -283,10 +284,11 @@ fun ReportInfinityNoticeTopOffset(
     enabled: Boolean = true,
 ) {
     val controller = LocalInfinityNoticeController.current ?: return
+    val effectiveEnabled = enabled && LocalWorkspaceVisible.current
     val latestTopOffset by rememberUpdatedState(topOffset)
     var activeToken by remember { mutableStateOf<Long?>(null) }
-    DisposableEffect(controller, enabled) {
-        if (!enabled) {
+    DisposableEffect(controller, effectiveEnabled) {
+        if (!effectiveEnabled) {
             activeToken = null
             return@DisposableEffect onDispose {}
         }
@@ -311,11 +313,12 @@ fun ReportInfinityNoticeHorizontalClearance(
     enabled: Boolean = true,
 ) {
     val controller = LocalInfinityNoticeController.current ?: return
+    val effectiveEnabled = enabled && LocalWorkspaceVisible.current
     if (startOffset != null) {
         val latestStart by rememberUpdatedState(startOffset)
         var startToken by remember { mutableStateOf<Long?>(null) }
-        DisposableEffect(controller, enabled) {
-            if (!enabled) {
+        DisposableEffect(controller, effectiveEnabled) {
+            if (!effectiveEnabled) {
                 startToken = null
                 return@DisposableEffect onDispose {}
             }
@@ -334,8 +337,8 @@ fun ReportInfinityNoticeHorizontalClearance(
     if (endOffset != null) {
         val latestEnd by rememberUpdatedState(endOffset)
         var endToken by remember { mutableStateOf<Long?>(null) }
-        DisposableEffect(controller, enabled) {
-            if (!enabled) {
+        DisposableEffect(controller, effectiveEnabled) {
+            if (!effectiveEnabled) {
                 endToken = null
                 return@DisposableEffect onDispose {}
             }

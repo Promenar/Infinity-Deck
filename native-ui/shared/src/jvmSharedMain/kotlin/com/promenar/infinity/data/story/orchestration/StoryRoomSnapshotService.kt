@@ -188,10 +188,17 @@ class StoryRoomSnapshotService(
     private val retrieval = StoryRetrievalService(db)
     private val diceProjection = StoryDiceProjection(db)
     private val relationService = StoryRelationService(db)
-    private val contextUsage = StoryContextUsageEstimator(db, access)
+    private val contextUsage = StoryContextUsageEstimator(db, access, graph)
     private val fingerprint = StoryRoomSnapshotFingerprint(db)
     private val indexStatus = loreIndex?.status ?: flowOf(emptyMap())
     private val emptyGraph = StoryGraphProjection(emptyList(), emptyList(), emptyList())
+    private data class WindowKey(val sessionId: String, val viewer: StoryReader, val limit: Int)
+    private val snapshotCache = LinkedHashMap<WindowKey, CachedSnapshot>(6, 0.75f, true)
+    private fun cachedWindow(key: WindowKey): CachedSnapshot? = synchronized(snapshotCache) { snapshotCache[key] }
+    private fun cacheWindow(key: WindowKey, value: CachedSnapshot?): Unit = synchronized(snapshotCache) {
+        if (value == null) snapshotCache.remove(key) else snapshotCache[key] = value
+        if (snapshotCache.size > 6) snapshotCache.remove(snapshotCache.keys.first())
+    }
 
     fun observeRoomsOverview(): Flow<List<StoryRoomOverviewItem>> =
         db.invalidationTracker.createFlow(
@@ -213,6 +220,11 @@ class StoryRoomSnapshotService(
                         val cast = scope.participants.values.filter { it.isActiveOnBranch() }.map { it.withoutHostProfile() }
                         val availableCast = cast.filter { it.presence == "PRESENT" }
                         val bindings = rooms.getLorebookBindings(session.id).mapNotNull { it.forViewer(scope) }
+                        val missingCards = cast.mapNotNull { it.characterCardId }.distinct().filterNot(cardPortraits::containsKey)
+                        val loadedCards = missingCards.chunked(500).flatMap { cards.getByIds(it) }.associateBy { it.id }
+                        missingCards.forEach { id ->
+                            cardPortraits[id] = loadedCards[id]?.portraitManifest() ?: StoryPortraitManifest()
+                        }
                         StoryRoomOverviewItem(session.id, session.title, availableCast
                             .map { actor ->
                                 val snapshot = actor.snapshot()
@@ -228,9 +240,7 @@ class StoryRoomSnapshotService(
                             roomModelId = session.modelId?.takeIf(String::isNotBlank),
                             participationMode = room.participationMode(),
                             backdropMedia = resolveStoryRoomBackdrop(scope, scenes, activeScene.sceneBindingId, activeScene.viewId) { cardId ->
-                                cardPortraits.getOrPut(cardId) {
-                                    cards.getById(cardId)?.portraitManifest() ?: StoryPortraitManifest()
-                                }
+                                cardPortraits[cardId]
                             },
                         )
                     }
@@ -270,7 +280,7 @@ class StoryRoomSnapshotService(
     internal fun observeRoomSnapshotWindow(
         sessionId: String, viewer: StoryReader, timelineLimit: Flow<Int>,
     ): Flow<StoryRoomSnapshotWindow> = flow {
-        // 每个收集者只保留自己的上一次结果，无需跨房间或观看者共享投影。
+        // 当前订阅可复用不同窗口的上下文估算；跨订阅按房间、视角和窗口严格隔离。
         var previous: CachedSnapshot? = null
         val signals = db.invalidationTracker.createFlow(
             "story_rooms", "sessions", "session_participants", "session_lorebooks", "lorebooks", "messages",
@@ -289,6 +299,8 @@ class StoryRoomSnapshotService(
             SnapshotInputs(defaults, indexes, limit, modelRevision, preview)
         }
             .collect { inputs ->
+                val windowKey = WindowKey(sessionId, viewer, inputs.limit)
+                val cachedCandidate = cachedWindow(windowKey) ?: previous
                 previous = db.runInDatabaseTransaction {
                     val room = rooms.getRoom(sessionId) ?: return@runInDatabaseTransaction null
                     val session = rooms.getSession(sessionId) ?: return@runInDatabaseTransaction null
@@ -301,12 +313,11 @@ class StoryRoomSnapshotService(
                     val contextLength = gateway?.let { it.modelContextLength(it.resolveModelId(session.modelId)) }
                     val rawExternal = room.playerSnapshot().roomConfig.externalKnowledge
                     val mounts = rawExternal.takeIf { it.enabled && (viewer == StoryReader.Director || !room.spoilerLocked) }
-                    val key = SnapshotKey(
-                        room, session, cast, viewer, currentInputs, contextLength,
-                        fingerprint.roomRows(sessionId, rawExternal.takeIf { it.enabled }),
-                    )
-                    val cached = previous
-                    if (cached != null && cached.key == key &&
+                    val cached = cachedCandidate
+                    val roomFingerprint = if (cached != null) fingerprint.roomRows(sessionId, rawExternal.takeIf { it.enabled }) else null
+                    fun key(rows: String) = SnapshotKey(room, session, cast, viewer, currentInputs, contextLength, rows)
+                    val candidateKey = roomFingerprint?.let(::key)
+                    if (cached != null && cached.key == candidateKey &&
                         cached.windowFingerprint == fingerprint.windowRows(sessionId, cached.anchors)
                     ) return@runInDatabaseTransaction cached
 
@@ -315,12 +326,14 @@ class StoryRoomSnapshotService(
                         (preview.baseMessageId == null || preview.baseMessageId in baseScope.activeAncestorIds)
                     ) store.scopeFromParent(baseScope, preview.baseMessageId) else baseScope
                     val cachedUsage = cached?.snapshot?.contextUsage?.takeIf {
-                        cached.key.copy(inputs = cached.key.inputs.copy(limit = inputs.limit)) == key
+                        cached.key.copy(inputs = cached.key.inputs.copy(limit = inputs.limit)) == candidateKey
                     }
                     val (snapshot, anchors) = projectSnapshot(effectiveScope, baseScope, session, currentInputs,
                         contextLength, mounts, cachedUsage)
-                    CachedSnapshot(key, fingerprint.windowRows(sessionId, anchors), anchors, snapshot)
+                    CachedSnapshot(key(roomFingerprint ?: fingerprint.roomRows(sessionId, rawExternal.takeIf { it.enabled })),
+                        fingerprint.windowRows(sessionId, anchors), anchors, snapshot)
                 }
+                cacheWindow(windowKey, previous)
                 emit(StoryRoomSnapshotWindow(inputs.limit, previous?.snapshot))
             }
     }.onStart {

@@ -15,6 +15,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -79,6 +82,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -302,6 +306,7 @@ internal fun DesktopAppRoot(
             DesktopWorkspace.CHAT,
             DesktopWorkspace.THEATER,
             DesktopWorkspace.LIBRARY,
+            DesktopWorkspace.RECORDING,
             DesktopWorkspace.SETTINGS,
         )
     }
@@ -494,7 +499,9 @@ internal fun DesktopAppRoot(
                 }
             }
 
-            ProvideDesktopWorkspaceVisibility(visible = windowVisible) {
+            val windowFocused = LocalWindowInfo.current.isWindowFocused
+            // 主窗口失焦仅暂停动画（LocalMotionPaused = true），保留 LocalWorkspaceVisible 以免误停录音回放或错位通知避让。
+            ProvideDesktopWorkspaceVisibility(visible = windowVisible, motionPaused = !windowFocused) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -601,6 +608,10 @@ internal fun DesktopAppRoot(
                             } else {
                                 uiState.workspace
                             }
+                            val focusManager = LocalFocusManager.current
+                            LaunchedEffect(effectiveWorkspace, activeOverlay) {
+                                focusManager.clearFocus(force = true)
+                            }
                             if (uiState.workspace == DesktopWorkspace.SYNC &&
                                 DesktopWorkspace.SETTINGS !in mountedPrimaryWorkspaces &&
                                 mainTabsState.settingsLastRoot != NavDestinations.CROSS_DEVICE_SYNC
@@ -618,9 +629,10 @@ internal fun DesktopAppRoot(
                                 showRealtimeQrDialog ||
                                 realtimeSyncStatus.activePairing != null
 
-                            // 四大核心容器（对话/剧场/资料/设置）按首次访问懒挂载并常驻保活：
-                            // 非活跃层保持组合与 ViewModel/滚动/草稿状态，但跳过布局放置、暂停动效可见性并置空拖放注册表，
-                            // 以零绘制、零帧循环空转、零事件透传且杜绝后台工作区劫持窗口拖放的方式实现桌面秒切。
+                            // 五大核心容器（对话/剧场/资料/录音/设置）按首次访问懒挂载并常驻保活：
+                            // 非活跃层保持组合与 ViewModel/滚动/草稿状态，直接跳过测量与放置、暂停动效可见性并置空拖放注册表，
+                            // 以零测量、零绘制、零帧循环空转、零事件透传且杜绝后台工作区劫持窗口拖放的方式实现桌面秒切；
+                            // 录音页仅在实际采集期间持有麦克风，后台不可见时由宿主自动暂停回放。
                             primaryWorkspaces.forEach { workspace ->
                                 if (workspace in mountedPrimaryWorkspaces) {
                                     key(workspace) {
@@ -633,10 +645,13 @@ internal fun DesktopAppRoot(
                                                     modifier = Modifier
                                                         .fillMaxSize()
                                                         .zIndex(if (isActive) 1f else 0f)
+                                                        .focusGroup()
+                                                        .focusProperties { canFocus = isActive }
                                                         .layout { measurable, constraints ->
+                                                            if (!isActive) return@layout layout(0, 0) {}
                                                             val placeable = measurable.measure(constraints)
                                                             layout(placeable.width, placeable.height) {
-                                                                if (isActive) placeable.place(0, 0)
+                                                                placeable.place(0, 0)
                                                             }
                                                         },
                                                 ) {
@@ -703,37 +718,26 @@ internal fun DesktopAppRoot(
                                                             },
                                                         )
 
-                                                        DesktopWorkspace.RECORDING,
-                                                        DesktopWorkspace.SYNC,
-                                                        -> Unit
+                                                        DesktopWorkspace.RECORDING -> DesktopRecordingHost(
+                                                            graph = graph,
+                                                            incomingDocumentId = incomingRecordingDocId,
+                                                            incomingRevision = incomingRecordingRev,
+                                                            onBack = {
+                                                                onUiStateChange(uiState.copy(workspace = DesktopWorkspace.LIBRARY))
+                                                            },
+                                                            onOpenDefaultModels = {
+                                                                dispatchSecondaryRoute(NavDestinations.DEFAULT_MODELS)
+                                                            },
+                                                            onOpenLocalModels = {
+                                                                dispatchSecondaryRoute(NavDestinations.LOCAL_MODELS)
+                                                            },
+                                                        )
+
+                                                        DesktopWorkspace.SYNC -> Unit
                                                     }
                                                 }
                                             }
                                         }
-                                    }
-                                }
-                            }
-
-                            // 录音页持有音频采集硬件生命周期，仅在激活时挂载，退出即释放硬件资源。
-                            if (activeOverlay == null && uiState.workspace == DesktopWorkspace.RECORDING) {
-                                CompositionLocalProvider(
-                                    LocalDesktopDropRegistry provides rootDropRegistry.takeIf { !topModalBlocksDrop },
-                                ) {
-                                    Box(Modifier.fillMaxSize().zIndex(2f).background(scheme.background)) {
-                                        DesktopRecordingHost(
-                                            graph = graph,
-                                            incomingDocumentId = incomingRecordingDocId,
-                                            incomingRevision = incomingRecordingRev,
-                                            onBack = {
-                                                onUiStateChange(uiState.copy(workspace = DesktopWorkspace.LIBRARY))
-                                            },
-                                            onOpenDefaultModels = {
-                                                dispatchSecondaryRoute(NavDestinations.DEFAULT_MODELS)
-                                            },
-                                            onOpenLocalModels = {
-                                                dispatchSecondaryRoute(NavDestinations.LOCAL_MODELS)
-                                            },
-                                        )
                                     }
                                 }
                             }

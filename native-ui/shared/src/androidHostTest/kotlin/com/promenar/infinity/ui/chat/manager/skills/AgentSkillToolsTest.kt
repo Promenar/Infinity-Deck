@@ -22,6 +22,22 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 class AgentSkillToolsTest {
+    @Test fun `工具广告复用当前协程预扫结果且执行之外恢复实际扫描`() = runTest {
+        var scans = 0
+        val registry = AgentSkillToolRegistry(SkillToolCatalog { scans++; emptyList() }, "session")
+        val tools = kotlinx.coroutines.withContext(ScannedSkillAvailability(true)) {
+            registry.getAllToolsAsync(null)
+        }
+        assertThat(tools.map { it.runtimeToolId }).containsExactly("activate_skill", "read_skill_file")
+        assertThat(scans).isEqualTo(0)
+        assertThat(kotlinx.coroutines.withContext(ScannedSkillAvailability(false)) {
+            registry.getAllToolsAsync(null)
+        }).isEmpty()
+        assertThat(scans).isEqualTo(0)
+        assertThat(registry.getAllToolsAsync(null)).isEmpty()
+        assertThat(scans).isEqualTo(1)
+    }
+
     @Test fun `技能广告在单路调度器上等待异步工作区并保持同步清单一致`() = runBlocking {
         install(scope = SkillScope.PROJECT)
         val dispatcher = Dispatchers.IO.limitedParallelism(1)

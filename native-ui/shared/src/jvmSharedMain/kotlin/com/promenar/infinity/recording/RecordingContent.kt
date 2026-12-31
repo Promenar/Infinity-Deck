@@ -3557,11 +3557,16 @@ internal fun RecordingOrganizedList(
             organizeState is RecordingOrganizeState.FailedKeptOld ||
             current.organizedSource != null
         )
+    // 将长整理稿拆分为顶层 Markdown 块，让 LazyColumn 仅组合测量当前视口附近的段落与表格。
+    val organizedBlocks = remember(current.organized) {
+        if (current.organized.isBlank()) emptyList() else splitRecordingBodyBlocks(current.organized)
+    }
+    val seekUriHandler = rememberRecordingSeekUriHandler(segmentStarts, onPlay)
     LazyColumn(
         state = list,
         modifier = modifier,
         contentPadding = contentPadding,
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(RECORDING_ORGANIZED_LAZY_BASE_GAP_DP.dp),
     ) {
         if (leading != null) item(key = "recording_header") { RecordingLeading(leading) }
         if (view.active) {
@@ -3591,7 +3596,7 @@ internal fun RecordingOrganizedList(
                     RecordingProvenanceRow(organizeState.source, organizeState.justUpdated, current.manualEdit)
                 }
             }
-            if (current.organized.isNotBlank()) {
+            if (organizedBlocks.isNotEmpty()) {
                 if (showVersionLabel) {
                     item(key = "organize_version") {
                         RecordingVersionLabel(
@@ -3601,12 +3606,22 @@ internal fun RecordingOrganizedList(
                     }
                 }
                 val bodyAlpha = if (dimSummary) .5f else 1f
-                item(key = "organized_rich_body") {
-                    RecordingRichSummaryBody(
-                        markdown = current.organized,
-                        validSegmentStarts = segmentStarts,
-                        onPlayAtMs = onPlay,
+                itemsIndexed(
+                    items = organizedBlocks,
+                    key = { index, _ -> "organized_rich_body_$index" },
+                    contentType = { _, _ -> "organized_rich_body" },
+                ) { index, block ->
+                    val extraTopGapDp = if (index > 0) {
+                        ((block as? RecordingBodyBlock.MarkdownChunk)?.topGapDp
+                            ?.minus(RECORDING_ORGANIZED_LAZY_BASE_GAP_DP) ?: 0).coerceAtLeast(0)
+                    } else {
+                        0
+                    }
+                    RecordingRichSummaryBlock(
+                        block = block,
+                        seekUriHandler = seekUriHandler,
                         alpha = bodyAlpha,
+                        modifier = if (extraTopGapDp > 0) Modifier.padding(top = extraTopGapDp.dp) else Modifier,
                     )
                 }
             } else if (cardModel == null) item {

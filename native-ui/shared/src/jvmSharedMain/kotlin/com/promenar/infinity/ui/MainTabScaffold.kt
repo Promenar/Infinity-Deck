@@ -1,12 +1,14 @@
 package com.promenar.infinity.ui
 
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -15,6 +17,9 @@ import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -59,6 +64,7 @@ import androidx.compose.runtime.IntState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -87,6 +93,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.offset
+import androidx.compose.ui.zIndex
 import androidx.navigation.NavGraphBuilder
 import com.promenar.infinity.navigation.HUB_PANE_EMPTY
 import com.promenar.infinity.navigation.HubPaneNavigator
@@ -101,13 +108,16 @@ import com.promenar.infinity.resources.nav_tab_settings
 import com.promenar.infinity.resources.nav_tab_theater
 import com.promenar.infinity.ui.common.InfinityHapticEvent
 import com.promenar.infinity.ui.common.LocalInfinityHaptics
+import com.promenar.infinity.ui.common.PlatformAdaptiveBackHost
 import com.promenar.infinity.ui.common.ReportInfinityNoticeHorizontalClearance
+import com.promenar.infinity.ui.common.motion.LocalMotionPaused
 import com.promenar.infinity.ui.hub.HubNavigationRailWidth
 import com.promenar.infinity.ui.hub.HubThreePaneHost
 import com.promenar.infinity.ui.hub.hubPaneGeometry
 import com.promenar.infinity.ui.hub.hubThreePaneAvailable
 import com.promenar.infinity.ui.settings.SettingsTwoPane
 import com.promenar.infinity.ui.settings.settingsTwoPaneAvailable
+import com.promenar.infinity.ui.sync.LocalWorkspaceVisible
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.onSelectionIndicator
 import com.promenar.infinity.ui.theme.selectionIndicator
@@ -153,6 +163,14 @@ internal fun tabSlideDirection(from: AppTab, to: AppTab): Int = to.ordinal.compa
 
 /** 竖排的导航轨按标签顺序纵向滑动，外屏底栏横向滑动。 */
 internal fun tabSlideVertical(navigationRail: Boolean): Boolean = navigationRail
+
+/** 保活页签容器与 [InfinityMotion.tabSlide] 共用的方向与轴向转场定义。 */
+internal fun mainTabSlideTransform(
+    initialState: AppTab,
+    targetState: AppTab,
+    navigationRail: Boolean,
+): ContentTransform =
+    InfinityMotion.tabSlide(tabSlideDirection(initialState, targetState), vertical = tabSlideVertical(navigationRail))
 
 /**
  * 底栏布局下是否显示主导航底栏。资料页单列时空栈是资料首页，栈里有页面即为文档、图谱等次级页，
@@ -458,42 +476,119 @@ fun MainTabScaffold(
             dockVisible = bottomDockVisible(selectedTab, state.libraryStack, libraryTwoPane),
             reportRailClearance = reportRailClearance,
         ) {
-            AnimatedContent(
-                targetState = selectedTab,
-                // 按标签顺序整页滑动：底栏横滑、导航轨纵滑，两页都不透明；裁剪在内容区内，不盖住导航栏。
+            // 四个主页签采用首次访问懒挂载保活槽位：保留原有 tabSlide 滑动转场，切离后不销毁组合与滚位；
+            // 转场结束后非活跃页签跳过测量与放置，并通过 LocalWorkspaceVisible/LocalMotionPaused、焦距释放与惰性返回宿主彻底静音。
+            val focusManager = LocalFocusManager.current
+            LaunchedEffect(selectedTab) {
+                focusManager.clearFocus(force = true)
+            }
+            var mountedTabs by remember { mutableStateOf(setOf(selectedTab)) }
+            if (selectedTab !in mountedTabs) {
+                mountedTabs = mountedTabs + selectedTab
+            }
+            val tabTransition = updateTransition(targetState = selectedTab, label = "main-tab-content")
+            val animatedOrdinalState = tabTransition.animateFloat(
                 transitionSpec = {
-                    InfinityMotion.tabSlide(tabSlideDirection(initialState, targetState), vertical = tabSlideVertical(navigationRail))
+                    tween(InfinityMotion.effectiveDurationMedium, easing = InfinityMotion.PageSlideEasing)
                 },
+                label = "main-tab-slide",
+            ) { tab -> tab.ordinal.toFloat() }
+            val parentVisible = LocalWorkspaceVisible.current
+            val parentPaused = LocalMotionPaused.current
+            val fromTab = tabTransition.currentState
+            val toTab = tabTransition.targetState
+            val isTransitioning = fromTab != toTab
+            val slideDirection = tabSlideDirection(fromTab, toTab)
+            val verticalSlide = tabSlideVertical(navigationRail)
+
+            Box(
                 modifier = Modifier.fillMaxSize().clipToBounds(),
-                label = "main-tab-content",
-            ) { tab ->
-                NavigationBody(
-                    fullBleed = (tab == AppTab.CHAT && hubThreePane) ||
-                        (tab == AppTab.LIBRARY && libraryTwoPane) ||
-                        (tab == AppTab.THEATER && theaterWidePane),
-                ) {
-                    when (tab) {
-                        AppTab.CHAT -> slots.chatContent(hubHost)
-                        AppTab.THEATER -> Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .then(if (theaterWidePane) Modifier.padding(start = railWidth) else Modifier),
-                        ) {
-                            slots.theaterContent(theaterWidePane, railWidth)
-                        }
-                        AppTab.LIBRARY -> slots.libraryContent(libraryTwoPane, railWidth, libraryExpansion)
-                        AppTab.SETTINGS -> {
-                            val customSettings = slots.settingsContent
-                            val settingsHome = slots.settingsHomeContent
-                            when {
-                                customSettings != null -> customSettings(settingsTwoPane)
-                                settingsTwoPane && settingsPaneGraph != null && settingsHome != null -> SettingsTwoPane(
-                                    state = state,
-                                    onNavigateToSecondary = onNavigateToSecondary,
-                                    paneGraph = settingsPaneGraph,
-                                    homeContent = settingsHome,
-                                )
-                                settingsHome != null -> settingsHome(onNavigateToSecondary, null)
+            ) {
+                for (tab in AppTab.entries) {
+                    if (tab in mountedTabs) {
+                        key(tab) {
+                            val isSelected = tab == selectedTab
+                            val isEntering = isTransitioning && tab == toTab
+                            val isExiting = isTransitioning && tab == fromTab
+                            val isVisibleInStage = isSelected || isEntering || isExiting
+                            val tabActive = isSelected && parentVisible
+
+                            CompositionLocalProvider(
+                                LocalWorkspaceVisible provides tabActive,
+                                LocalMotionPaused provides (parentPaused || !tabActive),
+                            ) {
+                                PlatformAdaptiveBackHost(active = isSelected) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .zIndex(if (isSelected) 1f else 0f)
+                                            .focusGroup()
+                                            .focusProperties { canFocus = isSelected }
+                                            .layout { measurable, constraints ->
+                                                if (!isVisibleInStage) return@layout layout(0, 0) {}
+                                                val placeable = measurable.measure(constraints)
+                                                layout(placeable.width, placeable.height) {
+                                                    placeable.place(0, 0)
+                                                }
+                                            }
+                                            .graphicsLayer {
+                                                if (!isTransitioning || slideDirection == 0) {
+                                                    translationX = 0f
+                                                    translationY = 0f
+                                                } else {
+                                                    val span = (toTab.ordinal - fromTab.ordinal).toFloat()
+                                                    val progress = if (span == 0f) 1f else {
+                                                        ((animatedOrdinalState.value - fromTab.ordinal) / span).coerceIn(0f, 1f)
+                                                    }
+                                                    val extent = if (verticalSlide) size.height else size.width
+                                                    val shift = when {
+                                                        isEntering -> slideDirection * (1f - progress) * extent
+                                                        isExiting -> -slideDirection * progress * extent
+                                                        else -> 0f
+                                                    }
+                                                    if (verticalSlide) {
+                                                        translationX = 0f
+                                                        translationY = shift
+                                                    } else {
+                                                        translationX = shift
+                                                        translationY = 0f
+                                                    }
+                                                }
+                                            },
+                                    ) {
+                                        NavigationBody(
+                                            fullBleed = (tab == AppTab.CHAT && hubThreePane) ||
+                                                (tab == AppTab.LIBRARY && libraryTwoPane) ||
+                                                (tab == AppTab.THEATER && theaterWidePane),
+                                        ) {
+                                            when (tab) {
+                                                AppTab.CHAT -> slots.chatContent(hubHost)
+                                                AppTab.THEATER -> Box(
+                                                    modifier = Modifier
+                                                        .fillMaxSize()
+                                                        .then(if (theaterWidePane) Modifier.padding(start = railWidth) else Modifier),
+                                                ) {
+                                                    slots.theaterContent(theaterWidePane, railWidth)
+                                                }
+                                                AppTab.LIBRARY -> slots.libraryContent(libraryTwoPane, railWidth, libraryExpansion)
+                                                AppTab.SETTINGS -> {
+                                                    val customSettings = slots.settingsContent
+                                                    val settingsHome = slots.settingsHomeContent
+                                                    when {
+                                                        customSettings != null -> customSettings(settingsTwoPane)
+                                                        settingsTwoPane && settingsPaneGraph != null && settingsHome != null -> SettingsTwoPane(
+                                                            state = state,
+                                                            onNavigateToSecondary = onNavigateToSecondary,
+                                                            paneGraph = settingsPaneGraph,
+                                                            homeContent = settingsHome,
+                                                        )
+                                                        settingsHome != null -> settingsHome(onNavigateToSecondary, null)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }

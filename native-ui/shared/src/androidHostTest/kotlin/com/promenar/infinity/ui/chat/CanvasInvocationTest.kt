@@ -42,6 +42,19 @@ class CanvasInvocationTest {
         assertThat(source("chat/CanvasInvocationCards.kt")).contains("Res.string.canvas_turn_artifacts")
     }
 
+    @Test fun `进页延迟挂载开关在等待窗口内屏蔽 HTML 并在放行后透传且预览态不延迟`() {
+        val sampleHtml = "<html><body>hello</body></html>"
+        assertThat(resolveCanvasDisplayHtml(sampleHtml, allowWebViewMount = false)).isNull()
+        assertThat(resolveCanvasDisplayHtml(sampleHtml, allowWebViewMount = true)).isEqualTo(sampleHtml)
+        assertThat(resolveCanvasDisplayHtml(null, allowWebViewMount = true)).isNull()
+        assertThat(CANVAS_WEBVIEW_MOUNT_DEFER_MS).isEqualTo(220L)
+
+        val nativeUiRoot = findNativeUiRoot()
+        val cardsSource = resolveSharedSource(nativeUiRoot, "ui/chat/CanvasInvocationCards.kt").readText()
+        assertThat(cardsSource).contains("deferInteractiveMount: Boolean = LocalDeferCanvasWebViewMount.current")
+        assertThat(cardsSource).contains("val shouldDeferWebViewMount = deferInteractiveMount && !LocalInspectionMode.current")
+    }
+
     private fun invocation(name: String, content: String, failed: Boolean = false) = ToolInvocationPresentation(listOf(
         ExecutionStep(id = "call", type = "tool_call", toolName = name),
         ExecutionStep(id = "result", type = if (failed) "error" else "tool_result", content = content),

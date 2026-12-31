@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -111,6 +112,9 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import coil3.compose.LocalPlatformContext
+import coil3.request.ImageRequest
+import coil3.size.Size as CoilSize
 import com.promenar.infinity.ui.theme.LocalDeckSurfaces
 import com.promenar.infinity.data.agent.PresetAgents
 import com.promenar.infinity.data.local.db.entity.AgentEntity
@@ -353,21 +357,30 @@ internal fun TheaterStageSceneBackdrop(
     val scheme = MaterialTheme.colorScheme
     val dark = MaterialTheme.infinityDomainColors.isDark
     val animationsEnabled = rememberAnimationsEnabled()
+    val platformContext = LocalPlatformContext.current
 
     if (backdropMode == StorySceneBackdropMode.TOP_AMBIENT && !clearViewMode) {
-        Box(
+        BoxWithConstraints(
             modifier = modifier
                 .fillMaxWidth()
                 .height(260.dp)
                 .clipToBounds(),
         ) {
+            val targetW = constraints.maxWidth.coerceIn(1, 1920)
+            val targetH = constraints.maxHeight.coerceIn(1, 1080)
             Crossfade(
                 targetState = file,
                 animationSpec = tween(if (animationsEnabled) 260 else 0),
                 label = "scene-top-ambient",
             ) { targetFile ->
+                val request = remember(targetFile, targetW, targetH, platformContext) {
+                    ImageRequest.Builder(platformContext)
+                        .data(targetFile)
+                        .size(CoilSize(targetW, targetH))
+                        .build()
+                }
                 AsyncImage(
-                    model = targetFile,
+                    model = request,
                     contentDescription = activeScene?.name,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
@@ -397,18 +410,26 @@ internal fun TheaterStageSceneBackdrop(
     fun alphaAt(baseDark: Float, baseLight: Float): Float =
         ((if (dark) baseDark else baseLight) + scrimBoost).coerceIn(0.08f, 0.97f)
 
-    Box(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .clipToBounds(),
     ) {
+        val targetW = constraints.maxWidth.coerceIn(1, 1920)
+        val targetH = constraints.maxHeight.coerceIn(1, 1920)
         Crossfade(
             targetState = file,
             animationSpec = tween(if (animationsEnabled) 280 else 0),
             label = "scene-fullscreen-backdrop",
         ) { targetFile ->
+            val request = remember(targetFile, targetW, targetH, platformContext) {
+                ImageRequest.Builder(platformContext)
+                    .data(targetFile)
+                    .size(CoilSize(targetW, targetH))
+                    .build()
+            }
             AsyncImage(
-                model = targetFile,
+                model = request,
                 contentDescription = activeScene?.name,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),

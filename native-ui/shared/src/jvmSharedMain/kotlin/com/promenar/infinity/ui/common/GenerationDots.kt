@@ -7,6 +7,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -14,6 +15,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.chat_cd_generating_response
+import com.promenar.infinity.ui.common.motion.APPROVAL_MOTION_FRAME_INTERVAL_NANOS
+import com.promenar.infinity.ui.common.motion.ApprovalBlinkGate
+import com.promenar.infinity.ui.common.motion.GenerationMotion
 import com.promenar.infinity.ui.common.motion.GenerationMotionPhase
 import com.promenar.infinity.ui.common.motion.IndicatorPainter
 import com.promenar.infinity.ui.common.motion.LocalGenerationMotion
@@ -104,22 +108,41 @@ fun GenerationDots(
     }
 }
 
+/** 指示器无外层驱动时钟时的常规节流间隔（~60fps，避免 120Hz 屏幕下空转）。 */
+internal const val INDICATOR_FALLBACK_FRAME_INTERVAL_NANOS = 16_666_667L
+
+/** 按当前阶段计算指示器兜底时钟的帧间隔：审批稳态 30fps，其余阶段 60fps。 */
+internal fun indicatorFrameIntervalNanos(motion: GenerationMotion): Long =
+    if (motion.isSteadyApproval()) APPROVAL_MOTION_FRAME_INTERVAL_NANOS else INDICATOR_FALLBACK_FRAME_INTERVAL_NANOS
+
 @Composable
 private fun LedIndicator(style: GenerationIndicatorStyle, scale: Float, modifier: Modifier) {
     val description = stringResource(Res.string.chat_cd_generating_response)
     val animate = rememberAnimationsEnabled() && !LocalInspectionMode.current
-    val clock = rememberMotionClock(running = animate)
-    val palette = rememberMotionPalette()
     val motion = LocalGenerationMotion.current
+    val useExternalClock = animate && motion.isClockDriven
+    val approvalGate = remember(motion) { ApprovalBlinkGate() }
+    val clock = rememberMotionClock(
+        running = animate && !useExternalClock,
+        frameIntervalNanos = { indicatorFrameIntervalNanos(motion) },
+        shouldPublish = { t -> approvalGate.shouldPublish(t, motion.isSteadyApproval()) },
+    )
+    val palette = rememberMotionPalette()
     val painter = remember { IndicatorPainter() }
     val designSize = indicatorDesignSize(style)
     Canvas(
         modifier
             .size(designSize.width * scale, designSize.height * scale)
+            // 独立图形层隔离微动效重绘脏区，防止宿主列表的 backdropSource 级联重录并触发全屏毛玻璃风暴。
+            .graphicsLayer()
             .semantics { contentDescription = description },
     ) {
         // 静止时停在 0.37 秒：各灯有亮有灭，截图内容固定。
-        val time = if (animate) clock.time else 0.37f
+        val time = when {
+            !animate -> 0.37f
+            useExternalClock -> motion.indicatorTime
+            else -> clock.time
+        }
         drawGenerationIndicator(style, time, density * scale, palette, painter, motion)
     }
 }
@@ -133,14 +156,22 @@ private fun LedIndicator(style: GenerationIndicatorStyle, scale: Float, modifier
 private fun WaveDots(modifier: Modifier, dotSize: Dp, gap: Dp, lift: Dp) {
     val description = stringResource(Res.string.chat_cd_generating_response)
     val animate = rememberAnimationsEnabled() && !LocalInspectionMode.current
-    val clock = rememberMotionClock(running = animate)
     val motion = LocalGenerationMotion.current
+    val useExternalClock = animate && motion.isClockDriven
+    val approvalGate = remember(motion) { ApprovalBlinkGate() }
+    val clock = rememberMotionClock(
+        running = animate && !useExternalClock,
+        frameIntervalNanos = { indicatorFrameIntervalNanos(motion) },
+        shouldPublish = { t -> approvalGate.shouldPublish(t, motion.isSteadyApproval()) },
+    )
     val palette = rememberMotionPalette()
     val colors = remember(palette.a, palette.mid, palette.b) { listOf(palette.a, palette.mid, palette.b) }
     val painter = remember { IndicatorPainter() }
     Canvas(
         modifier
             .size(width = dotSize * 3 + gap * 2, height = dotSize + lift)
+            // 独立图形层隔离微动效重绘脏区，避免向上冒泡触发 backdropSource.version++ 级联。
+            .graphicsLayer()
             .semantics { contentDescription = description },
     ) {
         val radius = dotSize.toPx() / 2f
@@ -160,7 +191,7 @@ private fun WaveDots(modifier: Modifier, dotSize: Dp, gap: Dp, lift: Dp) {
             return@Canvas
         }
         // 时间只在绘制阶段读取，动画只触发重绘。
-        val t = clock.time
+        val t = if (useExternalClock) motion.indicatorTime else clock.time
         painter.advance(t)
         val act = motion.act(t)
         for (phase in GenerationMotionPhase.entries) {

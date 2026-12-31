@@ -34,12 +34,14 @@ import androidx.compose.ui.unit.dp
 import com.promenar.infinity.ui.theme.ClassicSurfaces
 import com.promenar.infinity.ui.theme.DeckSurfaces
 import com.promenar.infinity.ui.theme.LocalDeckSurfaces
+import com.promenar.infinity.ui.common.motion.APPROVAL_MOTION_FRAME_INTERVAL_NANOS
 import com.promenar.infinity.ui.common.motion.GenerationMotion
 import com.promenar.infinity.ui.common.motion.GenerationMotionPhase
 import com.promenar.infinity.ui.common.motion.LocalGenerationMotion
 import com.promenar.infinity.ui.common.motion.LocalMotionPaused
 import com.promenar.infinity.ui.common.motion.breath
 import com.promenar.infinity.ui.common.motion.evenBlink
+import com.promenar.infinity.ui.common.motion.motionThrottleDelayMs
 import com.promenar.infinity.ui.common.motion.rememberMotionPalette
 import com.promenar.infinity.ui.common.motion.slowBlink
 import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
@@ -52,6 +54,8 @@ import com.promenar.infinity.ui.theme.infinityDomainColors
 import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 
@@ -241,12 +245,26 @@ internal class ComposerGlowState {
 /** 当前浮岛的光效状态；运行坞点阵屏从这里取生成进度与时钟，并回报自己的位置。浮岛之外为 null。 */
 internal val LocalComposerGlow = staticCompositionLocalOf<ComposerGlowState?> { null }
 
+/** 计算浮岛光效独立驱动时的帧间真实休眠毫秒数：审批稳态或预览下限均走 ~30fps 节流，流式/思考/工具保持流畅。 */
+internal fun composerGlowThrottleDelayMs(
+    motion: GenerationMotion,
+    minFrameIntervalNanos: Long = 0L,
+): Long {
+    val approvalInterval = if (motion.isSteadyApproval()) APPROVAL_MOTION_FRAME_INTERVAL_NANOS else 0L
+    return motionThrottleDelayMs(maxOf(minFrameIntervalNanos, approvalInterval))
+}
+
 /**
  * 生成中光效淡入并按当前生成阶段（[LocalGenerationMotion]）变化，结束后淡出；进入错误状态时整圈泛红后退去。
  * [generating] 在等待审批时也应为 true，浮岛保持第三色慢闪。系统关闭动画或静态预览时不推进，光带停在右上方。
+ * 当外层 [LocalGenerationMotion] 已在驱动时钟时直接复用其单条帧循环，避免与主循环、预览循环并行空转。
  */
 @Composable
-internal fun rememberComposerGlowState(generating: Boolean, error: Boolean): ComposerGlowState {
+internal fun rememberComposerGlowState(
+    generating: Boolean,
+    error: Boolean,
+    minFrameIntervalNanos: Long = 0L,
+): ComposerGlowState {
     val state = remember { ComposerGlowState().apply { headDegrees = 30f } }
     val motion = LocalGenerationMotion.current
     val animate = rememberAnimationsEnabled() && !LocalInspectionMode.current
@@ -282,22 +300,37 @@ internal fun rememberComposerGlowState(generating: Boolean, error: Boolean): Com
             )
         }
     }
-    LaunchedEffect(frameActive, motion) {
+    LaunchedEffect(frameActive, motion, minFrameIntervalNanos) {
         if (!frameActive) {
             state.act = motion.act(0.37f)
             state.sweepLevel = sweepRateLevel(state.act)
             return@LaunchedEffect
         }
-        // 只在光效可见且工作区位于前台未暂停时逐帧推进；空闲或离屏时不申请帧。
-        snapshotFlow { state.generating.value > 0f || state.error.value > 0f }
+        // 只在光效可见且工作区位于前台未暂停时推进；外层已有主驱动时挂载单循环回调，否则按阶段节流自驱。
+        snapshotFlow { (state.generating.value > 0f || state.error.value > 0f) to motion.isClockDriven }
             .distinctUntilChanged()
-            .collectLatest { visible ->
+            .collectLatest { (visible, externalDriven) ->
                 if (!visible) return@collectLatest
-                var last = -1L
-                while (true) {
-                    withInfiniteAnimationFrameNanos { now ->
-                        if (last > 0) state.advance((now - last) / 1_000_000_000f, motion)
-                        last = now
+                if (externalDriven) {
+                    val listener: (Float, GenerationMotion) -> Unit = { dt, m -> state.advance(dt, m) }
+                    motion.addStepListener(listener)
+                    try {
+                        awaitCancellation()
+                    } finally {
+                        motion.removeStepListener(listener)
+                    }
+                } else {
+                    var last = withInfiniteAnimationFrameNanos { it }
+                    while (true) {
+                        val throttleMs = composerGlowThrottleDelayMs(motion, minFrameIntervalNanos)
+                        if (throttleMs > 0L) delay(throttleMs)
+                        withInfiniteAnimationFrameNanos { now ->
+                            val elapsed = now - last
+                            if (elapsed > 0L) {
+                                state.advance((elapsed / 1_000_000_000f).coerceAtMost(0.1f), motion)
+                            }
+                            last = now
+                        }
                     }
                 }
             }

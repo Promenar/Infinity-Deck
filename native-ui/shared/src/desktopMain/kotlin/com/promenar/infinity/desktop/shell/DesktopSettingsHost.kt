@@ -17,8 +17,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -264,6 +266,7 @@ fun DesktopSettingsHost(
     modifier: Modifier = Modifier,
 ) {
     val graphKey = graph.paths.dataDir.path
+    val hostStoreOwner = checkNotNull(LocalViewModelStoreOwner.current)
     val noticeController = LocalInfinityNoticeController.current
     val uiActions = LocalPlatformUiActions.current
     val scope = rememberCoroutineScope()
@@ -291,79 +294,9 @@ fun DesktopSettingsHost(
             }
         },
     )
-    val tokenUsageViewModel: TokenUsageViewModel = viewModel(
-        key = "desktop-settings-usage-$graphKey",
-        factory = remember(graph) {
-            viewModelFactory { initializer { graph.platformServices.tokenUsageViewModel() } }
-        },
-    )
-    val ragViewModel: RagViewModel = viewModel(
-        key = "desktop-settings-rag-$graphKey",
-        factory = remember(graph) {
-            RagViewModel.factory(
-                runtime = graph.wave3,
-                database = graph.database,
-                workspaceRepository = graph.indexedWorkspace,
-                fileOperationRepository = graph.fileOperationRepository,
-                preferences = graph.preferences,
-                filesDir = graph.platformPaths.filesDir,
-            )
-        },
-    )
-    val longTermMemoryViewModel: LongTermMemoryViewModel = viewModel(
-        key = "desktop-settings-ltm-$graphKey",
-        factory = remember(graph) {
-            LongTermMemoryViewModel.factory(graph.wave3, graph.database, graph.preferences)
-        },
-    )
-    val backupViewModel: BackupViewModel = viewModel(
-        key = "desktop-settings-backup-$graphKey",
-        factory = remember(graph) {
-            BackupViewModel.desktopFactory(graph.wave4SysSync, graph.preferences, graph.secretStore)
-        },
-    )
     val runtimeSettingsViewModel: DesktopAgentRuntimeSettingsViewModel = viewModel(
         key = "desktop-settings-runtime-$graphKey",
         factory = remember(graph) { DesktopAgentRuntimeSettingsViewModel.factory(graph) },
-    )
-    val skillStore = remember(graph) {
-        AgentSkillStore(
-            rootDir = graph.platformPaths.filesDir.resolve("agent_skills"),
-            settings = graph.preferences.open("infinity_settings"),
-        )
-    }
-    val agentSkillsViewModel: AgentSkillsViewModel = viewModel(
-        key = "desktop-settings-agent-skills-$graphKey",
-        factory = remember(skillStore, graph) {
-            AgentSkillsViewModel.factory(
-                store = skillStore, catalog = graph.skillCatalog,
-                remoteChanges = graph.settingsRemoteSyncBridge.changes("settings/skills"),
-            )
-        },
-    )
-    val skillCatalogViewModel: SkillCatalogViewModel = viewModel(
-        key = "desktop-settings-skill-catalog-$graphKey",
-        factory = remember(graph) {
-            SkillCatalogViewModel.factory(
-                catalog = graph.skillCatalog,
-                resolveWorkspace = graph::resolveS2Workspace,
-            )
-        },
-    )
-    val skillStoreViewModel: SkillStoreViewModel = viewModel(
-        key = "desktop-settings-skill-store-$graphKey",
-        factory = remember(graph) {
-            SkillStoreViewModel.factory(graph.wave4SysSync.skillStoreRepository, graph.skillCatalog)
-        },
-    )
-    val searchConfigViewModel: SearchConfigViewModel = viewModel(
-        key = "desktop-settings-search-$graphKey",
-        factory = remember(graph) {
-            SearchConfigViewModel.factory(
-                preferences = graph.preferences.open("infinity_search"),
-                secretStore = graph.secretStore,
-            )
-        },
     )
 
     val mcpServers by runtimeSettingsViewModel.mcpServers.collectAsState()
@@ -525,18 +458,11 @@ fun DesktopSettingsHost(
         desktopSettingsDestinations(
             navigator = navigator,
             graph = graph,
+            hostStoreOwner = hostStoreOwner,
             themePreferenceStore = themePreferenceStore,
             keepAliveSnapshot = keepAliveSnapshot,
             providerViewModel = providerViewModel,
-            tokenUsageViewModel = tokenUsageViewModel,
-            ragViewModel = ragViewModel,
-            longTermMemoryViewModel = longTermMemoryViewModel,
-            backupViewModel = backupViewModel,
             runtimeSettingsViewModel = runtimeSettingsViewModel,
-            agentSkillsViewModel = agentSkillsViewModel,
-            skillCatalogViewModel = skillCatalogViewModel,
-            skillStoreViewModel = skillStoreViewModel,
-            searchConfigViewModel = searchConfigViewModel,
             localProviderEntryState = localProviderEntryState,
             onOpenLibraryMemory = onOpenLibraryMemory,
             onOpenSession = onOpenSession,
@@ -677,23 +603,17 @@ private val DESKTOP_VALID_SETTINGS_ROOTS = setOf(
 private fun NavGraphBuilder.desktopSettingsDestinations(
     navigator: SettingsNavigator,
     graph: DesktopAppGraph,
+    hostStoreOwner: ViewModelStoreOwner,
     themePreferenceStore: ThemePreferenceStore,
     keepAliveSnapshot: StateFlow<DesktopKeepAliveSnapshot>?,
     providerViewModel: ProviderSettingsViewModel,
-    tokenUsageViewModel: TokenUsageViewModel,
-    ragViewModel: RagViewModel,
-    longTermMemoryViewModel: LongTermMemoryViewModel,
-    backupViewModel: BackupViewModel,
     runtimeSettingsViewModel: DesktopAgentRuntimeSettingsViewModel,
-    agentSkillsViewModel: AgentSkillsViewModel,
-    skillCatalogViewModel: SkillCatalogViewModel,
-    skillStoreViewModel: SkillStoreViewModel,
-    searchConfigViewModel: SearchConfigViewModel,
     localProviderEntryState: State<ProviderLocalEntryState?>,
     onOpenLibraryMemory: () -> Unit,
     onOpenSession: (String) -> Unit,
     onNotify: (String) -> Unit,
 ) {
+    val graphKey = graph.paths.dataDir.path
     composablePage(NavDestinations.THEME_CONFIG) { entry ->
         navigator.Page(entry) {
             ThemeScreen(
@@ -813,6 +733,13 @@ private fun NavGraphBuilder.desktopSettingsDestinations(
 
     composablePage(NavDestinations.TOKEN_USAGE) { entry ->
         navigator.Page(entry) {
+            val tokenUsageViewModel: TokenUsageViewModel = viewModel(
+                viewModelStoreOwner = hostStoreOwner,
+                key = "desktop-settings-usage-$graphKey",
+                factory = remember(graph) {
+                    viewModelFactory { initializer { graph.platformServices.tokenUsageViewModel() } }
+                },
+            )
             TokenUsageScreen(
                 viewModel = tokenUsageViewModel,
                 onNavigateBack = { navigator.back() },
@@ -827,44 +754,43 @@ private fun NavGraphBuilder.desktopSettingsDestinations(
         route = NavDestinations.AGENT_BUDGET,
         section = AgentRuntimeSection.Budget,
         graph = graph,
+        hostStoreOwner = hostStoreOwner,
         runtimeSettingsViewModel = runtimeSettingsViewModel,
-        agentSkillsViewModel = agentSkillsViewModel,
-        skillCatalogViewModel = skillCatalogViewModel,
-        searchConfigViewModel = searchConfigViewModel,
     )
     desktopAgentRuntimeDestination(
         navigator = navigator,
         route = NavDestinations.BUILTIN_TOOLS,
         section = AgentRuntimeSection.BuiltinTools,
         graph = graph,
+        hostStoreOwner = hostStoreOwner,
         runtimeSettingsViewModel = runtimeSettingsViewModel,
-        agentSkillsViewModel = agentSkillsViewModel,
-        skillCatalogViewModel = skillCatalogViewModel,
-        searchConfigViewModel = searchConfigViewModel,
     )
     desktopAgentRuntimeDestination(
         navigator = navigator,
         route = NavDestinations.SKILLS_CONFIG,
         section = AgentRuntimeSection.SkillPacks,
         graph = graph,
+        hostStoreOwner = hostStoreOwner,
         runtimeSettingsViewModel = runtimeSettingsViewModel,
-        agentSkillsViewModel = agentSkillsViewModel,
-        skillCatalogViewModel = skillCatalogViewModel,
-        searchConfigViewModel = searchConfigViewModel,
     )
     desktopAgentRuntimeDestination(
         navigator = navigator,
         route = NavDestinations.MCP_SERVERS,
         section = AgentRuntimeSection.Mcp,
         graph = graph,
+        hostStoreOwner = hostStoreOwner,
         runtimeSettingsViewModel = runtimeSettingsViewModel,
-        agentSkillsViewModel = agentSkillsViewModel,
-        skillCatalogViewModel = skillCatalogViewModel,
-        searchConfigViewModel = searchConfigViewModel,
     )
 
     composablePage(NavDestinations.SKILL_STORE) { entry ->
         navigator.Page(entry) {
+            val skillStoreViewModel: SkillStoreViewModel = viewModel(
+                viewModelStoreOwner = hostStoreOwner,
+                key = "desktop-settings-skill-store-$graphKey",
+                factory = remember(graph) {
+                    SkillStoreViewModel.factory(graph.wave4SysSync.skillStoreRepository, graph.skillCatalog)
+                },
+            )
             SkillStoreScreen(
                 viewModel = skillStoreViewModel,
                 onBack = { navigator.back() },
@@ -875,6 +801,13 @@ private fun NavGraphBuilder.desktopSettingsDestinations(
 
     composablePage(NavDestinations.SKILL_STORE_SOURCES) { entry ->
         navigator.Page(entry) {
+            val skillStoreViewModel: SkillStoreViewModel = viewModel(
+                viewModelStoreOwner = hostStoreOwner,
+                key = "desktop-settings-skill-store-$graphKey",
+                factory = remember(graph) {
+                    SkillStoreViewModel.factory(graph.wave4SysSync.skillStoreRepository, graph.skillCatalog)
+                },
+            )
             SkillStoreSourcesScreen(
                 viewModel = skillStoreViewModel,
                 onBack = { navigator.back() },
@@ -884,6 +817,7 @@ private fun NavGraphBuilder.desktopSettingsDestinations(
 
     composablePage(NavDestinations.RAG_GLOBAL_CONFIG) { entry ->
         navigator.Page(entry) {
+            val ragViewModel = rememberDesktopSettingsRagViewModel(hostStoreOwner, graph, graphKey)
             KnowledgeBaseSettingsScreen(
                 viewModel = ragViewModel,
                 providerSettingsViewModel = providerViewModel,
@@ -895,6 +829,7 @@ private fun NavGraphBuilder.desktopSettingsDestinations(
 
     composablePage(NavDestinations.RAG_ADVANCED_KG) { entry ->
         navigator.Page(entry) {
+            val ragViewModel = rememberDesktopSettingsRagViewModel(hostStoreOwner, graph, graphKey)
             KnowledgeGraphSettingsScreen(
                 viewModel = ragViewModel,
                 providerSettingsViewModel = providerViewModel,
@@ -907,6 +842,13 @@ private fun NavGraphBuilder.desktopSettingsDestinations(
 
     composablePage(NavDestinations.LONG_TERM_MEMORY) { entry ->
         navigator.Page(entry) {
+            val longTermMemoryViewModel: LongTermMemoryViewModel = viewModel(
+                viewModelStoreOwner = hostStoreOwner,
+                key = "desktop-settings-ltm-$graphKey",
+                factory = remember(graph) {
+                    LongTermMemoryViewModel.factory(graph.wave3, graph.database, graph.preferences)
+                },
+            )
             LongTermMemoryScreen(
                 viewModel = longTermMemoryViewModel,
                 onNavigateBack = { navigator.back() },
@@ -917,6 +859,7 @@ private fun NavGraphBuilder.desktopSettingsDestinations(
 
     composablePage(NavDestinations.RAG_DEBUG) { entry ->
         navigator.Page(entry) {
+            val ragViewModel = rememberDesktopSettingsRagViewModel(hostStoreOwner, graph, graphKey)
             KnowledgeDebugSettingsScreen(
                 viewModel = ragViewModel,
                 providerSettingsViewModel = providerViewModel,
@@ -928,6 +871,7 @@ private fun NavGraphBuilder.desktopSettingsDestinations(
 
     composablePage(NavDestinations.RAG_VECTOR_STATS) { entry ->
         navigator.Page(entry) {
+            val ragViewModel = rememberDesktopSettingsRagViewModel(hostStoreOwner, graph, graphKey)
             RagDebugScreen(
                 viewModel = ragViewModel,
                 onNavigateBack = { navigator.back() },
@@ -1079,6 +1023,13 @@ private fun NavGraphBuilder.desktopSettingsDestinations(
 
     composablePage(NavDestinations.BACKUP_SETTINGS) { entry ->
         navigator.Page(entry) {
+            val backupViewModel: BackupViewModel = viewModel(
+                viewModelStoreOwner = hostStoreOwner,
+                key = "desktop-settings-backup-$graphKey",
+                factory = remember(graph) {
+                    BackupViewModel.desktopFactory(graph.wave4SysSync, graph.preferences, graph.secretStore)
+                },
+            )
             BackupSettingsScreen(
                 onNavigateBack = { navigator.back() },
                 viewModel = backupViewModel,
@@ -1109,50 +1060,131 @@ private fun NavGraphBuilder.desktopSettingsDestinations(
     }
 }
 
+@Composable
+private fun rememberDesktopSettingsRagViewModel(
+    hostStoreOwner: ViewModelStoreOwner,
+    graph: DesktopAppGraph,
+    graphKey: String,
+): RagViewModel = viewModel(
+    viewModelStoreOwner = hostStoreOwner,
+    key = "desktop-settings-rag-$graphKey",
+    factory = remember(graph) {
+        RagViewModel.factory(
+            runtime = graph.wave3,
+            database = graph.database,
+            workspaceRepository = graph.indexedWorkspace,
+            fileOperationRepository = graph.fileOperationRepository,
+            preferences = graph.preferences,
+            filesDir = graph.platformPaths.filesDir,
+        )
+    },
+)
+
 private fun NavGraphBuilder.desktopAgentRuntimeDestination(
     navigator: SettingsNavigator,
     route: String,
     section: AgentRuntimeSection,
     graph: DesktopAppGraph,
+    hostStoreOwner: ViewModelStoreOwner,
     runtimeSettingsViewModel: DesktopAgentRuntimeSettingsViewModel,
-    agentSkillsViewModel: AgentSkillsViewModel,
-    skillCatalogViewModel: SkillCatalogViewModel,
-    searchConfigViewModel: SearchConfigViewModel,
 ) {
+    val graphKey = graph.paths.dataDir.path
     composablePage(route) { entry ->
         navigator.Page(entry) {
-            val budget by runtimeSettingsViewModel.budgetState.collectAsStateWithLifecycle()
-            val builtinTools by runtimeSettingsViewModel.builtinTools.collectAsStateWithLifecycle()
-            val mcpServers by runtimeSettingsViewModel.mcpServers.collectAsStateWithLifecycle()
-            val mcpConfigError by runtimeSettingsViewModel.mcpConfigError.collectAsStateWithLifecycle()
-            val storeUpdateCount by graph.wave4SysSync.skillStoreRepository.updateCount.collectAsState()
+            when (section) {
+                AgentRuntimeSection.SkillPacks -> {
+                    val skillStore = remember(graph) {
+                        AgentSkillStore(
+                            rootDir = graph.platformPaths.filesDir.resolve("agent_skills"),
+                            settings = graph.preferences.open("infinity_settings"),
+                        )
+                    }
+                    val agentSkillsViewModel: AgentSkillsViewModel = viewModel(
+                        viewModelStoreOwner = hostStoreOwner,
+                        key = "desktop-settings-agent-skills-$graphKey",
+                        factory = remember(skillStore, graph) {
+                            AgentSkillsViewModel.factory(
+                                store = skillStore,
+                                catalog = graph.skillCatalog,
+                                remoteChanges = graph.settingsRemoteSyncBridge.changes("settings/skills"),
+                            )
+                        },
+                    )
+                    val skillCatalogViewModel: SkillCatalogViewModel = viewModel(
+                        viewModelStoreOwner = hostStoreOwner,
+                        key = "desktop-settings-skill-catalog-$graphKey",
+                        factory = remember(graph) {
+                            SkillCatalogViewModel.factory(
+                                catalog = graph.skillCatalog,
+                                resolveWorkspace = graph::resolveS2Workspace,
+                            )
+                        },
+                    )
+                    val storeUpdateCount by graph.wave4SysSync.skillStoreRepository.updateCount.collectAsState()
+                    SkillsScreenHost(
+                        section = section,
+                        onNavigateBack = { navigator.back() },
+                        agentSkillsViewModel = agentSkillsViewModel,
+                        skillCatalogViewModel = skillCatalogViewModel,
+                        storeUpdateCount = storeUpdateCount,
+                        onOpenStore = { navigator.open(NavDestinations.SKILL_STORE) },
+                    )
+                }
 
-            SkillsScreenHost(
-                section = section,
-                onNavigateBack = { navigator.back() },
-                agentSkillsViewModel = agentSkillsViewModel,
-                skillCatalogViewModel = skillCatalogViewModel,
-                searchConfigViewModel = searchConfigViewModel,
-                storeUpdateCount = storeUpdateCount,
-                onOpenStore = if (section == AgentRuntimeSection.SkillPacks) {
-                    { navigator.open(NavDestinations.SKILL_STORE) }
-                } else null,
-                budgetState = budget,
-                onLoopLimitChange = runtimeSettingsViewModel::updateLoopLimit,
-                onTokenLimitChange = runtimeSettingsViewModel::updateTaskTokenLimit,
-                onRepeatLimitChange = runtimeSettingsViewModel::updateToolLoopRepeatLimit,
-                onRetryLimitChange = runtimeSettingsViewModel::updateStreamRetryLimit,
-                onResetConsent = runtimeSettingsViewModel::resetUnlimitedAutoConsent,
-                builtinTools = builtinTools,
-                onToggleTool = runtimeSettingsViewModel::toggleBuiltinTool,
-                mcpServers = mcpServers,
-                mcpConfigError = mcpConfigError,
-                onClearMcpConfigError = runtimeSettingsViewModel::clearMcpConfigError,
-                onToggleMcpServer = runtimeSettingsViewModel::toggleMcpServer,
-                onDeleteMcpServer = runtimeSettingsViewModel::deleteMcpServer,
-                onSyncMcpServer = runtimeSettingsViewModel::syncMcpServer,
-                onAddMcpServer = runtimeSettingsViewModel::addMcpServer,
-            )
+                AgentRuntimeSection.Budget -> {
+                    val budget by runtimeSettingsViewModel.budgetState.collectAsStateWithLifecycle()
+                    SkillsScreenHost(
+                        section = section,
+                        onNavigateBack = { navigator.back() },
+                        budgetState = budget,
+                        onLoopLimitChange = runtimeSettingsViewModel::updateLoopLimit,
+                        onTokenLimitChange = runtimeSettingsViewModel::updateTaskTokenLimit,
+                        onRepeatLimitChange = runtimeSettingsViewModel::updateToolLoopRepeatLimit,
+                        onRetryLimitChange = runtimeSettingsViewModel::updateStreamRetryLimit,
+                        onResetConsent = runtimeSettingsViewModel::resetUnlimitedAutoConsent,
+                    )
+                }
+
+                AgentRuntimeSection.BuiltinTools -> {
+                    LaunchedEffect(runtimeSettingsViewModel) {
+                        runtimeSettingsViewModel.ensureBuiltinToolsLoaded()
+                    }
+                    val builtinTools by runtimeSettingsViewModel.builtinTools.collectAsStateWithLifecycle()
+                    val searchConfigViewModel: SearchConfigViewModel = viewModel(
+                        viewModelStoreOwner = hostStoreOwner,
+                        key = "desktop-settings-search-$graphKey",
+                        factory = remember(graph) {
+                            SearchConfigViewModel.factory(
+                                preferences = graph.preferences.open("infinity_search"),
+                                secretStore = graph.secretStore,
+                            )
+                        },
+                    )
+                    SkillsScreenHost(
+                        section = section,
+                        onNavigateBack = { navigator.back() },
+                        searchConfigViewModel = searchConfigViewModel,
+                        builtinTools = builtinTools,
+                        onToggleTool = runtimeSettingsViewModel::toggleBuiltinTool,
+                    )
+                }
+
+                AgentRuntimeSection.Mcp -> {
+                    val mcpServers by runtimeSettingsViewModel.mcpServers.collectAsStateWithLifecycle()
+                    val mcpConfigError by runtimeSettingsViewModel.mcpConfigError.collectAsStateWithLifecycle()
+                    SkillsScreenHost(
+                        section = section,
+                        onNavigateBack = { navigator.back() },
+                        mcpServers = mcpServers,
+                        mcpConfigError = mcpConfigError,
+                        onClearMcpConfigError = runtimeSettingsViewModel::clearMcpConfigError,
+                        onToggleMcpServer = runtimeSettingsViewModel::toggleMcpServer,
+                        onDeleteMcpServer = runtimeSettingsViewModel::deleteMcpServer,
+                        onSyncMcpServer = runtimeSettingsViewModel::syncMcpServer,
+                        onAddMcpServer = runtimeSettingsViewModel::addMcpServer,
+                    )
+                }
+            }
         }
     }
 }
@@ -1190,13 +1222,27 @@ internal class DesktopAgentRuntimeSettingsViewModel(
     private val _mcpConfigError = MutableStateFlow<McpServerConfigError?>(null)
     val mcpConfigError: StateFlow<McpServerConfigError?> = _mcpConfigError.asStateFlow()
 
+    @Volatile
+    private var builtinToolsRequested = false
+
     init {
         observeMcpServers()
         viewModelScope.launch {
             graph.settingsRemoteSyncBridge.changes("settings").collectLatest {
                 _budgetState.value = readBudgetState()
-                loadBuiltinTools()
+                if (builtinToolsRequested) {
+                    loadBuiltinTools()
+                }
             }
+        }
+    }
+
+    /** 仅在用户实际打开内置工具路由时于后台调度器按需解析 52 项工具双语文案与开关状态。 */
+    fun ensureBuiltinToolsLoaded() {
+        if (builtinToolsRequested && _builtinTools.value.isNotEmpty()) return
+        builtinToolsRequested = true
+        viewModelScope.launch(Dispatchers.Default) {
+            loadBuiltinTools()
         }
     }
 
@@ -1376,13 +1422,15 @@ internal class DesktopAgentRuntimeSettingsViewModel(
     )
 
     private suspend fun loadBuiltinTools() {
-        _builtinTools.value = DESKTOP_BUILTIN_TOOL_SPECS.map { (id, titleRes, descRes) ->
-            BuiltinToolEntry(
-                id = id,
-                name = getString(titleRes),
-                description = getString(descRes),
-                enabled = BuiltinToolPreferences.isEnabled(prefs, id),
-            )
+        _builtinTools.value = withContext(Dispatchers.Default) {
+            DESKTOP_BUILTIN_TOOL_SPECS.map { (id, titleRes, descRes) ->
+                BuiltinToolEntry(
+                    id = id,
+                    name = getString(titleRes),
+                    description = getString(descRes),
+                    enabled = BuiltinToolPreferences.isEnabled(prefs, id),
+                )
+            }
         }
     }
 

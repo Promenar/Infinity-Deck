@@ -14,6 +14,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.165.1-beta] - 2026-12-31
+
+- 双端全链路切页与会话加载性能优化：技能目录改用元信息快照校验、迁移哈希负缓存与目录句柄复用并修复单次切会话 4× 重复扫盘（空草稿短路 + 250ms 防抖）；`SessionRepository` 全量与首屏窗口反序列化移出主线程，历史截窗复用稳定引用，`ExecutionProjection` 区分摘要/详情模式并加 LRU 缓存，`MarkdownText`、`TableWidget` 与录音长整理稿接入分块懒加载与解析/列宽缓存，会话内嵌 HTML 画布在转场后再挂载。
+- 双端动效与渲染管线零视觉降级提纯：`FrostedBackdrop` 改按相对位移缓存消除转场逐帧重模糊，`GenerationDots` 独立图层隔离并收口审批待机时钟；`LedPainter` 修复真实 `delay` 节流，引入无锁 `LongSpriteTable` 与深色模式纹理分桶合批，桌面设置栏字标接入 30/60fps 自适应帧率与失焦停帧；`StarlaneRenderer` 改后台双缓冲光栅（主线程 `withFrameNanos` 同步），`TokenUsageTrend`、`LibraryPaper` 与 `TheaterLobbyDrape` 静态复杂矢量路径启用离屏缓存。
+- 双端主页签保活、剧场与设置页轻量化：桌面 `LocalDesktopDropRegistry` 改 `compositionLocalOf`、隐藏工作区跳过测量并释放焦点、录音页纳入保活且切后台经 `DesktopRecordingPlayback` 暂停、剧场服务懒装配；Android 首页四页签懒挂载保活并清焦点与通知避让栈、剧场大厅取消离屏预建页、全站剧场图片按像素下采样、剧场图谱/快照/角色卡与备份容量估算改用批量 SQL 与聚合查询；内置工具、技能包、提供商与代理节点改真 `LazyColumn` 虚拟化（保留拖拽锚点稳定），默认模型与资料库解除主线程全量初始化，桌面钥匙串与本地模型延迟系统调用与原生库加载。
+
 ## [0.165.0-beta] - 2026-12-31
 
 - Android 和 macOS 的资料库主动记忆支持时间与来源分组、作用范围与分类筛选、来源回看、逐条编辑和转移、批量已读、启停、删除与短时撤销。

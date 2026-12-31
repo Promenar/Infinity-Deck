@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.*
 import com.promenar.infinity.data.story.catalog.StoryPortraitAsset
 import com.promenar.infinity.data.story.catalog.StorySceneScrimLevel
 import androidx.compose.ui.layout.layout
+import coil3.size.Size as CoilSize
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.theater_hud_cycle
 import com.promenar.infinity.resources.theater_hud_open
@@ -253,6 +254,7 @@ private fun CastImage(
                 onLongClick = zoom,
             )
     ) {
+        val density = LocalDensity.current
         val width =
             if (compact) minOf(maxWidth, maxHeight * .96f) else minOf(maxWidth, maxHeight * .67f)
         Crossfade(
@@ -266,10 +268,21 @@ private fun CastImage(
                     if (next.art.width > 0 && next.art.height > 0)
                         (next.art.width.toFloat() / next.art.height).coerceIn(.25f, 4f)
                     else .67f
+                val frameHeight = width / ratio
+                val wPx = with(density) { width.roundToPx() }.coerceAtLeast(1)
+                val hPx = with(density) { frameHeight.roundToPx() }.coerceAtLeast(1)
+                val targetSize = remember(wPx, hPx) {
+                    CoilSize(wPx.coerceAtMost(2048), hPx.coerceAtMost(2048))
+                }
+                // 使用有界固定尺寸约束替代 unbounded = true，保持顶端对齐构图一致并让 Coil 按实际像素下采样。
                 val frame =
-                    Modifier.requiredWidth(width)
-                        .wrapContentHeight(Alignment.Top, unbounded = true)
-                        .aspectRatio(ratio)
+                    Modifier
+                        .layout { measurable, constraints ->
+                            val placeable = measurable.measure(Constraints.fixed(wPx, hPx))
+                            layout(wPx, minOf(hPx, constraints.maxHeight)) {
+                                placeable.place(0, 0)
+                            }
+                        }
                         .stagePortraitEdge()
                 TheaterPortraitMediaSurface(
                     asset = next.art,
@@ -277,6 +290,7 @@ private fun CastImage(
                     playMotion = actor.motion && next.art == actor.art,
                     contentScaleFit = true,
                     modifier = frame,
+                    targetSize = targetSize,
                 )
             }
         }

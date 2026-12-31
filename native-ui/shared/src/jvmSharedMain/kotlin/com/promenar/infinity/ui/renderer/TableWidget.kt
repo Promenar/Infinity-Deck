@@ -21,18 +21,25 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontSynthesis
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextGeometricTransform
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mikepenz.markdown.annotator.AnnotatorSettings
@@ -129,6 +136,161 @@ internal data class TableLayout(
     val totalWidth: Dp get() = columnWidths.fold(0.dp) { sum, width -> sum + width }
 }
 
+internal data class TableTextStyleMeasureKey(
+    val fontSize: TextUnit,
+    val fontWeight: FontWeight?,
+    val fontStyle: FontStyle?,
+    val fontSynthesis: FontSynthesis?,
+    val fontFamily: FontFamily?,
+    val fontFeatureSettings: String?,
+    val letterSpacing: TextUnit,
+    val lineHeight: TextUnit,
+    val textGeometricTransform: TextGeometricTransform?,
+    val localeList: LocaleList?,
+    val platformStyle: PlatformTextStyle?,
+)
+
+internal fun TextStyle.toTableMeasureKey(): TableTextStyleMeasureKey = TableTextStyleMeasureKey(
+    fontSize = fontSize,
+    fontWeight = fontWeight,
+    fontStyle = fontStyle,
+    fontSynthesis = fontSynthesis,
+    fontFamily = fontFamily,
+    fontFeatureSettings = fontFeatureSettings,
+    letterSpacing = letterSpacing,
+    lineHeight = lineHeight,
+    textGeometricTransform = textGeometricTransform,
+    localeList = localeList,
+    platformStyle = platformStyle,
+)
+
+internal data class TableColumnWidthsCacheKey(
+    val sigHigh: Long,
+    val sigLow: Long,
+    val columnCount: Int,
+    val rowCount: Int,
+    val alignments: List<TextAlign>,
+    val headerStyleKey: TableTextStyleMeasureKey,
+    val bodyStyleKey: TableTextStyleMeasureKey,
+    val density: Float,
+    val fontScale: Float,
+    val messageReading: Boolean,
+    val minColumnWidth: Dp,
+    val maxColumnWidth: Dp,
+)
+
+/**
+ * 线程安全的进程级有界 LRU 表格列宽测量缓存（默认 256 张表）：
+ * 按单元格文本与影响宽度的排版样式指纹、列对齐、表头/正文排版度量（含字号与字族）、密度、字号缩放及列宽上下限键控，
+ * 避免嵌套表格二次测量、滚动回收或重组时反复同步调用 `TextMeasurer.measure`。
+ */
+internal class TableColumnWidthsCache(
+    private val maxEntries: Int = DEFAULT_MAX_ENTRIES,
+) {
+    private val lock = Any()
+    private val entries = object : LinkedHashMap<TableColumnWidthsCacheKey, List<Dp>>(64, 0.75f, true) {
+        override fun removeEldestEntry(
+            eldest: MutableMap.MutableEntry<TableColumnWidthsCacheKey, List<Dp>>?,
+        ): Boolean = size > maxEntries
+    }
+
+    fun getOrPut(
+        key: TableColumnWidthsCacheKey,
+        compute: () -> List<Dp>,
+    ): List<Dp> {
+        synchronized(lock) {
+            entries[key]?.let { return it }
+        }
+        val measured = compute()
+        synchronized(lock) {
+            entries[key]?.let { return it }
+            entries[key] = measured
+        }
+        return measured
+    }
+
+    fun clear() = synchronized(lock) { entries.clear() }
+
+    fun size(): Int = synchronized(lock) { entries.size }
+
+    companion object {
+        const val DEFAULT_MAX_ENTRIES = 256
+        val shared = TableColumnWidthsCache()
+    }
+}
+
+internal fun buildTableColumnWidthsCacheKey(
+    header: List<AnnotatedString>,
+    rows: List<List<AnnotatedString>>,
+    alignments: List<TextAlign>,
+    headerStyleKey: TableTextStyleMeasureKey,
+    bodyStyleKey: TableTextStyleMeasureKey,
+    density: Density,
+    messageReading: Boolean,
+    minColumnWidth: Dp = TableMinColumnWidth,
+    maxColumnWidth: Dp = TableMaxColumnWidth,
+): TableColumnWidthsCacheKey {
+    var h1 = -3750763034362895579L
+    var h2 = 0x517cc1b727220a95L
+    fun mix(value: Long) {
+        h1 = (h1 xor value) * 1099511628211L
+        h2 = (h2 * 31L) xor (value + -7046029254386353131L)
+    }
+    fun mixCell(cell: AnnotatedString) {
+        val text = cell.text
+        mix(text.length.toLong())
+        for (i in text.indices) {
+            mix(text[i].code.toLong())
+        }
+        // 仅混入影响排版宽度的样式跨度（忽略纯色/透明渐显跨度），保证像素恒等且不破坏流式缓存命中。
+        for (range in cell.spanStyles) {
+            val span = range.item
+            val affectsWidth = span.fontSize != TextUnit.Unspecified ||
+                span.fontWeight != null ||
+                span.fontStyle != null ||
+                span.fontSynthesis != null ||
+                span.fontFamily != null ||
+                span.fontFeatureSettings != null ||
+                span.letterSpacing != TextUnit.Unspecified ||
+                span.textGeometricTransform != null ||
+                span.localeList != null
+            if (!affectsWidth) continue
+            mix(range.start.toLong())
+            mix(range.end.toLong())
+            mix(span.fontSize.hashCode().toLong())
+            mix((span.fontWeight?.weight ?: -1).toLong())
+            mix((span.fontStyle?.hashCode() ?: -1).toLong())
+            mix((span.fontSynthesis?.hashCode() ?: -1).toLong())
+            mix((span.fontFamily?.hashCode() ?: 0).toLong())
+            mix((span.fontFeatureSettings?.hashCode() ?: 0).toLong())
+            mix(span.letterSpacing.hashCode().toLong())
+            mix((span.textGeometricTransform?.hashCode() ?: 0).toLong())
+            mix((span.localeList?.hashCode() ?: 0).toLong())
+        }
+        mix(0x7FFFFFFFL)
+    }
+    for (cell in header) mixCell(cell)
+    mix(0x55555555L)
+    for (row in rows) {
+        mix(row.size.toLong())
+        for (cell in row) mixCell(cell)
+    }
+    return TableColumnWidthsCacheKey(
+        sigHigh = h1,
+        sigLow = h2,
+        columnCount = header.size,
+        rowCount = rows.size,
+        alignments = alignments,
+        headerStyleKey = headerStyleKey,
+        bodyStyleKey = bodyStyleKey,
+        density = density.density,
+        fontScale = density.fontScale,
+        messageReading = messageReading,
+        minColumnWidth = minColumnWidth,
+        maxColumnWidth = maxColumnWidth,
+    )
+}
+
 /** 在组合外按同一套样式测量表格；顶层宽内容宿主与表格组件共用，保证两者宽度一致。 */
 internal class TableMeasurer(
     private val settings: AnnotatorSettings,
@@ -138,7 +300,11 @@ internal class TableMeasurer(
     private val bodyStyle: TextStyle,
     val messageReading: Boolean,
     private val linkStyles: TextLinkStyles? = null,
+    private val widthsCache: TableColumnWidthsCache = TableColumnWidthsCache.shared,
 ) {
+    private val headerMeasureKey = headerStyle.toTableMeasureKey()
+    private val bodyMeasureKey = bodyStyle.toTableMeasureKey()
+
     fun layout(table: ParsedTable): TableLayout {
         val header = table.headerCells.indices.map { column ->
             cellText(table, table.headerNodes.getOrNull(column), table.headerCells[column])
@@ -154,14 +320,25 @@ internal class TableMeasurer(
         }
         val headerStyles = columnStyles(headerStyle)
         val bodyStyles = columnStyles(bodyStyle)
-        val widths = tableColumnWidths(table) { column, row ->
-            val text = if (row < 0) header[column] else rows[row][column]
-            if (text.isEmpty()) {
-                0.dp
-            } else {
-                val style = if (row < 0) headerStyles[column] else bodyStyles[column]
-                // 多留 1dp，避免像素取整后不换行宽度恰好差一点而折行。
-                with(density) { textMeasurer.measure(text, style, softWrap = false).size.width.toDp() } + 1.dp
+        val cacheKey = buildTableColumnWidthsCacheKey(
+            header = header,
+            rows = rows,
+            alignments = table.alignments,
+            headerStyleKey = headerMeasureKey,
+            bodyStyleKey = bodyMeasureKey,
+            density = density,
+            messageReading = messageReading,
+        )
+        val widths = widthsCache.getOrPut(cacheKey) {
+            tableColumnWidths(table) { column, row ->
+                val text = if (row < 0) header[column] else rows[row][column]
+                if (text.isEmpty()) {
+                    0.dp
+                } else {
+                    val style = if (row < 0) headerStyles[column] else bodyStyles[column]
+                    // 多留 1dp，避免像素取整后不换行宽度恰好差一点而折行。
+                    with(density) { textMeasurer.measure(text, style, softWrap = false).size.width.toDp() } + 1.dp
+                }
             }
         }
         return TableLayout(header, rows, widths, headerStyles, bodyStyles)

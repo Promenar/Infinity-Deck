@@ -149,4 +149,76 @@ class RecordingRichSummaryTest {
             }
         }
     }
+
+    @Test fun 短整理稿与单标题文档保持单块以零回归兼容截图基线() {
+        val short = "产品讨论\n\n录音转写保留逐字稿与时间点，整理稿按议题分段。\n\nThe transcript preserves timestamps."
+        val shortBlocks = splitRecordingBodyBlocks(short)
+        assertEquals(1, shortBlocks.size)
+        assertEquals(RecordingBodyBlock.MarkdownChunk(short, topGapDp = 0), shortBlocks.single())
+
+        val singleHeading = "### 架构与交付同步\n\n正文说明。\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n$rich"
+        val singleBlocks = splitRecordingBodyBlocks(singleHeading)
+        assertEquals(1, singleBlocks.size)
+    }
+
+    @Test fun 长整理稿按顶层标题与块安全拆分并完整保护围栏代码块公式与表格() {
+        val codeBlock = "${fence}kotlin\n## 围栏内部假标题\n\nval a = 1\n$fence"
+        val tableBlock = "| 指标 | 数值 |\n|---|---|\n| 延迟 | 16ms |\n| 吞吐 | 120fps |"
+        val mathBlock = "\$\$\n## 公式内部\nx = y + z\n\$\$"
+        val longParagraphA = "甲".repeat(700)
+        val longParagraphB = "乙".repeat(700)
+        val markdown = listOf(
+            "### 摘要",
+            longParagraphA,
+            longParagraphB,
+            "## 架构细节",
+            "- 条目一\n- 条目二",
+            "## 代码与数据",
+            codeBlock,
+            tableBlock,
+            mathBlock,
+        ).joinToString("\n\n")
+
+        val chunks = splitRecordingBodyBlocks(markdown, chunkTargetChars = 600)
+            .map { it as RecordingBodyBlock.MarkdownChunk }
+        assertTrue("预期拆分为多块以便 LazyColumn 懒加载，实际=${chunks.size}", chunks.size >= 4)
+        assertEquals(0, chunks.first().topGapDp)
+        assertTrue(chunks.drop(1).all { it.topGapDp >= RECORDING_ORGANIZED_LAZY_BASE_GAP_DP })
+
+        // 列表后的 ## 标题精确保留 19dp 间距（24 - 5），普通段落后的 ## 标题为 24dp。
+        val archChunk = chunks.first { it.markdown.startsWith("## 架构细节") }
+        assertEquals(24, archChunk.topGapDp)
+        val codeSectionChunk = chunks.first { it.markdown.startsWith("## 代码与数据") }
+        assertEquals(19, codeSectionChunk.topGapDp)
+
+        // 围栏代码块、GFM 表格与块级公式均须完整落在各自单块内，绝不被拆碎。
+        assertTrue(chunks.any { codeBlock in it.markdown })
+        assertTrue(chunks.any { tableBlock in it.markdown })
+        assertTrue(chunks.any { mathBlock in it.markdown })
+    }
+
+    @Test fun 含引用式链接定义时保持单块不破坏跨块解析() {
+        val withRef = "## 第一节\n\n见 [规范][spec]。\n\n## 第二节\n\n补充说明。\n\n[spec]: https://example.com/spec"
+        val blocks = splitRecordingBodyBlocks(withRef)
+        assertEquals(1, blocks.size)
+    }
+
+    @Test fun `RecordingAndroidFirstFrameCache 按应用实例隔离控制器并支持重置`() {
+        RecordingAndroidFirstFrameCache.resetForTesting()
+        try {
+            val appA = mockk<InfinityApplication>(relaxed = true)
+            val appB = mockk<InfinityApplication>(relaxed = true)
+            val ctrl = mockk<RecordingController>(relaxed = true)
+            assertNull(RecordingAndroidFirstFrameCache.peekController(appA))
+            assertNull(RecordingAndroidFirstFrameCache.pinShortcutSupported)
+
+            RecordingAndroidFirstFrameCache.recordController(appA, ctrl)
+            RecordingAndroidFirstFrameCache.pinShortcutSupported = true
+            assertSame(ctrl, RecordingAndroidFirstFrameCache.peekController(appA))
+            assertNull(RecordingAndroidFirstFrameCache.peekController(appB))
+            assertEquals(true, RecordingAndroidFirstFrameCache.pinShortcutSupported)
+        } finally {
+            RecordingAndroidFirstFrameCache.resetForTesting()
+        }
+    }
 }

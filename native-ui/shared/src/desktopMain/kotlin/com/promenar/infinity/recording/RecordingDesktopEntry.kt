@@ -36,6 +36,7 @@ import com.promenar.infinity.resources.session_export_failed
 import com.promenar.infinity.resources.session_export_save_failed
 import com.promenar.infinity.resources.session_export_saved
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
+import com.promenar.infinity.ui.sync.LocalWorkspaceVisible
 import com.promenar.infinity.ui.settings.rememberAppDisplayLocale
 import java.io.File
 import java.nio.file.Files
@@ -352,6 +353,14 @@ internal fun RecordingDesktopEntry(
     val revealFinderLabel = if (isZh) "在访达中显示" else "Show in Finder"
     val exportM4aLabel = stringResource(Res.string.recording_export_audio_action_m4a)
     val exportWavLabel = stringResource(Res.string.recording_export_audio_action_wav)
+
+    val workspaceVisible = LocalWorkspaceVisible.current
+    LaunchedEffect(workspaceVisible, playback) {
+        // 录音工作区切至后台保活或窗口隐藏时，经 DesktopRecordingPlayback 统一取消异步加载并同步播放状态。
+        if (!workspaceVisible) {
+            playback.pause()
+        }
+    }
 
     DisposableEffect(exporter, playback) {
         onDispose {

@@ -9,7 +9,6 @@ import com.promenar.infinity.data.story.access.authorDisplayName
 import com.promenar.infinity.data.story.access.key
 import com.promenar.infinity.data.story.retrieval.StoryArtifactKind
 import com.promenar.infinity.data.story.retrieval.StoryArtifactStore
-import com.promenar.infinity.data.story.retrieval.stamp
 import com.promenar.infinity.data.story.retrieval.storyFingerprint
 import java.text.Normalizer
 import java.util.Collections
@@ -39,7 +38,7 @@ data class StoryGraphProjection(
 class StoryGraphService(private val db: InfinityDatabase, clock: () -> Long = System::currentTimeMillis) {
     private val artifacts = StoryArtifactStore(db, clock)
     private val access = StoryAccessPolicy(db)
-    private val cache = LinkedHashMap<CacheKey, StoryGraphProjection>(32, 0.75f, true)
+    private val cache = LinkedHashMap<CacheKey, CachedProjection>(32, 0.75f, true)
 
     init {
         synchronized(instanceCaches) {
@@ -106,18 +105,31 @@ class StoryGraphService(private val db: InfinityDatabase, clock: () -> Long = Sy
 
     suspend fun query(scope: StoryScope, query: String, maxHops: Int = 2, maxPaths: Int = 24): StoryGraphProjection = db.runInDatabaseTransaction {
         require(maxHops in 1..4 && maxPaths in 1..100)
-        val evidence = artifacts.read<Evidence>(scope, StoryArtifactKind.GRAPH)
-        val visibleSources = scope.stageMessages().map { it.stamp().fingerprint }
-        val visibleEvidence = evidence.map { storyFingerprint(it.row.payloadJson, it.row.visibleToJson) }
+        // 先取得实际来源和产物版本。不能仅依赖最大时间戳：同毫秒覆盖、原地编辑及同步写入均可能保留时间戳。
+        val inputs = artifacts.readInputs(scope, StoryArtifactKind.GRAPH)
         val key = CacheKey(
             scope.sessionId, scope.activeHeadMessageId, scope.headRevision, scope.policyRevision, scope.viewer.key,
-            scope.speaker.key, scope.audienceKey, storyFingerprint(*(visibleSources + visibleEvidence.sorted()).toTypedArray()),
-            storyFingerprint(query, maxHops.toString(), maxPaths.toString()),
+            scope.speaker.key, scope.audienceKey, inputs.rows.size, inputs.rows.maxOfOrNull { it.createdAt },
+            storyFingerprint(query), maxHops, maxPaths,
         )
-        synchronized(cache) { cache[key] }?.let { return@runInDatabaseTransaction it }
+        val sourcePermissions = inputs.links.values.flatten().map { it.messageId }.distinct().associateWith { id ->
+            val message = scope.messagesById[id]
+            if (message == null) null else SourcePermission(
+                with(artifacts) { message.sourceFields() }, scope.chainOrder.getValue(id),
+                scope.allows(message.visibleToJson) && scope.knows(message),
+            )
+        }
+        val artifactPermissions = inputs.rows.map { row ->
+            row.anchorMessageId in scope.activeAncestorIds && scope.allows(row.visibleToJson)
+        }
+        val version = GraphVersion(scope.room, inputs, sourcePermissions, artifactPermissions)
+        synchronized(cache) { cache[key] }?.takeIf { it.version == version }?.let {
+            return@runInDatabaseTransaction it.projection
+        }
+        val evidence = artifacts.read<Evidence>(scope, StoryArtifactKind.GRAPH, inputs = inputs)
         val projection = project(evidence.map { it.payload }, normalized(query), maxHops, maxPaths)
         synchronized(cache) {
-            cache[key] = projection
+            cache[key] = CachedProjection(version, projection)
             if (cache.size > 32) cache.remove(cache.keys.first())
         }
         projection
@@ -189,11 +201,21 @@ class StoryGraphService(private val db: InfinityDatabase, clock: () -> Long = Sy
     private data class CacheKey(
         val sessionId: String, val activeHeadMessageId: String?, val headRevision: Long, val policyRevision: Long,
         val viewerKey: String, val speakerKey: String, val outputAudienceKey: String,
-        val visibleSourceFingerprint: String, val queryHash: String,
+        val artifactCount: Int, val latestArtifactAt: Long?,
+        val queryHash: String, val maxHops: Int, val maxPaths: Int,
     )
 
+    private data class SourcePermission(val fields: StoryArtifactStore.SourceFields, val position: Int, val allowed: Boolean)
+    private data class GraphVersion(
+        val room: com.promenar.infinity.data.story.storage.StoryRoomEntity,
+        val inputs: StoryArtifactStore.ReadInputs,
+        val sourcePermissions: Map<String, SourcePermission?>,
+        val artifactPermissions: List<Boolean>,
+    )
+    private data class CachedProjection(val version: GraphVersion, val projection: StoryGraphProjection)
+
     private companion object {
-        val instanceCaches = WeakHashMap<InfinityDatabase, MutableList<WeakReference<LinkedHashMap<CacheKey, StoryGraphProjection>>>>()
+        val instanceCaches = WeakHashMap<InfinityDatabase, MutableList<WeakReference<LinkedHashMap<CacheKey, CachedProjection>>>>()
         val factOrder = compareByDescending<StoryGraphFact> { it.confidence }
             .thenBy { it.source }.thenBy { it.relation }.thenBy { it.target }
     }

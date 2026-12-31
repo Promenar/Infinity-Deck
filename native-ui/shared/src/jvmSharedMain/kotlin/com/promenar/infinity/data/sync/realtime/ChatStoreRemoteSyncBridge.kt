@@ -39,6 +39,7 @@ class ChatStoreRemoteSyncBridge(
     private val debounceMs: Long = 180L,
     private val highlightDurationMs: Long = 900L,
 ) {
+    internal var reconciliationDispatcher: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.Default
     private val reconciliation = Mutex()
     private val wakeDeferred = Channel<Unit>(Channel.CONFLATED)
     private val deferredSessionIds = linkedSetOf<String>()
@@ -103,8 +104,10 @@ class ChatStoreRemoteSyncBridge(
         catalogRetryPending = true
         try {
             val beforeRead = chatStore.get()
-            val summaries = sessionRepository.getAllSummaries()
-            val persistedIds = summaries.mapTo(hashSetOf()) { it.id }
+            val (summaries, persistedIds) = withContext(reconciliationDispatcher) {
+                val rows = sessionRepository.getAllSummaries()
+                rows to rows.mapTo(hashSetOf()) { it.id }
+            }
             val busyIds = chatStore.get().sessions.mapNotNullTo(hashSetOf()) { session ->
                 session.id.takeIf(::isProtected)
             }
@@ -150,9 +153,12 @@ class ChatStoreRemoteSyncBridge(
                     return@withLock
                 }
                 if (isProtected(sessionId) || chatStore.isLoadingSession(sessionId)) return@withLock
-                val detail = sessionRepository.getById(sessionId)
+                val detail = withContext(reconciliationDispatcher) { sessionRepository.getById(sessionId) }
                 if (isProtected(sessionId) || chatStore.isLoadingSession(sessionId)) return@withLock
-                val changed = chatStore.reconcileRemoteSessionDetailIfUnchanged(local, detail) ?: return@withLock
+                // 留在会话准入锁内完成深度比较与原子提交，保护状态仍在调用方作用域读取。
+                val changed = withContext(reconciliationDispatcher) {
+                    chatStore.reconcileRemoteSessionDetailIfUnchanged(local, detail)
+                } ?: return@withLock
                 deferredSessionIds.remove(sessionId)
                 if (changed) noteChanges(setOf(sessionId))
             }

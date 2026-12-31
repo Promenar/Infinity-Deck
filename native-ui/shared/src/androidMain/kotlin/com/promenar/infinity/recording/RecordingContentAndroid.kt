@@ -16,18 +16,23 @@ import android.provider.OpenableColumns
 import android.text.format.Formatter
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import java.io.File
 import java.io.IOException
+import java.lang.ref.WeakReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import androidx.core.content.ContextCompat
@@ -39,10 +44,15 @@ import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.recording_add_tile
 import com.promenar.infinity.resources.recording_pin_shortcut
 import com.promenar.infinity.resources.recording_play
+import com.promenar.infinity.resources.recording_settings
+import com.promenar.infinity.resources.recording_setup_heading
+import com.promenar.infinity.resources.recording_setup_title
 import com.promenar.infinity.resources.recording_shortcuts
 import com.promenar.infinity.resources.recording_tile_manual
 import com.promenar.infinity.ui.common.InfinityIconButton
+import com.promenar.infinity.ui.common.InfinityPageLayout
 import com.promenar.infinity.ui.common.InfinitySettingsItem
+import com.promenar.infinity.ui.common.InfinitySettingsPageLayout
 import com.promenar.infinity.ui.common.InfinitySettingsSection
 import java.util.Locale
 import kotlin.math.abs
@@ -227,12 +237,88 @@ internal fun registerRecordingShortcut(context: Context) {
     }
 }
 
+/** 缓存已解析的录音控制器与桌面固定快捷方式支持状态，避免首帧组合在主线程同步触发懒初始化或系统 Binder IPC。 */
+internal object RecordingAndroidFirstFrameCache {
+    private val lock = Any()
+    private var cachedAppRef: WeakReference<InfinityApplication>? = null
+    private var cachedController: RecordingController? = null
+
+    @Volatile
+    var pinShortcutSupported: Boolean? = null
+
+    fun peekController(app: InfinityApplication): RecordingController? = synchronized(lock) {
+        if (cachedAppRef?.get() === app) cachedController else null
+    }
+
+    fun recordController(app: InfinityApplication, controller: RecordingController) {
+        synchronized(lock) {
+            cachedAppRef = WeakReference(app)
+            cachedController = controller
+        }
+    }
+
+    internal fun resetForTesting() {
+        synchronized(lock) {
+            cachedAppRef = null
+            cachedController = null
+        }
+        pinShortcutSupported = null
+    }
+}
+
+@Composable
+private fun rememberAsyncRecordingController(app: InfinityApplication): RecordingController? {
+    var controller by remember(app) {
+        mutableStateOf(RecordingAndroidFirstFrameCache.peekController(app))
+    }
+    LaunchedEffect(app) {
+        if (controller == null) {
+            val resolved = withContext(Dispatchers.IO) { app.recordings }
+            RecordingAndroidFirstFrameCache.recordController(app, resolved)
+            controller = resolved
+        }
+    }
+    return controller
+}
+
+@Composable
+private fun rememberPinShortcutSupported(context: Context): Boolean {
+    var supported by remember(context) {
+        mutableStateOf(RecordingAndroidFirstFrameCache.pinShortcutSupported ?: false)
+    }
+    LaunchedEffect(context) {
+        val cached = RecordingAndroidFirstFrameCache.pinShortcutSupported
+        if (cached != null) {
+            supported = cached
+        } else {
+            val resolved = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.getSystemService(ShortcutManager::class.java)?.isRequestPinShortcutSupported == true
+                }.getOrDefault(false)
+            }
+            RecordingAndroidFirstFrameCache.pinShortcutSupported = resolved
+            supported = resolved
+        }
+    }
+    return supported
+}
+
 /** 兼容既有 Android 导航与 Activity 调用签名，透传至共享 [RecordingSetupPage]。 */
 @Composable
 internal fun RecordingSetupPage(onFinish: () -> Unit, firstRun: Boolean = true) {
     val app = LocalContext.current.applicationContext as InfinityApplication
+    val controller = rememberAsyncRecordingController(app)
+    if (controller == null) {
+        InfinityPageLayout(
+            title = stringResource(if (firstRun) Res.string.recording_setup_heading else Res.string.recording_setup_title),
+            onBack = onFinish,
+            scrollable = false,
+            bodyPadding = PaddingValues(),
+        ) {}
+        return
+    }
     RecordingSetupPage(
-        controller = app.recordings,
+        controller = controller,
         onFinish = onFinish,
         firstRun = firstRun,
         supportsLocalInference = app.localInferenceRuntimeGate.isAvailable,
@@ -248,9 +334,17 @@ internal fun RecordingSettingsScreen(
 ) {
     val context = LocalContext.current
     val app = context.applicationContext as InfinityApplication
-    val shortcuts = context.getSystemService(ShortcutManager::class.java)
+    val controller = rememberAsyncRecordingController(app)
+    val pinShortcutSupported = rememberPinShortcutSupported(context)
+    if (controller == null) {
+        InfinitySettingsPageLayout(
+            title = stringResource(Res.string.recording_settings),
+            onBack = onBack,
+        ) {}
+        return
+    }
     RecordingSettingsScreen(
-        controller = app.recordings,
+        controller = controller,
         onBack = onBack,
         onQuickModels = onQuickModels,
         onLocalModels = onLocalModels,
@@ -273,11 +367,14 @@ internal fun RecordingSettingsScreen(
                         enabled = false,
                     )
                 }
-                if (shortcuts?.isRequestPinShortcutSupported == true) {
+                if (pinShortcutSupported) {
                     InfinitySettingsItem(
                         title = stringResource(Res.string.recording_pin_shortcut),
                         onClick = {
-                            runCatching { shortcuts.requestPinShortcut(context.recordingShortcut(), null) }
+                            runCatching {
+                                context.getSystemService(ShortcutManager::class.java)
+                                    ?.requestPinShortcut(context.recordingShortcut(), null)
+                            }
                         },
                     )
                 }
@@ -289,7 +386,8 @@ internal fun RecordingSettingsScreen(
 @Composable
 internal fun LibraryRecordingPlayback(documentId: String) {
     val context = LocalContext.current
-    val controller = (context.applicationContext as? InfinityApplication)?.recordings ?: return
+    val app = context.applicationContext as? InfinityApplication ?: return
+    val controller = rememberAsyncRecordingController(app) ?: return
     val state by controller.state.collectAsStateWithLifecycle()
     if (state.sessions.none { it.id == documentId && it.durationMs > 0 }) return
     InfinityIconButton(

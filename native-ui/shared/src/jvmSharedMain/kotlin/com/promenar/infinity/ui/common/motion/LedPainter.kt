@@ -10,8 +10,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
@@ -26,6 +26,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.promenar.infinity.ui.sync.LocalWorkspaceVisible
 import com.promenar.infinity.ui.theme.InfinityPureWhite
+import kotlinx.coroutines.delay
 
 /**
  * 零每帧分配的四元组平铺浮点缓冲：存矩形的 (left, top, right, bottom) 或精灵的 (cx, cy, gw, gh)。
@@ -86,6 +87,34 @@ internal class LedBatch(
         isAntiAlias = true
         filterQuality = FilterQuality.Low
     }
+    // 复用的按光晕贴图分组链表缓冲：同色内将相同精灵连续提交，恢复 Skia/Metal/Vulkan 纹理合批，且零每帧堆分配。
+    private var batchCx = FloatArray(0)
+    private var batchCy = FloatArray(0)
+    private var batchAlpha = FloatArray(0)
+    private var batchNext = IntArray(0)
+    private var uniqueSprites = arrayOfNulls<GaussianSprite>(32)
+    private var uniqueSpriteKeys = LongArray(32)
+    private var bucketHead = IntArray(32)
+    private var bucketTail = IntArray(32)
+
+    private fun ensureGlowCapacity(needed: Int) {
+        if (needed <= batchCx.size) return
+        var cap = batchCx.size.coerceAtLeast(64)
+        while (cap < needed) cap *= 2
+        batchCx = FloatArray(cap)
+        batchCy = FloatArray(cap)
+        batchAlpha = FloatArray(cap)
+        batchNext = IntArray(cap)
+    }
+
+    private fun ensureBucketCapacity(needed: Int) {
+        if (needed <= uniqueSprites.size) return
+        val newCap = uniqueSprites.size * 2
+        uniqueSprites = uniqueSprites.copyOf(newCap)
+        uniqueSpriteKeys = uniqueSpriteKeys.copyOf(newCap)
+        bucketHead = bucketHead.copyOf(newCap)
+        bucketTail = bucketTail.copyOf(newCap)
+    }
 
     fun reset() {
         for (c in 0 until colors) for (l in 0 until levels) {
@@ -141,23 +170,112 @@ internal class LedBatch(
             off.drawRects(canvas, corePaint)
         }
         if (blur > 0f) {
-            for (c in 0 until colors) {
-                val baseRgb = palette[c].toArgb()
-                for (l in glowFrom until levels) {
-                    val list = glows[c][l]
-                    if (list.isEmpty) continue
-                    val layerAlpha = clamp01((l + 1f) / levels * glowAlpha * alpha)
-                    val data = list.data
-                    val totalFloats = list.count * 4
-                    var i = 0
-                    while (i < totalFloats) {
-                        val cx = data[i]
-                        val cy = data[i + 1]
-                        val gw = data[i + 2]
-                        val gh = data[i + 3]
-                        val sprite = GaussianBoxSpriteCache.get(baseRgb, gw, gh, blur)
-                        canvas.drawGaussianSpriteHalo(sprite, cx, cy, layerAlpha, dark, haloPaint)
-                        i += 4
+            val blurQ = quantizeBoxSpriteBlur(blur)
+            if (dark) {
+                // 深色模式 BlendMode.Plus 严格满足加法交换律：同色内按光晕精灵分桶连续提交，
+                // 可将每帧 500–700 次纹理切换与缓存查询压缩到约 10 次，像素数学 100% 等价。
+                for (c in 0 until colors) {
+                    var totalGlows = 0
+                    for (l in glowFrom until levels) totalGlows += glows[c][l].count
+                    if (totalGlows == 0) continue
+                    ensureGlowCapacity(totalGlows)
+                    val baseRgb = palette[c].toArgb()
+                    var bucketCount = 0
+                    var nodeIdx = 0
+                    var lastKey = 0L
+                    var lastBucket = -1
+                    for (l in glowFrom until levels) {
+                        val list = glows[c][l]
+                        if (list.isEmpty) continue
+                        val layerAlpha = clamp01((l + 1f) / levels * glowAlpha * alpha)
+                        val data = list.data
+                        val totalFloats = list.count * 4
+                        var i = 0
+                        while (i < totalFloats) {
+                            val cx = data[i]
+                            val cy = data[i + 1]
+                            val gwQ = quantizeBoxSpriteDim(data[i + 2])
+                            val ghQ = quantizeBoxSpriteDim(data[i + 3])
+                            val packedKey = packBoxSpriteKey(baseRgb, gwQ, ghQ, blurQ)
+                            val bucket = if (packedKey == lastKey && lastBucket >= 0) {
+                                lastBucket
+                            } else {
+                                var found = -1
+                                for (b in 0 until bucketCount) {
+                                    if (uniqueSpriteKeys[b] == packedKey) {
+                                        found = b
+                                        break
+                                    }
+                                }
+                                if (found < 0) {
+                                    ensureBucketCapacity(bucketCount + 1)
+                                    found = bucketCount++
+                                    uniqueSpriteKeys[found] = packedKey
+                                    uniqueSprites[found] = GaussianBoxSpriteCache.getQuantized(baseRgb, gwQ, ghQ, blurQ, packedKey)
+                                    bucketHead[found] = -1
+                                    bucketTail[found] = -1
+                                }
+                                lastKey = packedKey
+                                lastBucket = found
+                                found
+                            }
+                            batchCx[nodeIdx] = cx
+                            batchCy[nodeIdx] = cy
+                            batchAlpha[nodeIdx] = layerAlpha
+                            batchNext[nodeIdx] = -1
+                            val tail = bucketTail[bucket]
+                            if (tail < 0) {
+                                bucketHead[bucket] = nodeIdx
+                            } else {
+                                batchNext[tail] = nodeIdx
+                            }
+                            bucketTail[bucket] = nodeIdx
+                            nodeIdx++
+                            i += 4
+                        }
+                    }
+                    for (b in 0 until bucketCount) {
+                        val sprite = uniqueSprites[b]!!
+                        var idx = bucketHead[b]
+                        while (idx >= 0) {
+                            canvas.drawGaussianSpriteHalo(sprite, batchCx[idx], batchCy[idx], batchAlpha[idx], true, haloPaint)
+                            idx = batchNext[idx]
+                        }
+                        // 释放对缓存位图的强引用，避免主题切换后滞留旧纹理。
+                        uniqueSprites[b] = null
+                    }
+                }
+            } else {
+                // 浅色模式 BlendMode.SrcOver 受 8 位整型舍入顺序影响，保留精确按亮度档顺序绘制，
+                // 同时复用无锁零分配的原始 Long 键精灵缓存与相邻键直命中。
+                for (c in 0 until colors) {
+                    val baseRgb = palette[c].toArgb()
+                    var lastKey = 0L
+                    var lastSprite: GaussianSprite? = null
+                    for (l in glowFrom until levels) {
+                        val list = glows[c][l]
+                        if (list.isEmpty) continue
+                        val layerAlpha = clamp01((l + 1f) / levels * glowAlpha * alpha)
+                        val data = list.data
+                        val totalFloats = list.count * 4
+                        var i = 0
+                        while (i < totalFloats) {
+                            val cx = data[i]
+                            val cy = data[i + 1]
+                            val gwQ = quantizeBoxSpriteDim(data[i + 2])
+                            val ghQ = quantizeBoxSpriteDim(data[i + 3])
+                            val packedKey = packBoxSpriteKey(baseRgb, gwQ, ghQ, blurQ)
+                            val sprite = if (packedKey == lastKey && lastSprite != null) {
+                                lastSprite
+                            } else {
+                                GaussianBoxSpriteCache.getQuantized(baseRgb, gwQ, ghQ, blurQ, packedKey).also {
+                                    lastKey = packedKey
+                                    lastSprite = it
+                                }
+                            }
+                            canvas.drawGaussianSpriteHalo(sprite, cx, cy, layerAlpha, false, haloPaint)
+                            i += 4
+                        }
                     }
                 }
             }
@@ -194,16 +312,23 @@ internal fun shouldTrackMotionClock(
     motionPaused: Boolean,
 ): Boolean = running && workspaceVisible && !motionPaused
 
+/** 根据目标帧间隔计算真实挂起毫秒数；预留约 3ms VSync 对齐余量，防止 60Hz 屏滑落半帧同时避免 120Hz 空转。 */
+internal fun motionThrottleDelayMs(intervalNanos: Long): Long =
+    if (intervalNanos <= 0L) 0L else ((intervalNanos - 3_000_000L) / 1_000_000L).coerceAtLeast(1L)
+
 /**
  * 逐帧推进的动效时钟；[running] 为 false、[LocalWorkspaceVisible] 为 false、[LocalMotionPaused] 为 true
  * 或宿主生命周期未处于 [Lifecycle.State.RESUMED] 时停在当前时刻且不申请帧；回到前台或解除遮挡后重置帧间隔基准，无缝续接不跳变。
- * [speed] 可整体放慢或加快（设置页预览用 1）；[minFrameIntervalNanos] > 0 时按目标帧间隔节流，兼顾无线充电底座发热控制。
+ * [speed] 可整体放慢或加快（设置页预览用 1）；[minFrameIntervalNanos] 或 [frameIntervalNanos] 返回 > 0 时
+ * 先真实 `delay` 挂起再请求 VSync，彻底消除 120Hz 屏幕逐帧唤醒空转；[shouldPublish] 返回 false 时仅推进内部时钟不触发重绘。
  */
 @Composable
 internal fun rememberMotionClock(
     running: Boolean,
     speed: Float = 1f,
     minFrameIntervalNanos: Long = 0L,
+    frameIntervalNanos: ((Float) -> Long)? = null,
+    shouldPublish: ((Float) -> Boolean)? = null,
 ): MotionClock {
     val clock = remember { MotionClock() }
     if (LocalInspectionMode.current) return clock
@@ -211,6 +336,8 @@ internal fun rememberMotionClock(
     val paused = LocalMotionPaused.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val shouldTrack = shouldTrackMotionClock(running, workspaceVisible, paused)
+    val frameIntervalState by rememberUpdatedState(frameIntervalNanos)
+    val shouldPublishState by rememberUpdatedState(shouldPublish)
     var resumed by remember(lifecycle, shouldTrack) {
         mutableStateOf(shouldTrack && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
     }
@@ -233,18 +360,25 @@ internal fun rememberMotionClock(
             clock.delta = 0f
             return@LaunchedEffect
         }
-        var last = -1L
+        var last = withInfiniteAnimationFrameNanos { it }
+        var rawTime = clock.time
         while (true) {
+            val dynamicInterval = frameIntervalState?.invoke(rawTime) ?: 0L
+            val delayMs = motionThrottleDelayMs(maxOf(minFrameIntervalNanos, dynamicInterval))
+            if (delayMs > 0L) {
+                delay(delayMs)
+            }
             withInfiniteAnimationFrameNanos { now ->
-                if (last > 0) {
-                    val elapsedNanos = now - last
-                    if (minFrameIntervalNanos > 0L && elapsedNanos < minFrameIntervalNanos) {
-                        return@withInfiniteAnimationFrameNanos
-                    }
+                val elapsedNanos = now - last
+                if (elapsedNanos > 0L) {
                     // 切到后台再回来时间隔很大，限制单帧推进量，粒子不会一下飞出去。
                     val delta = (elapsedNanos / 1_000_000_000f).coerceAtMost(0.1f) * speed
+                    rawTime += delta
                     clock.delta = delta
-                    clock.time += delta
+                    val predicate = shouldPublishState
+                    if (predicate == null || predicate(rawTime)) {
+                        clock.time = rawTime
+                    }
                 }
                 last = now
             }

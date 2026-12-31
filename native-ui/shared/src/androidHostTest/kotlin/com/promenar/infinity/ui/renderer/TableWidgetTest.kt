@@ -8,6 +8,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.google.common.truth.Truth.assertThat
 import com.promenar.infinity.ui.common.INLINE_CODE_PADDING_ALTERNATE_TEXT
 import com.promenar.infinity.ui.common.INLINE_CODE_PADDING_ID
@@ -125,5 +126,101 @@ class TableWidgetTest {
         val c2 = renderCell(2)
         assertThat(c2.text).isEqualTo("非法")
         assertThat(c2.getLinkAnnotations(0, c2.length)).isEmpty()
+    }
+
+    @Test
+    fun `TableColumnWidthsCache 命中复用列宽并在字号字族密度或宽度样式变化时区分缓存键`() {
+        val cache = TableColumnWidthsCache(maxEntries = 2)
+        val header = listOf(AnnotatedString("列A"), AnnotatedString("列B"))
+        val rows = listOf(listOf(AnnotatedString("值1"), AnnotatedString("值2")))
+        val baseHeader = androidx.compose.ui.text.TextStyle(fontSize = 13.sp)
+        val baseBody = baseHeader
+        val density1 = androidx.compose.ui.unit.Density(density = 2f, fontScale = 1f)
+        val density2 = androidx.compose.ui.unit.Density(density = 3f, fontScale = 1f)
+
+        val key1 = buildTableColumnWidthsCacheKey(
+            header = header,
+            rows = rows,
+            alignments = emptyList(),
+            headerStyleKey = baseHeader.toTableMeasureKey(),
+            bodyStyleKey = baseBody.toTableMeasureKey(),
+            density = density1,
+            messageReading = true,
+        )
+        // 纯色/透明 SpanStyle 不改变文本宽度，与原键保持一致。
+        val coloredRows = listOf(
+            listOf(
+                buildAnnotatedString {
+                    withStyle(SpanStyle(color = androidx.compose.ui.graphics.Color.Red)) { append("值1") }
+                },
+                AnnotatedString("值2"),
+            ),
+        )
+        val keyColored = buildTableColumnWidthsCacheKey(
+            header = header,
+            rows = coloredRows,
+            alignments = emptyList(),
+            headerStyleKey = baseHeader.toTableMeasureKey(),
+            bodyStyleKey = baseBody.toTableMeasureKey(),
+            density = density1,
+            messageReading = true,
+        )
+        assertThat(keyColored).isEqualTo(key1)
+
+        // 加粗样式、密度或字族变化必须产生独立缓存键。
+        val boldRows = listOf(
+            listOf(
+                buildAnnotatedString {
+                    withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append("值1") }
+                },
+                AnnotatedString("值2"),
+            ),
+        )
+        val keyBold = buildTableColumnWidthsCacheKey(
+            header = header,
+            rows = boldRows,
+            alignments = emptyList(),
+            headerStyleKey = baseHeader.toTableMeasureKey(),
+            bodyStyleKey = baseBody.toTableMeasureKey(),
+            density = density1,
+            messageReading = true,
+        )
+        val keyDensity = buildTableColumnWidthsCacheKey(
+            header = header,
+            rows = rows,
+            alignments = emptyList(),
+            headerStyleKey = baseHeader.toTableMeasureKey(),
+            bodyStyleKey = baseBody.toTableMeasureKey(),
+            density = density2,
+            messageReading = true,
+        )
+        val keyMono = buildTableColumnWidthsCacheKey(
+            header = header,
+            rows = rows,
+            alignments = emptyList(),
+            headerStyleKey = baseHeader.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace).toTableMeasureKey(),
+            bodyStyleKey = baseBody.toTableMeasureKey(),
+            density = density1,
+            messageReading = true,
+        )
+        assertThat(keyBold).isNotEqualTo(key1)
+        assertThat(keyDensity).isNotEqualTo(key1)
+        assertThat(keyMono).isNotEqualTo(key1)
+
+        val computeCalls = java.util.concurrent.atomic.AtomicInteger(0)
+        val first = cache.getOrPut(key1) {
+            computeCalls.incrementAndGet()
+            listOf(80.dp, 120.dp)
+        }
+        val second = cache.getOrPut(keyColored) {
+            computeCalls.incrementAndGet()
+            listOf(99.dp, 99.dp)
+        }
+        assertThat(second).isSameInstanceAs(first)
+        assertThat(computeCalls.get()).isEqualTo(1)
+
+        cache.getOrPut(keyBold) { listOf(90.dp, 120.dp) }
+        cache.getOrPut(keyDensity) { listOf(84.dp, 124.dp) }
+        assertThat(cache.size()).isEqualTo(2)
     }
 }

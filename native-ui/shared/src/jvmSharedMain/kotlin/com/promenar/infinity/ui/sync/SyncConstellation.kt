@@ -25,8 +25,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
@@ -36,6 +38,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleStartEffect
 import com.promenar.infinity.data.sync.realtime.DeviceId
@@ -46,7 +49,13 @@ import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinityStarCold
 import com.promenar.infinity.ui.theme.StarlaneInk
+import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.stringResource
 
 /**
@@ -166,12 +175,82 @@ internal fun SyncConstellation(status: RealtimeSyncStatus) {
                         label = "starlane_connection",
                     )
                 }
+                var presentedFrame by remember(renderer) { mutableStateOf<ImageBitmap?>(null) }
+                var canvasSize by remember(area, height, density) {
+                    mutableStateOf(
+                        with(density) { IntSize(area.toPx().roundToInt(), height.toPx().roundToInt()) },
+                    )
+                }
+                val latestPoses by rememberUpdatedState(poses)
+                val latestGroup by rememberUpdatedState(group)
+                val latestEnabled by rememberUpdatedState(enabled)
+                val latestMotion by rememberUpdatedState(motion)
+                val latestDensity by rememberUpdatedState(density.density)
+                val latestWeights by rememberUpdatedState(weights)
+                val latestConnections by rememberUpdatedState(connections)
+                if (!inspecting) {
+                    LaunchedEffect(renderer) {
+                        // 首帧 DeviceMesh/64-bin 笔刷查找表构建与每帧 ~11,000+ 粒子软光栅全部放到后台双缓冲执行，
+                        // 自动合并积压帧；UI 线程 Canvas 仅执行单次 drawImage，消除进页 SlowUI 尖峰。
+                        snapshotFlow {
+                            val w = canvasSize.width
+                            val h = canvasSize.height
+                            if (w <= 0 || h <= 0) {
+                                null
+                            } else {
+                                StarlaneFrameSpec(
+                                    widthPx = w.toFloat(),
+                                    heightPx = h.toFloat(),
+                                    density = latestDensity,
+                                    poses = latestPoses,
+                                    peers = latestGroup,
+                                    enabled = latestEnabled,
+                                    weights = latestWeights.map { it.value },
+                                    connections = latestConnections.map { it.value },
+                                    time = clock.floatValue,
+                                    motion = latestMotion,
+                                )
+                            }
+                        }
+                            .filterNotNull()
+                            .distinctUntilChanged()
+                            .conflate()
+                            .collect { spec ->
+                                val frame = withContext(Dispatchers.Default) {
+                                    renderer.renderOffscreen(spec)
+                                }
+                                if (frame != null) {
+                                    presentedFrame = frame
+                                    // 等待至少一帧 UI 渲染提交后再允许后台写回交替缓冲，避免快速连帧引发 SkBitmap 读写竞争。
+                                    withFrameNanos { }
+                                }
+                            }
+                    }
+                }
                 Box(Modifier.fillMaxWidth().height(height)) {
-                    Canvas(Modifier.fillMaxSize()) {
-                        renderer.draw(
-                            this, poses, group, enabled, weights.map { it.value },
-                            connections.map { it.value }, clock.floatValue, motion,
-                        )
+                    Canvas(
+                        Modifier
+                            .fillMaxSize()
+                            .onSizeChanged { if (it != canvasSize) canvasSize = it },
+                    ) {
+                        if (inspecting) {
+                            // 静态预览与截图基线维持同步渲染，确保像素 100% 一致。
+                            renderer.draw(
+                                this, poses, group, enabled, weights.map { it.value },
+                                connections.map { it.value }, clock.floatValue, motion,
+                            )
+                        } else {
+                            // 首帧后台光栅完成前自然透出容器纯黑深空底色，完成后仅做一次离屏位图贴图。
+                            presentedFrame?.let { frame ->
+                                val dstW = size.width.roundToInt()
+                                val dstH = size.height.roundToInt()
+                                if (frame.width == dstW && frame.height == dstH) {
+                                    drawImage(frame)
+                                } else if (dstW > 0 && dstH > 0) {
+                                    drawImage(image = frame, dstSize = IntSize(dstW, dstH))
+                                }
+                            }
+                        }
                     }
                     for ((i, pose) in poses.withIndex()) {
                         val remote = group.getOrNull(i - 1)

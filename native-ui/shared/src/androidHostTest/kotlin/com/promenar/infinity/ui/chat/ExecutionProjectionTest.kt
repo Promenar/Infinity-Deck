@@ -176,4 +176,63 @@ class ExecutionProjectionTest {
         assertThat(projectExecutions(emptyList(), emptyList(), listOf(task.copy(enabled = false)), false).single().status)
             .isEqualTo(ExecutionStatus.PAUSED)
     }
+
+    @Test fun `摘要投影跳过大段输出脱敏同时保持计数状态标题与隐私过滤一致`() {
+        val cache = ExecutionProjectionCache(maxEntries = 16)
+        val okCall = ToolCall("c-ok", "shell_exec", """{"command":"ls -la","title":"列出文件"}""")
+        val okStep = ExecutionStep("s-ok", "tool_call", okCall.name, okCall.arguments, okCall.id, timestamp = 10)
+        val secretCall = ToolCall("c-sec", "show_secret", "{}")
+        val secretStep = ExecutionStep("s-sec", "tool_call", secretCall.name, secretCall.arguments, secretCall.id, timestamp = 20)
+        val msg = Message(
+            id = "a-summary",
+            role = MessageRole.ASSISTANT,
+            content = "",
+            toolCalls = listOf(okCall, secretCall),
+            executionSteps = listOf(okStep, secretStep),
+            createdAt = 5,
+        )
+        val okReceipt = Message(
+            id = "r-ok",
+            role = MessageRole.TOOL,
+            content = """{"exit_code":0,"stdout":"line1\nline2"}""",
+            parentMessageId = "a-summary",
+            name = "shell_exec",
+            toolCallId = "c-ok",
+            createdAt = 30,
+        )
+        val messages = listOf(question, msg, okReceipt)
+
+        val summaryRows = projectExecutions(messages, emptyList(), emptyList(), false, mode = ExecutionProjectionMode.SUMMARY, cache = cache)
+        val fullRows = projectExecutions(messages, emptyList(), emptyList(), false, mode = ExecutionProjectionMode.FULL, cache = cache)
+
+        assertThat(summaryRows).hasSize(1)
+        assertThat(fullRows).hasSize(1)
+        assertThat(summaryRows.single().id).isEqualTo(fullRows.single().id)
+        assertThat(summaryRows.single().title).isEqualTo(fullRows.single().title)
+        assertThat(summaryRows.single().status).isEqualTo(fullRows.single().status)
+        assertThat(summaryRows.single().turn).isEqualTo(fullRows.single().turn)
+        assertThat(summaryRows.single().output).isNull()
+        assertThat(fullRows.single().output).isEqualTo("line1\nline2")
+    }
+
+    @Test fun `ExecutionProjectionCache 命中复用已脱敏行并在内容变化或超出上限时失效淘汰`() {
+        val cache = ExecutionProjectionCache(maxEntries = 2)
+        val messages = listOf(question, assistant, receipt("a", """{"exit_code":0,"stdout":"cached"}"""))
+
+        val first = projectExecutions(messages, emptyList(), emptyList(), false, mode = ExecutionProjectionMode.FULL, cache = cache)
+        val second = projectExecutions(messages, emptyList(), emptyList(), false, mode = ExecutionProjectionMode.FULL, cache = cache)
+        assertThat(second.single()).isSameInstanceAs(first.single())
+        assertThat(cache.size()).isEqualTo(1)
+
+        // 内容变化后签名失效，重新投影出新输出。
+        val updated = listOf(question, assistant, receipt("a", """{"exit_code":0,"stdout":"changed"}"""))
+        val third = projectExecutions(updated, emptyList(), emptyList(), false, mode = ExecutionProjectionMode.FULL, cache = cache)
+        assertThat(third.single().output).isEqualTo("changed")
+        assertThat(cache.size()).isEqualTo(2)
+
+        // 超过 maxEntries=2 时按 LRU 淘汰最久未用条目。
+        val another = listOf(question, assistant, receipt("a", """{"exit_code":0,"stdout":"evict"}"""))
+        projectExecutions(another, emptyList(), emptyList(), false, mode = ExecutionProjectionMode.FULL, cache = cache)
+        assertThat(cache.size()).isEqualTo(2)
+    }
 }

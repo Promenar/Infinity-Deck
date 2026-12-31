@@ -202,6 +202,20 @@ class LedMorphTest {
         assertThat(sampleWordmarkStardust(empty, 70).x.size).isEqualTo(70)
     }
 
+    @Test
+    fun `自适应帧率门控在 WORD 与 RING 稳态降为 30fps，在 MORPH、GATHER 或拖拽交互保持 60fps 并尊重外部上限`() {
+        assertThat(ledMorphFrameIntervalNanos(clockSeconds = 1.0f)).isEqualTo(LED_MORPH_STEADY_FRAME_INTERVAL_NANOS)
+        assertThat(ledMorphFrameIntervalNanos(clockSeconds = 6.5f)).isEqualTo(LED_MORPH_STEADY_FRAME_INTERVAL_NANOS)
+        assertThat(ledMorphFrameIntervalNanos(clockSeconds = 4.0f)).isEqualTo(LED_MORPH_TRANSITION_FRAME_INTERVAL_NANOS)
+        assertThat(ledMorphFrameIntervalNanos(clockSeconds = 11.2f)).isEqualTo(LED_MORPH_TRANSITION_FRAME_INTERVAL_NANOS)
+        // 环阶段拖拽交互立即提速至 60fps 保证跟手。
+        assertThat(ledMorphFrameIntervalNanos(clockSeconds = 6.5f, interacting = true))
+            .isEqualTo(LED_MORPH_TRANSITION_FRAME_INTERVAL_NANOS)
+        // 外部传入更低帧率上限（如 OLED 屏保 33.3ms 控温）时始终尊重外部上限。
+        assertThat(ledMorphFrameIntervalNanos(clockSeconds = 4.0f, minFrameIntervalNanos = 33_333_333L))
+            .isEqualTo(33_333_333L)
+    }
+
     /** 300×100dp 的栅格，画两笔：一横与一竖，模拟字标笔画。 */
     private fun testMask(): WordmarkMask {
         val width = 300

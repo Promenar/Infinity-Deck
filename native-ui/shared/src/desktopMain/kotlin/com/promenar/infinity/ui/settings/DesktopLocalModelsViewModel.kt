@@ -5,7 +5,6 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import com.promenar.infinity.data.local.inference.LlamaContext
 import com.promenar.infinity.data.local.inference.LocalHardwareProfile
 import com.promenar.infinity.data.local.inference.LocalHardwareSnapshot
 import com.promenar.infinity.data.local.inference.LocalIdleUnloadTimeout
@@ -61,7 +60,10 @@ internal class DesktopLocalModelsViewModel(
     private val edits = Mutex()
     private var testJob: Job? = null
 
-    val hardwareProfile: LocalHardwareSnapshot = LocalHardwareProfile.current()
+    @Volatile private var detectedHardware = LocalHardwareSnapshot(
+        supportsGpuOffload = LocalHardwareProfile.isAppleSiliconMac(), isDesktop = true,
+    )
+    val hardwareProfile: LocalHardwareSnapshot get() = detectedHardware
 
     private val _gpuAvailable = MutableStateFlow(hardwareProfile.supportsGpuOffload)
     val gpuAvailable: StateFlow<Boolean> = _gpuAvailable.asStateFlow()
@@ -88,9 +90,12 @@ internal class DesktopLocalModelsViewModel(
     private val _testState = MutableStateFlow<LocalModelTestState?>(null)
     val testState: StateFlow<LocalModelTestState?> = _testState.asStateFlow()
 
-    val mainSlot: StateFlow<SlotState> = engine.mainSlot
-    val embeddingSlot: StateFlow<SlotState> = engine.embeddingSlot
-    val rerankSlot: StateFlow<SlotState> = engine.rerankSlot
+    private val _mainSlot = MutableStateFlow(SlotState())
+    val mainSlot: StateFlow<SlotState> = _mainSlot.asStateFlow()
+    private val _embeddingSlot = MutableStateFlow(SlotState())
+    val embeddingSlot: StateFlow<SlotState> = _embeddingSlot.asStateFlow()
+    private val _rerankSlot = MutableStateFlow(SlotState())
+    val rerankSlot: StateFlow<SlotState> = _rerankSlot.asStateFlow()
 
     private val _isEngineEnabled = MutableStateFlow(prefs.getBoolean(KEY_LOCAL_MODELS_ENABLED, false))
     val isEngineEnabled: StateFlow<Boolean> = _isEngineEnabled.asStateFlow()
@@ -111,11 +116,17 @@ internal class DesktopLocalModelsViewModel(
     val isImporting: StateFlow<Boolean> = _isImporting.asStateFlow()
 
     init {
-        refreshModelList()
         viewModelScope.launch(ioDispatcher) {
-            if (hardwareProfile.supportsGpuOffload) {
-                _gpuAvailable.value = runCatching { LlamaContext.supportsGpuOffload() }.getOrDefault(false)
-            }
+            detectedHardware = LocalHardwareProfile.current()
+            _gpuAvailable.value = detectedHardware.supportsGpuOffload
+            val initializedEngine = engine
+            _mainSlot.value = initializedEngine.mainSlot.value
+            _embeddingSlot.value = initializedEngine.embeddingSlot.value
+            _rerankSlot.value = initializedEngine.rerankSlot.value
+            refreshModelList()
+            launch { initializedEngine.mainSlot.collect { _mainSlot.value = it } }
+            launch { initializedEngine.embeddingSlot.collect { _embeddingSlot.value = it } }
+            launch { initializedEngine.rerankSlot.collect { _rerankSlot.value = it } }
         }
         viewModelScope.launch {
             prefs.observeKeys().collect { key ->
@@ -204,7 +215,7 @@ internal class DesktopLocalModelsViewModel(
         viewModelScope.launch {
             edits.withLock {
                 if (revisions.read()?.path == filePath) return@withLock
-                listOf(SlotType.MAIN to mainSlot, SlotType.EMBEDDING to embeddingSlot, SlotType.RERANK to rerankSlot)
+                listOf(SlotType.MAIN to engine.mainSlot, SlotType.EMBEDDING to engine.embeddingSlot, SlotType.RERANK to engine.rerankSlot)
                     .filter { it.second.value.modelPath == filePath }
                     .forEach { engine.unloadModel(it.first) }
                 withContext(ioDispatcher) { storage.deleteModel(filePath) }.onSuccess {
@@ -300,7 +311,7 @@ internal class DesktopLocalModelsViewModel(
                         overrideStore.setMmprojFileName(model.fileName, projector.fileName)
                         storage.notifyChanged()
                         refreshModelList()
-                        if (mainSlot.value.isLoaded && mainSlot.value.modelPath == model.filePath) {
+                        if (engine.mainSlot.value.isLoaded && engine.mainSlot.value.modelPath == model.filePath) {
                             engine.syncMainProjector(projector.filePath)
                         }
                     }
@@ -320,7 +331,7 @@ internal class DesktopLocalModelsViewModel(
                     other.fileName != model.fileName && other.mmprojFileName.equals(boundName, ignoreCase = true)
                 }
                 overrideStore.setMmprojFileName(model.fileName, LocalModelOverride.MMPROJ_DISABLED)
-                if (mainSlot.value.isLoaded && mainSlot.value.modelPath == model.filePath) {
+                if (engine.mainSlot.value.isLoaded && engine.mainSlot.value.modelPath == model.filePath) {
                     engine.syncMainProjector(null)
                 }
                 if (!boundPath.isNullOrBlank() && !sharedByOther) {
@@ -338,7 +349,7 @@ internal class DesktopLocalModelsViewModel(
         if (!current.isLoaded || current.modelPath.isNullOrBlank()) return
         viewModelScope.launch {
             edits.withLock {
-                val latest = mainSlot.value
+                val latest = engine.mainSlot.value
                 val path = latest.modelPath ?: return@withLock
                 if (!latest.isLoaded) return@withLock
                 val resolved = withContext(ioDispatcher) {
@@ -389,7 +400,7 @@ internal class DesktopLocalModelsViewModel(
                 val info = buildLocalModelInfo(
                     stored = stored,
                     override = ov,
-                    loadedSlot = mainSlot.value,
+                    loadedSlot = engine.mainSlot.value,
                     localInferenceAvailable = true,
                     localModelsEnabled = true,
                 )
@@ -423,7 +434,7 @@ internal class DesktopLocalModelsViewModel(
                         val protocol = LocalProtocol(
                             engine = engine,
                             modelName = fileName,
-                            localReasoning = mainSlot.value.localReasoning,
+                            localReasoning = engine.mainSlot.value.localReasoning,
                             modelReasoningConfig = ov?.reasoningConfig,
                         )
                         val reply = StringBuilder()

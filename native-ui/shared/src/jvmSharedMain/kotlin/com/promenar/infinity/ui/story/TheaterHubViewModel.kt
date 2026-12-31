@@ -34,7 +34,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -79,6 +82,7 @@ internal data class TheaterHubUiState(
     val dailyAgents: List<AgentEntity> = emptyList(),
     val pendingImport: PendingCharacterImport? = null,
     val busy: Boolean = false,
+    val isLoading: Boolean = true,
 )
 
 internal class TheaterHubViewModel(
@@ -101,10 +105,15 @@ internal class TheaterHubViewModel(
     private val busy = MutableStateFlow(false)
     private val deletingRooms = mutableSetOf<String>()
 
+    private val roomsOverview = snapshotService.observeRoomsOverview()
+        .shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), replay = 1)
+    private val scenesFlow = catalog.observeScenes()
+        .shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), replay = 1)
+
     private val baseData = combine(
-        snapshotService.observeRoomsOverview(),
+        roomsOverview,
         catalog.observeCharacters(),
-        catalog.observeScenes(),
+        scenesFlow,
         catalog.observePersonas(),
         catalog.observeLorebooks(),
     ) { rooms, characters, scenes, personas, lorebooks ->
@@ -161,13 +170,16 @@ internal class TheaterHubViewModel(
                 }
             }
         }
-        val allTags = raw.characters
-            .flatMap { parseCardTags(it.tagsJson) }
+        val parsedTagsById = raw.characters.associate { it.id to parseCardTags(it.tagsJson) }
+        val allTags = parsedTagsById.values
+            .asSequence()
+            .flatten()
             .distinct()
             .sorted()
             .take(12)
+            .toList()
         val filteredCharacters = raw.characters.filter { card ->
-            val tags = parseCardTags(card.tagsJson)
+            val tags = parsedTagsById[card.id].orEmpty()
             val tagOk = filters.tag == null || tags.any { it.equals(filters.tag, ignoreCase = true) }
             val queryOk = q.isEmpty() ||
                 card.name.contains(q, ignoreCase = true) ||
@@ -211,21 +223,24 @@ internal class TheaterHubViewModel(
             dailyAgents = raw.agents,
             pendingImport = filters.pending,
             busy = isBusy,
+            isLoading = false,
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TheaterHubUiState())
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TheaterHubUiState())
 
     init {
         refreshDailyAgents()
         viewModelScope.launch {
             combine(
-                catalog.observeScenes(),
-                snapshotService.observeRoomsOverview(),
-            ) { scenes, _ -> scenes.map { it.id } }.collect { sceneIds ->
-                sceneRoomCounts.value = withContext(Dispatchers.IO) {
-                    buildMap {
-                        for (sceneId in sceneIds) {
-                            put(sceneId, runCatching { catalog.countBoundRooms(sceneId) }.getOrDefault(0))
-                        }
+                scenesFlow,
+                roomsOverview,
+            ) { scenes, _ -> scenes.map { it.id } }.collectLatest { sceneIds ->
+                sceneRoomCounts.value = if (sceneIds.isEmpty()) {
+                    emptyMap()
+                } else {
+                    withContext(Dispatchers.IO) {
+                        runCatching { catalog.countBoundRoomsBySceneIds(sceneIds) }.getOrDefault(emptyMap())
                     }
                 }
             }

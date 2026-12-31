@@ -13,6 +13,9 @@ interface CharacterCardDao {
     @Query("SELECT * FROM character_cards WHERE id = :id")
     suspend fun getById(id: String): CharacterCardEntity?
 
+    @Query("SELECT * FROM character_cards WHERE id IN (:ids)")
+    suspend fun getByIds(ids: List<String>): List<CharacterCardEntity>
+
     @Query("SELECT * FROM character_cards ORDER BY updated_at DESC, id")
     suspend fun getAll(): List<CharacterCardEntity>
 

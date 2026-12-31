@@ -31,6 +31,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -54,6 +55,11 @@ class AgentSkillsViewModel(
     val event: StateFlow<AgentSkillEvent?> = _event.asStateFlow()
 
     private var workspace: SkillWorkspace? = null
+    @Volatile
+    private var lastObservedCatalogRevision: Long = Long.MIN_VALUE
+    private val inFlightScanCount = java.util.concurrent.atomic.AtomicInteger(0)
+    private val pendingExternalRevision = java.util.concurrent.atomic.AtomicLong(Long.MIN_VALUE)
+    private val refreshMutex = kotlinx.coroutines.sync.Mutex()
     private val _groups = MutableStateFlow<List<SkillSourceGroup>>(emptyList())
     val groups: StateFlow<List<SkillSourceGroup>> = _groups.asStateFlow()
     private val _batchResult = MutableStateFlow<SkillBatchResult?>(null)
@@ -61,14 +67,24 @@ class AgentSkillsViewModel(
 
     init {
         if (remoteChanges != null) viewModelScope.launch {
-            remoteChanges.collect {
-                withContext(ioDispatcher) { store.refreshEnabled() }
-                refreshGroupsInternal()
+            // 跳过远端同步流初始 0L 哨兵值，仅在真实远端配置变更时重扫。
+            remoteChanges.collect { revision ->
+                if (revision > 0L) {
+                    withContext(ioDispatcher) { store.refreshEnabled() }
+                    refreshGroupsInternal()
+                }
             }
         }
         if (catalog != null) {
             viewModelScope.launch {
-                catalog.revision.collect {
+                // 跳过 catalog.revision 初始 StateFlow 重放值（0L）及本次扫描自身触发的修订号递增；
+                // 扫描期间到达的外部修订写入 pendingExternalRevision，由 refreshGroupsInternal 串行收尾补扫，绝不丢事件。
+                catalog.revision.drop(1).collect { revision ->
+                    if (inFlightScanCount.get() > 0) {
+                        pendingExternalRevision.updateAndGet { maxOf(it, revision) }
+                        return@collect
+                    }
+                    if (revision == lastObservedCatalogRevision) return@collect
                     try {
                         refreshGroupsInternal()
                         withContext(ioDispatcher) { store.refresh() }
@@ -88,7 +104,16 @@ class AgentSkillsViewModel(
         return refreshGroups()
     }
 
-    fun refreshGroups(): Job = launchMutation { refreshGroupsInternal() }
+    /** 独立挂起刷新分组，不套用 launchMutation，避免单次刷新触发 2× scan + 1× store.refresh。 */
+    fun refreshGroups(): Job = viewModelScope.launch {
+        try {
+            refreshGroupsInternal()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            _event.value = AgentSkillEvent.Failed(failure.message?.take(160) ?: "技能列表刷新失败")
+        }
+    }
 
     fun setGroupEnabled(scope: SkillScope, enabled: Boolean): Job = setManyEnabled(scope, enabled)
 
@@ -99,12 +124,35 @@ class AgentSkillsViewModel(
     private fun setManyEnabled(scope: SkillScope?, enabled: Boolean): Job = launchMutation {
         val currentCatalog = checkNotNull(catalog) { "未配置统一技能目录" }
         _batchResult.value = currentCatalog.setGroupEnabled(currentCatalog.scan(workspace), scope, enabled)
-        refreshGroupsInternal()
     }
 
     private suspend fun refreshGroupsInternal() {
         val currentCatalog = catalog ?: return
-        _groups.value = currentCatalog.scan(workspace).sourceGroups()
+        refreshMutex.lock()
+        try {
+            while (true) {
+                val beforeRev = currentCatalog.revision.value
+                pendingExternalRevision.set(Long.MIN_VALUE)
+                inFlightScanCount.incrementAndGet()
+                val snapshot = try {
+                    withContext(ioDispatcher) {
+                        currentCatalog.scan(workspace)
+                    }
+                } finally {
+                    inFlightScanCount.decrementAndGet()
+                }
+                val afterRev = currentCatalog.revision.value
+                lastObservedCatalogRevision = afterRev
+                _groups.value = snapshot.sourceGroups()
+                // 若扫描期间发生超过一次自增（并发外部写入）或扫描后已收到更新的修订号，则立即补扫并同步 store。
+                val pendingRev = pendingExternalRevision.getAndSet(Long.MIN_VALUE)
+                val concurrentExternalBump = afterRev > beforeRev + 1L || pendingRev > afterRev
+                if (!concurrentExternalBump) break
+                withContext(ioDispatcher) { store.refresh() }
+            }
+        } finally {
+            refreshMutex.unlock()
+        }
     }
 
     fun consumeEvent() {

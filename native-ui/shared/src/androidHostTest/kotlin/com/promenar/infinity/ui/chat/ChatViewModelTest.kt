@@ -1319,8 +1319,13 @@ class ChatViewModelTest {
         override fun countLeafProgress(steps: List<TaskStep>): Pair<Int, Int> = 0 to 0
     }
 
+    private val draftBudgetEstimateCalls = java.util.concurrent.atomic.AtomicInteger(0)
+    private val draftBudgetEstimatedTexts = java.util.concurrent.CopyOnWriteArrayList<String>()
+
     @Before
     fun setUp() {
+        draftBudgetEstimateCalls.set(0)
+        draftBudgetEstimatedTexts.clear()
         kotlinx.coroutines.Dispatchers.setMain(testDispatcher)
         compactionOperation = {
             com.promenar.infinity.data.generation.ContextCompactionResult(PromptRequest(model = "model", messages = emptyList()), 0, 0, 0, 0)
@@ -1589,6 +1594,8 @@ class ChatViewModelTest {
                 com.promenar.infinity.data.generation.ContextUsageEstimate(100, 0, 0, 0, 0, 128000)
             },
             draftDocumentBudgetEstimator = { id, text, documents ->
+                draftBudgetEstimateCalls.incrementAndGet()
+                draftBudgetEstimatedTexts.add(text)
                 val session = app.chatStore.getSession(id)!!
                 com.promenar.infinity.data.generation.DraftDocumentBudgetEvaluator.evaluate(session,
                     com.promenar.infinity.data.generation.DraftBudgetContext(session.modelId.orEmpty(),
@@ -1767,7 +1774,36 @@ class ChatViewModelTest {
         awaitReal { viewModel.draftDocumentBudget.value?.documents?.singleOrNull()?.inline == false }
         assertThat(viewModel.draftDocumentBudget.value!!.status).isEqualTo(com.promenar.infinity.data.generation.DraftBudgetStatus.FITS)
         seedSession("budget-other"); advanceUntilIdle()
-        awaitReal { viewModel.draftDocuments.value.isEmpty() && viewModel.draftDocumentBudget.value?.documents?.isEmpty() == true }
+        awaitReal { viewModel.draftDocuments.value.isEmpty() && viewModel.draftDocumentBudget.value == null }
+    }
+
+    @Test fun `空草稿文档时短路不调用预算估算器且带文档连续打字防抖合并`() = runTest {
+        seedSession(); advanceUntilIdle()
+        viewModel.updateInputText("打")
+        viewModel.updateInputText("打字")
+        viewModel.updateInputText("打字中")
+        advanceUntilIdle()
+
+        assertThat(viewModel.draftDocumentBudget.value).isNull()
+        assertThat(draftBudgetEstimateCalls.get()).isEqualTo(0)
+
+        val doc = MessageDocumentAttachment("debounce-doc", "a.txt", "text/plain", "内容", 6, "hash", 2)
+        @Suppress("UNCHECKED_CAST")
+        val documents = ChatViewModel::class.java.getDeclaredField("_draftDocuments").apply { isAccessible = true }
+            .get(viewModel) as kotlinx.coroutines.flow.MutableStateFlow<List<MessageDocumentAttachment>>
+        documents.value = listOf(doc)
+        viewModel.updateInputText("第1次")
+        viewModel.updateInputText("第2次")
+        viewModel.updateInputText("最终文本")
+        awaitReal { viewModel.draftDocumentBudget.value?.documents?.singleOrNull()?.documentId == doc.id }
+
+        assertThat(draftBudgetEstimateCalls.get()).isEqualTo(1)
+        assertThat(draftBudgetEstimatedTexts).containsExactly("最终文本")
+
+        // 清空文档后立即短路回 null，不再次调用估算器。
+        documents.value = emptyList()
+        awaitReal { viewModel.draftDocumentBudget.value == null }
+        assertThat(draftBudgetEstimateCalls.get()).isEqualTo(1)
     }
 
     @Test fun `转存期间移除草稿时不把保存结果重新附加`() = runTest {

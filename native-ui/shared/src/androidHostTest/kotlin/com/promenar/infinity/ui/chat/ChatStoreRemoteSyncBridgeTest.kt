@@ -15,6 +15,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
@@ -44,7 +45,7 @@ class ChatStoreRemoteSyncBridgeTest {
             isSessionBusy = { it == busy.id && generating },
             hasPendingMessageFlush = { it == busy.id && pendingFlush },
             activeSessionIdProvider = { open.id },
-        )
+        ).apply { reconciliationDispatcher = StandardTestDispatcher(testScheduler) }
 
         bridge.reconcileOnce()
 
@@ -79,6 +80,7 @@ class ChatStoreRemoteSyncBridgeTest {
         }
         var busy = false
         val bridge = ChatStoreRemoteSyncBridge(mockk(), repository, store, isSessionBusy = { busy })
+            .apply { reconciliationDispatcher = StandardTestDispatcher(testScheduler) }
 
         val reconciliation = launch { bridge.reconcileOnce(setOf(SyncDomain.MESSAGE)) }
         ready.await()
@@ -106,6 +108,7 @@ class ChatStoreRemoteSyncBridgeTest {
         val repository = RemoteSessions().apply { rows = listOf(row.copy(title = "第一次更新")) }
         val triggers = MutableSharedFlow<Set<SyncDomain>>(extraBufferCapacity = 1)
         val bridge = ChatStoreRemoteSyncBridge(mockk(), repository, store, { false }, remoteTriggers = triggers)
+            .apply { reconciliationDispatcher = StandardTestDispatcher(testScheduler) }
         bridge.start(backgroundScope)
         runCurrent()
         triggers.tryEmit(setOf(SyncDomain.SETTINGS))
@@ -139,6 +142,7 @@ class ChatStoreRemoteSyncBridgeTest {
         val repository = RemoteSessions()
         var busy = true
         val bridge = ChatStoreRemoteSyncBridge(mockk(), repository, store, { busy })
+            .apply { reconciliationDispatcher = StandardTestDispatcher(testScheduler) }
         bridge.start(backgroundScope)
         runCurrent()
 
@@ -163,6 +167,7 @@ class ChatStoreRemoteSyncBridgeTest {
         runCurrent()
         val repository = RemoteSessions().apply { rows = listOf(remote) }
         val bridge = ChatStoreRemoteSyncBridge(mockk(), repository, store, { false })
+            .apply { reconciliationDispatcher = StandardTestDispatcher(testScheduler) }
 
         bridge.reconcileOnce(setOf(SyncDomain.MESSAGE))
         assertThat(repository.detailReads).isEmpty()

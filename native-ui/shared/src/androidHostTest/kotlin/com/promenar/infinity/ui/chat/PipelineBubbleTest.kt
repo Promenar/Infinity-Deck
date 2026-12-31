@@ -382,4 +382,63 @@ class PipelineBubbleTest {
         assertThat(fmt(oppoLinux, pixelLinux)).containsExactly("已切换设备", "Android Linux").inOrder()
         assertThat(fmt(pixelLinux, pixelBuiltin)).containsExactly("运行环境已切换", "Android 内置").inOrder()
     }
+
+    @Test
+    fun `StableExecutionStepsHolder 在步骤副本重建时复用规范列表引用避免触发 Hunk 级联比对`() {
+        val holder = StableExecutionStepsHolder()
+        val hunk = com.promenar.infinity.data.model.FileChangeHunk(
+            oldStart = 1,
+            oldCount = 2,
+            newStart = 1,
+            newCount = 3,
+            lines = listOf(" line1", "-old", "+new1", "+new2"),
+        )
+        val summary = com.promenar.infinity.data.model.FileChangeSummary(
+            path = "src/Main.kt",
+            change = com.promenar.infinity.data.model.FileChangeType.MODIFIED,
+            added = 2,
+            removed = 1,
+            hunks = listOf(hunk),
+        )
+        val step1 = ExecutionStep(
+            id = "m1::s1",
+            type = "tool_result",
+            toolName = "replace_lines",
+            toolCallId = "c1",
+            content = "ok",
+            timestamp = 100L,
+            fileChanges = listOf(summary),
+        )
+        val original = listOf(step1)
+        val first = holder.resolve(original)
+        assertThat(first).isSameInstanceAs(original)
+
+        // 新建外层列表包装同一批元素 -> 直接复用原引用。
+        val rewrapped = listOf(step1)
+        assertThat(holder.resolve(rewrapped)).isSameInstanceAs(original)
+
+        // 重建内容一致的新 ExecutionStep 副本 -> 经轻量签名命中复用原引用。
+        val copied = listOf(step1.copy(fileChanges = listOf(summary.copy(hunks = listOf(hunk.copy())))))
+        assertThat(holder.resolve(copied)).isSameInstanceAs(original)
+
+        // 步骤正文变化 -> 签名失效，返回新列表。
+        val changed = listOf(step1.copy(content = "updated"))
+        val afterChange = holder.resolve(changed)
+        assertThat(afterChange).isSameInstanceAs(changed)
+        assertThat(afterChange).isNotSameInstanceAs(original)
+    }
+
+    @Test
+    fun `StableMessagesHolder 在外层分组列表重建但消息引用不变时复用同一引用`() {
+        val holder = StableMessagesHolder()
+        val m1 = Message("m1", MessageRole.ASSISTANT, "正文")
+        val m2 = Message("m2", MessageRole.TOOL, "结果")
+        val firstList = listOf(m1, m2)
+        val secondList = listOf(m1, m2)
+        val updatedList = listOf(m1, m2.copy(content = "新结果"))
+
+        assertThat(holder.resolve(firstList)).isSameInstanceAs(firstList)
+        assertThat(holder.resolve(secondList)).isSameInstanceAs(firstList)
+        assertThat(holder.resolve(updatedList)).isSameInstanceAs(updatedList)
+    }
 }

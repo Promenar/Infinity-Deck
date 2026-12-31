@@ -30,6 +30,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -101,6 +103,7 @@ import com.promenar.infinity.ui.common.SettingsToggle
 import com.promenar.infinity.ui.common.infinityPopoverAnchor
 import com.promenar.infinity.ui.common.motion.GenerationMotionPhase
 import com.promenar.infinity.ui.common.motion.LocalGenerationMotion
+import com.promenar.infinity.ui.common.motion.MOTION_PREVIEW_FRAME_INTERVAL_NANOS
 import com.promenar.infinity.ui.common.motion.rememberDemoGenerationMotion
 import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import com.promenar.infinity.ui.common.rememberInfinityPopoverAnchor
@@ -290,7 +293,11 @@ private fun <T : Enum<T>> OptionalMotionStylePicker(
         onClick = { if (!anchor.consumeRecentDismiss()) show = true },
     )
     InfinityBottomSheet(show = show, title = sheetTitle, onDismiss = { show = false }, scrollContent = true, popover = InfinityPopoverSpec(anchor)) {
-        val demo = if (phaseDemo) rememberDemoGenerationMotion() else LocalGenerationMotion.current
+        val demo = if (phaseDemo) {
+            rememberDemoGenerationMotion(minFrameIntervalNanos = MOTION_PREVIEW_FRAME_INTERVAL_NANOS)
+        } else {
+            LocalGenerationMotion.current
+        }
         CompositionLocalProvider(LocalGenerationMotion provides demo) {
             Column(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (phaseDemo) {
@@ -434,7 +441,11 @@ private fun <T : Enum<T>> MotionStylePicker(
         onClick = { if (!anchor.consumeRecentDismiss()) show = true },
     )
     InfinityBottomSheet(show = show, title = title, onDismiss = { show = false }, scrollContent = true, popover = InfinityPopoverSpec(anchor)) {
-        val demo = if (phaseDemo) rememberDemoGenerationMotion() else LocalGenerationMotion.current
+        val demo = if (phaseDemo) {
+            rememberDemoGenerationMotion(minFrameIntervalNanos = MOTION_PREVIEW_FRAME_INTERVAL_NANOS)
+        } else {
+            LocalGenerationMotion.current
+        }
         CompositionLocalProvider(LocalGenerationMotion provides demo) {
             Column(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (phaseDemo) {
@@ -528,9 +539,20 @@ private fun ComposerSurfaceOptions(motion: InfinityMotionStyles, onSelect: (Comp
             modifier = Modifier.fillMaxWidth().padding(top = 8.dp).testTag("theme_motion_surface"),
         )
     }
-    // 预览跑演示生成脚本：环境光的内部漫光与点阵屏只有生成中才看得出来。
-    CompositionLocalProvider(LocalGenerationMotion provides rememberDemoGenerationMotion()) {
-        Box(Modifier.padding(horizontal = 8.dp).padding(bottom = 8.dp).testTag("theme_motion_surface_preview")) {
+    // 内联预览统一走单条 30fps 节流演示时钟，滚出视口即停钟，消除外观页常驻高刷空转。
+    var previewVisible by remember { mutableStateOf(true) }
+    val demo = rememberDemoGenerationMotion(
+        running = previewVisible,
+        minFrameIntervalNanos = MOTION_PREVIEW_FRAME_INTERVAL_NANOS,
+    )
+    CompositionLocalProvider(LocalGenerationMotion provides demo) {
+        Box(
+            Modifier
+                .padding(horizontal = 8.dp)
+                .padding(bottom = 8.dp)
+                .onGloballyPositioned { previewVisible = !it.boundsInWindow().isEmpty }
+                .testTag("theme_motion_surface_preview"),
+        ) {
             MotionComposerPreview(motion.composer)
         }
     }

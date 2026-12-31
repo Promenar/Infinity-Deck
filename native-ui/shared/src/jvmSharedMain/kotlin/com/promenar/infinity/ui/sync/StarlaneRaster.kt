@@ -10,9 +10,16 @@ import kotlin.math.sqrt
  * 每种点径预计算 8×8 亚像素落点覆盖率；光圈、轮廓与屏内微晶共用同一套采样。
  */
 internal class StarlaneRaster(val width: Int, val height: Int) {
-    val pixels = IntArray(width * height)
+    var pixels = IntArray(width * height)
+        private set
     private val brushes = LinkedHashMap<Int, Brush>()
     internal val cachedBrushCount get() = brushes.size
+
+    /** 切换写入目标到调用方管理的双缓冲像素数组，共享同一份 64-bin 亚像素笔刷查找表。 */
+    fun bindPixels(target: IntArray) {
+        require(target.size == width * height) { "像素缓冲尺寸与光栅画布不一致" }
+        pixels = target
+    }
 
     fun clear(background: Int) = pixels.fill(background)
 

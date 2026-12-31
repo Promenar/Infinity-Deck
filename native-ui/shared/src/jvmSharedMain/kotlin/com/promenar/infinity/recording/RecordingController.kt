@@ -226,6 +226,9 @@ internal class RecordingController(
     private var firstLocalDraftAttempted = false
     private val nextAttempt = mutableMapOf<String, Long>()
     private val unfinishedRollbacks = linkedSetOf<String>()
+    @Volatile private var cloudInitRefreshPending: Boolean = true
+    @Volatile private var lastCloudOptionsRefreshedAtMs: Long = Long.MIN_VALUE
+    @Volatile private var cloudRefreshJob: Job? = null
 
     init {
         io.launch {
@@ -244,40 +247,47 @@ internal class RecordingController(
             }
         }
         io.launch {
-            val restored = store.restore()
-            val rollbacks = store.pendingDiscardIds()
-            val hardware = runCatching { platform.assessHardware() }.getOrNull()
-            val savedRefineMode = runCatching { store.refineMode }.getOrDefault(RecordingRefineMode.AUTO)
-            val initialCloud = readCloudModelSnapshot(refreshOptions = true)
-            lock.withLock {
-                val hotwordFailure = try {
-                    _hotwords.value = hotwordStore.read()
-                    null
-                } catch (failure: Exception) {
-                    if (failure is CancellationException) throw failure
-                    RecordingMessage.HOTWORD_STORAGE.code
+            val restored = try {
+                val sessions = store.restore()
+                val rollbacks = store.pendingDiscardIds()
+                val hardware = runCatching { platform.assessHardware() }.getOrNull()
+                val savedRefineMode = runCatching { store.refineMode }.getOrDefault(RecordingRefineMode.AUTO)
+                val initialCloud = readCloudModelSnapshot(refreshOptions = true)
+                lock.withLock {
+                    val hotwordFailure = try {
+                        _hotwords.value = hotwordStore.read()
+                        null
+                    } catch (failure: Exception) {
+                        if (failure is CancellationException) throw failure
+                        RecordingMessage.HOTWORD_STORAGE.code
+                    }
+                    voicePeopleValue.value = runCatching { voiceStore.read() }.getOrDefault(emptyList())
+                    unfinishedRollbacks.addAll(rollbacks)
+                    lastCloudOptionsRefreshedAtMs = platform.elapsedRealtime()
+                    cloudInitRefreshPending = false
+                    _state.update {
+                        it.copy(
+                            sessions = sessions,
+                            ready = true,
+                            failure = hotwordFailure,
+                            cloudKey = initialCloud.cloudKey,
+                            cloudLabel = initialCloud.cloudLabel,
+                            preferredCloudModelId = initialCloud.preferredCloudModelId,
+                            cloudFollowingQuickModel = initialCloud.followingQuickModel,
+                            cloudFellBackToQuickModel = initialCloud.fellBackToQuickModel,
+                            cloudEffectiveModelName = initialCloud.effectiveModelName,
+                            quickCloudModelLabel = initialCloud.quickCloudModelLabel,
+                            availableCloudModels = initialCloud.availableCloudModels,
+                            refineMode = savedRefineMode,
+                            refineCapability = hardware?.capability ?: RecordingRefineCapability.STREAMING_ONLY,
+                            archivePolicy = runCatching { store.archivePolicy }.getOrDefault(RecordingArchivePolicy.KEEP_PCM),
+                            syncMode = runCatching { store.syncMode }.getOrDefault(RecordingSyncMode.TEXT_AND_M4A),
+                        )
+                    }
                 }
-                voicePeopleValue.value = runCatching { voiceStore.read() }.getOrDefault(emptyList())
-                unfinishedRollbacks.addAll(rollbacks)
-                _state.update {
-                    it.copy(
-                        sessions = restored,
-                        ready = true,
-                        failure = hotwordFailure,
-                        cloudKey = initialCloud.cloudKey,
-                        cloudLabel = initialCloud.cloudLabel,
-                        preferredCloudModelId = initialCloud.preferredCloudModelId,
-                        cloudFollowingQuickModel = initialCloud.followingQuickModel,
-                        cloudFellBackToQuickModel = initialCloud.fellBackToQuickModel,
-                        cloudEffectiveModelName = initialCloud.effectiveModelName,
-                        quickCloudModelLabel = initialCloud.quickCloudModelLabel,
-                        availableCloudModels = initialCloud.availableCloudModels,
-                        refineMode = savedRefineMode,
-                        refineCapability = hardware?.capability ?: RecordingRefineCapability.STREAMING_ONLY,
-                        archivePolicy = runCatching { store.archivePolicy }.getOrDefault(RecordingArchivePolicy.KEEP_PCM),
-                        syncMode = runCatching { store.syncMode }.getOrDefault(RecordingSyncMode.TEXT_AND_M4A),
-                    )
-                }
+                sessions
+            } finally {
+                cloudInitRefreshPending = false
             }
             restored.filter {
                 it.needsDocumentPublication()
@@ -995,8 +1005,15 @@ internal class RecordingController(
     }
 
     /** 刷新录音独立云端整理模型状态、可用云端模型列表与全局快速模型信息。 */
-    fun refreshCloudModelState() {
-        io.launch {
+    fun refreshCloudModelState(force: Boolean = false) {
+        if (!force) {
+            // 初始化首轮已正在拉取，或短窗口内刚刚刷新过，跳过设置页 LaunchedEffect 的重复读取。
+            if (cloudInitRefreshPending || cloudRefreshJob?.isActive == true) return
+            val last = lastCloudOptionsRefreshedAtMs
+            val now = platform.elapsedRealtime()
+            if (last != Long.MIN_VALUE && (now - last) in 0L until CLOUD_MODEL_REFRESH_COALESCE_MS) return
+        }
+        cloudRefreshJob = io.launch {
             val snapshot = readCloudModelSnapshot(refreshOptions = true)
             _state.update {
                 it.copy(
@@ -1010,6 +1027,7 @@ internal class RecordingController(
                     availableCloudModels = snapshot.availableCloudModels,
                 )
             }
+            lastCloudOptionsRefreshedAtMs = platform.elapsedRealtime()
         }
     }
 
@@ -1029,7 +1047,7 @@ internal class RecordingController(
                 quickCloudModelLabel = snapshot.quickCloudModelLabel,
             )
         }
-        refreshCloudModelState()
+        refreshCloudModelState(force = true)
         io.launch {
             lock.withLock {
                 if (organizationEnabled) scheduleOrganization()
@@ -2214,3 +2232,6 @@ internal class RecordingController(
         }
     }
 }
+
+/** 录音云端模型列表刷新防抖合并窗口（毫秒），消除初始化与设置页首次进入的重复读取。 */
+internal const val CLOUD_MODEL_REFRESH_COALESCE_MS = 1_500L

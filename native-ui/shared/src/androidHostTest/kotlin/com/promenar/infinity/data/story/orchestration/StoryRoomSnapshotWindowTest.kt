@@ -90,6 +90,24 @@ class StoryRoomSnapshotWindowTest {
 
     @After fun closeDb() = db.close()
 
+    @Test fun `相同房间窗口跨订阅复用投影且改写后失效`() = runBlocking<Unit> {
+        val room = createRoom()
+        val history = seedHistory(room, 2)
+        val service = StoryRoomSnapshotService(db)
+        suspend fun read() = checkNotNull(withTimeout(10_000) {
+            service.observeRoomSnapshot(room.sessionId, StoryReader.Player, flowOf(60)).first()
+        })
+        val initial = read()
+        val before = projections.get()
+        assertSame(initial, read())
+        assertEquals(before, projections.get())
+        db.messageDao().updateEditedContentInSession(room.sessionId, history.last().id, "新正文")
+        val edited = read()
+        assertNotSame(initial, edited)
+        assertEquals("新正文", edited.timeline.filterIsInstance<StoryTimelineItem.Visible>().last().content)
+        assertTrue(projections.get() > before)
+    }
+
     @Test fun `空立绘席位随角色卡更新刷新房间概览`() = runBlocking<Unit> {
         val cardId = "backdrop-card"
         val catalog = StoryCatalogRepository(db, assets.newFolder())

@@ -39,6 +39,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -65,6 +66,7 @@ class SettingsViewModelTest {
     @BeforeEach
     fun setup() {
         Dispatchers.setMain(testDispatcher)
+        SettingsViewModel.backgroundDispatcherOverride = testDispatcher
 
         vectorRepo = mockk()
         tokenStatsRepo = mockk()
@@ -105,6 +107,7 @@ class SettingsViewModelTest {
 
     @AfterEach
     fun teardown() {
+        SettingsViewModel.backgroundDispatcherOverride = null
         Dispatchers.resetMain()
     }
 
@@ -381,6 +384,19 @@ class SettingsViewModelTest {
         assertThat(vmSource).doesNotContain("fun setThemeMode(")
         assertThat(vmSource).doesNotContain("fun setThemeColorSource(")
         assertThat(vmSource).doesNotContain("fun setSelectedSettingsTab(")
+    }
+
+    @Test
+    fun `loadSkills 在后台调度器异步执行而不阻塞主线程构造`() = runTest {
+        val bgDispatcher = StandardTestDispatcher()
+        val vm = SettingsViewModel(mockApp, vectorRepo, tokenStatsRepo, backgroundDispatcher = bgDispatcher)
+
+        // 构造器返回时尚未在调用线程同步构建全部内置工具列表
+        assertThat(vm.skills.value).isEmpty()
+
+        bgDispatcher.scheduler.advanceUntilIdle()
+
+        assertThat(vm.skills.value.map { it.id }).containsAtLeast("file_read", "web_search")
     }
 
     private class MemorySecretStore : SecretStore {

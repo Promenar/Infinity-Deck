@@ -191,26 +191,69 @@ class RoomBackupDataSource(
         val managedPortraits = portraitRoot?.let { com.promenar.infinity.data.story.catalog.StoryPortraitPaths(it.toFile()) }
         val job = kotlin.coroutines.coroutineContext
         database.runInDatabaseTransaction {
-
-            // backupTables 的顺序保证拥有者记录先于引用它们的记录。
-            val index = BackupLayerPolicy.Index()
-            val externalIds = externalWorkspaceIds()
             backupTables().forEach { table ->
-                val sql = "SELECT ${snapshotProjection(table)} FROM `${snapshotTable(table)}`" + mediaSnapshotRowsSql(table, null)
-                database.withReadSql(sql) { cursor ->
-                    val columns = cursor.columnNames
+                job.ensureActive()
+                val source = snapshotTable(table)
+                val columns = database.withReadSql("PRAGMA table_info(`$source`)") { cursor ->
+                    buildList { while (cursor.step()) add(cursor.getString(1)) }
+                }.filter { table != SftpMountBackupPolicy.TABLE || it in snapshotProjection(table).split(", ") }
+                val rowBytes = estimateRowBytes(columns)
+                val layer = estimateLayerSql(table)
+                val selection = mediaSnapshotRowsSql(table, null).substringBefore(" ORDER BY")
+                val predicates = listOfNotNull(
+                    selection.removePrefix(" WHERE ").takeIf(String::isNotBlank),
+                    "kind NOT IN ('shared', 'linux_home')".takeIf { table == WORKSPACE_TABLE },
+                )
+                val where = predicates.joinToString(" AND ") { "($it)" }.let { if (it.isEmpty()) "" else " WHERE $it" }
+                database.withReadSql(
+                    "SELECT ($layer) AS estimate_layer, COUNT(*), COALESCE(SUM($rowBytes), 0) FROM `$source`$where GROUP BY estimate_layer",
+                ) { cursor ->
                     while (cursor.step()) {
-                        job.ensureActive()
-                        val row = portableSnapshotRow(table, cursorRow(cursor, table, columns), externalIds) ?: continue
-                        index.observe(table, row)
-                        val layer = index.layer(table, row)
-                        val fileBytes = if (table == FILE_TABLE && !row.requiredBoolean("is_directory")) {
-                            estimateWorkspaceFileBytes(row, snapshotRoots) ?: continue
-                        } else 0L
-                        AvatarBackupFiles.reference(table, row)?.let(avatars::add)
-                        if (managedPortraits != null) PortraitBackupFiles.collectReferencedFiles(table, row, managedPortraits, portraits)
-                        counts[layer] = counts.getValue(layer) + 1
-                        bytes[layer] = bytes.getValue(layer) + utf8Size(row.toString()) + 1L + fileBytes
+                        val tier = BackupLayer.valueOf(cursor.getString(0))
+                        counts[tier] = counts.getValue(tier) + cursor.getInt(1)
+                        bytes[tier] = bytes.getValue(tier) + cursor.getLong(2)
+                    }
+                }
+                if (table == FILE_TABLE) {
+                    // 文件登记可能已经失效，仅读取定位字段，并沿用原先的可信根及大小核验。
+                    val filter = if (where.isEmpty()) " WHERE is_directory = 0" else "$where AND is_directory = 0"
+                    database.withReadSql(
+                        "SELECT physical_root_path, materialized_path, size_bytes, ($layer), ($rowBytes) FROM `$source`$filter",
+                    ) { cursor ->
+                        while (cursor.step()) {
+                            job.ensureActive()
+                            val row = JsonObject(mapOf(
+                                "physical_root_path" to JsonPrimitive(cursor.getString(0)),
+                                "materialized_path" to JsonPrimitive(cursor.getString(1)),
+                                "size_bytes" to JsonPrimitive(cursor.getLong(2)),
+                            ))
+                            val tier = BackupLayer.valueOf(cursor.getString(3))
+                            val fileBytes = estimateWorkspaceFileBytes(row, snapshotRoots)
+                            if (fileBytes == null) {
+                                counts[tier] = counts.getValue(tier) - 1
+                                bytes[tier] = bytes.getValue(tier) - cursor.getLong(4)
+                            } else bytes[tier] = bytes.getValue(tier) + fileBytes
+                        }
+                    }
+                }
+                val referenceColumns = when (table) {
+                    "agents", "player_personas" -> listOf("avatar_path")
+                    "story_rooms" -> listOf("player_avatar_path")
+                    "character_cards" -> listOf("avatar_path", "raw_extensions_json")
+                    "session_participants" -> listOf("avatar_path", "character_snapshot_json")
+                    "story_scene_assets", "session_scene_assets" -> listOf("manifest_json")
+                    else -> emptyList()
+                }
+                val selectedReferences = if (managedPortraits == null) referenceColumns.filter { it.endsWith("avatar_path") }
+                    else referenceColumns
+                if (selectedReferences.isNotEmpty()) {
+                    database.withReadSql("SELECT ${selectedReferences.joinToString()} FROM `$source`$where") { cursor ->
+                        while (cursor.step()) {
+                            job.ensureActive()
+                            val row = cursorRow(cursor, table, selectedReferences)
+                            AvatarBackupFiles.reference(table, row)?.let(avatars::add)
+                            if (managedPortraits != null) PortraitBackupFiles.collectReferencedFiles(table, row, managedPortraits, portraits)
+                        }
                     }
                 }
             }
@@ -237,11 +280,12 @@ class RoomBackupDataSource(
             counts[BackupLayer.RECORDINGS] = stats.entryCount
             bytes[BackupLayer.RECORDINGS] = stats.sizeBytes
         }
-        val secretValues = snapshotSecrets(pref.providerIds, BackupPackageLimits.MAX_ENTRY_BYTES)
-        try {
-            counts[BackupLayer.SECRETS] = secretValues.size
-            bytes[BackupLayer.SECRETS] = secretValues.entries.sumOf { (id, value) -> (value.size.toLong() + 2) / 3 * 4 + utf8Size(id.value) + 64 }
-        } finally { secretValues.values.forEach { it.fill(0) } }
+        // 只读取已登记的可备份标识，估算阶段不解密任何密钥。
+        val eligible = SecretCatalog.backupEligible(pref.providerIds)
+        val secretIds = secrets.ids().filter { it != SecretCatalog.automaticBackupPassword &&
+            (it in eligible || SecretCatalog.addedInBackupV19(it)) }
+        counts[BackupLayer.SECRETS] = secretIds.size
+        bytes[BackupLayer.SECRETS] = secretIds.sumOf { utf8Size(it.value) + 256L }
         listOfNotNull(userSkillsDirectory).forEach { root ->
             if (Files.isDirectory(root, LinkOption.NOFOLLOW_LINKS)) Files.walkFileTree(root, object : java.nio.file.SimpleFileVisitor<Path>() {
                 override fun preVisitDirectory(dir: Path, attrs: java.nio.file.attribute.BasicFileAttributes): java.nio.file.FileVisitResult =
@@ -258,6 +302,44 @@ class RoomBackupDataSource(
             })
         }
         BackupLayer.entries.associateWith { BackupLayerStats(counts.getValue(it), bytes.getValue(it)) }
+    }
+
+    /** SQLite BLOB 长度是字节数；JSON 键、标点和字符串转义按列估算。 */
+    private fun estimateRowBytes(columns: List<String>): String {
+        require(columns.isNotEmpty()) { "备份表列为空" }
+        val keyBytes = columns.sumOf { utf8Size(it) + 4L } + 2L
+        return columns.joinToString(" + ", prefix = "$keyBytes + ") { name ->
+            val column = "`" + name.replace("`", "``") + "`"
+            "CASE typeof($column) WHEN 'null' THEN 4 " +
+                "WHEN 'blob' THEN ((LENGTH($column) + 2) / 3) * 4 + 2 " +
+                "WHEN 'text' THEN LENGTH(CAST($column AS BLOB)) + 2 " +
+                "ELSE LENGTH(CAST($column AS BLOB)) END"
+        }
+    }
+
+    /** 与 BackupLayerPolicy.Index 的归属规则一致，避免在 JVM 构建全库拥有者索引。 */
+    private fun estimateLayerSql(table: String): String {
+        val owners = "SELECT id FROM sessions WHERE agent_id = '__system__'"
+        val roots = "SELECT workspace_root_uuid FROM sessions WHERE agent_id = '__system__' AND workspace_root_uuid IS NOT NULL"
+        fun session(id: String) = "CASE WHEN $id IN ($owners) THEN 'KNOWLEDGE' ELSE 'SESSIONS' END"
+        fun file(id: String) = "CASE WHEN EXISTS (SELECT 1 FROM workspace_files f WHERE f.uuid=$id AND f.workspace_root_uuid IN ($roots)) THEN 'KNOWLEDGE' ELSE 'WORKSPACE_FILES' END"
+        return when {
+            table == LONG_TERM_MEMORY_TABLE -> "CASE WHEN owner_session_id IS NULL THEN 'CORE' ELSE (${session("owner_session_id")}) END"
+            table in BackupLayerPolicy.CORE_TABLES -> "'CORE'"
+            table in setOf("tags", "document_tags") -> "'KNOWLEDGE'"
+            table == FILE_TABLE -> "CASE WHEN workspace_root_uuid IN ($roots) THEN 'KNOWLEDGE' ELSE 'WORKSPACE_FILES' END"
+            table == "kg_folder_settings" -> file("kg_folder_settings.folder_id")
+            table in GRAPH_VECTOR_TABLES -> {
+                val knowledge = layerRowsSql(table, setOf(BackupLayer.KNOWLEDGE)).removePrefix(" WHERE ")
+                val sessions = layerRowsSql(table, setOf(BackupLayer.SESSIONS)).removePrefix(" WHERE ")
+                "CASE WHEN $knowledge THEN 'KNOWLEDGE' WHEN $sessions THEN 'SESSIONS' ELSE 'WORKSPACE_FILES' END"
+            }
+            table == "knowledge_citations" -> "CASE WHEN source_kind = 'CHAT' THEN (${session("knowledge_citations.session_id")}) ELSE (${file("knowledge_citations.document_id")}) END"
+            table == "sessions" -> session("sessions.id")
+            table == "attachments" -> "CASE WHEN message_id IN (SELECT id FROM messages WHERE session_id IN ($owners)) THEN 'KNOWLEDGE' ELSE 'SESSIONS' END"
+            table == "story_lore_embeddings" -> "CASE WHEN binding_id IN (SELECT id FROM session_lorebooks WHERE session_id IN ($owners)) THEN 'KNOWLEDGE' ELSE 'SESSIONS' END"
+            else -> session("$table.session_id")
+        }
     }
 
     override suspend fun snapshotTo(layers: Set<BackupLayer>, directory: Path): BackupSnapshot =
