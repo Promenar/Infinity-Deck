@@ -84,8 +84,12 @@ class NavigationMotionContractTest {
         // 标签按顺序整页滑动：底栏横滑、导航轨纵滑，内容区裁剪。
         assertThat(tabs).contains("InfinityMotion.tabSlide(tabSlideDirection(initialState, targetState), vertical = tabSlideVertical(navigationRail))")
         assertThat(tabs).contains("modifier = Modifier.fillMaxSize().clipToBounds(),")
-        assertThat(tabs).contains("animateColorAsState(")
-        assertThat(tabs).contains("expandHorizontally(")
+        val nav = source("IslandNavigation.kt")
+        assertThat(tabs).contains("slideInVertically(")
+        assertThat(tabs).contains("slideOutVertically(")
+        assertThat(nav).contains("animateFloatAsState(")
+        assertThat(nav).contains("IslandSlots(")
+        assertThat(nav).contains("val tint =")
 
         val pipeline = source("chat/PipelineBubble.kt")
         assertThat(pipeline).contains("visible = internalExpanded && reasoning.isNotBlank()")

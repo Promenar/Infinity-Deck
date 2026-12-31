@@ -37,26 +37,15 @@ class BettboxVisualContractTest {
     }
 
     @Test
-    fun `底栏应使用 Bettbox 式静态选中容器而非水滴形变`() {
-        val navigation = ui("MainTabScaffold.kt")
-
-        assertThat(navigation).contains("RoundedCornerShape(36.dp)")
-        assertThat(navigation).contains("MaterialTheme.colorScheme.surfaceContainer")
-        assertThat(navigation).contains("MaterialTheme.colorScheme.selectionIndicator()")
-        assertThat(navigation).contains("MaterialTheme.colorScheme.onSelectionIndicator")
-        assertThat(navigation).contains("tween(durationMillis = 250)")
-        assertThat(navigation).doesNotContain("fluidNavigationIndicatorScale")
-    }
-
-    @Test
-    fun `底栏标签的触摸波纹应先裁切为胶囊再建立可选择交互`() {
-        val navigation = ui("MainTabScaffold.kt")
-        val tabSurface = navigation.substringAfter("AppTab.entries.forEach { tab ->")
-            .substringAfter("Surface(")
-            .substringBefore(".semantics { contentDescription = label }")
-
-        assertThat(tabSurface).contains(".clip(CircleShape)")
-        assertThat(tabSurface.indexOf(".clip(CircleShape)"))
-            .isLessThan(tabSurface.indexOf(".selectable("))
+    fun `浮屿的光学底面仅在当前首页开启并与文字分层绘制`() {
+        val frame = ui("MainTabScaffold.kt")
+        val tabs = ui("IslandNavigation.kt")
+        assertThat(frame).contains("showPlate && LocalInfinityMotionStyles.current.surface == ComposerSurfaceStyle.FROSTED")
+        assertThat(frame).contains(".backdropSource(source)")
+        assertThat(tabs).contains("platformRuntimeShaderEffect(")
+        assertThat(tabs).contains("platformBlurEffect(")
+        assertThat(tabs).contains("Role.Tab")
+        assertThat(tabs).contains("awaitEachGesture")
+        assertThat(tabs).contains("rememberAnimationsEnabled()")
     }
 }

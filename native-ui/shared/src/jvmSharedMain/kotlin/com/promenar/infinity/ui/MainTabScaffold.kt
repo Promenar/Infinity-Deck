@@ -1,30 +1,32 @@
 package com.promenar.infinity.ui
 
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.material.icons.rounded.Mic
+import com.promenar.infinity.resources.desktop_rail_recording
+import com.promenar.infinity.ui.common.LocalHomeBottomInset
+import com.promenar.infinity.ui.common.backdropSource
+import com.promenar.infinity.ui.common.rememberBackdropSource
+import com.promenar.infinity.ui.theme.LocalInfinityMotionStyles
+import com.promenar.infinity.ui.theme.ComposerSurfaceStyle
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ContentTransform
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
-import androidx.compose.animation.expandHorizontally
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkHorizontally
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
@@ -38,26 +40,14 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChatBubble
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.TheaterComedy
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationRail
-import androidx.compose.material3.NavigationRailItem
-import androidx.compose.material3.NavigationRailItemDefaults
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.IntState
@@ -75,7 +65,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -83,11 +72,6 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
@@ -103,11 +87,9 @@ import com.promenar.infinity.navigation.SettingsNavigator
 import com.promenar.infinity.navigation.hubPaneSessionId
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.nav_tab_chat
-import com.promenar.infinity.resources.nav_tab_library
+import com.promenar.infinity.resources.desktop_library
 import com.promenar.infinity.resources.nav_tab_settings
 import com.promenar.infinity.resources.nav_tab_theater
-import com.promenar.infinity.ui.common.InfinityHapticEvent
-import com.promenar.infinity.ui.common.LocalInfinityHaptics
 import com.promenar.infinity.ui.common.PlatformAdaptiveBackHost
 import com.promenar.infinity.ui.common.ReportInfinityNoticeHorizontalClearance
 import com.promenar.infinity.ui.common.motion.LocalMotionPaused
@@ -119,20 +101,18 @@ import com.promenar.infinity.ui.settings.SettingsTwoPane
 import com.promenar.infinity.ui.settings.settingsTwoPaneAvailable
 import com.promenar.infinity.ui.sync.LocalWorkspaceVisible
 import com.promenar.infinity.ui.theme.InfinityMotion
-import com.promenar.infinity.ui.theme.onSelectionIndicator
-import com.promenar.infinity.ui.theme.selectionIndicator
 import org.jetbrains.compose.resources.StringResource
-import org.jetbrains.compose.resources.stringResource
 
 enum class AppTab(val titleRes: StringResource, val icon: ImageVector) {
     CHAT(Res.string.nav_tab_chat, Icons.Rounded.ChatBubble),
     THEATER(Res.string.nav_tab_theater, Icons.Rounded.TheaterComedy),
-    LIBRARY(Res.string.nav_tab_library, Icons.Rounded.Folder),
+    LIBRARY(Res.string.desktop_library, Icons.Rounded.Folder),
+    RECORDING(Res.string.desktop_rail_recording, Icons.Rounded.Mic),
     SETTINGS(Res.string.nav_tab_settings, Icons.Rounded.Settings),
 }
 
 /**
- * 主标签页的跨波次/平台内容槽位：解耦对话、剧场、资料与设置页签实现，使多栏主壳可直接在 Android 与桌面端共用。
+ * 主标签页的跨波次/平台内容槽位：解耦对话、剧场、资料、录音与设置页签实现，使多栏主壳可直接在 Android 与桌面端共用。
  * - [chatContent]：对话页签内容；宽屏满足三列条件且传入 `hubPaneGraph` 时接收 [HubThreePaneHost]；
  * - [theaterContent]：剧场页签内容；宽屏时 `widePane = true` 并给出左侧导航轨宽度；
  * - [libraryContent]：资料页签内容；宽屏两列时 `twoPane = true` 并给出导航轨宽度与展开进度；
@@ -149,14 +129,13 @@ data class MainTabSlots(
     ) -> Unit = { _, _, _ -> },
     val settingsHomeContent: (@Composable (onNavigateToSecondary: (String) -> Unit, selectedRoute: String?) -> Unit)? = null,
     val settingsContent: (@Composable (twoPane: Boolean) -> Unit)? = null,
+    val recordingContent: @Composable (active: Boolean) -> Unit = {},
 )
 
 internal fun shouldUseNavigationRail(width: Dp): Boolean = width >= 600.dp
 
 internal fun constrainedBodyWidth(available: Dp): Dp =
     minOf(available, 960.dp)
-
-internal fun bottomNavigationTabWeight(selected: Boolean): Float = if (selected) 2.2f else 1f
 
 /** 标签切换的滑动方向：目标标签按 [AppTab] 顺序在后（右侧或下方）为 1，在前为 -1，同一标签为 0。 */
 internal fun tabSlideDirection(from: AppTab, to: AppTab): Int = to.ordinal.compareTo(from.ordinal).coerceIn(-1, 1)
@@ -176,7 +155,13 @@ internal fun mainTabSlideTransform(
  * 底栏布局下是否显示主导航底栏。资料页单列时空栈是资料首页，栈里有页面即为文档、图谱等次级页，
  * 与对话会话、设置子页一样整页显示、不带底栏；资料页两列时左列就是导航，底栏照常。
  */
-internal fun bottomDockVisible(selectedTab: AppTab, libraryStack: List<String>, libraryTwoPane: Boolean): Boolean =
+internal fun bottomDockVisible(
+    selectedTab: AppTab,
+    libraryStack: List<String>,
+    libraryTwoPane: Boolean,
+    recordingDetailVisible: Boolean = false,
+): Boolean =
+    !(selectedTab == AppTab.RECORDING && recordingDetailVisible) &&
     !(selectedTab == AppTab.LIBRARY && !libraryTwoPane && libraryStack.isNotEmpty())
 
 /**
@@ -195,6 +180,7 @@ class MainTabsState(
     theaterDetailRoute: String? = null,
 ) {
     var selectedTab by mutableStateOf(selectedTab)
+    var recordingDetailVisible by mutableStateOf(false)
 
     /** 宽屏剧场分栏当前选中的房间 ID。 */
     var theaterRoomId by mutableStateOf(theaterRoomId)
@@ -473,10 +459,10 @@ fun MainTabScaffold(
             selectedTab = selectedTab,
             onTabSelected = state::selectTab,
             railShift = railShift,
-            dockVisible = bottomDockVisible(selectedTab, state.libraryStack, libraryTwoPane),
+            dockVisible = bottomDockVisible(selectedTab, state.libraryStack, libraryTwoPane, state.recordingDetailVisible),
             reportRailClearance = reportRailClearance,
         ) {
-            // 四个主页签采用首次访问懒挂载保活槽位：保留原有 tabSlide 滑动转场，切离后不销毁组合与滚位；
+            // 五个主页签采用首次访问懒挂载保活槽位：保留原有 tabSlide 滑动转场，切离后不销毁组合与滚位；
             // 转场结束后非活跃页签跳过测量与放置，并通过 LocalWorkspaceVisible/LocalMotionPaused、焦距释放与惰性返回宿主彻底静音。
             val focusManager = LocalFocusManager.current
             LaunchedEffect(selectedTab) {
@@ -571,6 +557,7 @@ fun MainTabScaffold(
                                                     slots.theaterContent(theaterWidePane, railWidth)
                                                 }
                                                 AppTab.LIBRARY -> slots.libraryContent(libraryTwoPane, railWidth, libraryExpansion)
+                                                AppTab.RECORDING -> slots.recordingContent(tabActive)
                                                 AppTab.SETTINGS -> {
                                                     val customSettings = slots.settingsContent
                                                     val settingsHome = slots.settingsHomeContent
@@ -611,7 +598,9 @@ internal fun AdaptiveNavigationSurface(
     content: @Composable () -> Unit,
 ) {
     AdaptiveNavigationFrame(expanded, selectedTab, onTabSelected, railShift) {
-        NavigationBody(fullBleed = railShift != null, content = content)
+        NavigationBody(fullBleed = railShift != null) {
+            Box(Modifier.padding(bottom = LocalHomeBottomInset.current)) { content() }
+        }
     }
 }
 
@@ -636,7 +625,6 @@ internal fun AdaptiveNavigationFrame(
     content: @Composable () -> Unit,
 ) {
     if (expanded) {
-        val haptics = LocalInfinityHaptics.current
         val railInset = remember { mutableIntStateOf(0) }
         val railInsetDp = with(LocalDensity.current) { railInset.intValue.toDp() }
         ReportInfinityNoticeHorizontalClearance(
@@ -646,40 +634,18 @@ internal fun AdaptiveNavigationFrame(
         Layout(
             modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
             content = {
-                NavigationRail(
+                Box(
                     modifier = Modifier
                         .fillMaxHeight()
                         .graphicsLayer { translationX = railShift?.invoke() ?: 0f }
+                        .background(MaterialTheme.colorScheme.background)
                         .windowInsetsPadding(WindowInsets.safeDrawing)
-                        .testTag("main_navigation_rail"),
-                    containerColor = MaterialTheme.colorScheme.surface,
+                        .width(HubNavigationRailWidth)
+                        .testTag("main_navigation_rail")
+                        .padding(vertical = 14.dp),
+                    contentAlignment = Alignment.TopCenter,
                 ) {
-                    Spacer(modifier = Modifier.height(12.dp))
-                    AppTab.entries.forEach { tab ->
-                        NavigationRailItem(
-                            selected = selectedTab == tab,
-                            onClick = {
-                                haptics.select(alreadySelected = selectedTab == tab)
-                                onTabSelected(tab)
-                            },
-                            icon = {
-                                Icon(
-                                    imageVector = tab.icon,
-                                    contentDescription = null,
-                                )
-                            },
-                            label = { Text(stringResource(tab.titleRes)) },
-                            colors = NavigationRailItemDefaults.colors(
-                                selectedIconColor = MaterialTheme.colorScheme.onSelectionIndicator,
-                                selectedTextColor = MaterialTheme.colorScheme.onSelectionIndicator,
-                                indicatorColor = MaterialTheme.colorScheme.selectionIndicator(MaterialTheme.colorScheme.surface),
-                            ),
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .semantics { role = Role.Tab }
-                                .testTag(navigationTabTag(tab)),
-                        )
-                    }
+                    IslandNavigationRail(selectedTab, onTabSelected)
                 }
                 Box(Modifier.fillMaxSize().testTag("main_navigation_content")) {
                     CompositionLocalProvider(LocalNavigationRailInset provides railInset, content = content)
@@ -696,33 +662,31 @@ internal fun AdaptiveNavigationFrame(
             }
         }
     } else {
-        Scaffold(
-            containerColor = MaterialTheme.colorScheme.background,
-            contentWindowInsets = WindowInsets(0, 0, 0, 0),
-            bottomBar = {
-                // 只动画高度：底栏贴着屏幕底边被裁切，看起来是向下滑出、向上滑回，内容区底边同步伸缩，
-                // 不在动画结束时跳变；再叠加位移会让底栏以两倍速度消失。曲线与页面推入、返回一致。
-                AnimatedVisibility(
-                    visible = dockVisible,
-                    enter = expandVertically(InfinityMotion.pageSpec(pop = true), expandFrom = Alignment.Top) +
-                        fadeIn(tween(InfinityMotion.DurationMedium)),
-                    exit = shrinkVertically(InfinityMotion.pageSpec(pop = false), shrinkTowards = Alignment.Top) +
-                        fadeOut(tween(InfinityMotion.DurationMedium)),
-                    label = "main-bottom-dock",
-                ) {
-                    FloatingNavigationDock(
-                        selectedTab = selectedTab,
-                        onTabSelected = onTabSelected,
-                    )
-                }
-            },
-        ) { paddingValues ->
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(paddingValues)
-                    .testTag("main_navigation_content"),
-            ) { content() }
+        val visibility = remember { MutableTransitionState(dockVisible) }
+        visibility.targetState = dockVisible
+        val showPlate = visibility.currentState || visibility.targetState
+        val source = rememberBackdropSource(
+            enabled = showPlate && LocalInfinityMotionStyles.current.surface == ComposerSurfaceStyle.FROSTED,
+        )
+        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+            Box(Modifier.fillMaxSize().testTag("main_navigation_content").backdropSource(source)) {
+                val systemBottom = with(LocalDensity.current) { WindowInsets.navigationBars.getBottom(this).toDp() }
+                CompositionLocalProvider(
+                    LocalHomeBottomInset provides if (dockVisible) 94.dp + systemBottom else 0.dp,
+                    content = content,
+                )
+            }
+            androidx.compose.animation.AnimatedVisibility(
+                visibleState = visibility,
+                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding(),
+                enter = slideInVertically(InfinityMotion.pageSpec(pop = true)) { it } +
+                    fadeIn(tween(InfinityMotion.effectiveDurationMedium)),
+                exit = slideOutVertically(InfinityMotion.pageSpec(pop = false)) { it } +
+                    fadeOut(tween(InfinityMotion.effectiveDurationMedium)),
+                label = "main-bottom-dock",
+            ) {
+                IslandPhone(selectedTab, onTabSelected, source)
+            }
         }
     }
 }
@@ -761,132 +725,3 @@ internal fun NavigationBody(
         ) { content() }
     }
 }
-
-@Composable
-private fun FloatingNavigationDock(
-    selectedTab: AppTab,
-    onTabSelected: (AppTab) -> Unit,
-) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .windowInsetsPadding(WindowInsets.navigationBars)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-    ) {
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(64.dp)
-                .testTag("main_bottom_navigation"),
-            shape = RoundedCornerShape(36.dp),
-            color = MaterialTheme.colorScheme.surfaceContainer,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            border = BorderStroke(
-                width = 1.dp,
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-            ),
-            shadowElevation = 6.dp,
-        ) {
-            BettboxNavigationContent(
-                selectedTab = selectedTab,
-                onTabSelected = onTabSelected,
-            )
-        }
-    }
-}
-
-@Composable
-private fun BettboxNavigationContent(
-    selectedTab: AppTab,
-    onTabSelected: (AppTab) -> Unit,
-) {
-    val haptics = LocalInfinityHaptics.current
-    Row(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 10.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        AppTab.entries.forEach { tab ->
-            val label = stringResource(tab.titleRes)
-            val selected = selectedTab == tab
-            val weight by animateFloatAsState(
-                targetValue = bottomNavigationTabWeight(selected),
-                animationSpec = tween(durationMillis = 250),
-                label = "bottom-navigation-weight-${tab.name}",
-            )
-            val containerColor by animateColorAsState(
-                targetValue = if (selected) {
-                    MaterialTheme.colorScheme.selectionIndicator()
-                } else {
-                    MaterialTheme.colorScheme.selectionIndicator().copy(alpha = 0f)
-                },
-                animationSpec = tween(InfinityMotion.DurationMedium, easing = InfinityMotion.Standard),
-                label = "bottom-navigation-container-${tab.name}",
-            )
-            val contentColor by animateColorAsState(
-                targetValue = if (selected) {
-                    MaterialTheme.colorScheme.onSelectionIndicator
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
-                animationSpec = tween(InfinityMotion.DurationMedium, easing = InfinityMotion.Standard),
-                label = "bottom-navigation-content-${tab.name}",
-            )
-            Surface(
-                modifier = Modifier
-                    .weight(weight)
-                    .fillMaxHeight()
-                    .minimumInteractiveComponentSize()
-                    .clip(CircleShape)
-                    .selectable(
-                        selected = selected,
-                        onClick = {
-                            if (selectedTab != tab) haptics.perform(InfinityHapticEvent.SELECTION)
-                            onTabSelected(tab)
-                        },
-                        role = Role.Tab,
-                    )
-                    .semantics { contentDescription = label }
-                    .testTag(navigationTabTag(tab)),
-                shape = CircleShape,
-                color = containerColor,
-                contentColor = contentColor,
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        imageVector = tab.icon,
-                        contentDescription = null,
-                        modifier = Modifier.size(22.dp),
-                    )
-                    // 选中标签的文字随胶囊变宽一起展开，取消选中时先淡出再收起。
-                    AnimatedVisibility(
-                        visible = selected,
-                        enter = expandHorizontally(tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate)) +
-                            fadeIn(tween(InfinityMotion.DurationMedium - InfinityMotion.DurationFadeOut, delayMillis = InfinityMotion.DurationFadeOut)),
-                        exit = shrinkHorizontally(tween(InfinityMotion.DurationShort, easing = InfinityMotion.EmphasizedAccelerate)) +
-                            fadeOut(tween(InfinityMotion.DurationFadeOut)),
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.labelLarge,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-private fun navigationTabTag(tab: AppTab): String =
-    "main_navigation_tab_${tab.name.lowercase()}"

@@ -3,13 +3,13 @@
 package com.promenar.infinity.recording
 
 import com.promenar.infinity.ui.theme.infinityDomainColors
+import com.promenar.infinity.ui.sync.LocalWorkspaceVisible
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
@@ -24,7 +24,6 @@ import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -52,9 +51,6 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.BluetoothAudio
 import androidx.compose.material.icons.rounded.BluetoothDisabled
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.CheckBox
-import androidx.compose.material.icons.rounded.CheckBoxOutlineBlank
-import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.CloudOff
@@ -75,13 +71,11 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Save
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Usb
 import androidx.compose.material.icons.rounded.WarningAmber
-import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -93,7 +87,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -109,15 +102,9 @@ import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -140,8 +127,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.testTag
-import androidx.compose.ui.semantics.toggleableState
-import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.SpanStyle
@@ -151,7 +136,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
@@ -169,8 +153,6 @@ import com.promenar.infinity.navigation.InfinityPageStack
 import com.promenar.infinity.platform.LocalPlatformCapabilities
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.recording_actions
-import com.promenar.infinity.resources.recording_active_card
-import com.promenar.infinity.resources.recording_add_tile
 import com.promenar.infinity.resources.recording_allow
 import com.promenar.infinity.resources.recording_append_detail
 import com.promenar.infinity.resources.recording_append_start
@@ -241,8 +223,6 @@ import com.promenar.infinity.resources.recording_finish_detail
 import com.promenar.infinity.resources.recording_finish_question
 import com.promenar.infinity.resources.recording_finish_save
 import com.promenar.infinity.resources.recording_generate_summary
-import com.promenar.infinity.resources.recording_has_summary
-import com.promenar.infinity.resources.recording_history
 import com.promenar.infinity.resources.recording_hotword_add
 import com.promenar.infinity.resources.recording_hotword_enabled_count
 import com.promenar.infinity.resources.recording_hotword_library
@@ -257,10 +237,7 @@ import com.promenar.infinity.resources.recording_live_setting
 import com.promenar.infinity.resources.recording_mode_auto
 import com.promenar.infinity.resources.recording_mode_local
 import com.promenar.infinity.resources.recording_mode_raw
-import com.promenar.infinity.resources.recording_new
 import com.promenar.infinity.resources.recording_no_organized
-import com.promenar.infinity.resources.recording_organize_history_failed
-import com.promenar.infinity.resources.recording_organize_history_running
 import com.promenar.infinity.resources.recording_organized
 import com.promenar.infinity.resources.recording_audio_syncing
 import com.promenar.infinity.resources.recording_audio_text_only
@@ -285,11 +262,6 @@ import com.promenar.infinity.resources.recording_route_title
 import com.promenar.infinity.resources.recording_running
 import com.promenar.infinity.resources.recording_save
 import com.promenar.infinity.resources.recording_save_library
-import com.promenar.infinity.resources.recording_search
-import com.promenar.infinity.resources.recording_search_empty
-import com.promenar.infinity.resources.recording_selection_all
-import com.promenar.infinity.resources.recording_selection_clear
-import com.promenar.infinity.resources.recording_selection_count
 import com.promenar.infinity.resources.recording_selection_delete_failed
 import com.promenar.infinity.resources.recording_selection_delete_more
 import com.promenar.infinity.resources.recording_selection_delete_partial
@@ -297,19 +269,13 @@ import com.promenar.infinity.resources.recording_selection_delete_question
 import com.promenar.infinity.resources.recording_selection_delete_skipped
 import com.promenar.infinity.resources.recording_selection_delete_unavailable
 import com.promenar.infinity.resources.recording_selection_deleted
-import com.promenar.infinity.resources.recording_selection_exit
-import com.promenar.infinity.resources.recording_selection_hidden
-import com.promenar.infinity.resources.recording_selection_item
 import com.promenar.infinity.resources.recording_selection_keep_documents
-import com.promenar.infinity.resources.recording_selection_results
 import com.promenar.infinity.resources.recording_settings
 import com.promenar.infinity.resources.recording_setup_title
 import com.promenar.infinity.resources.recording_speaker_default
 import com.promenar.infinity.resources.recording_speaker_distinguish
 import com.promenar.infinity.resources.recording_speaker_library
-import com.promenar.infinity.resources.recording_start
 import com.promenar.infinity.resources.recording_title
-import com.promenar.infinity.resources.recording_today
 import com.promenar.infinity.resources.recording_transcript_actions
 import com.promenar.infinity.resources.recording_transcript_menu_short
 import com.promenar.infinity.resources.recording_ui_delete
@@ -318,7 +284,6 @@ import com.promenar.infinity.resources.recording_ui_delete_detail
 import com.promenar.infinity.resources.recording_ui_delete_detail_document
 import com.promenar.infinity.resources.recording_ui_interrupted
 import com.promenar.infinity.resources.recording_ui_listening
-import com.promenar.infinity.resources.recording_ui_no_history
 import com.promenar.infinity.resources.recording_ui_no_raw
 import com.promenar.infinity.resources.recording_ui_opening
 import com.promenar.infinity.resources.recording_ui_position
@@ -327,7 +292,6 @@ import com.promenar.infinity.resources.recording_waveform_scrub_click
 import com.promenar.infinity.resources.recording_waveform_scrub_pause_gap
 import com.promenar.infinity.resources.recording_waveform_scrub_release
 import com.promenar.infinity.resources.recording_waveform_scrub_status
-import com.promenar.infinity.resources.recording_yesterday
 import com.promenar.infinity.ui.common.*
 import com.promenar.infinity.ui.common.motion.indicatorDesignSize
 import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
@@ -341,9 +305,6 @@ import com.promenar.infinity.ui.theme.forInput
 import com.promenar.infinity.ui.theme.forReading
 import com.promenar.infinity.ui.theme.rememberLastNonNull
 import java.io.IOException
-import java.text.DateFormat
-import java.util.Calendar
-import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -398,6 +359,7 @@ internal fun RecordingContent(
     incomingDocument: String? = null,
     incomingRevision: Int = 0,
     batchOperation: RecordingBatchOperation = remember { RecordingBatchOperation() },
+    onDetailVisible: ((Boolean) -> Unit)? = null,
 ) {
     val state by controller.state.collectAsStateWithLifecycle()
     val asr by controller.asrModel.collectAsStateWithLifecycle()
@@ -451,7 +413,7 @@ internal fun RecordingContent(
         }
     }
     LaunchedEffect(state.activeId) {
-        if (state.activeId != null) {
+        if (state.activeId != null && canFollowActiveRecording(editing, editorText, editorBaseline)) {
             selected = state.activeId
             userClearedSelection = false
             organized = false
@@ -555,6 +517,7 @@ internal fun RecordingContent(
         showVoice -> "voice"
         else -> null
     }
+    SideEffect { onDetailVisible?.invoke(current != null || subpage != null) }
     BackHandler(enabled = subpage == null && (backToHistory || editing), onBack = backAction)
     val closeSubpage = {
         showSetup = false
@@ -705,6 +668,7 @@ internal fun RecordingContent(
                 onMode = { dialog = "mode" },
                 onSelect = selectSession,
                 desktopMasterDetail = host.desktopMasterDetail,
+                mainTab = onDetailVisible != null,
                 onAutoSelectDesktop = { targetId ->
                     selected = targetId
                     userClearedSelection = false
@@ -743,7 +707,7 @@ internal fun RecordingContent(
                 canRecognizeTranscript = canRecognize,
                 onOpenHotwords = { dialog = "hotwords" },
                 onDiscard = { dialog = "discard" },
-                onReturnActive = { selected = state.activeId; userClearedSelection = false; organized = false },
+                onReturnActive = { state.sessions.firstOrNull { it.id == state.activeId }?.let(selectSession) },
                 editor = if (!editing || current == null) null else RecordingInlineEditor(
                     editorText,
                     { editorText = it },
@@ -1410,6 +1374,7 @@ internal fun RecordingPageContent(
     onDeleteSession: ((RecordingSession) -> Unit)? = null,
     onExportSession: ((RecordingSession) -> Unit)? = null,
     onRevealSessionInFinder: ((RecordingSession) -> Unit)? = null,
+    mainTab: Boolean = false,
 ) {
     var historyQuery by rememberSaveable { mutableStateOf("") }
     var selectedRecordings by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
@@ -1588,7 +1553,8 @@ internal fun RecordingPageContent(
             state.activeId == null && current.canContinue && editor == null
         InfinityPageLayout(
             title = stringResource(Res.string.recording_title),
-            onBack = if (desktopMasterDetail && current == null && !historySelecting) null else pageBack,
+            showTopBar = current != null,
+            onBack = pageBack,
             scrollable = false,
             bodyPadding = PaddingValues(),
             titleContent = if (current == null) null else {
@@ -1625,14 +1591,7 @@ internal fun RecordingPageContent(
                         modifier = Modifier.padding(end = 4.dp),
                     )
                 }
-                if (current == null) {
-                    InfinityIconButton(
-                        icon = Icons.Rounded.Settings,
-                        contentDescription = stringResource(Res.string.recording_settings),
-                        onClick = { clearSelection(); onMode() },
-                        enabled = !deleting,
-                    )
-                } else {
+                if (current != null) {
                     var overflowMenuOpen by remember(current.id) { mutableStateOf(false) }
                     Box {
                         InfinityIconButton(
@@ -1650,6 +1609,7 @@ internal fun RecordingPageContent(
             },
         ) {
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                val historyWidth = maxWidth
                 val wide = maxWidth >= RecordingWideWidth && maxHeight >= RecordingWideHeight
                 val pinned = maxHeight >= RecordingPinnedHeight
                 val compactNarrowChrome = !wide && (maxWidth < 395.dp || LocalDensity.current.fontScale >= 1.15f)
@@ -1713,17 +1673,15 @@ internal fun RecordingPageContent(
                         Column(Modifier.fillMaxSize()) {
                             Box(Modifier.weight(1f).fillMaxWidth()) {
                                 if (shown == null) {
-                                    RecordingWorkspaceHistory(
-                                        state, historyList, historyQuery, { historyQuery = it },
-                                        onStart = {
-                                            clearSelection()
-                                            haptics.perform(InfinityHapticEvent.PRIMARY_ACTION)
-                                            onBegin()
-                                        },
-                                        onReturn = { clearSelection(); onReturnActive() },
-                                        onSelect = onSelect,
+                                    RecordingHomeDirectory(
+                                        widthDp = historyWidth,
+                                        state = state,
+                                        selectedSessionId = null,
+                                        listState = historyList,
+                                        query = historyQuery,
+                                        onQueryChange = { historyQuery = it },
                                         selecting = historySelecting,
-                                        selected = eligibleSelection.mapTo(mutableSetOf()) { it.id },
+                                        selectedIds = eligibleSelection.mapTo(mutableSetOf()) { it.id },
                                         onSelectionChange = {
                                             selectingRecordings = true
                                             selectedRecordings = ArrayList(it)
@@ -1737,13 +1695,23 @@ internal fun RecordingPageContent(
                                             }
                                         },
                                         enabled = !deleting,
-                                        animationsEnabled = animationsEnabled,
+                                        motionEnabled = animationsEnabled,
+                                        onOpenSettings = { clearSelection(); onMode() },
+                                        onStart = { clearSelection(); onBegin() },
+                                        onReturnActive = { clearSelection(); onReturnActive() },
+                                        onSelect = onSelect,
+                                        onRenameSession = { onRenameSession?.invoke(it) },
+                                        onDeleteSession = { onDeleteSession?.invoke(it) },
+                                        onExportSession = onExportSession,
+                                        onRevealSessionInFinder = onRevealSessionInFinder,
+                                        sidebar = false,
+                                        onBack = if (mainTab || desktopMasterDetail) null else pageBack,
                                         onAddTile = onAddTile,
                                     )
                                     RecordingDeleteNotice(
                                         deleteResult,
                                         animationsEnabled,
-                                        Modifier.align(Alignment.BottomCenter).widthIn(max = FailureNoticeMaxWidth),
+                                        Modifier.align(Alignment.BottomCenter).padding(bottom = LocalHomeBottomInset.current).widthIn(max = FailureNoticeMaxWidth),
                                     )
                                 } else if (wide) {
                                     RecordingWideBody(
@@ -1766,7 +1734,7 @@ internal fun RecordingPageContent(
                                     RecordingFailureNotice(
                                         failure = state.failure?.takeUnless { it == RecordingMessage.ORGANIZE_FAILED.code },
                                         onDismiss = onDismissFailure,
-                                        modifier = Modifier.align(Alignment.BottomCenter).widthIn(max = FailureNoticeMaxWidth),
+                                        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = LocalHomeBottomInset.current).widthIn(max = FailureNoticeMaxWidth),
                                     )
                                 }
                             }
@@ -3645,396 +3613,6 @@ internal fun RecordingOrganizedList(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun RecordingWorkspaceHistory(
-    state: RecordingScreenState,
-    list: LazyListState,
-    query: String,
-    onQuery: (String) -> Unit,
-    onStart: () -> Unit,
-    onReturn: () -> Unit,
-    onSelect: (RecordingSession) -> Unit,
-    selecting: Boolean,
-    selected: Set<String>,
-    onSelectionChange: (Set<String>) -> Unit,
-    onExitSelection: () -> Unit,
-    onDeleteSelection: () -> Unit,
-    enabled: Boolean,
-    animationsEnabled: Boolean,
-    onAddTile: (() -> Unit)? = null,
-) {
-    val active = state.sessions.firstOrNull { it.id == state.activeId }
-    val today = stringResource(Res.string.recording_today)
-    val yesterday = stringResource(Res.string.recording_yesterday)
-    val locale = rememberRecordingLocale()
-    val dayFormat = remember(locale) { DateFormat.getDateInstance(DateFormat.MEDIUM, locale) }
-    val timeFormat = remember(locale) { DateFormat.getTimeInstance(DateFormat.SHORT, locale) }
-    val groups = remember(state.sessions, state.activeId, query, today, yesterday, dayFormat) {
-        fun day(date: Long) = Calendar.getInstance().apply { timeInMillis = date }
-            .let { it.get(Calendar.YEAR) to it.get(Calendar.DAY_OF_YEAR) }
-        val now = System.currentTimeMillis()
-        val yesterdayDate = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -1) }.timeInMillis
-        state.sessions.filter { it.id != state.activeId && it.title.contains(query.trim(), ignoreCase = true) }
-            .groupBy { item ->
-                when (day(item.createdAt)) {
-                    day(now) -> today
-                    day(yesterdayDate) -> yesterday
-                    else -> dayFormat.format(Date(item.createdAt))
-                }
-            }
-    }
-    val matching = remember(groups, state.activeId) {
-        groups.values.flatten().filter { recordingDeletable(it, state.activeId) }.mapTo(mutableSetOf()) { it.id }
-    }
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val wide = maxWidth >= RecordingWideWidth
-        val wideHeader = maxWidth >= (620 * maxOf(1f, LocalDensity.current.fontScale)).dp
-        val edge = if (wide) 20.dp else 16.dp
-        LazyColumn(state = list, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(start = edge, end = edge, bottom = 24.dp)) {
-            item(key = "recording-start-card") {
-                val accent = MaterialTheme.colorScheme.primary
-                Surface(
-                    shape = RoundedCornerShape(23.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Box {
-                        Canvas(Modifier.matchParentSize()) {
-                            clipRect(left = size.width * .50f) {
-                                val center = Offset(size.width * .79f, size.height * .56f)
-                                rotate(-34f, center) {
-                                    repeat(19) { index ->
-                                        val w = (32 + index * 11).dp.toPx()
-                                        val h = w * .65f
-                                        drawOval(
-                                            accent.copy(alpha = (.32f - index * .012f).coerceAtLeast(.065f)),
-                                            topLeft = Offset(center.x - w / 2, center.y - h / 2),
-                                            size = Size(w, h),
-                                            style = Stroke(.8.dp.toPx()),
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                        Column(
-                            Modifier.fillMaxWidth().heightIn(min = if (wide) 168.dp else 152.dp)
-                                .padding(if (wide) 24.dp else 17.dp),
-                            verticalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterVertically),
-                        ) {
-                            Text(
-                                stringResource(if (active == null) Res.string.recording_new else Res.string.recording_active_card),
-                                style = InfinityTypography.headlineSmall,
-                            )
-                            if (active != null) {
-                                InfinityScrollingLine(Modifier.fillMaxWidth(if (wide) .55f else .72f)) {
-                                    Text(
-                                        active.title,
-                                        style = InfinityTypography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                    )
-                                }
-                            }
-                            Spacer(Modifier.height(3.dp))
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                InfinityPillButton(
-                                    stringResource(if (active == null) Res.string.recording_start else Res.string.recording_return_active),
-                                    if (active == null) onStart else onReturn,
-                                    tone = InfinityPillTone.PRIMARY,
-                                    enabled = state.ready && enabled,
-                                    icon = Icons.Rounded.Mic,
-                                )
-                                if (onAddTile != null) {
-                                    InfinityPillButton(
-                                        text = stringResource(Res.string.recording_add_tile),
-                                        onClick = onAddTile,
-                                        tone = InfinityPillTone.NEUTRAL,
-                                        enabled = enabled,
-                                        icon = Icons.Rounded.Widgets,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            item(key = "recording-history-gap") { Spacer(Modifier.height(16.dp)) }
-            stickyHeader(key = "recording-search") {
-                RecordingHistoryHeader(
-                    wideHeader, query, onQuery, selecting, selected, matching, onSelectionChange, onExitSelection,
-                    onDeleteSelection, enabled, animationsEnabled, minOf((maxWidth - edge * 2) * .44f, 300.dp),
-                )
-            }
-            if (groups.isEmpty()) item(key = "recording-empty") {
-                RecordingEmpty(fill = false) {
-                    RecordingEmptyLabel(
-                        Icons.Rounded.Mic,
-                        stringResource(if (query.isBlank()) Res.string.recording_ui_no_history else Res.string.recording_search_empty),
-                    )
-                }
-            }
-            groups.forEach { (day, sessions) ->
-                item(key = "date-$day") {
-                    Text(
-                        day,
-                        Modifier.padding(top = 14.dp, bottom = 6.dp),
-                        style = InfinityTypography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                itemsIndexed(sessions, key = { _, item -> item.id }) { index, item ->
-                    val condition: StringResource = when {
-                        item.phase == RecordingPhase.Interrupted -> Res.string.recording_ui_interrupted
-                        item.organized.isNotBlank() -> Res.string.recording_has_summary
-                        item.segments.isNotEmpty() -> Res.string.recording_raw
-                        else -> Res.string.recording_original_audio
-                    }
-                    val organizeBadge = recordingOrganizeHistoryStatus(item, state)
-                    val conditionLabel = stringResource(condition)
-                    val organizeBadgeLabel = when (organizeBadge) {
-                        RecordingOrganizeHistoryBadge.Organizing -> stringResource(Res.string.recording_organize_history_running)
-                        RecordingOrganizeHistoryBadge.Failed -> stringResource(Res.string.recording_organize_history_failed)
-                        null -> null
-                    }
-                    val audioSyncLabel = when (state.audioSyncStates[item.id]) {
-                        RecordingAudioSyncState.SYNCING -> stringResource(Res.string.recording_audio_syncing)
-                        RecordingAudioSyncState.TEXT_ONLY -> stringResource(Res.string.recording_audio_text_only)
-                        else -> null
-                    }
-                    val subtitleSegments = buildList {
-                        add(timeFormat.format(Date(item.createdAt)))
-                        add(conditionLabel)
-                        if (organizeBadgeLabel != null) add(organizeBadgeLabel)
-                        if (audioSyncLabel != null) add(audioSyncLabel)
-                    }
-                    val canSelect = item.id in matching
-                    val marked = item.id in selected
-                    val toggle = { onSelectionChange(if (marked) selected - item.id else selected + item.id) }
-                    RecordingHistoryRow(
-                        item,
-                        subtitleSegments,
-                        organizeBadge,
-                        modifier = Modifier.bettboxListGroupItem(index, sessions.size),
-                        selecting = selecting,
-                        checked = marked,
-                        enabled = enabled && (!selecting || canSelect),
-                        onClick = { if (selecting) toggle() else onSelect(item) },
-                        onLongClick = if (enabled && !selecting && canSelect) toggle else null,
-                        animationsEnabled = animationsEnabled,
-                    )
-                }
-            }
-        }
-    }
-}
-
-private val RecordingSelectionEasing = CubicBezierEasing(.2f, .65f, .35f, 1f)
-
-@Composable
-private fun recordingSelectionProgress(visible: Boolean, animationsEnabled: Boolean): State<Float> =
-    animateFloatAsState(
-        if (visible) 1f else 0f,
-        if (animationsEnabled) tween(220, easing = RecordingSelectionEasing) else snap(),
-        label = "recording_selection",
-    )
-
-@Composable
-private fun RecordingHistoryHeader(
-    wide: Boolean,
-    query: String,
-    onQuery: (String) -> Unit,
-    selecting: Boolean,
-    selected: Set<String>,
-    matching: Set<String>,
-    onSelectionChange: (Set<String>) -> Unit,
-    onExitSelection: () -> Unit,
-    onDeleteSelection: () -> Unit,
-    enabled: Boolean,
-    animationsEnabled: Boolean,
-    wideSearchWidth: Dp,
-) {
-    val progress = recordingSelectionProgress(selecting, animationsEnabled)
-    val hidden = selected.count { it !in matching }
-    val all = matching.isNotEmpty() && selected.containsAll(matching)
-    val selectLabel: StringResource = when {
-        all -> Res.string.recording_selection_clear
-        query.isNotBlank() -> Res.string.recording_selection_results
-        else -> Res.string.recording_selection_all
-    }
-    val search: @Composable (Modifier) -> Unit = { modifier ->
-        CompactOutlinedTextField(
-            query,
-            onQuery,
-            modifier.heightIn(min = 48.dp),
-            leadingIcon = { Icon(Icons.Rounded.Search, null, Modifier.size(18.dp)) },
-            placeholder = stringResource(Res.string.recording_search),
-        )
-    }
-    val heading: @Composable (Modifier) -> Unit = { modifier ->
-        val minimumHeight = maxOf(48.dp, with(LocalDensity.current) {
-            InfinityTypography.labelLarge.lineHeight.toDp() + InfinityTypography.labelSmall.lineHeight.toDp() + 6.dp
-        })
-        Box(modifier.heightIn(min = minimumHeight), contentAlignment = Alignment.CenterStart) {
-            Text(
-                stringResource(Res.string.recording_history),
-                style = InfinityTypography.titleMedium,
-                modifier = (if (selecting) Modifier.clearAndSetSemantics {} else Modifier).graphicsLayer {
-                    alpha = 1f - progress.value
-                    translationY = -5.dp.toPx() * progress.value
-                },
-            )
-            // 只叠放在原栏头。退场保留按钮的尺寸和文案，直到淡出结束。
-            var shownCount by remember { mutableStateOf(selected.size) }
-            var shownHidden by remember { mutableStateOf(hidden) }
-            var shownLabel by remember { mutableStateOf(selectLabel) }
-            if (selecting) {
-                SideEffect {
-                    shownCount = selected.size
-                    shownHidden = hidden
-                    shownLabel = selectLabel
-                }
-            }
-            if (selecting || progress.value > 0f) {
-                Row(
-                    Modifier.matchParentSize()
-                        .then(if (selecting) Modifier else Modifier.clearAndSetSemantics {})
-                        .graphicsLayer { alpha = progress.value; translationY = 5.dp.toPx() * (1f - progress.value) },
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    InfinityIconButton(
-                        icon = Icons.Rounded.Close,
-                        contentDescription = stringResource(Res.string.recording_selection_exit),
-                        onClick = onExitSelection,
-                        enabled = selecting && enabled,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Column(Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }) {
-                        val count = if (selecting) selected.size else shownCount
-                        val outside = if (selecting) hidden else shownHidden
-                        Text(
-                            pluralStringResource(Res.plurals.recording_selection_count, count, count),
-                            style = InfinityTypography.labelLarge,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        if (outside > 0) Text(
-                            pluralStringResource(Res.plurals.recording_selection_hidden, outside, outside),
-                            style = InfinityTypography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    InfinityPillButton(
-                        stringResource(if (selecting) selectLabel else shownLabel),
-                        { if (selecting) onSelectionChange(toggleRecordingSearchSelection(selected, matching)) },
-                        compact = true,
-                        enabled = enabled && matching.isNotEmpty(),
-                    )
-                    InfinityPillButton(
-                        stringResource(Res.string.recording_ui_delete_confirm),
-                        { if (selecting) onDeleteSelection() },
-                        compact = true,
-                        enabled = enabled && (if (selecting) selected.isNotEmpty() else shownCount > 0),
-                        tone = InfinityPillTone.DANGER,
-                    )
-                }
-            }
-        }
-    }
-    val surface = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).padding(bottom = 3.dp)
-    if (wide) Row(surface, verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        heading(Modifier.weight(1f))
-        search(Modifier.width(wideSearchWidth))
-    } else Column(surface, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        heading(Modifier.fillMaxWidth())
-        search(Modifier.fillMaxWidth())
-    }
-}
-
-@Composable
-private fun RecordingHistoryRow(
-    item: RecordingSession,
-    subtitle: List<String>,
-    organizeBadge: RecordingOrganizeHistoryBadge?,
-    modifier: Modifier,
-    selecting: Boolean,
-    checked: Boolean,
-    enabled: Boolean,
-    onClick: () -> Unit,
-    onLongClick: (() -> Unit)?,
-    animationsEnabled: Boolean,
-) {
-    val scheme = MaterialTheme.colorScheme
-    val progress = recordingSelectionProgress(selecting, animationsEnabled)
-    val background = animateColorAsState(
-        if (checked) scheme.secondaryContainer else scheme.surfaceContainerLow,
-        if (animationsEnabled) tween(220, easing = RecordingSelectionEasing) else snap(),
-        label = "recording_selected_color",
-    )
-    val selectItem = stringResource(Res.string.recording_selection_item)
-    InfinitySettingsRowLayout(
-        title = item.title,
-        subtitleSegments = subtitle,
-        singleLineTitle = true,
-        modifier = modifier.drawBehind { drawRect(background.value) }
-            .infinityContextClickable(
-                enabled = enabled,
-                role = if (selecting) Role.Checkbox else Role.Button,
-                onClick = onClick,
-                onLongClick = onLongClick,
-                onLongClickLabel = if (onLongClick != null) selectItem else null,
-            )
-            .semantics { if (selecting) toggleableState = if (checked) ToggleableState.On else ToggleableState.Off },
-        leadingContent = {
-            Icon(
-                Icons.Rounded.GraphicEq,
-                null,
-                Modifier.size(InfinitySpacing.RowIconSize).graphicsLayer {
-                    alpha = 1f - progress.value
-                },
-                tint = scheme.onSurfaceVariant,
-            )
-            Icon(
-                if (checked) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank,
-                null,
-                Modifier.size(InfinitySpacing.RowIconSize).graphicsLayer {
-                    alpha = progress.value * if (enabled) 1f else .38f
-                    scaleX = .86f + .14f * progress.value
-                    scaleY = scaleX
-                },
-                tint = if (checked) scheme.primary else scheme.onSurfaceVariant,
-            )
-        },
-        trailingContent = {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (organizeBadge != null) {
-                    val dotColor = if (organizeBadge == RecordingOrganizeHistoryBadge.Organizing) scheme.primary else scheme.error
-                    Box(Modifier.size(7.dp).background(dotColor, CircleShape).clearAndSetSemantics {})
-                }
-                Text(
-                    recordingTimestamp(item.durationMs),
-                    style = InfinityTypography.labelMedium.copy(fontFamily = InfinityMonospace, fontFeatureSettings = "tnum"),
-                    maxLines = 1,
-                    softWrap = false,
-                )
-                Icon(
-                    Icons.Rounded.ChevronRight,
-                    null,
-                    Modifier.size(16.dp).graphicsLayer { alpha = 1f - progress.value },
-                    tint = scheme.onSurfaceVariant,
-                )
-            }
-        },
-    )
-}
-
 @Composable
 private fun RecordingBatchDeleteDialog(
     confirmed: List<RecordingSession>,
@@ -4231,8 +3809,9 @@ internal fun RecordingFailureNotice(failure: Int?, onDismiss: (Int) -> Unit, mod
     // 退场动画期间仍显示刚才那条文字。
     var shown by remember { mutableStateOf(failure) }
     val dismiss by rememberUpdatedState(onDismiss)
-    LaunchedEffect(failure) {
-        if (failure == dismissed) return@LaunchedEffect
+    val visible = LocalWorkspaceVisible.current
+    LaunchedEffect(failure, visible) {
+        if (!visible || failure == dismissed) return@LaunchedEffect
         dismissed = null
         if (failure == null) return@LaunchedEffect
         shown = failure
@@ -4241,7 +3820,7 @@ internal fun RecordingFailureNotice(failure: Int?, onDismiss: (Int) -> Unit, mod
         dismiss(failure)
     }
     AnimatedVisibility(
-        visible = failure != null && failure != dismissed,
+        visible = visible && failure != null && failure != dismissed,
         modifier = modifier,
         enter = fadeIn() + slideInVertically { it / 2 },
         exit = fadeOut(),

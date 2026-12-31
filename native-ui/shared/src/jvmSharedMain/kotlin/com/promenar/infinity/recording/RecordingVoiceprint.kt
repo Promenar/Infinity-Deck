@@ -1,5 +1,6 @@
 package com.promenar.infinity.recording
 
+import com.promenar.infinity.ui.sync.LocalWorkspaceVisible
 import androidx.compose.foundation.Canvas
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -157,7 +158,8 @@ internal fun RecordingVoiceprint(
     live: Boolean = false,
     paused: Boolean = false,
 ) {
-    val liveSamples = waveform?.collectAsStateWithLifecycle()
+    val visible = LocalWorkspaceVisible.current && !com.promenar.infinity.ui.common.motion.LocalMotionPaused.current
+    val liveSamples = if (visible) waveform?.collectAsStateWithLifecycle() else null
     val palette = (0 until 6).map { recordingSpeakerTint(it) }
     val scheme = MaterialTheme.colorScheme
     val light = scheme.background.luminance() > .5f
@@ -168,7 +170,7 @@ internal fun RecordingVoiceprint(
     }
     val flow = remember(waveform, motion) { RecordingWaveformMotion() }
     val stamp = remember { mutableLongStateOf(0L) }
-    val playingOrLive = playing || live
+    val playingOrLive = visible && (playing || live)
     LaunchedEffect(playingOrLive, motion) {
         if (playingOrLive && motion) {
             try {

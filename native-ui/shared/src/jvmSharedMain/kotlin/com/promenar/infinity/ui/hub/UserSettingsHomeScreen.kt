@@ -20,7 +20,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.AccountTree
@@ -73,7 +74,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -192,7 +192,10 @@ import com.promenar.infinity.ui.common.InfinityRetryButton
 import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.common.InfinitySettingsItem
 import com.promenar.infinity.ui.common.InfinitySettingsPageLayout
-import com.promenar.infinity.ui.common.InfinitySettingsSection
+import com.promenar.infinity.ui.common.FloatingList
+import com.promenar.infinity.ui.common.HomeNavigationRow
+import com.promenar.infinity.ui.common.HomeNavigationGroup
+import com.promenar.infinity.ui.common.LocalHomeBottomInset
 import com.promenar.infinity.ui.common.InfinityTabHeader
 import com.promenar.infinity.ui.common.InfinityTextField
 import com.promenar.infinity.ui.common.LocalInfinityNoticeController
@@ -541,12 +544,7 @@ internal fun UserSettingsHomeScreenContent(
         horizontalContentPadding = 0.dp,
         header = { InfinityTabHeader(title = stringResource(Res.string.settings_title)) },
     ) { contentPadding ->
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .testTag(UiTags.SETTINGS_APP_LIST),
-            contentPadding = contentPadding,
-        ) {
+        SettingsHomeList(contentPadding = contentPadding) {
             item {
                 Column(
                     modifier = Modifier.fillMaxWidth().padding(
@@ -611,10 +609,7 @@ internal fun UserSettingsHomeScreenContent(
             }
 
             item {
-                InfinitySettingsSection(
-                    title = stringResource(Res.string.settings_section_general),
-                    headerStartPadding = InfinitySpacing.ScreenHorizontal,
-                ) {
+                HomeNavigationGroup(stringResource(Res.string.settings_section_general)) {
                     val languageLabel = stringResource(
                         if (state.language == "en") Res.string.settings_language_en else Res.string.settings_language_zh,
                     )
@@ -652,10 +647,7 @@ internal fun UserSettingsHomeScreenContent(
             }
 
             item {
-                InfinitySettingsSection(
-                    title = stringResource(Res.string.settings_ia_section_models),
-                    headerStartPadding = InfinitySpacing.ScreenHorizontal,
-                ) {
+                HomeNavigationGroup(stringResource(Res.string.settings_ia_section_models)) {
                     UserSettingsNavigationItem(
                         icon = Icons.Rounded.Storage,
                         title = stringResource(Res.string.settings_provider_management),
@@ -703,10 +695,7 @@ internal fun UserSettingsHomeScreenContent(
             }
 
             item {
-                InfinitySettingsSection(
-                    title = stringResource(Res.string.settings_ia_section_agent_runtime),
-                    headerStartPadding = InfinitySpacing.ScreenHorizontal,
-                ) {
+                HomeNavigationGroup(stringResource(Res.string.settings_ia_section_agent_runtime)) {
                     UserSettingsNavigationItem(
                         icon = Icons.Rounded.Loop,
                         title = stringResource(Res.string.settings_execution_budget),
@@ -743,10 +732,7 @@ internal fun UserSettingsHomeScreenContent(
             }
 
             item {
-                InfinitySettingsSection(
-                    title = stringResource(Res.string.settings_ia_section_knowledge),
-                    headerStartPadding = InfinitySpacing.ScreenHorizontal,
-                ) {
+                HomeNavigationGroup(stringResource(Res.string.settings_ia_section_knowledge)) {
                     UserSettingsNavigationItem(
                         icon = Icons.Rounded.Mic,
                         title = stringResource(Res.string.recording_settings),
@@ -792,10 +778,7 @@ internal fun UserSettingsHomeScreenContent(
             }
 
             item {
-                InfinitySettingsSection(
-                    title = stringResource(Res.string.settings_ia_section_environment),
-                    headerStartPadding = InfinitySpacing.ScreenHorizontal,
-                ) {
+                HomeNavigationGroup(stringResource(Res.string.settings_ia_section_environment)) {
                     if (environmentSectionSlot != null) {
                         environmentSectionSlot()
                     } else {
@@ -809,10 +792,7 @@ internal fun UserSettingsHomeScreenContent(
             }
 
             item {
-                InfinitySettingsSection(
-                    title = stringResource(Res.string.settings_ia_section_data),
-                    headerStartPadding = InfinitySpacing.ScreenHorizontal,
-                ) {
+                HomeNavigationGroup(stringResource(Res.string.settings_ia_section_data)) {
                     UserSettingsNavigationItem(
                         icon = Icons.Rounded.Key,
                         title = stringResource(Res.string.keychain_title),
@@ -858,10 +838,7 @@ internal fun UserSettingsHomeScreenContent(
 
             if (state.developerModeEnabled) {
                 item {
-                    InfinitySettingsSection(
-                        title = stringResource(Res.string.devmode_section),
-                        headerStartPadding = InfinitySpacing.ScreenHorizontal,
-                    ) {
+                    HomeNavigationGroup(stringResource(Res.string.devmode_section)) {
                         UserSettingsNavigationItem(
                             icon = Icons.Rounded.DeveloperMode,
                             title = stringResource(Res.string.devmode_entry_title),
@@ -875,10 +852,7 @@ internal fun UserSettingsHomeScreenContent(
             }
 
             item {
-                InfinitySettingsSection(
-                    title = stringResource(Res.string.settings_section_about),
-                    headerStartPadding = InfinitySpacing.ScreenHorizontal,
-                ) {
+                HomeNavigationGroup(stringResource(Res.string.settings_section_about)) {
                     UserSettingsNavigationItem(
                         icon = Icons.Rounded.Info,
                         title = stringResource(Res.string.settings_about_infinity),
@@ -899,6 +873,17 @@ internal fun UserSettingsHomeScreenContent(
 }
 
 @Composable
+private fun SettingsHomeList(contentPadding: PaddingValues, content: LazyListScope.() -> Unit) {
+    FloatingList(Modifier.fillMaxSize().padding(top = contentPadding.calculateTopPadding())) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().testTag(UiTags.SETTINGS_APP_LIST),
+            contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding() + LocalHomeBottomInset.current),
+            content = content,
+        )
+    }
+}
+
+@Composable
 internal fun UserSettingsNavigationItem(
     icon: ImageVector,
     title: String,
@@ -908,60 +893,15 @@ internal fun UserSettingsNavigationItem(
     selected: Boolean = false,
     compactTrailing: String? = null,
 ) {
-    if (LocalSettingsMasterSidebarCompact.current) {
-        val scheme = MaterialTheme.colorScheme
-        Row(
-            modifier = modifier
-                .fillMaxWidth()
-                .height(36.dp)
-                .clip(RoundedCornerShape(9.dp))
-                .background(if (selected) scheme.secondaryContainer else androidx.compose.ui.graphics.Color.Transparent)
-                .semantics { if (selected) this.selected = true }
-                .infinityPointerHand(true)
-                .clickable(role = Role.Button, onClick = onClick)
-                .padding(horizontal = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = if (selected) scheme.primary else scheme.onSurfaceVariant,
-                modifier = Modifier.size(18.dp),
-            )
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyMedium.copy(
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                ),
-                color = if (selected) scheme.onSecondaryContainer else scheme.onSurface,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            if (!compactTrailing.isNullOrBlank()) {
-                Text(
-                    text = compactTrailing,
-                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                    color = if (selected) scheme.primary else scheme.onSurfaceVariant.copy(alpha = 0.78f),
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.widthIn(max = 88.dp),
-                )
-            }
-        }
-        return
-    }
-    InfinitySettingsItem(
+    val compact = LocalSettingsMasterSidebarCompact.current
+    HomeNavigationRow(
         icon = icon,
         title = title,
-        subtitle = subtitle,
+        subtitle = subtitle ?: compactTrailing.takeIf { compact },
         onClick = onClick,
-        modifier = if (selected) modifier.background(MaterialTheme.colorScheme.secondaryContainer) else modifier,
-        showChevron = true,
-        selected = selected.takeIf { it },
+        modifier = modifier,
+        showChevron = !compact,
+        selected = selected,
     )
 }
 
@@ -1296,7 +1236,7 @@ private fun NameEditDialog(
     )
 }
 
-/** 界面语言触发行：行尾紧贴展开 [LanguageDropdownMenu]，桌面紧凑侧栏保持 36dp 行高。 */
+/** 界面语言触发行：行尾紧贴展开 [LanguageDropdownMenu]。 */
 @Composable
 private fun LanguageSettingDropdownRow(
     currentLanguage: String,
@@ -1307,68 +1247,7 @@ private fun LanguageSettingDropdownRow(
     onDismiss: () -> Unit,
 ) {
     val title = stringResource(Res.string.settings_language)
-    if (LocalSettingsMasterSidebarCompact.current) {
-        val scheme = MaterialTheme.colorScheme
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(36.dp)
-                .clip(RoundedCornerShape(9.dp))
-                .infinityMenuHost(active = expanded)
-                .semantics { stateDescription = valueLabel }
-                .infinityPointerHand(true)
-                .clickable(role = Role.Button, onClick = onOpen)
-                .padding(horizontal = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Language,
-                contentDescription = null,
-                tint = scheme.onSurfaceVariant,
-                modifier = Modifier.size(18.dp),
-            )
-            InfinityScrollingLine(Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = scheme.onSurface,
-                    maxLines = 1,
-                    softWrap = false,
-                )
-            }
-            Box {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    InfinityScrollingLine(Modifier.widthIn(max = 88.dp)) {
-                        Text(
-                            text = valueLabel,
-                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                            color = scheme.onSurfaceVariant.copy(alpha = 0.8f),
-                            maxLines = 1,
-                            softWrap = false,
-                        )
-                    }
-                    Icon(
-                        imageVector = Icons.Rounded.ExpandMore,
-                        contentDescription = null,
-                        tint = scheme.onSurfaceVariant.copy(alpha = 0.8f),
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-                LanguageDropdownMenu(
-                    expanded = expanded,
-                    currentLanguage = currentLanguage,
-                    onSelect = onSelect,
-                    onDismissRequest = onDismiss,
-                )
-            }
-        }
-        return
-    }
-    InfinitySettingsItem(
+    HomeNavigationRow(
         icon = Icons.Rounded.Language,
         title = title,
         onClick = onOpen,
@@ -1381,7 +1260,7 @@ private fun LanguageSettingDropdownRow(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    InfinityScrollingLine(Modifier.widthIn(max = 160.dp)) {
+                    InfinityScrollingLine(Modifier.widthIn(max = 88.dp)) {
                         Text(
                             text = valueLabel,
                             style = MaterialTheme.typography.bodyMedium,

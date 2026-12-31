@@ -100,7 +100,8 @@ import com.promenar.infinity.ui.common.InfinityIconButtonVariant
 import com.promenar.infinity.ui.common.InfinityMenuItem
 import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinitySettingsItem
-import com.promenar.infinity.ui.common.InfinitySettingsSection
+import com.promenar.infinity.ui.common.HomeNavigationRow
+import com.promenar.infinity.ui.common.HomeNavigationGroup
 import com.promenar.infinity.ui.common.horizontalFadingEdges
 import com.promenar.infinity.ui.common.infinityMenuHost
 import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
@@ -294,12 +295,20 @@ internal fun TheaterStagePresentationSection(
         }
     }
 
+    @Composable
+    fun PresentationRow(title: String, icon: ImageVector, trailingContent: @Composable () -> Unit, onClick: () -> Unit) {
+        if (useSettingsSection) {
+            HomeNavigationRow(icon, title, onClick, trailingContent = trailingContent)
+        } else {
+            InfinitySettingsItem(title = title, subtitle = null, icon = icon, trailingContent = trailingContent, onClick = onClick)
+        }
+    }
+
     val presentationItems: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
         // 1. 角色立绘
         Box(modifier = Modifier.infinityMenuHost(active = portraitMenuOpen)) {
-            InfinitySettingsItem(
+            PresentationRow(
                 title = stringResource(Res.string.theater_stage_character_portrait_title),
-                subtitle = null,
                 icon = Icons.Rounded.Portrait,
                 trailingContent = { ValueSlot(portraitLabel, portraitMenuOpen) },
                 onClick = { portraitMenuOpen = true },
@@ -340,12 +349,11 @@ internal fun TheaterStagePresentationSection(
                 }
             }
         }
-        InfinityGroupDivider()
+        if (!useSettingsSection) InfinityGroupDivider()
         // 2. 场景立绘
         Box(modifier = Modifier.infinityMenuHost(active = sceneModeMenuOpen)) {
-            InfinitySettingsItem(
+            PresentationRow(
                 title = stringResource(Res.string.theater_stage_scene_backdrop_title),
-                subtitle = null,
                 icon = Icons.Rounded.Landscape,
                 trailingContent = { ValueSlot(sceneModeLabel, sceneModeMenuOpen) },
                 onClick = { sceneModeMenuOpen = true },
@@ -386,12 +394,11 @@ internal fun TheaterStagePresentationSection(
                 }
             }
         }
-        InfinityGroupDivider()
+        if (!useSettingsSection) InfinityGroupDivider()
         // 3. 场景遮罩浓度
         Box(modifier = Modifier.infinityMenuHost(active = scrimMenuOpen)) {
-            InfinitySettingsItem(
+            PresentationRow(
                 title = stringResource(Res.string.theater_stage_scene_scrim_title),
-                subtitle = null,
                 icon = Icons.Rounded.Contrast,
                 trailingContent = { ValueSlot(scrimLabel, scrimMenuOpen) },
                 onClick = { scrimMenuOpen = true },
@@ -432,12 +439,11 @@ internal fun TheaterStagePresentationSection(
                 }
             }
         }
-        InfinityGroupDivider()
+        if (!useSettingsSection) InfinityGroupDivider()
         // 4. 实底立绘同屏
         Box(modifier = Modifier.infinityMenuHost(active = opaqueMenuOpen)) {
-            InfinitySettingsItem(
+            PresentationRow(
                 title = stringResource(Res.string.theater_stage_opaque_policy_title),
-                subtitle = null,
                 icon = Icons.Rounded.Layers,
                 trailingContent = { ValueSlot(opaqueLabel, opaqueMenuOpen) },
                 onClick = { opaqueMenuOpen = true },
@@ -481,9 +487,8 @@ internal fun TheaterStagePresentationSection(
     }
 
     if (useSettingsSection) {
-        InfinitySettingsSection(
+        HomeNavigationGroup(
             title = stringResource(Res.string.theater_stage_presentation_section),
-            bottomSpacing = 0.dp,
             content = presentationItems,
         )
     } else {

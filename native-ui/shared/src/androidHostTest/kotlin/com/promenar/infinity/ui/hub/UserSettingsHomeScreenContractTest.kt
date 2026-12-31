@@ -97,8 +97,14 @@ class UserSettingsHomeScreenContractTest {
     }
 
     @Test
-    fun `app settings are grouped into continuous material lists`() {
-        assertThat(screenSource).contains("InfinitySettingsSection(")
+    fun `首页按浮澜分组并为浮屿导航预留末尾空间`() {
+        assertThat(screenSource).contains("FloatingList(")
+        assertThat(screenSource).contains("HomeNavigationGroup(")
+        val rowSource = resolveSharedSource(nativeUiRoot, "ui/common/HomeNavigationRow.kt").readText()
+        assertThat(rowSource).contains("HomeSectionLabel(title)")
+        assertThat(rowSource).contains("floatingSelection(selected)")
+        assertThat(screenSource).contains("LocalHomeBottomInset.current")
+        assertThat(screenSource).doesNotContain("InfinitySettingsSection(")
         assertThat(screenSource).doesNotContain("settings_section_account")
         assertThat(screenSource).contains("settings_section_general")
         assertThat(screenSource).contains("settings_ia_section_models")
@@ -149,11 +155,11 @@ class UserSettingsHomeScreenContractTest {
             .substringBefore("private fun UserProfileHeader(")
 
         assertThat(content).contains("UserSettingsNavigationItem(")
-        assertThat(content).contains("InfinitySettingsItem(")
+        assertThat(content).contains("HomeNavigationRow(")
         assertThat(content).contains("subtitle = subtitle")
-        assertThat(content).contains("headerStartPadding = InfinitySpacing.ScreenHorizontal")
+        assertThat(content).contains("selected = selected")
         assertThat(content).doesNotContain("Icons.Outlined")
-        assertThat(content).contains("showChevron = true")
+        assertThat(content).contains("showChevron = !compact")
         assertThat(content).doesNotContain("footer =")
     }
 

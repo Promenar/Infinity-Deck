@@ -1,11 +1,12 @@
 package com.promenar.infinity.desktop.ui
 
+import com.promenar.infinity.ui.AppTab
+import com.promenar.infinity.ui.IslandNavigationRail
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.core.animateFloatAsState
 import com.promenar.infinity.ui.common.FrostedChromeRole
 import com.promenar.infinity.ui.common.backdropSource
 import com.promenar.infinity.ui.common.rememberBackdropSource
@@ -14,14 +15,9 @@ import com.promenar.infinity.ui.chat.DesktopPanelShortcuts
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.foundation.hoverable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsHoveredAsState
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,7 +26,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -38,17 +33,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BrightnessAuto
-import androidx.compose.material.icons.rounded.ChatBubble
-import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.DarkMode
-import androidx.compose.material.icons.rounded.Folder
-import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.LightMode
-import androidx.compose.material.icons.rounded.Mic
-import androidx.compose.material.icons.rounded.MicNone
-import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.TheaterComedy
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -66,17 +52,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.input.pointer.PointerIcon
-import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -84,11 +66,7 @@ import androidx.compose.ui.zIndex
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.promenar.infinity.data.sync.realtime.RealtimeSyncStatus
 import com.promenar.infinity.desktop.DesktopAppGraph
@@ -118,9 +96,6 @@ import com.promenar.infinity.navigation.NavDestinations
 import com.promenar.infinity.onboarding.OnboardingStep
 import com.promenar.infinity.recording.LocalDesktopOpenRecordingSettings
 import com.promenar.infinity.resources.Res
-import com.promenar.infinity.resources.desktop_chat
-import com.promenar.infinity.resources.desktop_library
-import com.promenar.infinity.resources.desktop_rail_recording
 import com.promenar.infinity.resources.desktop_rail_switch_dark
 import com.promenar.infinity.resources.desktop_rail_switch_light
 import com.promenar.infinity.resources.desktop_rail_switch_system
@@ -128,7 +103,6 @@ import com.promenar.infinity.resources.desktop_rail_theme_dark
 import com.promenar.infinity.resources.desktop_rail_theme_light
 import com.promenar.infinity.resources.desktop_rail_theme_system
 import com.promenar.infinity.resources.desktop_settings
-import com.promenar.infinity.resources.desktop_theater
 import com.promenar.infinity.ui.rememberMainTabsState
 import com.promenar.infinity.ui.settings.DesktopActiveQuitDialog
 import com.promenar.infinity.ui.sync.RealtimePairingDialogHost
@@ -795,7 +769,7 @@ internal fun DesktopAppRoot(
                         shortcut = "⌘⇧D",
                         modifier = Modifier
                             .align(Alignment.BottomStart)
-                            .padding(start = 72.dp, bottom = 58.dp)
+                            .padding(start = 72.dp, bottom = 16.dp)
                             .zIndex(30f),
                     )
                     DesktopRailHoverTooltip(
@@ -803,8 +777,8 @@ internal fun DesktopAppRoot(
                         label = stringResource(Res.string.desktop_settings),
                         shortcut = "⌘,",
                         modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .padding(start = 72.dp, bottom = 16.dp)
+                            .align(Alignment.TopStart)
+                            .padding(start = 72.dp, top = 312.dp)
                             .zIndex(30f),
                     )
 
@@ -899,61 +873,38 @@ private fun DesktopNavigationRail(
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val bg = if (frosted) scheme.surfaceContainerLowest.copy(alpha = 0.55f) else scheme.surfaceContainerLowest
+    // 透出系统毛玻璃的同时保持当前主题底色，纯黑模式不混入系统灰。
+    val bg = if (frosted && scheme.background.luminance() > .001f) {
+        scheme.background.copy(alpha = .9f)
+    } else scheme.background
 
     Column(
         modifier = modifier
             .background(bg)
-            .padding(top = 46.dp, bottom = 14.dp, start = 8.dp, end = 8.dp),
+            .padding(top = 46.dp, bottom = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        // 上区 4 项业务工作区：对话 (⌘1) / 剧场 (⌘2) / 资料 (⌘3) / 录音 (⌘4)
-        val chatLabel = stringResource(Res.string.desktop_chat)
-        val theaterLabel = stringResource(Res.string.desktop_theater)
-        val libraryLabel = stringResource(Res.string.desktop_library)
-        val railRecordingLabel = stringResource(Res.string.desktop_rail_recording)
-        val settingsLabel = stringResource(Res.string.desktop_settings)
-        val primaryTabs = listOf(
-            Triple(
-                DesktopWorkspace.CHAT,
-                if (selectedWorkspace == DesktopWorkspace.CHAT) Icons.Rounded.ChatBubble else Icons.Rounded.ChatBubbleOutline,
-                chatLabel,
-            ),
-            Triple(
-                DesktopWorkspace.THEATER,
-                Icons.Rounded.TheaterComedy,
-                theaterLabel,
-            ),
-            Triple(
-                DesktopWorkspace.LIBRARY,
-                if (selectedWorkspace == DesktopWorkspace.LIBRARY) Icons.Rounded.FolderOpen else Icons.Rounded.Folder,
-                libraryLabel,
-            ),
-            Triple(
-                DesktopWorkspace.RECORDING,
-                if (selectedWorkspace == DesktopWorkspace.RECORDING) Icons.Rounded.Mic else Icons.Rounded.MicNone,
-                railRecordingLabel,
-            ),
-        )
-        primaryTabs.forEach { (ws, icon, label) ->
-            RailItem(
-                icon = icon,
-                label = label,
-                selected = selectedWorkspace == ws,
-                onClick = { onSelectWorkspace(ws) },
-            )
+        val active = when {
+            settingsActive -> AppTab.SETTINGS
+            syncActive -> null
+            else -> AppTab.entries.firstOrNull { it.name == selectedWorkspace.name }
         }
+        IslandNavigationRail(
+            selectedTab = active,
+            onTabSelected = { onSelectWorkspace(DesktopWorkspace.valueOf(it.name)) },
+            onSettingsHoverChanged = onSettingsHoverChanged,
+        )
 
         Spacer(Modifier.weight(1f))
-        DesktopHairline(Modifier.padding(horizontal = 6.dp))
+        DesktopHairline(Modifier.padding(horizontal = 14.dp))
 
-        // 下区 3 项统一 34dp 系统与状态控件：跨设备同步 / 外观模式三态循环 / 设置 (⌘,)
+        // 下区 2 项统一 34dp 系统与状态控件：跨设备同步 / 外观模式三态循环
         DesktopRailSyncButton(
             status = realtimeSyncStatus,
             active = syncActive,
             popoverOpen = syncPopoverOpen,
-            railSurfaceColor = if (frosted) scheme.surfaceContainerLowest else bg,
+            railSurfaceColor = bg,
             onHoverChanged = onSyncHoverChanged,
             onClick = onOpenSync,
         )
@@ -972,15 +923,6 @@ private fun DesktopNavigationRail(
             onHoverChanged = onThemeHoverChanged,
             onClick = onCycleThemeMode,
             modifier = Modifier.testTag("desktop_rail_theme_button"),
-        )
-        DesktopIconButton(
-            icon = Icons.Rounded.Settings,
-            contentDescription = settingsLabel,
-            active = settingsActive,
-            size = 34.dp,
-            onHoverChanged = onSettingsHoverChanged,
-            onClick = { onSelectWorkspace(DesktopWorkspace.SETTINGS) },
-            modifier = Modifier.testTag("desktop_rail_settings_button"),
         )
     }
 }
@@ -1023,67 +965,5 @@ private fun DesktopRailHoverTooltip(
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun RailItem(
-    icon: ImageVector,
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
-    val scheme = MaterialTheme.colorScheme
-    val reduce = LocalDesktopReduceMotion.current
-    val interaction = remember { MutableInteractionSource() }
-    val hovered by interaction.collectIsHoveredAsState()
-    val pressed by interaction.collectIsPressedAsState()
-    val pressScale by animateFloatAsState(
-        targetValue = if (pressed && !reduce) 0.96f else 1f,
-        animationSpec = tween(durationMillis = if (reduce) 0 else if (pressed) 60 else 140),
-        label = "desktopRailItemPressScale",
-    )
-    val shape = RoundedCornerShape(12.dp)
-    val bg = when {
-        selected -> scheme.primary.copy(alpha = 0.16f)
-        hovered -> scheme.surfaceContainerHigh
-        else -> Color.Transparent
-    }
-    val border = if (selected) scheme.primary.copy(alpha = 0.42f) else Color.Transparent
-    val tint = if (selected) scheme.primary else scheme.onSurfaceVariant
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .graphicsLayer {
-                scaleX = pressScale
-                scaleY = pressScale
-            }
-            .clip(shape)
-            .background(bg)
-            .then(if (border != Color.Transparent) Modifier.border(1.dp, border, shape) else Modifier)
-            .pointerHoverIcon(PointerIcon.Hand)
-            .hoverable(interaction)
-            .semantics {
-                this.selected = selected
-                this.contentDescription = label
-            }
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                role = Role.Tab,
-                onClick = onClick,
-            )
-            .padding(vertical = 8.dp, horizontal = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(3.dp),
-    ) {
-        Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp), tint = tint)
-        DesktopOneLine(
-            text = label,
-            color = tint,
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-        )
     }
 }

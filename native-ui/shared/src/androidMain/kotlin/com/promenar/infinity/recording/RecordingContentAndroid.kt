@@ -267,7 +267,7 @@ internal object RecordingAndroidFirstFrameCache {
 }
 
 @Composable
-private fun rememberAsyncRecordingController(app: InfinityApplication): RecordingController? {
+internal fun rememberAsyncRecordingController(app: InfinityApplication): RecordingController? {
     var controller by remember(app) {
         mutableStateOf(RecordingAndroidFirstFrameCache.peekController(app))
     }

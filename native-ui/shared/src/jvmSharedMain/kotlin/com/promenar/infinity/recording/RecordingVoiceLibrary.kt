@@ -2,6 +2,7 @@
 
 package com.promenar.infinity.recording
 
+import com.promenar.infinity.ui.sync.LocalWorkspaceVisible
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.Canvas
@@ -306,7 +307,15 @@ private fun RecordingVoicePersonSheet(person: RecordingVoicePerson, controller: 
 @Composable
 private fun RecordingVoiceEnrollment(controller: RecordingController, onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
+    val visible by rememberUpdatedState(LocalWorkspaceVisible.current)
+    var awaitingPermission by remember { mutableStateOf(false) }
     var capture by remember { mutableStateOf<Job?>(null) }
+    LaunchedEffect(visible) {
+        if (!visible) {
+            awaitingPermission = false
+            capture?.cancel()
+        }
+    }
     var name by rememberSaveable { mutableStateOf("") }
     var sample by remember { mutableStateOf<FloatArray?>(null) }
     var elapsed by remember { mutableIntStateOf(0) }
@@ -342,6 +351,8 @@ private fun RecordingVoiceEnrollment(controller: RecordingController, onClose: (
         }
     }
     val requestMicrophone = rememberMicrophonePermissionRequester { granted ->
+        if (!visible || !awaitingPermission) return@rememberMicrophonePermissionRequester
+        awaitingPermission = false
         if (granted) begin() else {
             failureCode = recordingUiMessageCode(RecordingUiMessage.PERMISSION_DENIED)
             failed = true
@@ -437,7 +448,10 @@ private fun RecordingVoiceEnrollment(controller: RecordingController, onClose: (
                                 capture?.cancel()
                                 elapsed = 0
                                 levels = List(32) { 0f }
-                            } else requestMicrophone()
+                            } else if (visible && !awaitingPermission) {
+                                awaitingPermission = true
+                                requestMicrophone()
+                            }
                         },
                         enabled = !saving,
                         icon = Icons.Rounded.Mic,

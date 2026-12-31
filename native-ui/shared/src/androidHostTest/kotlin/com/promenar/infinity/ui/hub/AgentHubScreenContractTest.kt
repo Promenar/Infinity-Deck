@@ -36,12 +36,12 @@ class AgentHubScreenContractTest {
         val content = source.substringAfter("internal fun AgentHubScreenContent(")
 
         assertThat(content).contains("InfinityTabHeader(")
-        assertThat(content).contains("HubDirectoryGroup(")
-        val groups = resolveSharedSource(nativeUiRoot, "ui/hub/HubAppearance.kt").readText()
-        assertThat(groups).contains("HubDirectoryHeading(")
-        assertThat(groups).doesNotContain("ThemedListGroup(")
-        assertThat(groups).contains("heading()")
-        assertThat(groups).contains("HubDirectoryDivider(")
+        assertThat(content).contains("HomeSectionLabel(")
+        assertThat(content).contains("FloatingList(")
+        assertThat(content).contains("LocalHomeBottomInset.current")
+        assertThat(content).contains(".floatingSelection(selected)")
+        assertThat(content).doesNotContain("HubDirectoryDivider(")
+        assertThat(content).doesNotContain("BettboxListGroup(")
         assertThat(content).contains("Res.string.hub_section_recent")
         assertThat(content).contains("Res.string.hub_section_agents")
         assertThat(source).doesNotContain("FloatingActionButton")
@@ -50,24 +50,21 @@ class AgentHubScreenContractTest {
     }
 
     @Test
-    fun `目录标题只报组名和数量，经典保留余线，云银按整组使用主题表面`() {
-        val source = resolveSharedSource(nativeUiRoot, "ui/hub/HubAppearance.kt").readText()
-        val group = source.substringAfter("fun HubDirectoryGroup(").substringBefore("private fun HubDirectoryHeading(")
-        val heading = source.substringAfter("private fun HubDirectoryHeading(").substringBefore("fun HubDirectoryDivider(")
-        assertThat(heading).contains("ordinal == 1")
-        assertThat(heading).doesNotContain("ordinal.toString()")
-        assertThat(heading).doesNotContain("FontFamily.Monospace")
-        assertThat(heading).contains("count.toString()")
-        assertThat(heading).contains("fontFeatureSettings = \"tnum\"")
-        assertThat(heading.substringAfter("if (!MaterialTheme.isSilver) {", "")).contains("HorizontalDivider(")
-        assertThat(group.substringAfter("if (MaterialTheme.isSilver) {", "").substringBefore("} else {"))
-            .contains("BettboxListGroup(")
+    fun `浮澜按条目加载，组头无编号，展开的会话与最近会话拥有独立锚点`() {
+        val source = hubSource.readText()
+        assertThat(source).doesNotContain("Ordinal")
+        assertThat(source).contains("items(children, key =")
+        assertThat(source).contains("UiTags.hubAgentSession(")
+        assertThat(source).contains("UiTags.hubSession(")
+        assertThat(source).contains("selected = tag == selectedTag")
+        assertThat(source).contains("entry.sessionCount.toString()")
+        assertThat(source).contains("hubSessionCaption(subtitle, time)")
     }
 
     @Test
     fun `agent and session rows expose long press menus with accessibility actions`() {
         val source = hubSource.readText()
-        val agentRow = source.substringAfter("private fun HubAgentRow(").substringBefore("/** 助手展开区")
+        val agentRow = source.substringAfter("private fun HubAgentRow(").substringBefore("private fun HubGenerationIndicator(")
         val sessionRow = source.substringAfter("private fun HubSessionRow(").substringBefore("private fun HubAgentRow(")
 
         listOf(agentRow, sessionRow).forEach { row ->
@@ -83,11 +80,11 @@ class AgentHubScreenContractTest {
     fun `agent rows expand in place to list sessions instead of opening another page`() {
         val source = hubSource.readText()
         val content = source.substringAfter("internal fun AgentHubScreenContent(")
-        val agentRow = source.substringAfter("private fun HubAgentRow(").substringBefore("/** 助手展开区")
-        val expandedArea = source.substringAfter("private fun HubAgentSessions(").substringBefore("/** 带头像的列表行")
+        val agentRow = source.substringAfter("private fun HubAgentRow(").substringBefore("private fun HubGenerationIndicator(")
+        val expandedArea = source.substringAfter("visibleSections.agents.forEach").substringBefore("private fun LazyItemScope.animatedHubItem(")
 
         assertThat(content).contains("var expandedAgentId by rememberSaveable")
-        assertThat(content).contains("AnimatedVisibility(visible = expanded, enter = InfinityMotion.expandIn, exit = InfinityMotion.shrinkOut)")
+        assertThat(content).contains("Modifier.animateItem(")
         // 展开与收起各给一次开/关轻振，并且先振动再切换状态。
         assertThat(content).contains("haptics.toggle(!expanded)")
         assertThat(content.substringAfter("haptics.toggle(!expanded)")).contains("expandedAgentId = if (expanded) null else agentId")
@@ -231,14 +228,14 @@ class AgentHubScreenContractTest {
     @Test
     fun `智能体展开子会话区保留竖线在头像中线并将圆角选中态置于竖线右侧避免交叉`() {
         val source = hubSource.readText()
-        val expandedArea = source.substringAfter("private fun HubAgentSessions(").substringBefore("/** 带头像的列表行")
+        val expandedArea = source.substringAfter("visibleSections.agents.forEach").substringBefore("private fun LazyItemScope.animatedHubItem(")
         val row = source.substringAfter("private fun HubSessionRow(").substringBefore("private fun HubAgentRow(")
 
-        assertThat(expandedArea).contains(".padding(start = HubChildInset, end = 4.dp, top = 6.dp, bottom = 6.dp)")
-        assertThat(expandedArea).contains("rowShape = RoundedCornerShape(10.dp)")
-        assertThat(expandedArea).contains("horizontalPadding = 7.dp")
-        assertThat(row).contains(".clip(rowShape)")
-        assertThat(row.indexOf(".clip(rowShape)")).isLessThan(row.indexOf("Modifier.background("))
+        val appearance = resolveSharedSource(nativeUiRoot, "ui/hub/HubAppearance.kt").readText()
+        assertThat(expandedArea).contains(".hubChildGuide(")
+        assertThat(appearance).contains("HubAgentInset + HubPortraitSize / 2")
+        assertThat(appearance).contains(".padding(start = HubChildInset)")
+        assertThat(row.indexOf(".floatingSelection(selected)")).isLessThan(row.indexOf(".hubInteraction(interaction)"))
     }
 
     @Test
@@ -246,7 +243,7 @@ class AgentHubScreenContractTest {
         val content = hubSource.readText().substringAfter("internal fun AgentHubScreenContent(")
         assertThat(content).contains("targetState = page to sections")
         assertThat(content).contains("contentKey = { it.first }")
-        assertThat(content).contains("state = if (phase == 3) rememberLazyListState() else listState")
-        assertThat(content).contains("entries = visibleSections.sessions")
+        assertThat(content).contains("val activeList = if (phase == 3) rememberLazyListState() else listState")
+        assertThat(content).contains("visibleSections.sessions")
     }
 }

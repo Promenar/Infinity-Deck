@@ -66,15 +66,15 @@ class BettboxGroupedSurfacesContractTest {
     }
 
     @Test
-    fun `对话首页按主题分组并独立于设置页容器`() {
+    fun `对话首页按语义分组并独立于设置页容器`() {
         val agentHub = source("hub/AgentHubScreen.kt")
 
-        assertThat(agentHub).contains("HubDirectoryGroup(")
+        assertThat(agentHub).contains("FloatingList(")
         val appearance = source("hub/HubAppearance.kt")
         assertThat(appearance).doesNotContain("ThemedListGroup(")
-        assertThat(appearance).contains("HubDirectoryHeading(")
+        assertThat(agentHub).contains("HomeSectionLabel(")
         assertThat(source("common/BettboxListGroup.kt")).contains("ThemedListGroup(")
-        assertThat(agentHub).contains("visibleSections.agentsOrdinal")
+        assertThat(agentHub).contains(".floatingSelection(selected)")
     }
 
     @Test

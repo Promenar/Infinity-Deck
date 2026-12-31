@@ -172,9 +172,12 @@ import com.promenar.infinity.ui.common.InfinityNoticeAction
 import com.promenar.infinity.ui.common.InfinityNoticeSeverity
 import com.promenar.infinity.ui.common.InfinitySegment
 import com.promenar.infinity.ui.common.InfinitySegmentedControl
-import com.promenar.infinity.ui.common.InfinitySettingsItem
-import com.promenar.infinity.ui.common.InfinitySettingsSection
-import com.promenar.infinity.ui.common.SettingsSectionHeader
+import com.promenar.infinity.ui.common.HomeNavigationRow
+import com.promenar.infinity.ui.common.HomeNavigationGroup
+import com.promenar.infinity.ui.common.HomeSectionLabel
+import com.promenar.infinity.ui.common.LocalHomeBottomInset
+import com.promenar.infinity.ui.common.FloatingList
+import com.promenar.infinity.ui.common.floatingSelection
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.common.InfinitySheetHeight
 import com.promenar.infinity.ui.common.InfinityTabHeader
@@ -531,74 +534,76 @@ internal fun TheaterHubScreen(
                     .fillMaxWidth()
                     .testTag("theater_hub_pager"),
             ) { page ->
-                when (subTabs[page]) {
-                    TheaterHubSubTab.ROOMS -> TheaterRoomsListPane(
-                        rooms = state.rooms,
-                        isLoading = state.isLoading,
-                        lorebookFilters = state.roomLorebookFilters,
-                        selectedLorebookKey = state.selectedLorebookKey,
-                        onSelectLorebookFilter = vm::selectLorebookFilter,
-                        selectedRoomId = if (widePaneMode && detailTarget == null) selectedRoomId else null,
-                        onOpenRoom = openRoom,
-                        onCloneRoom = { cloningRoomTarget = it },
-                        modifier = Modifier.fillMaxSize(),
-                    )
+                FloatingList(Modifier.fillMaxSize()) {
+                    when (subTabs[page]) {
+                        TheaterHubSubTab.ROOMS -> TheaterRoomsListPane(
+                            rooms = state.rooms,
+                            isLoading = state.isLoading,
+                            lorebookFilters = state.roomLorebookFilters,
+                            selectedLorebookKey = state.selectedLorebookKey,
+                            onSelectLorebookFilter = vm::selectLorebookFilter,
+                            selectedRoomId = if (widePaneMode && detailTarget == null) selectedRoomId else null,
+                            onOpenRoom = openRoom,
+                            onCloneRoom = { cloningRoomTarget = it },
+                            modifier = Modifier.fillMaxSize(),
+                        )
 
-                    TheaterHubSubTab.CHARACTERS -> TheaterCharactersListPane(
-                        characters = state.characters,
-                        isLoading = state.isLoading,
-                        selectedCharacterId = if (widePaneMode) selectedCharacterId else null,
-                        providerModels = providerModels,
-                        allTags = state.allCharacterTags,
-                        selectedTag = state.selectedTag,
-                        onSelectTag = vm::selectTag,
-                        onEditCharacter = { onEditCharacter(it) },
-                        modifier = Modifier.fillMaxSize(),
-                    )
+                        TheaterHubSubTab.CHARACTERS -> TheaterCharactersListPane(
+                            characters = state.characters,
+                            isLoading = state.isLoading,
+                            selectedCharacterId = if (widePaneMode) selectedCharacterId else null,
+                            providerModels = providerModels,
+                            allTags = state.allCharacterTags,
+                            selectedTag = state.selectedTag,
+                            onSelectTag = vm::selectTag,
+                            onEditCharacter = { onEditCharacter(it) },
+                            modifier = Modifier.fillMaxSize(),
+                        )
 
-                    TheaterHubSubTab.SCENES -> TheaterScenesListPane(
-                        scenes = state.scenes,
-                        lorebooks = state.lorebooks,
-                        sceneRoomCounts = state.sceneRoomCounts,
-                        selectedLorebookId = state.selectedSceneLorebookId,
-                        onSelectLorebookId = vm::selectSceneLorebookFilter,
-                        selectedSceneId = if (widePaneMode) selectedSceneId else null,
-                        onEditScene = { onEditScene(it) },
-                        onOpenAssetWorkshop = {
-                            pagerScope.launch {
-                                runCatching { host.studioActions.ensureAssetWorkshopSession() }
-                                    .onSuccess { sid -> host.studioActions.openStudioSession(sid, false) }
-                                    .onFailure { err ->
-                                        notice?.show(InfinityNoticeSeverity.ERROR, err.message ?: "无法打开资产工坊")
-                                    }
-                            }
-                        },
-                        modifier = Modifier.fillMaxSize(),
-                    )
+                        TheaterHubSubTab.SCENES -> TheaterScenesListPane(
+                            scenes = state.scenes,
+                            lorebooks = state.lorebooks,
+                            sceneRoomCounts = state.sceneRoomCounts,
+                            selectedLorebookId = state.selectedSceneLorebookId,
+                            onSelectLorebookId = vm::selectSceneLorebookFilter,
+                            selectedSceneId = if (widePaneMode) selectedSceneId else null,
+                            onEditScene = { onEditScene(it) },
+                            onOpenAssetWorkshop = {
+                                pagerScope.launch {
+                                    runCatching { host.studioActions.ensureAssetWorkshopSession() }
+                                        .onSuccess { sid -> host.studioActions.openStudioSession(sid, false) }
+                                        .onFailure { err ->
+                                            notice?.show(InfinityNoticeSeverity.ERROR, err.message ?: "无法打开资产工坊")
+                                        }
+                                }
+                            },
+                            modifier = Modifier.fillMaxSize(),
+                        )
 
-                    TheaterHubSubTab.SETTINGS -> TheaterSetupListPane(
-                        previewMedia = (state.rooms.firstOrNull { it.sessionId == selectedRoomId }
-                            ?: state.rooms.firstOrNull())?.backdropMedia.orEmpty(),
-                        defaultModels = state.defaultModels,
-                        providerModels = providerModels,
-                        onPickDefaultChatModel = { showGlobalChatModelPicker = true },
-                        onPickDefaultHostModel = { showGlobalHostModelPicker = true },
-                        onPickDefaultSpeechModel = { showGlobalSpeechModelPicker = true },
-                        onSelectDefaultPortraitMode = vm::setDefaultPortraitDisplayMode,
-                        onSelectDefaultSceneBackdropMode = vm::setDefaultSceneBackdropMode,
-                        onSelectDefaultSceneScrimLevel = vm::setDefaultSceneScrimLevel,
-                        onSelectDefaultOpaquePortraitPolicy = vm::setDefaultOpaquePortraitScenePolicy,
-                        personas = state.personas,
-                        lorebooks = state.lorebooks,
-                        selectedLorebookId = if (widePaneMode) selectedLorebookId else null,
-                        lorebookRoomCounts = state.lorebookRoomCounts,
-                        onEditPersona = { id ->
-                            editingPersonaId = id
-                            showPersonaEditorSheet = true
-                        },
-                        onEditLorebook = { onEditLorebook(it) },
-                        modifier = Modifier.fillMaxSize(),
-                    )
+                        TheaterHubSubTab.SETTINGS -> TheaterSetupListPane(
+                            previewMedia = (state.rooms.firstOrNull { it.sessionId == selectedRoomId }
+                                ?: state.rooms.firstOrNull())?.backdropMedia.orEmpty(),
+                            defaultModels = state.defaultModels,
+                            providerModels = providerModels,
+                            onPickDefaultChatModel = { showGlobalChatModelPicker = true },
+                            onPickDefaultHostModel = { showGlobalHostModelPicker = true },
+                            onPickDefaultSpeechModel = { showGlobalSpeechModelPicker = true },
+                            onSelectDefaultPortraitMode = vm::setDefaultPortraitDisplayMode,
+                            onSelectDefaultSceneBackdropMode = vm::setDefaultSceneBackdropMode,
+                            onSelectDefaultSceneScrimLevel = vm::setDefaultSceneScrimLevel,
+                            onSelectDefaultOpaquePortraitPolicy = vm::setDefaultOpaquePortraitScenePolicy,
+                            personas = state.personas,
+                            lorebooks = state.lorebooks,
+                            selectedLorebookId = if (widePaneMode) selectedLorebookId else null,
+                            lorebookRoomCounts = state.lorebookRoomCounts,
+                            onEditPersona = { id ->
+                                editingPersonaId = id
+                                showPersonaEditorSheet = true
+                            },
+                            onEditLorebook = { onEditLorebook(it) },
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
                 }
             }
         }
@@ -1117,7 +1122,7 @@ private fun TheaterRoomsListPane(
             }
             LazyColumn(
                 modifier = Modifier.fillMaxWidth().weight(1f),
-                contentPadding = PaddingValues(top = 10.dp, bottom = 14.dp),
+                contentPadding = PaddingValues(top = 10.dp, bottom = 14.dp + LocalHomeBottomInset.current),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 if (rooms.isEmpty() && isLoading) {
@@ -1532,7 +1537,7 @@ private fun TheaterCharactersListPane(
     val domain = MaterialTheme.infinityDomainColors
 
     val motion = rememberAnimationsEnabled()
-    Column(modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+    Column(modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
         if (allTags.isNotEmpty()) {
                 val tagsScroll = rememberScrollState()
                 Row(
@@ -1558,8 +1563,7 @@ private fun TheaterCharactersListPane(
         }
         LazyColumn(
             modifier = Modifier.fillMaxWidth().weight(1f),
-            contentPadding = PaddingValues(top = 10.dp, bottom = 26.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(top = 10.dp, bottom = 26.dp + LocalHomeBottomInset.current),
         ) {
             if (characters.isEmpty() && isLoading) {
                 item(key = "char-loading") {
@@ -1616,14 +1620,16 @@ private fun TheaterCharactersListPane(
                         if (expressions > 0) stringResource(Res.string.theater_portrait_hub_meta_expr, expressions) else null,
                         card.voiceId?.takeIf(String::isNotBlank),
                     ) + tags.take(3)
-                    val shape = RoundedCornerShape(if (hero) 22.dp else 16.dp)
+                    val shape = RoundedCornerShape(if (hero) 22.dp else 15.dp)
                     Box(
                         Modifier.fillMaxWidth().animateItem(
                             fadeInSpec = if (motion) tween(InfinityMotion.DurationMedium) else null,
                             placementSpec = if (motion) spring(stiffness = Spring.StiffnessMediumLow, visibilityThreshold = IntOffset.VisibilityThreshold) else null,
                             fadeOutSpec = if (motion) tween(InfinityMotion.DurationShort) else null,
-                        ).clip(shape).background(if (selected) scheme.primaryContainer.copy(.56f) else scheme.surface.copy(.85f))
-                            .border(if (selected) 1.4.dp else .7.dp, if (selected) scheme.primary else scheme.outlineVariant.copy(.52f), shape)
+                        ).padding(top = 2.dp, bottom = if (hero) 10.dp else 2.dp)
+                            .floatingSelection(selected)
+                            .clip(shape)
+                            .then(if (hero && selected) Modifier.border(1.4.dp, scheme.primary, shape) else Modifier)
                             .infinityPointerHand().clickable(role = Role.Button) { onEditCharacter(card.id) },
                     ) {
                         if (hero && art != null) {
@@ -1649,14 +1655,14 @@ private fun TheaterCharactersListPane(
                                 .background(Brush.horizontalGradient(listOf(InfinityPureBlack.copy(.52f), Color.Transparent))))
                         }
                         Row(
-                            Modifier.fillMaxWidth().padding(if (hero) 17.dp else 11.dp),
+                            Modifier.fillMaxWidth().padding(horizontal = if (hero) 17.dp else 12.dp, vertical = if (hero) 17.dp else 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(11.dp),
                         ) {
                             if (!hero) {
                                 TheaterActorAvatar(
                                     name = card.name, avatarPath = card.avatarPath?.takeIf(String::isNotBlank) ?: art,
-                                    seed = card.id, size = 61.dp,
+                                    seed = card.id, size = 38.dp,
                                 )
                             }
                             Column(
@@ -1675,11 +1681,11 @@ private fun TheaterCharactersListPane(
                                         )
                                     }
                                 }
-                                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Column(verticalArrangement = Arrangement.spacedBy(if (hero) 5.dp else 2.dp)) {
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                         Text(
                                             card.name, Modifier.weight(1f, fill = false), fontWeight = FontWeight.SemiBold,
-                                            fontSize = if (hero) 24.sp else 16.sp, lineHeight = if (hero) 34.sp else 22.sp,
+                                            fontSize = if (hero) 24.sp else 14.sp, lineHeight = if (hero) 34.sp else 19.sp,
                                             color = title, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                         )
                                         if (card.secretNotes.isNotBlank()) {
@@ -1690,7 +1696,7 @@ private fun TheaterCharactersListPane(
                                         }
                                     }
                                     Text(
-                                        summary, color = muted, fontSize = 13.sp, lineHeight = 18.sp,
+                                        summary, color = muted, fontSize = if (hero) 13.sp else 11.5.sp, lineHeight = if (hero) 18.sp else 16.sp,
                                         maxLines = if (hero) 2 else 1, overflow = TextOverflow.Ellipsis,
                                     )
                                     val fallback = stringResource(Res.string.theater_badge_npc)
@@ -1743,11 +1749,10 @@ private fun TheaterSetupListPane(
 
     LazyColumn(
         modifier = modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
-        verticalArrangement = Arrangement.spacedBy(InfinitySpacing.SectionGap),
+        contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp + LocalHomeBottomInset.current),
     ) {
         item(key = "theater-global-stage-preview") {
-            TheaterLobbyStagePreview(defaultModels, previewMedia)
+            Box(Modifier.padding(horizontal = 12.dp)) { TheaterLobbyStagePreview(defaultModels, previewMedia) }
         }
         item(key = "theater-global-stage-presentation") {
             TheaterStagePresentationSection(
@@ -1768,27 +1773,24 @@ private fun TheaterSetupListPane(
             )
         }
         item(key = "theater-global-models") {
-            InfinitySettingsSection(
+            HomeNavigationGroup(
                 title = stringResource(Res.string.theater_global_models_section),
-                bottomSpacing = 0.dp,
             ) {
-                InfinitySettingsItem(
+                HomeNavigationRow(
                     icon = Icons.Rounded.SmartToy,
                     title = stringResource(Res.string.theater_global_chat_model),
                     subtitle = chatModelLabel,
                     showChevron = true,
                     onClick = onPickDefaultChatModel,
                 )
-                InfinityGroupDivider()
-                InfinitySettingsItem(
+                HomeNavigationRow(
                     icon = Icons.Rounded.Psychology,
                     title = stringResource(Res.string.theater_global_host_model),
                     subtitle = hostModelLabel,
                     showChevron = true,
                     onClick = onPickDefaultHostModel,
                 )
-                InfinityGroupDivider()
-                InfinitySettingsItem(
+                HomeNavigationRow(
                     icon = Icons.Rounded.RecordVoiceOver,
                     title = stringResource(Res.string.theater_global_speech_model),
                     subtitle = speechModelLabel,
@@ -1801,11 +1803,7 @@ private fun TheaterSetupListPane(
             val animationsEnabled = rememberAnimationsEnabled()
             if (personas.isEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(InfinitySpacing.SectionHeaderBottom)) {
-                    SettingsSectionHeader(
-                        title = stringResource(Res.string.theater_section_personas),
-                        titleStyle = MaterialTheme.typography.labelMedium,
-                        modifier = Modifier.padding(horizontal = InfinitySpacing.RowHorizontal),
-                    )
+                    HomeSectionLabel(stringResource(Res.string.theater_section_personas))
                     Text(
                         text = stringResource(Res.string.theater_empty_personas_desc),
                         style = MaterialTheme.typography.bodySmall,
@@ -1814,22 +1812,22 @@ private fun TheaterSetupListPane(
                     )
                 }
             } else {
-                InfinitySettingsSection(
+                HomeNavigationGroup(
                     title = stringResource(Res.string.theater_section_personas),
-                    bottomSpacing = 0.dp,
                     modifier = if (animationsEnabled) {
                         Modifier.animateContentSize(tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate))
                     } else {
                         Modifier
                     },
                 ) {
-                    personas.forEachIndexed { idx, persona ->
-                        if (idx > 0) InfinityGroupDivider()
+                    personas.forEach { persona ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .clip(RoundedCornerShape(15.dp))
+                                .infinityPointerHand()
                                 .clickable(role = Role.Button) { onEditPersona(persona.id) }
-                                .padding(horizontal = 14.dp, vertical = 11.dp),
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -1876,11 +1874,7 @@ private fun TheaterSetupListPane(
             val animationsEnabled = rememberAnimationsEnabled()
             if (lorebooks.isEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(InfinitySpacing.SectionHeaderBottom)) {
-                    SettingsSectionHeader(
-                        title = stringResource(Res.string.theater_section_lorebooks),
-                        titleStyle = MaterialTheme.typography.labelMedium,
-                        modifier = Modifier.padding(horizontal = InfinitySpacing.RowHorizontal),
-                    )
+                    HomeSectionLabel(stringResource(Res.string.theater_section_lorebooks))
                     Text(
                         text = stringResource(Res.string.theater_empty_lorebooks_desc),
                         style = MaterialTheme.typography.bodySmall,
@@ -1889,24 +1883,24 @@ private fun TheaterSetupListPane(
                     )
                 }
             } else {
-                InfinitySettingsSection(
+                HomeNavigationGroup(
                     title = stringResource(Res.string.theater_section_lorebooks),
-                    bottomSpacing = 0.dp,
                     modifier = if (animationsEnabled) {
                         Modifier.animateContentSize(tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate))
                     } else {
                         Modifier
                     },
                 ) {
-                    lorebooks.forEachIndexed { idx, book ->
-                        if (idx > 0) InfinityGroupDivider()
+                    lorebooks.forEach { book ->
                         val isSelected = selectedLorebookId != null && book.id == selectedLorebookId
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .then(if (isSelected) Modifier.background(scheme.primary.copy(alpha = 0.12f)) else Modifier)
+                                .floatingSelection(isSelected)
+                                .clip(RoundedCornerShape(15.dp))
+                                .infinityPointerHand()
                                 .clickable(role = Role.Button) { onEditLorebook(book.id) }
-                                .padding(horizontal = 14.dp, vertical = 11.dp),
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {

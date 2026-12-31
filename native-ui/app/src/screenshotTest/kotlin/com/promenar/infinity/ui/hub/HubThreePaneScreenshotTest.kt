@@ -111,6 +111,7 @@ private fun HubThreePanePreview(
                         enabled = true,
                         onOpenList = {},
                         onSelect = {},
+                        onWorkspace = {},
                     )
                 },
             ) {

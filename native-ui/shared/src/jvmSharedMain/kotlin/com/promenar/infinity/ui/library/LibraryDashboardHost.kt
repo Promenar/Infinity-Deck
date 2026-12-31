@@ -45,7 +45,16 @@ internal fun LibraryHome(host: LibraryPageHost, addMenu: @Composable () -> Unit)
             modifier = Modifier.padding(horizontal = InfinitySpacing.ScreenHorizontal, vertical = 7.dp),
             onFocused = host.ask.onOpen,
         )
-        Box(Modifier.weight(1f)) { LibraryOverviewContent(host, libraryContentPadding()) }
+        Box(Modifier.weight(1f)) {
+            val padding = libraryContentPadding()
+            LibraryOverviewContent(
+                host,
+                PaddingValues(
+                    start = 12.dp, end = 12.dp, top = padding.calculateTopPadding(),
+                    bottom = padding.calculateBottomPadding() + LocalHomeBottomInset.current,
+                ),
+            )
+        }
     }
 }
 

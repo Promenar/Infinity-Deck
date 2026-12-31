@@ -1,6 +1,5 @@
 package com.promenar.infinity.ui.settings
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Hub
@@ -8,7 +7,6 @@ import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.WorkHistory
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
@@ -32,7 +30,7 @@ import com.promenar.infinity.data.tailnet.TailnetState
 import com.promenar.infinity.data.termux.TermuxAvailability
 import com.promenar.infinity.domain.linux.LinuxRuntimeState
 import com.promenar.infinity.navigation.NavDestinations
-import com.promenar.infinity.ui.common.InfinitySettingsItem
+import com.promenar.infinity.ui.common.HomeNavigationRow
 import com.promenar.infinity.ui.linux.settings.LinuxEntryRow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.flowOn
@@ -90,7 +88,7 @@ internal fun ColumnScope.EnvironmentConnectionRows(
     selectedRoute: String? = null,
 ) {
     val loading = stringResource(R.string.settings_status_loading)
-    LinuxEntryRow(state.linuxState, state.linuxAgentEnabled) { onOpen(NavDestinations.LINUX_ENVIRONMENT) }
+    LinuxEntryRow(state.linuxState, state.linuxAgentEnabled, selected = selectedRoute == NavDestinations.LINUX_ENVIRONMENT) { onOpen(NavDestinations.LINUX_ENVIRONMENT) }
     EnvironmentRow(
         icon = Icons.Rounded.PhoneAndroid,
         title = stringResource(R.string.settings_termux_entry),
@@ -154,13 +152,13 @@ private fun EnvironmentRow(
     modifier: Modifier = Modifier,
 ) {
     val selected = selectedRoute == route
-    InfinitySettingsItem(
+    HomeNavigationRow(
         icon = icon,
         title = title,
         subtitle = subtitle,
         onClick = { onOpen(route) },
         showChevron = true,
-        selected = selected.takeIf { it },
-        modifier = if (selected) modifier.background(MaterialTheme.colorScheme.secondaryContainer) else modifier,
+        selected = selected,
+        modifier = modifier,
     )
 }

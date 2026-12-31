@@ -88,15 +88,9 @@ class AgentHubSectionsTest {
     }
 
     @Test
-    fun `按实际出现的分组顺序确定首组间距`() {
-        val pin = session("pin", "coder", 123L, pinned = true)
-        val normal = session("normal", "coder", 111L)
-        fun groups(vararg rows: Session) = buildHubSections(listOf(coder), mapOf("coder" to rows.toList()), "")
-        assertThat(groups().agentsOrdinal).isEqualTo(1)
-        assertThat(groups(pin).agentsOrdinal).isEqualTo(2)
-        assertThat(groups(normal).sessionsOrdinal).isEqualTo(1)
-        assertThat(groups(normal).agentsOrdinal).isEqualTo(2)
-        assertThat(groups(pin, normal).sessionsOrdinal).isEqualTo(2)
-        assertThat(groups(pin, normal).agentsOrdinal).isEqualTo(3)
+    fun `会话副标题显示智能体和时间，展开子项仅保留时间`() {
+        assertThat(hubSessionCaption("代码助手", "13:12")).isEqualTo("代码助手  ·  13:12")
+        assertThat(hubSessionCaption(null, "13:12")).isEqualTo("13:12")
+        assertThat(hubSessionCaption("  ", "13:12")).isEqualTo("13:12")
     }
 }

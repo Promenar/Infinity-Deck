@@ -15,19 +15,19 @@ import androidx.compose.ui.unit.dp
 import com.promenar.infinity.R
 import com.promenar.infinity.domain.linux.LinuxRuntimeState
 import com.promenar.infinity.domain.linux.LinuxUnavailableReason
-import com.promenar.infinity.ui.common.InfinitySettingsItem
+import com.promenar.infinity.ui.common.HomeNavigationRow
 import com.promenar.infinity.ui.testing.UiTags
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 /**
- * 工具页“本机与远端”中的 Linux 环境入口；渠道不提供时灰显并说明原因，状态未知时不显示。
+ * 设置首页“执行环境与连接”中的 Linux 环境入口；渠道不提供时灰显并说明原因，状态未知时不显示。
  * [defaultModeLinux] 为新会话默认模式是否为 Linux（侧载版与 `LinuxRuntime.agentEnabled` 一致）。
  */
 @Composable
-internal fun LinuxEntryRow(state: LinuxRuntimeState?, defaultModeLinux: Boolean, onClick: () -> Unit) {
+internal fun LinuxEntryRow(state: LinuxRuntimeState?, defaultModeLinux: Boolean, selected: Boolean = false, onClick: () -> Unit) {
     if (state == null) return
     if (state == LinuxRuntimeState.Unavailable(LinuxUnavailableReason.DISTRIBUTION)) {
-        InfinitySettingsItem(
+        HomeNavigationRow(
             icon = Icons.Rounded.Terminal,
             title = stringResource(R.string.linux_entry_title),
             subtitle = stringResource(R.string.ux2_unavailable_linux_environment_channel),
@@ -48,11 +48,12 @@ internal fun LinuxEntryRow(state: LinuxRuntimeState?, defaultModeLinux: Boolean,
         is LinuxRuntimeState.Maintaining -> stringResource(R.string.linux_entry_maintaining)
         is LinuxRuntimeState.Broken -> stringResource(R.string.linux_entry_broken)
     }
-    InfinitySettingsItem(
+    HomeNavigationRow(
         icon = Icons.Rounded.Terminal,
         title = stringResource(R.string.linux_entry_title),
         subtitle = subtitle,
         onClick = onClick,
+        selected = selected,
         showChevron = state !is LinuxRuntimeState.NotInstalled,
         trailingContent = if (state is LinuxRuntimeState.NotInstalled) ({ LinuxNewBadge() }) else null,
         modifier = Modifier.testTag(UiTags.LINUX_ENTRY),

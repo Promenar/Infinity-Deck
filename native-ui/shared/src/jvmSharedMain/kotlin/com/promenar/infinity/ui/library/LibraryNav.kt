@@ -1,7 +1,10 @@
 package com.promenar.infinity.ui.library
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
+import com.promenar.infinity.ui.common.FloatingList
+import com.promenar.infinity.ui.common.HomeNavigationRow
+import com.promenar.infinity.ui.common.HomeSectionLabel
+import com.promenar.infinity.ui.common.LocalHomeBottomInset
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -493,175 +496,94 @@ internal fun LibraryNavColumn(host: LibraryPageHost, addMenu: @Composable () -> 
         )
         val navListState = androidx.compose.foundation.lazy.rememberLazyListState()
         Box(Modifier.fillMaxSize()) {
-        LazyColumn(
-            state = navListState,
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = InfinitySpacing.XLarge),
-        ) {
-            groups.forEach { group ->
-                item(key = "group-${group.kind}") { LibraryNavGroupTitle(group.title) }
-                if (group.kind == LibraryNavGroupKind.SMART_VIEWS) {
-                    item(key = "smart-views-grid") {
-                        LibrarySmartViewsGrid(
-                            entries = group.entries,
-                            selectedKey = selected,
-                            onSelect = { key ->
-                                if (key == LibraryPageKeys.ASK) host.ask.onOpen()
-                                else host.navigator.openRoot(key)
-                            },
-                            compact = true,
-                            modifier = Modifier.padding(horizontal = InfinitySpacing.ScreenHorizontal, vertical = InfinitySpacing.XSmall),
-                        )
-                    }
-                    return@forEach
-                }
-                val folded = group.foldable && !locationsExpanded && group.entries.size > VISIBLE_LOCATIONS
-                val visible = if (folded) group.entries.take(VISIBLE_LOCATIONS) else group.entries
-                val twoLine = group.entries.any { it.subtitle != null }
-                items(visible, key = { "nav-${group.kind}-${it.key}" }) { entry ->
-                    val locationActions = host.locationActions
-                    val hasContextMenu = locationActions != null && (entry.location != null || entry.pinRef != null)
-                    var menuOpen by remember(entry.key) { mutableStateOf(false) }
-                    Box(Modifier.animateItem()) {
-                        LibraryNavRow(
-                            entry,
-                            selected = entry.key == selected,
-                            twoLine = twoLine && entry.subtitle != null,
-                            onClick = { host.navigator.openRoot(entry.key) },
-                            onLongClick = if (hasContextMenu) ({ menuOpen = true }) else null,
-                        )
-                        if (hasContextMenu) {
-                            InfinityDropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                                LibraryLocationContextMenuItems(
-                                    entryTitle = entry.title,
-                                    location = entry.location,
-                                    pinRef = entry.pinRef,
-                                    actions = locationActions,
-                                    dismiss = { menuOpen = false },
+            FloatingList(Modifier.fillMaxSize()) {
+                LazyColumn(
+                    state = navListState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(bottom = InfinitySpacing.XLarge + LocalHomeBottomInset.current),
+                ) {
+                    groups.forEach { group ->
+                        item(key = "group-${group.kind}") { HomeSectionLabel(group.title) }
+                        val folded = group.foldable && !locationsExpanded && group.entries.size > VISIBLE_LOCATIONS
+                        val visible = if (folded) group.entries.take(VISIBLE_LOCATIONS) else group.entries
+                        items(visible, key = { "nav-${group.kind}-${it.key}" }) { entry ->
+                            val locationActions = host.locationActions
+                            val hasContextMenu = locationActions != null && (entry.location != null || entry.pinRef != null)
+                            var menuOpen by remember(entry.key) { mutableStateOf(false) }
+                            Box(Modifier.animateItem()) {
+                                LibraryNavRow(
+                                    entry,
+                                    selected = entry.key == selected,
+                                    onClick = {
+                                        if (entry.key == LibraryPageKeys.ASK) host.ask.onOpen()
+                                        else host.navigator.openRoot(entry.key)
+                                    },
+                                    onLongClick = if (hasContextMenu) ({ menuOpen = true }) else null,
                                 )
+                                if (hasContextMenu) {
+                                    InfinityDropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                                        LibraryLocationContextMenuItems(
+                                            entryTitle = entry.title,
+                                            location = entry.location,
+                                            pinRef = entry.pinRef,
+                                            actions = locationActions,
+                                            dismiss = { menuOpen = false },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        if (group.foldable && group.entries.size > VISIBLE_LOCATIONS) {
+                            item(key = "fold-${group.kind}") {
+                                LibraryFoldRow(
+                                    modifier = Modifier.animateItem(),
+                                    twoLine = false,
+                                    text = if (locationsExpanded) {
+                                        stringResource(Res.string.library_locations_less)
+                                    } else {
+                                        stringResource(Res.string.library_locations_more, group.entries.size - VISIBLE_LOCATIONS)
+                                    },
+                                    expanded = locationsExpanded,
+                                    onClick = { locationsExpanded = !locationsExpanded },
+                                )
+                            }
+                        }
+                        val action = group.action
+                        if (action != null) {
+                            item(key = "action-${group.kind}") {
+                                LibraryNavRow(action, selected = false, onClick = group.onAction, modifier = Modifier.animateItem())
                             }
                         }
                     }
                 }
-                if (group.foldable && group.entries.size > VISIBLE_LOCATIONS) {
-                    item(key = "fold-${group.kind}") {
-                        LibraryFoldRow(
-                            modifier = Modifier.animateItem(),
-                            twoLine = false,
-                            text = if (locationsExpanded) {
-                                stringResource(Res.string.library_locations_less)
-                            } else {
-                                stringResource(Res.string.library_locations_more, group.entries.size - VISIBLE_LOCATIONS)
-                            },
-                            expanded = locationsExpanded,
-                            onClick = { locationsExpanded = !locationsExpanded },
-                        )
-                    }
-                }
-                val action = group.action
-                if (action != null) {
-                    item(key = "action-${group.kind}") {
-                        LibraryNavRow(action, selected = false, twoLine = false, onClick = group.onAction, modifier = Modifier.animateItem())
-                    }
-                }
             }
-        }
-        InfinityVerticalScrollbar(listState = navListState)
+            InfinityVerticalScrollbar(listState = navListState)
         }
     }
 }
 
 @Composable
-private fun LibraryNavGroupTitle(title: String) {
-    Text(
-        text = title,
-        style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(
-            start = InfinitySpacing.ScreenHorizontal + InfinitySpacing.Medium,
-            end = InfinitySpacing.ScreenHorizontal,
-            top = InfinitySpacing.Large,
-            bottom = InfinitySpacing.XSmall,
-        ),
-    )
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-internal fun LibraryNavRow(
+private fun LibraryNavRow(
     entry: LibraryNavEntry,
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    twoLine: Boolean = entry.subtitle != null,
     onLongClick: (() -> Unit)? = null,
+    dashboard: Boolean = false,
 ) {
-    // 选中高亮随切换渐变，与设置页左列一致。
-    val container by animateColorAsState(
-        if (selected) MaterialTheme.colorScheme.selectionIndicator(MaterialTheme.colorScheme.surface) else MaterialTheme.colorScheme.surface,
-        tween(InfinityMotion.DurationShort),
-        label = "nav-row-container",
+    HomeNavigationRow(
+        icon = entry.icon,
+        title = entry.title,
+        subtitle = entry.subtitle,
+        selected = selected,
+        accent = entry.accentAction,
+        statusDotColor = entry.statusDotColor,
+        role = if (dashboard || entry.accentAction) Role.Button else Role.Tab,
+        modifier = modifier.padding(horizontal = if (dashboard) 0.dp else 12.dp).testTag(LibraryTags.navItem(entry.key)),
+        onClick = onClick,
+        onLongClick = onLongClick,
+        trailingContent = { entry.badge?.let { badge -> Badge { Text(badge) } } },
     )
-    val content by animateColorAsState(
-        when {
-            selected -> MaterialTheme.colorScheme.onSelectionIndicator
-            entry.accentAction -> MaterialTheme.colorScheme.primary
-            else -> MaterialTheme.colorScheme.onSurface
-        },
-        tween(InfinityMotion.DurationShort),
-        label = "nav-row-content",
-    )
-    val clickMod = if (onLongClick != null) {
-        Modifier.infinityContextClickable(role = Role.Tab, onClick = onClick, onLongClick = onLongClick)
-    } else {
-        Modifier.infinityPointerHand().clickable(role = Role.Tab, onClick = onClick)
-    }
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = InfinitySpacing.ScreenHorizontal)
-            .clip(MaterialTheme.shapes.large)
-            .background(container)
-            .then(clickMod)
-            .heightIn(min = navRowHeight(twoLine))
-            .padding(horizontal = InfinitySpacing.Medium, vertical = InfinitySpacing.Small)
-            .testTag(LibraryTags.navItem(entry.key)),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Medium),
-    ) {
-        Box(contentAlignment = Alignment.BottomEnd) {
-            Icon(entry.icon, contentDescription = null, tint = content, modifier = Modifier.size(InfinitySpacing.RowIconSize))
-            val dotColor = entry.statusDotColor
-            if (dotColor != null) {
-                Box(
-                    Modifier
-                        .size(8.dp)
-                        .clip(CircleShape)
-                        .background(container)
-                        .padding(1.5.dp)
-                        .clip(CircleShape)
-                        .background(dotColor),
-                )
-            }
-        }
-        Column(Modifier.weight(1f)) {
-            Text(entry.title, style = MaterialTheme.typography.bodyLarge, color = content, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val subtitle = entry.subtitle
-            if (subtitle != null) {
-                Text(
-                    subtitle,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-        val badge = entry.badge
-        if (badge != null) {
-            Badge { Text(badge) }
-        }
-    }
 }
 
 @Composable
@@ -760,90 +682,6 @@ internal fun LibraryStrip(host: LibraryPageHost) {
                 if (numericBadge != null) {
                     Badge(Modifier.align(Alignment.TopEnd)) { Text(numericBadge) }
                 }
-            }
-        }
-    }
-}
-
-/** 2×2 智能视图网格卡片（问资料 / 记忆 / 图谱 / 片段），外屏主页采用 52dp 标准规格，内屏窄左侧栏采用 48dp 紧凑规格。 */
-@Composable
-internal fun LibrarySmartViewsGrid(
-    entries: List<LibraryNavEntry>,
-    selectedKey: String?,
-    onSelect: (String) -> Unit,
-    modifier: Modifier = Modifier,
-    compact: Boolean = false,
-) {
-    val scheme = MaterialTheme.colorScheme
-    val gap = if (compact) InfinitySpacing.Small else 10.dp
-    val minHeight = if (compact) InfinitySpacing.RowSingleLineHeight else 52.dp
-    val corner = if (compact) InfinityShapeTokens.Medium else InfinityShapeTokens.Field
-    val horizontalPadding = if (compact) 10.dp else 14.dp
-    val verticalPadding = if (compact) 10.dp else 12.dp
-    val contentGap = if (compact) 6.dp else InfinitySpacing.Small
-    val iconSize = if (compact) 16.dp else 18.dp
-    val titleStyle = if (compact) {
-        MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium)
-    } else {
-        MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium)
-    }
-    val badgeStyle = (if (compact) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium)
-        .copy(fontFeatureSettings = "tnum")
-
-    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(gap)) {
-        entries.chunked(2).forEach { pair ->
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
-                pair.forEach { entry ->
-                    val active = entry.key == selectedKey
-                    Surface(
-                        onClick = { onSelect(entry.key) },
-                        shape = corner,
-                        color = if (active) scheme.selectionIndicator(scheme.surfaceContainer) else scheme.surfaceContainer,
-                        border = BorderStroke(
-                            width = if (active) 1.dp else 0.5.dp,
-                            color = if (active) scheme.primary.copy(alpha = 0.65f) else scheme.outlineVariant.copy(alpha = 0.5f),
-                        ),
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = minHeight)
-                            .testTag(LibraryTags.navItem(entry.key)),
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = horizontalPadding, vertical = verticalPadding),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(contentGap),
-                        ) {
-                            Icon(
-                                entry.icon,
-                                contentDescription = null,
-                                tint = if (active) scheme.onSelectionIndicator else scheme.primary,
-                                modifier = Modifier.size(iconSize),
-                            )
-                            Text(
-                                text = entry.title,
-                                style = titleStyle,
-                                color = if (active) scheme.onSelectionIndicator else scheme.onSurface,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
-                            val count = entry.badge
-                            if (count != null) {
-                                Text(
-                                    text = count,
-                                    style = badgeStyle,
-                                    color = if (active) scheme.onSelectionIndicator.copy(alpha = 0.85f) else scheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                )
-                            }
-                        }
-                    }
-                }
-                if (pair.size == 1) Spacer(Modifier.weight(1f))
             }
         }
     }
@@ -973,12 +811,16 @@ internal fun LibraryLocationRows(host: LibraryPageHost, dashboard: Boolean = fal
         if (entries.isEmpty() && group.action == null) return@forEach
         var expanded by rememberSaveable(group.kind) { mutableStateOf(false) }
         val foldable = dashboard && entries.size > VISIBLE_LOCATIONS
-        InfinitySettingsSection(title = group.title, footer = group.footer) {
+        val rows: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
             val row: @Composable (LibraryNavEntry) -> Unit = { entry ->
                 val hasContextMenu = locationActions != null && (entry.location != null || entry.pinRef != null)
                 var menuOpen by remember(entry.key) { mutableStateOf(false) }
                 Box(Modifier.fillMaxWidth()) {
-                    InfinitySettingsItem(
+                    if (dashboard) LibraryNavRow(
+                        entry, selected = false, dashboard = true,
+                        onClick = { host.navigator.push(entry.key) },
+                        onLongClick = if (hasContextMenu) ({ menuOpen = true }) else null,
+                    ) else InfinitySettingsItem(
                         icon = entry.icon,
                         title = entry.title,
                         subtitle = entry.subtitle,
@@ -1016,7 +858,9 @@ internal fun LibraryLocationRows(host: LibraryPageHost, dashboard: Boolean = fal
             }
             val action = group.action
             if (action != null) {
-                InfinitySettingsItem(
+                if (dashboard) LibraryNavRow(
+                    action, selected = false, dashboard = true, onClick = group.onAction,
+                ) else InfinitySettingsItem(
                     icon = action.icon,
                     title = action.title,
                     onClick = group.onAction,
@@ -1025,6 +869,12 @@ internal fun LibraryLocationRows(host: LibraryPageHost, dashboard: Boolean = fal
                     modifier = Modifier.testTag(LibraryTags.navItem(action.key)),
                 )
             }
+        }
+        if (dashboard) {
+            HomeSectionLabel(group.title)
+            Column(Modifier.fillMaxWidth(), content = rows)
+        } else {
+            InfinitySettingsSection(title = group.title, footer = group.footer, content = rows)
         }
     }
 }

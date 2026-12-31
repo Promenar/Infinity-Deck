@@ -148,7 +148,10 @@ import com.promenar.infinity.ui.theme.InfinityPureWhite
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.InfinityTypography
-import com.promenar.infinity.ui.theme.infinityDomainColors
+import com.promenar.infinity.ui.common.HomeNavigationRow
+import com.promenar.infinity.ui.common.LocalHomeBottomInset
+import com.promenar.infinity.ui.common.floatingSelection
+import androidx.compose.ui.unit.sp
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
@@ -202,88 +205,49 @@ internal fun TheaterScenesListPane(
             }
         }
 
-        if (scenes.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .padding(24.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Landscape,
-                        contentDescription = null,
-                        tint = scheme.onSurfaceVariant.copy(alpha = 0.45f),
-                        modifier = Modifier.size(36.dp),
-                    )
-                    Text(
-                        text = stringResource(Res.string.theater_scene_empty_library),
-                        style = InfinityTypography.bodyMedium,
-                        color = scheme.onSurfaceVariant,
-                    )
-                }
-            }
-        } else {
-            LazyColumn(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-                contentPadding = PaddingValues(
-                    horizontal = InfinitySpacing.ScreenHorizontal,
-                    vertical = 8.dp,
-                ),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                items(scenes, key = { it.id }) { scene ->
-                    TheaterSceneAssetCard(
-                        scene = scene,
-                        lorebookTitle = scene.linkedLorebookId?.let(lorebookTitles::get),
-                        boundRoomCount = sceneRoomCounts[scene.id] ?: 0,
-                        selected = selectedSceneId == scene.id,
-                        onClick = { onEditScene(scene.id) },
-                    )
-                }
-            }
-        }
-        if (onOpenAssetWorkshop != null) {
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = InfinitySpacing.ScreenHorizontal, vertical = 10.dp)
-                    .clip(InfinityShapeTokens.Medium)
-                    .infinityPointerHand()
-                    .clickable(onClick = onOpenAssetWorkshop),
-                shape = InfinityShapeTokens.Medium,
-                color = scheme.surfaceContainerLow,
-                border = BorderStroke(0.6.dp, scheme.outlineVariant.copy(alpha = 0.40f)),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Icon(Icons.Rounded.Theaters, contentDescription = null, tint = scheme.primary, modifier = Modifier.size(16.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(Res.string.theater_asset_workshop_title),
-                            style = InfinityTypography.labelMedium.copy(fontWeight = FontWeight.Medium),
-                            color = scheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+        LazyColumn(
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 24.dp + LocalHomeBottomInset.current),
+        ) {
+            if (scenes.isEmpty()) {
+                item(key = "scene-empty") {
+                    Column(
+                        Modifier.fillMaxWidth().padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Landscape,
+                            contentDescription = null,
+                            tint = scheme.onSurfaceVariant.copy(alpha = 0.45f),
+                            modifier = Modifier.size(36.dp),
                         )
                         Text(
-                            text = stringResource(Res.string.theater_asset_workshop_subtitle),
-                            style = InfinityTypography.labelSmall,
+                            text = stringResource(Res.string.theater_scene_empty_library),
+                            style = InfinityTypography.bodyMedium,
                             color = scheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                }
+            }
+            items(scenes, key = { it.id }) { scene ->
+                TheaterSceneAssetCard(
+                    scene = scene,
+                    lorebookTitle = scene.linkedLorebookId?.let(lorebookTitles::get),
+                    boundRoomCount = sceneRoomCounts[scene.id] ?: 0,
+                    selected = selectedSceneId == scene.id,
+                    onClick = { onEditScene(scene.id) },
+                )
+            }
+            if (onOpenAssetWorkshop != null) {
+                item(key = "scene-workshop") {
+                    HomeNavigationRow(
+                        icon = Icons.Rounded.Theaters,
+                        title = stringResource(Res.string.theater_asset_workshop_title),
+                        subtitle = stringResource(Res.string.theater_asset_workshop_subtitle),
+                        onClick = onOpenAssetWorkshop,
+                        showChevron = true,
+                    )
                 }
             }
         }
@@ -299,101 +263,78 @@ private fun TheaterSceneAssetCard(
     onClick: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val dark = MaterialTheme.infinityDomainColors.isDark
     val manifest = remember(scene.manifestJson) { scene.manifest() }
     val primaryPath = manifest.primaryImagePath()
     val viewCount = manifest.allAssets().size
 
-    val scale = androidx.compose.ui.platform.LocalDensity.current.fontScale
-    val shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp)
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(104.dp + 64.dp * (scale - 1f).coerceIn(0f, 1f))
-            .clip(shape)
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)
+            .floatingSelection(selected)
+            .clip(androidx.compose.foundation.shape.RoundedCornerShape(15.dp))
             .infinityPointerHand()
-            .clickable(onClick = onClick),
-        shape = shape,
-        color = when {
-            selected -> scheme.primary.copy(alpha = if (dark) 0.14f else 0.09f)
-            dark -> scheme.surfaceContainerLow
-            else -> scheme.surfaceContainerLowest
-        },
-        border = BorderStroke(
-            width = if (selected) 1.dp else 0.6.dp,
-            color = if (selected) {
-                scheme.primary.copy(alpha = 0.48f)
-            } else {
-                scheme.outlineVariant.copy(alpha = if (dark) 0.24f else 0.45f)
-            },
-        ),
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Row(
+        TheaterSceneThumbnail(
+            imagePath = primaryPath,
+            viewCount = viewCount,
             modifier = Modifier
-                .fillMaxSize()
-                .padding(11.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(11.dp),
+                .size(48.dp),
+        )
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            TheaterSceneThumbnail(
-                imagePath = primaryPath,
-                viewCount = viewCount,
-                modifier = Modifier
-                    .size(82.dp),
+            Text(
+                text = scene.name,
+                fontSize = 14.sp, lineHeight = 19.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                color = if (selected) scheme.primary else scheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+            Text(
+                text = scene.atmosphere.ifBlank { scene.description }.ifBlank { "—" },
+                fontSize = 11.5.sp, lineHeight = 16.sp,
+                color = scheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val binding = if (boundRoomCount > 0) {
+                stringResource(Res.string.theater_scene_bound_rooms, boundRoomCount)
+            } else {
+                stringResource(Res.string.theater_scene_unbound_rooms)
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Text(
-                    text = scene.name,
-                    style = InfinityTypography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = scheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = scene.atmosphere.ifBlank { scene.description }.ifBlank { "—" },
-                    style = InfinityTypography.bodySmall,
-                    color = scheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                val binding = if (boundRoomCount > 0) {
-                    stringResource(Res.string.theater_scene_bound_rooms, boundRoomCount)
-                } else {
-                    stringResource(Res.string.theater_scene_unbound_rooms)
-                }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    if (!lorebookTitle.isNullOrBlank()) {
-                        Text(
-                            lorebookTitle,
-                            modifier = Modifier.weight(1f, fill = false),
-                            style = InfinityTypography.labelSmall,
-                            color = scheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
+                if (!lorebookTitle.isNullOrBlank()) {
                     Text(
-                        binding,
+                        lorebookTitle,
+                        modifier = Modifier.weight(1f, fill = false),
                         style = InfinityTypography.labelSmall,
                         color = scheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+                Text(
+                    binding,
+                    style = InfinityTypography.labelSmall,
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
-            Icon(
-                imageVector = Icons.Rounded.ChevronRight,
-                contentDescription = null,
-                tint = scheme.onSurfaceVariant.copy(alpha = 0.65f),
-                modifier = Modifier.size(18.dp),
-            )
         }
+        Icon(
+            imageVector = Icons.Rounded.ChevronRight,
+            contentDescription = null,
+            tint = scheme.onSurfaceVariant.copy(alpha = 0.65f),
+            modifier = Modifier.size(18.dp),
+        )
     }
 }
 

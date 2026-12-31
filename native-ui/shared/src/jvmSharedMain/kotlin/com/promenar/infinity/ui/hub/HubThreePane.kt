@@ -1,5 +1,10 @@
 package com.promenar.infinity.ui.hub
 
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.material3.HorizontalDivider
+import com.promenar.infinity.platform.LocalPlatformCapabilities
+import com.promenar.infinity.ui.AppTab
+import com.promenar.infinity.ui.IslandNavigationRail
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.Spring
@@ -19,7 +24,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -34,7 +38,6 @@ import androidx.compose.material.icons.automirrored.rounded.ViewSidebar
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -383,6 +386,11 @@ internal fun HubThreePane(
                 onOpenList = { state.hubDrawerOpen = true },
                 onSelect = openSession,
                 generation = generation,
+                onWorkspace = { tab ->
+                    if (state.hubExpanded) {
+                        if (tab == AppTab.CHAT) state.collapseHub() else state.selectTab(tab)
+                    }
+                },
             )
         },
     ) {
@@ -562,8 +570,39 @@ internal fun HubSessionStrip(
     onOpenList: () -> Unit,
     onSelect: (String) -> Unit,
     generation: Map<String, GenerationTaskSnapshot> = emptyMap(),
+    onWorkspace: ((AppTab) -> Unit)? = null,
 ) {
-    val container = MaterialTheme.colorScheme.surface
+    val combined = onWorkspace != null && !LocalPlatformCapabilities.current.isDesktop
+    Column(
+        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).navigationBarsPadding(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            SessionNodes(entries, activity, selectedSessionId, enabled, onOpenList, onSelect, generation)
+        }
+        if (combined && onWorkspace != null) {
+            HorizontalDivider(Modifier.width(20.dp).padding(vertical = 7.dp), .65.dp, MaterialTheme.colorScheme.outlineVariant)
+            IslandNavigationRail(
+                selectedTab = AppTab.CHAT,
+                onTabSelected = onWorkspace,
+                compact = true,
+                modifier = Modifier.padding(bottom = 8.dp).testTag("hub_merged_navigation"),
+            )
+        }
+    }
+}
+
+@Composable
+private fun SessionNodes(
+    entries: List<HubStripEntry>,
+    activity: Map<String, HubSessionActivity>,
+    selectedSessionId: String?,
+    enabled: Boolean,
+    onOpenList: () -> Unit,
+    onSelect: (String) -> Unit,
+    generation: Map<String, GenerationTaskSnapshot>,
+) {
+    val container = MaterialTheme.colorScheme.background
     val clusters = remember(entries) { hubStripClusters(entries) }
     val hasGenerating = entries.any { activity[it.session.id] == HubSessionActivity.GENERATING }
     val animate = rememberAnimationsEnabled() && !LocalInspectionMode.current

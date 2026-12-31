@@ -36,6 +36,12 @@
     <string name="recording_new">新录音</string>
     <string name="recording_active_card">录音进行中</string>
     <string name="recording_start_description">实时听写，录完查看逐字稿和整理稿。</string>
+    <string name="recording_home_all">全部</string>
+    <string name="recording_home_organized">已整理</string>
+    <string name="recording_home_pending">未整理</string>
+    <string name="recording_home_long_form">十分钟以上</string>
+    <string name="recording_home_filter">筛选录音</string>
+    <string name="recording_home_search">搜索录音和整理稿</string>
     <string name="recording_search">搜索录音</string>
     <string name="recording_search_empty">未找到匹配的录音</string>
     <string name="recording_selection_exit">退出多选</string>

@@ -31,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -139,6 +140,65 @@ class RecordingActivity : ComponentActivity() {
     }
 }
 
+/** 主页签和快捷入口共用应用级控制器，离开页签只停止试听，录制由前台服务继续。 */
+@Composable
+internal fun RecordingMainTab(
+    active: Boolean,
+    onDetailVisible: (Boolean) -> Unit,
+    onOpenSettings: () -> Unit,
+) {
+    val context = LocalContext.current
+    val app = context.applicationContext as InfinityApplication
+    val controller = rememberAsyncRecordingController(app) ?: return
+    val scope = rememberCoroutineScope()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val tabVisible = androidx.compose.runtime.rememberUpdatedState(active)
+    var requested by rememberSaveable { mutableStateOf(false) }
+    var pendingId by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(active) {
+        if (!active) {
+            requested = false
+            pendingId = null
+        }
+    }
+    val request = rememberMicrophonePermissionRequester { granted ->
+        if (!requested || !tabVisible.value) return@rememberMicrophonePermissionRequester
+        requested = false
+        val id = pendingId
+        pendingId = null
+        if (!granted) {
+            controller.report(recordingUiMessageCode(RecordingUiMessage.PERMISSION_DENIED))
+        } else if (active) {
+            scope.launch {
+                lifecycle.withResumed {
+                    if (!tabVisible.value) return@withResumed
+                    try {
+                        RecordingService.begin(context, id)
+                    } catch (_: IllegalStateException) {
+                        controller.report(RecordingMessage.CAPTURE_FAILED.code)
+                    } catch (_: SecurityException) {
+                        controller.report(RecordingMessage.CAPTURE_FAILED.code)
+                    }
+                }
+            }
+        }
+    }
+    DisposableEffect(Unit) { onDispose { onDetailVisible(false) } }
+    RecordingAndroidHost(
+        app = app,
+        controller = controller,
+        onBack = {},
+        onBegin = { pendingId = it; requested = true; request() },
+        onFinish = { RecordingService.finish(context) },
+        onDiscard = { RecordingService.discard(context) },
+        incomingDocument = null,
+        incomingRevision = 0,
+        tabActive = active,
+        onDetailVisible = onDetailVisible,
+        onOpenSettings = onOpenSettings,
+    )
+}
+
 /** Android 薄宿主：将 Media3 流式回放、SAF 导出、快捷磁贴与输入设备弹层桥接至共享 [RecordingContent]。 */
 @Composable
 private fun RecordingAndroidHost(
@@ -150,6 +210,9 @@ private fun RecordingAndroidHost(
     onDiscard: () -> Unit,
     incomingDocument: String?,
     incomingRevision: Int,
+    tabActive: Boolean = true,
+    onDetailVisible: ((Boolean) -> Unit)? = null,
+    onOpenSettings: (() -> Unit)? = null,
 ) {
     val activityContext = LocalContext.current
     val resources = LocalResources.current
@@ -158,6 +221,9 @@ private fun RecordingAndroidHost(
     val inputDevices by controller.inputDevices.collectAsStateWithLifecycle()
     val selectedInputDeviceId by controller.selectedInputDeviceId.collectAsStateWithLifecycle()
     val playback = remember(app) { RecordingPlaybackPlayer(app) }
+    LaunchedEffect(tabActive) {
+        if (!tabActive) playback.release()
+    }
     val exporter = remember(activityContext) { RecordingExporter(activityContext) }
     val exportWriter = remember(activityContext) { ContentResolverExportWriter(activityContext) }
     val shareChooserTitle = stringResource(Res.string.recording_export_share_chooser)
@@ -389,6 +455,7 @@ private fun RecordingAndroidHost(
             null
         },
         showModelSettingsRow = false,
+        onOpenRecordingSettings = onOpenSettings,
         overflowActions = { session ->
             val availability = remember(
                 session.id,
@@ -432,6 +499,7 @@ private fun RecordingAndroidHost(
         incomingDocument = incomingDocument,
         incomingRevision = incomingRevision,
         batchOperation = viewModel(),
+        onDetailVisible = onDetailVisible?.let { update -> { visible -> update(tabActive && visible) } },
     )
 
     if (exportSession != null && !exportActive) {

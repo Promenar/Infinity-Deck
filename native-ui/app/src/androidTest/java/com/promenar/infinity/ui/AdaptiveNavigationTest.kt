@@ -64,10 +64,10 @@ class AdaptiveNavigationTest {
             ) { Text("content") }
         }
         composeRule.onAllNodesWithTag("main_bottom_navigation").assertCountEquals(1)
-        composeRule.onNodeWithTag("main_bottom_navigation").assertHeightIsEqualTo(64.dp)
+        composeRule.onNodeWithTag("main_bottom_navigation").assertHeightIsEqualTo(56.dp)
         composeRule.onNodeWithTag("main_navigation_tab_chat")
-            .assertHeightIsEqualTo(48.dp)
-            .assertWidthIsAtLeast(88.dp)
+            .assertHeightIsEqualTo(56.dp)
+            .assertWidthIsAtLeast(78.dp)
         composeRule.onAllNodesWithTag("main_navigation_rail").assertCountEquals(0)
 
         composeRule.runOnIdle { expanded = true }
@@ -76,7 +76,7 @@ class AdaptiveNavigationTest {
     }
 
     @Test
-    fun compactNavigationExposesThreeTabsSelectionAndContentClearance() {
+    fun compactNavigationExposesFiveTabsSelectionAndContentClearance() {
         var selectedTab by mutableStateOf(AppTab.CHAT)
         composeRule.setContent {
             AdaptiveNavigationSurface(

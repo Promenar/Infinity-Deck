@@ -6,13 +6,14 @@ import androidx.navigation.NavGraphBuilder
 import com.promenar.infinity.navigation.HubPaneNavigator
 import com.promenar.infinity.navigation.NavDestinations
 import com.promenar.infinity.navigation.SettingsNavigator
+import com.promenar.infinity.recording.RecordingMainTab
 import com.promenar.infinity.ui.hub.AgentHubScreen
 import com.promenar.infinity.ui.hub.UserSettingsHomeScreen
 import com.promenar.infinity.ui.library.LibraryLayout
 import com.promenar.infinity.ui.library.LibraryScreen
 import com.promenar.infinity.ui.story.TheaterHubScreen
 
-/** Android 主壳兼容重载：保留原有 6 参数签名，自动装配 Android 对话、剧场、资料与设置页签。 */
+/** Android 主壳兼容重载：保留原有 6 参数签名，自动装配 Android 对话、剧场、录音、资料与设置页签。 */
 @Composable
 fun MainTabScaffold(
     onNavigateToSecondary: (String) -> Unit,
@@ -88,6 +89,13 @@ fun MainTabScaffold(
                         onNavigateToSecondary(NavDestinations.DEFAULT_MODELS)
                     },
                     widePaneMode = theaterWidePane,
+                )
+            },
+            recordingContent = { active ->
+                RecordingMainTab(
+                    active = active,
+                    onDetailVisible = { state.recordingDetailVisible = it },
+                    onOpenSettings = { onNavigateToSecondary(NavDestinations.RECORDING_SETTINGS) },
                 )
             },
             libraryContent = { libraryTwoPane, railWidth, libraryExpansion ->

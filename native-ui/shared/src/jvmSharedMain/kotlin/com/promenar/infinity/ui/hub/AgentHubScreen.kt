@@ -13,6 +13,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,9 +30,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyItemScope
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountTree
 import androidx.compose.material.icons.rounded.Add
@@ -55,8 +58,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -64,15 +67,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -80,7 +79,6 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -138,7 +136,11 @@ import com.promenar.infinity.resources.theater_studio_badge
 import com.promenar.infinity.startup.StartupIssue
 import com.promenar.infinity.ui.common.AgentAvatar
 import com.promenar.infinity.ui.common.EditorMode
+import com.promenar.infinity.ui.common.FloatingList
 import com.promenar.infinity.ui.common.GenerationDots
+import com.promenar.infinity.ui.common.HomeSectionLabel
+import com.promenar.infinity.ui.common.LocalHomeBottomInset
+import com.promenar.infinity.ui.common.floatingSelection
 import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
@@ -156,7 +158,6 @@ import com.promenar.infinity.ui.common.LocalInfinityHaptics
 import com.promenar.infinity.ui.common.LocalInfinityNoticeController
 import com.promenar.infinity.ui.common.ModelPicker
 import com.promenar.infinity.ui.common.ModelSelectionUiModel
-import com.promenar.infinity.ui.common.ProvideGroupedPress
 import com.promenar.infinity.ui.common.UnifiedPromptEditor
 import com.promenar.infinity.ui.common.ambientGlassInfiltration
 import com.promenar.infinity.ui.common.infinityContextClickable
@@ -165,7 +166,7 @@ import com.promenar.infinity.ui.common.infinityMenuTouch
 import com.promenar.infinity.ui.common.motion.LocalGenerationMotion
 import com.promenar.infinity.ui.common.motion.generationMotionPhase
 import com.promenar.infinity.ui.common.motion.rememberGenerationMotion
-import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
+import com.promenar.infinity.ui.common.homeMotionEnabled
 import com.promenar.infinity.ui.common.rememberInfinityMenuTouch
 import com.promenar.infinity.ui.common.toModelSelectionUiModel
 import com.promenar.infinity.ui.startup.LinuxUnavailableBanner
@@ -571,7 +572,7 @@ internal data class AgentHubScreenState(
     val pendingDeleteAgentId: String? = null,
     val pendingDeleteSessionId: String? = null,
     val sessionsByAgent: Map<String, List<Session>> = emptyMap(),
-    /** 正在生成或等待批准的会话，列表行以此替换时间显示状态。 */
+    /** 正在生成或等待批准的会话，行尾独立显示状态。 */
     val sessionActivity: Map<String, HubSessionActivity> = emptyMap(),
     /** 应用级生成任务快照，生成中的会话行据此按阶段播放与会话界面相同的指示动效。 */
     val sessionGeneration: Map<String, GenerationTaskSnapshot> = emptyMap(),
@@ -662,8 +663,6 @@ internal data class HubSections(
     val sessions: List<HubSessionEntry>,
     val agents: List<HubAgentEntry>,
 ) {
-    val sessionsOrdinal: Int get() = if (pinnedSessions.isEmpty()) 1 else 2
-    val agentsOrdinal: Int get() = sessionsOrdinal + if (sessions.isEmpty()) 0 else 1
     val isEmpty: Boolean get() = pinnedSessions.isEmpty() && sessions.isEmpty() && agents.isEmpty()
 }
 
@@ -737,9 +736,9 @@ internal fun AgentHubScreenContent(
     val sections = remember(state.displayAgents, state.sessionsByAgent, searching, state.searchQuery) {
         buildHubSections(state.displayAgents, state.sessionsByAgent, if (searching) state.searchQuery else "")
     }
-    // 会话目录晚于助手加载：会话分组插到助手分组之前时，列表会按原首项锚定而停在中途，停在顶部附近时回到顶部。
+    // 会话目录晚于助手加载，列表仍锚定首个助手组头时回到顶部。
     val sessionGroupsShown = sections.pinnedSessions.isNotEmpty() to sections.sessions.isNotEmpty()
-    // 同一时间只展开一个助手，就地列出它的会话与“新建会话”。
+    // 同一时间只展开一个助手，新建会话统一从页头进入。
     var expandedAgentId by rememberSaveable { mutableStateOf(initialExpandedAgentId) }
     val haptics = LocalInfinityHaptics.current
     val globalNotice = LocalInfinityNoticeController.current
@@ -750,8 +749,11 @@ internal fun AgentHubScreenContent(
         host.show(InfinityNoticeSeverity.ERROR, pending.visuals.message)
         pending.dismiss()
     }
+    val animationsEnabled = homeMotionEnabled()
     LaunchedEffect(sessionGroupsShown) {
-        if (!searching && listState.firstVisibleItemIndex <= 1) listState.animateScrollToItem(0)
+        if (!searching && (listState.firstVisibleItemIndex <= 1 || listState.layoutInfo.visibleItemsInfo.firstOrNull()?.key == "agents")) {
+            if (animationsEnabled) listState.animateScrollToItem(0) else listState.scrollToItem(0)
+        }
     }
     val externalChrome = LocalFrostedChromeMaterial.current != null
     Box(
@@ -846,99 +848,106 @@ internal fun AgentHubScreenContent(
 
                     1 -> HubSearchEmptyState(modifier = Modifier.padding(paddingValues))
 
-                    else -> ProvideGroupedPress {
-                        val animationsEnabled = rememberAnimationsEnabled()
+                    else -> FloatingList(Modifier.fillMaxSize()) {
+                        val pinned = remember(visibleSections.pinnedSessions) {
+                            nestBranchSessions(visibleSections.pinnedSessions) { it.session }
+                        }
+                        val recent = remember(visibleSections.sessions) {
+                            nestBranchSessions(visibleSections.sessions) { it.session }
+                        }
+                        val expandedSessions = expandedAgentId?.let { state.sessionsByAgent[it] }.orEmpty()
+                        val children = remember(expandedSessions) { nestBranchSessions(expandedSessions) { it } }
+                        val guide = MaterialTheme.colorScheme.primary.copy(alpha = .35f)
+                        val pinnedTitle = stringResource(Res.string.hub_section_pinned)
+                        val recentTitle = stringResource(if (phase == 3) Res.string.hub_section_sessions else Res.string.hub_section_recent)
+                        val bottomInset = LocalHomeBottomInset.current
+                        val activeList = if (phase == 3) rememberLazyListState() else listState
+                        // 同一会话可同时出现在最近和展开区，底面只跟随一个可见入口。
+                        var lastOpenedTag by rememberSaveable { mutableStateOf<String?>(null) }
+                        val selectedId = state.selectedSessionId
+                        val selectedTag by remember(activeList, selectedId) {
+                            val top = selectedId?.let { UiTags.hubSession(it) }
+                            val child = selectedId?.let { UiTags.hubAgentSession(it) }
+                            derivedStateOf {
+                                if (selectedId == null) return@derivedStateOf null
+                                val visible = activeList.layoutInfo.visibleItemsInfo
+                                when {
+                                    lastOpenedTag == child && visible.any { it.key == child } -> child
+                                    visible.isEmpty() || visible.any { it.key == top } -> top
+                                    else -> child
+                                }
+                            }
+                        }
                         LazyColumn(
-                            state = if (phase == 3) rememberLazyListState() else listState,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .testTag(UiTags.HUB_AGENT_LIST),
+                            state = activeList,
+                            modifier = Modifier.fillMaxSize().testTag(UiTags.HUB_AGENT_LIST),
                             contentPadding = PaddingValues(
-                                top = paddingValues.calculateTopPadding() + 3.dp,
-                                bottom = paddingValues.calculateBottomPadding() + 28.dp,
+                                top = paddingValues.calculateTopPadding(),
+                                bottom = paddingValues.calculateBottomPadding() + 28.dp + bottomInset,
                             ),
                         ) {
-                            if (visibleSections.pinnedSessions.isNotEmpty()) {
-                                item(key = "pinned") {
-                                    HubSessionSection(
-                                        modifier = Modifier.animateItem(
-                                            fadeInSpec = if (animationsEnabled) tween(InfinityMotion.DurationMedium) else null,
-                                            placementSpec = if (animationsEnabled) spring(stiffness = Spring.StiffnessMediumLow, visibilityThreshold = IntOffset.VisibilityThreshold) else null,
-                                            fadeOutSpec = if (animationsEnabled) tween(InfinityMotion.DurationShort) else null,
-                                        ),
-                                        title = stringResource(Res.string.hub_section_pinned),
-                                        entries = visibleSections.pinnedSessions,
-                                        ordinal = 1,
-                                        activity = state.sessionActivity,
-                                        generation = state.sessionGeneration,
-                                        selectedSessionId = state.selectedSessionId,
-                                        recentRemoteUpdatedSessionIds = state.recentRemoteUpdatedSessionIds,
-                                        boundStudioSessionIds = state.boundStudioSessionIds,
-                                        actions = actions,
+                            fun LazyItemScope.rowModifier(): Modifier =
+                                animatedHubItem(animationsEnabled).padding(horizontal = 12.dp, vertical = 2.dp)
+
+                            fun LazyListScope.sessions(key: String, title: String, rows: List<Pair<HubSessionEntry, Boolean>>) {
+                                if (rows.isEmpty()) return
+                                item(key = key, contentType = "heading") {
+                                    HomeSectionLabel(title, rows.size, animatedHubItem(animationsEnabled))
+                                }
+                                items(rows, key = { UiTags.hubSession(it.first.session.id) }, contentType = { "session" }) { (entry, nested) ->
+                                    HubSessionItem(entry.session, entry.agentTitle, nested, state, actions, rowModifier(), selectedTag) {
+                                        lastOpenedTag = it
+                                    }
+                                }
+                            }
+                            sessions("pinned", pinnedTitle, pinned)
+                            sessions("sessions", recentTitle, recent)
+                            if (visibleSections.agents.isNotEmpty()) {
+                                item(key = "agents", contentType = "heading") {
+                                    HomeSectionLabel(
+                                        stringResource(Res.string.hub_section_agents),
+                                        visibleSections.agents.size,
+                                        animatedHubItem(animationsEnabled),
                                     )
                                 }
                             }
-                            if (visibleSections.sessions.isNotEmpty()) {
-                                item(key = "sessions") {
-                                    HubSessionSection(
-                                        modifier = Modifier.animateItem(
-                                            fadeInSpec = if (animationsEnabled) tween(InfinityMotion.DurationMedium) else null,
-                                            placementSpec = if (animationsEnabled) spring(stiffness = Spring.StiffnessMediumLow, visibilityThreshold = IntOffset.VisibilityThreshold) else null,
-                                            fadeOutSpec = if (animationsEnabled) tween(InfinityMotion.DurationShort) else null,
-                                        ),
-                                        title = stringResource(if (phase == 3) Res.string.hub_section_sessions else Res.string.hub_section_recent),
-                                        ordinal = visibleSections.sessionsOrdinal,
-                                        entries = visibleSections.sessions,
-                                        activity = state.sessionActivity,
-                                        generation = state.sessionGeneration,
-                                        selectedSessionId = state.selectedSessionId,
-                                        recentRemoteUpdatedSessionIds = state.recentRemoteUpdatedSessionIds,
-                                        boundStudioSessionIds = state.boundStudioSessionIds,
-                                        actions = actions,
-                                    )
+                            visibleSections.agents.forEach { entry ->
+                                val agentId = entry.item.agent.id
+                                val expanded = expandedAgentId == agentId
+                                item(key = UiTags.hubAgentCard(agentId), contentType = "agent") {
+                                    Box(rowModifier()) {
+                                        HubAgentRow(
+                                            entry = entry,
+                                            expanded = expanded,
+                                            onToggleExpand = {
+                                                haptics.toggle(!expanded)
+                                                expandedAgentId = if (expanded) null else agentId
+                                            },
+                                            onTogglePin = { actions.onTogglePin(agentId) },
+                                            onEdit = { actions.onEdit(agentId) },
+                                            onDelete = { actions.onRequestDelete(agentId) },
+                                        )
+                                    }
                                 }
-                            }
-                            if (visibleSections.agents.isNotEmpty() || phase != 3) {
-                                item(key = "agents") {
-                                    HubDirectoryGroup(
-                                        count = visibleSections.agents.size,
-                                        ordinal = visibleSections.agentsOrdinal,
-                                        title = stringResource(Res.string.hub_section_agents),
-                                        modifier = Modifier.animateItem(
-                                            fadeInSpec = if (animationsEnabled) tween(InfinityMotion.DurationMedium) else null,
-                                            placementSpec = if (animationsEnabled) spring(stiffness = Spring.StiffnessMediumLow, visibilityThreshold = IntOffset.VisibilityThreshold) else null,
-                                            fadeOutSpec = if (animationsEnabled) tween(InfinityMotion.DurationShort) else null,
-                                        ),
-                                    ) {
-                                        visibleSections.agents.forEach { entry ->
-                                            val agentId = entry.item.agent.id
-                                            key(agentId) {
-                                                val expanded = expandedAgentId == agentId
-                                                HubAgentRow(
-                                                    entry = entry,
-                                                    expanded = expanded,
-                                                    onToggleExpand = {
-                                                        // 展开与收起分别使用开/关两档轻振，与开关控件的触感一致。
-                                                        haptics.toggle(!expanded)
-                                                        expandedAgentId = if (expanded) null else agentId
-                                                    },
-                                                    onTogglePin = { actions.onTogglePin(agentId) },
-                                                    onEdit = { actions.onEdit(agentId) },
-                                                    onDelete = { actions.onRequestDelete(agentId) },
-                                                )
-                                                AnimatedVisibility(visible = expanded, enter = InfinityMotion.expandIn, exit = InfinityMotion.shrinkOut) {
-                                                    HubAgentSessions(
-                                                        sessions = state.sessionsByAgent[agentId].orEmpty(),
-                                                        activity = state.sessionActivity,
-                                                        generation = state.sessionGeneration,
-                                                        selectedSessionId = state.selectedSessionId,
-                                                        recentRemoteUpdatedSessionIds = state.recentRemoteUpdatedSessionIds,
-                                                        boundStudioSessionIds = state.boundStudioSessionIds,
-                                                        actions = actions,
-                                                    )
-                                                }
-                                            }
+                                if (expanded) {
+                                    if (children.isEmpty()) {
+                                        item(key = "empty:$agentId", contentType = "empty") {
+                                            Text(
+                                                text = stringResource(Res.string.hub_sessions_empty),
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = animatedHubItem(animationsEnabled)
+                                                    .padding(horizontal = 12.dp).hubChildGuide(guide).padding(12.dp),
+                                            )
                                         }
+                                    }
+                                    items(children, key = { UiTags.hubAgentSession(it.first.id) }, contentType = { "child" }) { (session, nested) ->
+                                        HubSessionItem(
+                                            session, null, nested, state, actions,
+                                            animatedHubItem(animationsEnabled)
+                                                .padding(horizontal = 12.dp).hubChildGuide(guide).padding(vertical = 2.dp),
+                                            selectedTag,
+                                        ) { lastOpenedTag = it }
                                     }
                                 }
                             }
@@ -950,55 +959,48 @@ internal fun AgentHubScreenContent(
     }
 }
 
+private fun LazyItemScope.animatedHubItem(enabled: Boolean): Modifier =
+    if (enabled) {
+        Modifier.animateItem(
+            fadeInSpec = tween(InfinityMotion.DurationMedium),
+            placementSpec = spring(stiffness = Spring.StiffnessMediumLow, visibilityThreshold = IntOffset.VisibilityThreshold),
+            fadeOutSpec = tween(InfinityMotion.DurationShort),
+        )
+    } else {
+        Modifier
+    }
+
 @Composable
-private fun HubSessionSection(
-    ordinal: Int,
-    title: String,
-    entries: List<HubSessionEntry>,
-    activity: Map<String, HubSessionActivity>,
+private fun HubSessionItem(
+    session: Session,
+    agentTitle: String?,
+    nested: Boolean,
+    state: AgentHubScreenState,
     actions: AgentHubScreenActions,
-    modifier: Modifier = Modifier,
-    generation: Map<String, GenerationTaskSnapshot> = emptyMap(),
-    selectedSessionId: String? = null,
-    recentRemoteUpdatedSessionIds: Set<String> = emptySet(),
-    boundStudioSessionIds: Set<String> = emptySet(),
+    modifier: Modifier,
+    selectedTag: String?,
+    onSelect: (String) -> Unit,
 ) {
-    val animationsEnabled = rememberAnimationsEnabled()
-    HubDirectoryGroup(
-        count = entries.size,
-        ordinal = ordinal,
-        title = title,
-        modifier = modifier,
-    ) {
-        // 置顶、删除或新会话进入时，分组高度平滑变化而不是整块跳动。
-        Column(
-            if (animationsEnabled) {
-                Modifier.animateContentSize(tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate))
-            } else {
-                Modifier
+    val id = session.id
+    val tag = if (agentTitle == null) UiTags.hubAgentSession(id) else UiTags.hubSession(id)
+    Box(modifier) {
+        HubSessionRow(
+            session = session,
+            nested = nested,
+            subtitle = agentTitle,
+            activity = state.sessionActivity[id],
+            generation = state.sessionGeneration[id],
+            selected = tag == selectedTag,
+            remoteUpdated = id in state.recentRemoteUpdatedSessionIds,
+            isTheaterStudio = id in state.boundStudioSessionIds,
+            tag = tag,
+            onOpen = {
+                onSelect(tag)
+                actions.onOpenChat(id)
             },
-        ) {
-            val nestedEntries = remember(entries) { nestBranchSessions(entries) { it.session } }
-            nestedEntries.forEachIndexed { index, (entry, nested) ->
-                if (index > 0) HubDirectoryDivider()
-                val sessionId = entry.session.id
-                key(sessionId) {
-                    HubSessionRow(
-                        session = entry.session,
-                        nested = nested,
-                        subtitle = entry.agentTitle,
-                        activity = activity[sessionId],
-                        generation = generation[sessionId],
-                        selected = sessionId == selectedSessionId,
-                        remoteUpdated = sessionId in recentRemoteUpdatedSessionIds,
-                        isTheaterStudio = sessionId in boundStudioSessionIds,
-                        onOpen = { actions.onOpenChat(sessionId) },
-                        onTogglePin = { actions.onToggleSessionPin(sessionId) },
-                        onRequestDelete = { actions.onRequestDeleteSession(sessionId) },
-                    )
-                }
-            }
-        }
+            onTogglePin = { actions.onToggleSessionPin(id) },
+            onRequestDelete = { actions.onRequestDeleteSession(id) },
+        )
     }
 }
 
@@ -1094,47 +1096,36 @@ internal fun HubNewChatMenu(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+internal fun hubSessionCaption(agentTitle: String?, time: String): String =
+    if (agentTitle.isNullOrBlank()) time else "$agentTitle  ·  $time"
+
 @Composable
 private fun SessionDirectoryLine(
     selected: Boolean,
     title: String,
-    subtitle: String?,
-    horizontalPadding: Dp,
+    subtitle: String,
     modifier: Modifier,
     leadingContent: (@Composable () -> Unit)?,
     trailingContent: @Composable () -> Unit,
 ) {
-    val compact = LocalHubCompact.current
     val scheme = MaterialTheme.colorScheme
-    val lineHeight = if (compact) 20.sp else 22.sp
-    val height = when {
-        subtitle == null -> 44.dp
-        compact -> 46.dp
-        else -> 52.dp
-    }
     Row(
-        modifier.fillMaxWidth().heightIn(min = height)
-            .padding(horizontal = horizontalPadding, vertical = 4.dp),
+        modifier.fillMaxWidth().heightIn(min = 53.dp)
+            .padding(horizontal = HubAgentInset, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (leadingContent != null) {
             leadingContent()
             Spacer(Modifier.width(5.dp))
         }
-        Column(Modifier.weight(1f).padding(end = 5.dp)) {
+        Column(Modifier.weight(1f).padding(end = 5.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             val style = MaterialTheme.typography.bodyMedium.copy(
-                fontSize = if (compact) 14.sp else 16.sp,
-                lineHeight = lineHeight,
+                fontSize = 14.sp, lineHeight = 19.sp,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
             )
             HubRowText(title, style, if (selected) scheme.primary else scheme.onSurface, Modifier.fillMaxWidth())
-            if (subtitle != null) {
-                val caption = MaterialTheme.typography.bodySmall.copy(
-                    fontSize = if (compact) 12.sp else 12.5.sp, lineHeight = 16.sp,
-                )
-                HubRowText(subtitle, caption, scheme.onSurfaceVariant, Modifier.fillMaxWidth())
-            }
+            val caption = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp, lineHeight = 16.sp)
+            HubRowText(subtitle, caption, scheme.onSurfaceVariant, Modifier.fillMaxWidth())
         }
         trailingContent()
     }
@@ -1156,9 +1147,8 @@ private fun HubSessionRow(
     tag: String = UiTags.hubSession(session.id),
     /** 分支排在主会话之下时缩进。 */
     nested: Boolean = false,
-    rowShape: Shape = RoundedCornerShape(12.dp),
-    horizontalPadding: Dp = 7.dp,
 ) {
+    val interaction = remember { MutableInteractionSource() }
     val isBranch = session.parentSessionId != null
     val branchState = stringResource(Res.string.branch_label)
     var menuExpanded by remember { mutableStateOf(false) }
@@ -1170,8 +1160,7 @@ private fun HubSessionRow(
     val time = remember(session.updatedAt) {
         formatHubSessionTime(session.updatedAt, System.currentTimeMillis())
     }
-    val accent = MaterialTheme.colorScheme.primary
-    val animationsEnabled = rememberAnimationsEnabled()
+    val animationsEnabled = homeMotionEnabled()
     val remoteTintColor by animateColorAsState(
         targetValue = if (remoteUpdated && !selected) {
             MaterialTheme.colorScheme.primary.copy(alpha = 0.09f)
@@ -1185,20 +1174,12 @@ private fun HubSessionRow(
         SessionDirectoryLine(
             selected = selected,
             title = session.title.ifBlank { stringResource(Res.string.hub_session_untitled) },
-            subtitle = subtitle,
-            // 会话行固定单行：长标题横滑查看，不折成两行撑高列表。
-            horizontalPadding = horizontalPadding,
+            subtitle = hubSessionCaption(subtitle, time),
             modifier = Modifier
                 .testTag(tag)
-                .clip(rowShape)
-                // 内屏三列：会话列正在显示的会话与设置目录的选中项同样高亮；远端同步命中时叠极轻主色淡层（0px 高度变化）。
-                .then(
-                    when {
-                        selected -> Modifier.hubSelectedLine(accent)
-                        remoteTintColor.alpha > 0f -> Modifier.background(remoteTintColor)
-                        else -> Modifier
-                    },
-                )
+                .floatingSelection(selected)
+                .hubInteraction(interaction)
+                .then(if (!selected && remoteTintColor.alpha > 0f) Modifier.background(remoteTintColor) else Modifier)
                 .semantics {
                     if (selected) this.selected = true
                     listOfNotNull(branchState.takeIf { isBranch }, pinnedState.takeIf { session.isPinned }, activityState)
@@ -1211,6 +1192,8 @@ private fun HubSessionRow(
                 .infinityMenuHost(menuExpanded)
                 .infinityMenuTouch(menuTouch)
                 .infinityContextClickable(
+                    interactionSource = interaction,
+                    indication = null,
                     onClick = onOpen,
                     onLongClick = { menuExpanded = true },
                     onLongClickLabel = stringResource(Res.string.hub_cd_session_actions),
@@ -1270,8 +1253,12 @@ private fun HubSessionRow(
                         )
                         Spacer(Modifier.width(InfinitySpacing.XSmall))
                     }
-                    // 生成中以生成指示、等待批准以文字替换时间，回到首页一眼看出哪个会话还在跑。
-                    Crossfade(targetState = activity, label = "hub_session_activity") { current ->
+                    // 时间随名称显示，行尾仅保留实时状态。
+                    Crossfade(
+                        targetState = activity,
+                        animationSpec = if (animationsEnabled) tween(InfinityMotion.DurationShort) else snap(),
+                        label = "hub_session_activity",
+                    ) { current ->
                         when (current) {
                             HubSessionActivity.GENERATING -> HubGenerationIndicator(
                                 generation = generation,
@@ -1301,13 +1288,7 @@ private fun HubSessionRow(
                                 maxLines = 1,
                                 softWrap = false,
                             )
-                            null -> Text(
-                                text = time,
-                                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                softWrap = false,
-                            )
+                            null -> Unit
                         }
                     }
                 }
@@ -1343,6 +1324,7 @@ private fun HubAgentRow(
     onDelete: () -> Unit,
 ) {
     val agent = entry.item.agent
+    val interaction = remember { MutableInteractionSource() }
     var menuExpanded by remember { mutableStateOf(false) }
     val menuTouch = rememberInfinityMenuTouch()
     val pinLabel = stringResource(if (agent.isPinned) Res.string.common_cd_unpin else Res.string.common_cd_pin)
@@ -1357,7 +1339,7 @@ private fun HubAgentRow(
     Box {
         HubRowLayout(
             modifier = Modifier
-                .clip(RoundedCornerShape(14.dp))
+                .hubInteraction(interaction)
                 .then(if (expanded) Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = .09f)) else Modifier)
                 .testTag(UiTags.hubAgentCard(agent.id))
                 .semantics {
@@ -1371,6 +1353,8 @@ private fun HubAgentRow(
                 .infinityMenuHost(menuExpanded)
                 .infinityMenuTouch(menuTouch)
                 .infinityContextClickable(
+                    interactionSource = interaction,
+                    indication = null,
                     onClick = onToggleExpand,
                     onLongClick = { menuExpanded = true },
                     onLongClickLabel = stringResource(Res.string.hub_cd_agent_actions),
@@ -1398,11 +1382,7 @@ private fun HubAgentRow(
                 }
             },
             title = entry.item.title,
-            // 会话数放在副标题开头，右侧只留展开箭头，长名称与大字号下标题不被挤压。
-            subtitle = listOf(
-                pluralStringResource(Res.plurals.hub_agent_session_count, entry.sessionCount, entry.sessionCount),
-                entry.item.subtitle,
-            ).filter { it.isNotBlank() }.joinToString(" · "), // wrap-check: allow 含可能很长的智能体说明，单行渐隐横滑
+            subtitle = entry.item.subtitle,
             pinned = agent.isPinned,
             trailing = {
                 Row(
@@ -1425,6 +1405,15 @@ private fun HubAgentRow(
                             )
                         }
                     }
+                    val countLabel = pluralStringResource(Res.plurals.hub_agent_session_count, entry.sessionCount, entry.sessionCount)
+                    Text(
+                        text = entry.sessionCount.toString(),
+                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.semantics { contentDescription = countLabel },
+                    )
                     Icon(
                         imageVector = Icons.Rounded.ExpandMore,
                         contentDescription = null,
@@ -1490,87 +1479,6 @@ private fun HubGenerationIndicator(generation: GenerationTaskSnapshot?, modifier
     CompositionLocalProvider(LocalGenerationMotion provides motion, content = dots)
 }
 
-/** 助手展开区：该助手的全部会话（长按置顶/删除）；新建会话统一走页头“新建会话”菜单。 */
-@Composable
-private fun HubAgentSessions(
-    sessions: List<Session>,
-    activity: Map<String, HubSessionActivity>,
-    actions: AgentHubScreenActions,
-    generation: Map<String, GenerationTaskSnapshot> = emptyMap(),
-    selectedSessionId: String? = null,
-    recentRemoteUpdatedSessionIds: Set<String> = emptySet(),
-    boundStudioSessionIds: Set<String> = emptySet(),
-) {
-    val guideColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
-    val animationsEnabled = rememberAnimationsEnabled()
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .then(
-                if (animationsEnabled) {
-                    Modifier.animateContentSize(tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate))
-                } else {
-                    Modifier
-                },
-            ),
-    ) {
-        if (sessions.isEmpty()) {
-            Text(
-                text = stringResource(Res.string.hub_sessions_empty),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(
-                    start = InfinitySpacing.RowHorizontal + 28.dp,
-                    end = InfinitySpacing.RowHorizontal,
-                    top = InfinitySpacing.Small,
-                    bottom = InfinitySpacing.Small,
-                ),
-            )
-        } else {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .drawWithContent {
-                        drawContent()
-                        val lineX = (HubAgentInset + HubPortraitSize / 2).toPx()
-                        val topInset = 4.dp.toPx()
-                        val bottomInset = 10.dp.toPx()
-                        if (size.height > topInset + bottomInset) {
-                            drawLine(
-                                color = guideColor,
-                                start = Offset(lineX, topInset),
-                                end = Offset(lineX, size.height - bottomInset),
-                                strokeWidth = 2.dp.toPx(),
-                                cap = StrokeCap.Round,
-                            )
-                        }
-                    }
-                    .padding(start = HubChildInset, end = 4.dp, top = 6.dp, bottom = 6.dp),
-            ) {
-                val nestedSessions = remember(sessions) { nestBranchSessions(sessions) { it } }
-                nestedSessions.forEach { (session, nested) ->
-                    HubSessionRow(
-                        session = session,
-                        nested = nested,
-                        subtitle = null,
-                        activity = activity[session.id],
-                        generation = generation[session.id],
-                        selected = session.id == selectedSessionId,
-                        remoteUpdated = session.id in recentRemoteUpdatedSessionIds,
-                        isTheaterStudio = session.id in boundStudioSessionIds,
-                        rowShape = RoundedCornerShape(10.dp),
-                        horizontalPadding = 7.dp,
-                        onOpen = { actions.onOpenChat(session.id) },
-                        onTogglePin = { actions.onToggleSessionPin(session.id) },
-                        onRequestDelete = { actions.onRequestDeleteSession(session.id) },
-                        tag = UiTags.hubAgentSession(session.id),
-                    )
-                }
-            }
-        }
-    }
-}
-
 /** 带头像的列表行。固定圆形头像与分支竖线同轴，大字号时让内容自然撑高。 */
 @Composable
 private fun HubRowLayout(
@@ -1583,23 +1491,23 @@ private fun HubRowLayout(
 ) {
     val scheme = MaterialTheme.colorScheme
     val style = MaterialTheme.typography.bodyMedium.copy(
-        fontSize = if (LocalHubCompact.current) 14.sp else 15.sp,
-        fontWeight = FontWeight.SemiBold,
+        fontSize = 14.sp, lineHeight = 19.sp,
+        fontWeight = FontWeight.Medium,
     )
     Row(
-        modifier.fillMaxWidth().heightIn(min = 50.dp).padding(horizontal = HubAgentInset, vertical = 4.dp),
+        modifier.fillMaxWidth().heightIn(min = 53.dp).padding(horizontal = HubAgentInset, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(HubPortraitSize), contentAlignment = Alignment.Center) { leading() }
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f).padding(end = 5.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 HubRowText(title, style, scheme.onSurface, Modifier.weight(1f, fill = false))
                 if (pinned) {
                     Icon(Icons.Rounded.PushPin, null, Modifier.size(13.dp), tint = scheme.primary)
                 }
             }
-            if (subtitle != null) {
+            if (!subtitle.isNullOrBlank()) {
                 val caption = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp, lineHeight = 16.sp)
                 HubRowText(subtitle, caption, scheme.onSurfaceVariant, Modifier.fillMaxWidth())
             }

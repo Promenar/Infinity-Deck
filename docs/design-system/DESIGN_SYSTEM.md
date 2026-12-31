@@ -1,6 +1,6 @@
 # Infinity Deck 视觉与交互宪法（Design System）
 
-> Version: v1.12 (2026-12-31)
+> Version: v1.13 (2026-12-31)
 > Status: Active — 全站 UI 设计、原型评审、组件开发与视觉验收唯一权威规范
 > Code Truth: `native-ui/shared/src/jvmSharedMain/kotlin/com/promenar/infinity/ui/theme/` · `native-ui/shared/src/jvmSharedMain/kotlin/com/promenar/infinity/ui/common/` · `website/src/styles/global.css`
 
@@ -83,7 +83,7 @@ Infinity Deck 的全站视觉气质定义为**「神秘、深邃、精致的星�
 
 | 场景 | 设计与交互基线 | 先查实现 |
 |---|---|---|
-| 外观与首页 | 经典和云银各自跟随明暗、主题色、动态取色及纯黑设置。对话首页按外观选轻序或云银。人物用圆形头像，房间属于场景，深幕用低对比斜剪卡司与蒙版，缺图保留可读层级。 | `theme/`、`hub/AgentHubScreen.kt`、`story/TheaterLobbyCast.kt` |
+| 外观与首页 | 经典和云银各自跟随明暗、主题色、动态取色及纯黑设置。一级入口共用浮屿导航、浮澜轻列表及选中底面，分组不编号。人物用圆形头像，房间属于场景，深幕用低对比斜剪卡司与蒙版，缺图保留可读层级。 | `IslandNavigation.kt`、`common/FloatingList.kt`、`hub/AgentHubScreen.kt`、`story/TheaterLobbyCast.kt` |
 | 设置与表单 | 行序统一二级页分组、序号、行尾和分隔线。桌面舒展布局让标题与正文共享对齐线。模型选择、会话设置和智能体编辑沿用光谱的功能布局与经纬小标题，能力和容量取实际配置。 | `settings/`、`common/` |
 | 会话与检视器 | 保留左右身份差异、精序轮次线及编号。智能体与剧场检视器复用经纬，画室按潮线全宽。双栖工作区文件图标按目录深度对齐。多栏优先保证正文宽度。 | `chat/ChatScreen.kt`、`chat/ExecutionTurns.kt`、`story/TheaterInspectorTrace.kt` |
 | 阅读与导航 | 流光正文尊重自定义字体，标题用简洁下划线，引用和表格保持低反差。文档沉浸阅读保留读写位置、可选行号与章节细节。会话多轮用左侧刻度代替并列滚动条，按真实问题定位，目录与检视器互斥，原轮次标仍进入执行记录。 | `chat/ChatTurnDirectory.kt`、`chat/ChatTurnMeter.kt`、`rag/DocEditorScreen.kt` |
@@ -111,10 +111,11 @@ Infinity Deck 的视觉定位是 **「黑曜石光学工作台（Obsidian Optica
 通过 [InfinitySurfaceMood.kt](../../native-ui/shared/src/jvmSharedMain/kotlin/com/promenar/infinity/ui/common/InfinitySurfaceMood.kt)（`LocalInfinitySurfaceMood`）自动区分两大视觉语境，避免熏黑强立体浮层在密集列表页制造视觉噪点：
 
 - **会话域（`InfinitySurfaceMood.Obsidian`，由 `ChatRoute` / `ChatScreenContent` 根注入）**：聊天画布、毛玻璃浮岛、检视器、工具/审批卡及会话内弹层/对话框/弹出菜单使用 **4 级黑曜石纵深基底 + 细白描边 + `obsidianTopGlint` 顶缘镜面高光**。
-- **非会话域（`InfinitySurfaceMood.Standard`，默认，覆盖对话列表首页 / 资料库 / 设置与管理页）**：常规连续列表使用填色分组（`BettboxListGroup`，移动端无描边 `20dp`、桌面端 `14dp` + `0.5dp` 细描边）；底部弹层、确认弹窗、弹出气泡、下拉菜单与独立表单输入框保持柔灰阶精修质感（深色采用 `surfaceContainer` / `surfaceContainerHigh` / `surfaceContainerHighest` + `0.5dp` 柔和描边），全站按钮与芯片统一采用精密微边扁平（零拟物渐变、零顶缘反光弧）。
+- **非会话域（`InfinitySurfaceMood.Standard`，默认，覆盖对话列表首页 / 资料库 / 设置与管理页）**：一级首页遵循下方的目录规范。其他常规连续列表使用填色分组（`BettboxListGroup`，移动端无描边 `20dp`、桌面端 `14dp` + `0.5dp` 细描边）；底部弹层、确认弹窗、弹出气泡、下拉菜单与独立表单输入框保持柔灰阶精修质感（深色采用 `surfaceContainer` / `surfaceContainerHigh` / `surfaceContainerHighest` + `0.5dp` 柔和描边），全站按钮与芯片统一采用精密微边扁平（零拟物渐变、零顶缘反光弧）。
 - **剧场大厅与房间**采用深幕目录与斜剪卡司底图，房间标题和剧情优先，重复班底错开醒目角色。融景立绘在窄栏与状态读数共享高度，宽栏将读数放在消息流顶部，右侧保留大幅立绘。读数只来自当前视角可见的状态板。
 - **智能体会话检视器**采用经纬布局，收起与展开共享导航顺序。总览展示真实计划和近期执行，执行页按时间列出独立记录。只有明确的调用关系才能连接到精序消息流的提问轮次。计划进度取自计划步骤，跨任务的命令数量与耗时不表示完成度。资源页在目录前展示当前会话的产物，Git 独立。树状列表按层级预留展开箭头槽，同级文件与目录共用图标中心线和名称起点。
-- **对话首页与分栏目录**跟随外观。经典采用轻序，以淡线衔接组名和留白。云银使用整组圆角表面，标题独立在外。两者均只显示组名与数量，行间使用弱分隔线。使用圆形头像、单行渐隐横滑、行尾真实状态和选中侧线。窄栏收紧间距，收放时会话区的右缘固定。
+- **首页与分栏目录**采用浮澜。用留白、组名与真实计数组织普通行，省去重复卡片、序号和行间线。圆形头像、房间主图、行尾状态和时间保留业务差异。选中底面跟随可见行移动，滚出后停止绘制。
+- **浮屿主导航**依次为对话、剧场、资料、录音、设置。手机底座高 56dp，选中项展开文字。按下时锁定触区，滑动预览，松手确认，滑出取消。底栏与最后一项之间预留滚动余量。宽屏使用侧栏，内屏展开对话时收为 40dp，上方保留列表抽屉和会话分支，下方保留五个入口。桌面同步和外观操作独立置底，纯黑背景保持同色。
 
 ### 3.1 会话域四级黑曜石纵深阶梯（暗色模式）
 
