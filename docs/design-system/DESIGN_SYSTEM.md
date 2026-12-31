@@ -91,6 +91,7 @@ Infinity Deck 的全站视觉气质定义为**「神秘、深邃、精致的星�
 | 生成、审批与输入 | 流弦节点连接执行过程，可靠总量才显示进度刻度。普通说明轻量内联，长命令、文件差异、权限与多行选项由 `DecisionDetail` 局部承托。操作见 §6.2。潮汐浮岛保持圆形发送与状态光圈同心，菜单原点跟随入口。 | `chat/DecisionFlowLayout.kt`、`chat/TaskProgressScale.kt`、`chat/ChatInlineComponents.kt` |
 | 多媒体与附件 | 映带·经纬。消息多图等高横排，溢出才循环，桌面悬停滚轮横移。查看器按原组计数，缩略图与刻度同步定位。返回当前图片，保留缩放、原图操作和减少动态效果。音视频仅展示真实采样和抽帧，缺失时保留可用操作。 | `media/Filmstrip.kt`、`renderer/ImageLightbox.kt`、`media/WorkspaceMediaCards.kt`、`media/WorkspaceMediaTimeline.kt` |
 | 剧场与媒体 | 织境的立绘、消息与核心状态共用画面。保留展示模式，状态仅取真实剧本和状态板。桌面 HUD 在消息流顶部，避免不透明横条截断背景。录音与回放按实际采样和说话人着色。 | `story/TheaterStageFusion.kt`、`story/TheaterStageScreen.kt`、`recording/` |
+| 全局运行中心 | 手机浮屿旁保留独立入口，会话顶栏和宽屏导航轨复用流弦信号。潮线仪表每次只追踪一个对象，按住查值，缺测断开。流弦列表共用状态来源，处理回到原业务。收起后仅监听状态，按秒采样限可见监测区。 | `runtime/RuntimeEntry.kt`、`runtime/RuntimeCenter.kt`、`runtime/RuntimeTide.kt` |
 | 资料、记忆与数据页 | 资料库经纬分组、澄境概要，长数值保留精确值入口。主动记忆按时间、来源、范围管理，分类用于筛选。潮线用量与流弦传输展示真实序列，统计范围、无数据和零值须可区分。 | `library/LibraryDigest.kt`、`memory/`、`settings/TokenUsageTrend.kt`、`library/TransferRateChart.kt` |
 
 **交付检查**。确认具体组件与数据来源，复查手机、内屏和桌面的常用宽度及窄屏大字，覆盖明暗与连续操作。正文、卡片、键盘、浮岛和检视器切换时，已读位置和主要动作保持可达。材质和动效可以独立提升美感，按显示面积、使用频率和数据量核算代价，静态复用、离屏停绘。对高频界面以同场景滚动和交互实测为准。新增通用规则须同步本索引、令牌和同源示例，明确适用边界。

@@ -214,6 +214,104 @@ class LocalInferenceEngineConcurrencyTest {
         runCurrent()
     }
 
+    @Test
+    fun `真实互斥锁区分持有和等待并在排队取消后清理`() = runTest {
+        val fixture = fixture()
+        val engine = fixture.engine
+        val first = backgroundScope.launch { engine.generate("first").collect {} }
+        runCurrent()
+        val owner = checkNotNull(engine.runtime.value.owner)
+        assertThat(owner.kind).isEqualTo(LocalOperationKind.GENERATE)
+        assertThat(owner.startedAtMs).isNotNull()
+        val embed = backgroundScope.launch { engine.embed("embed") }
+        val rank = backgroundScope.launch { engine.rerank("query", listOf("item")) }
+        runCurrent()
+        val queue = engine.runtime.value.waiting
+        assertThat(queue.map { it.slot }).containsExactly(SlotType.EMBEDDING, SlotType.RERANK).inOrder()
+        assertThat(queue.all { it.startedAtMs == null && it.id != owner.id }).isTrue()
+        assertThat(engine.unloadIfIdle(SlotType.MAIN)).isFalse()
+        assertThat(fixture.main.releaseCalls).isEqualTo(0)
+        rank.cancel()
+        runCurrent()
+        assertThat(engine.runtime.value.waiting).containsExactly(queue.first())
+        first.cancel()
+        runCurrent()
+        embed.join()
+        val end = engine.runtimeSnapshot()
+        assertThat(end.owner).isNull()
+        assertThat(end.waiting).isEmpty()
+        assertThat(end.lastGeneration?.id).isEqualTo(owner.id)
+        assertThat(end.lastGeneration?.cancelled).isTrue()
+        assertThat(end.lastGeneration?.completionTokens).isNull()
+        assertThat(engine.unloadIfIdle(SlotType.MAIN)).isTrue()
+        assertThat(engine.unloadIfIdle(SlotType.MAIN)).isFalse()
+        assertThat(fixture.main.releaseCalls).isEqualTo(1)
+        engine.release()
+        runCurrent()
+    }
+
+    @Test
+    fun `解码计数不依赖字符数且计数增长不逐次发布事件`() = runTest {
+        val countMore = CompletableDeferred<Unit>()
+        val finish = CompletableDeferred<Unit>()
+        val main = object : ControlledBackend() {
+            override fun generateMeasured(
+                prompt: String,
+                config: GenerateConfig,
+                images: List<ByteArray>,
+                onUsage: ((LocalGenerationUsage) -> Unit)?,
+                observer: LocalTokenObserver,
+            ): Flow<String> = flow {
+                observer.update(55, 0)
+                observer.update(55, 2)
+                emit("一个文本片段")
+                countMore.await()
+                repeat(100) { observer.update(55, it + 3) }
+                finish.await()
+                onUsage?.invoke(LocalGenerationUsage(55, 102))
+            }
+        }
+        val engine = fixture(main).engine
+        var reported: LocalGenerationUsage? = null
+        val job = backgroundScope.async {
+            engine.generateWithUsage("文本", GenerateConfig(), emptyList(), { reported = it }).toList()
+        }
+        runCurrent()
+        val events = engine.runtime.value
+        val live = checkNotNull(engine.runtimeSnapshot().owner)
+        assertThat(live.firstTokenAtMs).isNotNull()
+        assertThat(live.promptTokens).isEqualTo(55)
+        assertThat(live.completionTokens).isEqualTo(2)
+        countMore.complete(Unit)
+        runCurrent()
+        assertThat(engine.runtimeSnapshot().owner?.completionTokens).isEqualTo(102)
+        assertThat(engine.runtime.value).isSameInstanceAs(events)
+        finish.complete(Unit)
+        runCurrent()
+        assertThat(job.await()).containsExactly("一个文本片段")
+        val closed = checkNotNull(engine.runtime.value.lastGeneration)
+        assertThat(closed.endedAtMs).isNotNull()
+        assertThat(closed.completionTokens).isEqualTo(102)
+        assertThat(closed.failed || closed.cancelled).isFalse()
+        assertThat(reported).isEqualTo(LocalGenerationUsage(55, 102))
+        engine.release()
+        runCurrent()
+    }
+
+    @Test
+    fun `无模型生成失败释放锁且未报告用量保持缺测`() = runTest {
+        val engine = fixture().engine
+        engine.unloadModel(SlotType.MAIN)
+        assertThat(runCatching { engine.generate("空").toList() }.isFailure).isTrue()
+        val end = engine.runtimeSnapshot()
+        assertThat(end.owner).isNull()
+        assertThat(end.lastGeneration?.failed).isTrue()
+        assertThat(end.lastGeneration?.firstTokenAtMs).isNull()
+        assertThat(end.lastGeneration?.completionTokens).isNull()
+        engine.release()
+        runCurrent()
+    }
+
     private suspend fun TestScope.fixture(
         main: ControlledBackend = ControlledBackend(),
         embedding: ControlledBackend = ControlledBackend(),
@@ -236,15 +334,15 @@ class LocalInferenceEngineConcurrencyTest {
         val rerank: ControlledBackend,
     )
 
-    private class ControlledBackend(
+    private open class ControlledBackend(
         private val generationFinish: CompletableDeferred<Unit>? = null,
         private val nativeExit: CompletableDeferred<Unit>? = null,
         private val embeddingFinish: CompletableDeferred<Unit>? = null,
     ) : InferenceBackend {
         override val backendType = BackendType.LLAMA_CPU
-        override var isLoaded = false
+        final override var isLoaded = false
             private set
-        override var mmprojPath: String? = null
+        final override var mmprojPath: String? = null
             private set
         override val supportsVision: Boolean get() = mmprojPath != null
         var lastImages: List<ByteArray> = emptyList()

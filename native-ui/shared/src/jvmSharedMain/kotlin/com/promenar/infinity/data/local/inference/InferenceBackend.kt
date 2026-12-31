@@ -32,6 +32,19 @@ interface InferenceBackend {
         onUsage: (LocalGenerationUsage) -> Unit,
     ): Flow<String> = if (images.isEmpty()) generate(prompt, config) else generate(prompt, config, images)
 
+    /** 不支持增量计数的后端保留原始流和用量回执。 */
+    fun generateMeasured(
+        prompt: String,
+        config: GenerateConfig,
+        images: List<ByteArray>,
+        onUsage: ((LocalGenerationUsage) -> Unit)?,
+        observer: LocalTokenObserver,
+    ): Flow<String> = when {
+        onUsage != null -> generateWithUsage(prompt, config, images, onUsage)
+        images.isEmpty() -> generate(prompt, config)
+        else -> generate(prompt, config, images)
+    }
+
     suspend fun embed(text: String): Result<FloatArray>
 
     fun release()

@@ -10,6 +10,8 @@
 #include <pthread.h>
 #include <stdatomic.h>
 #include <sys/time.h>
+#include <sys/sysctl.h>
+#include <mach/mach.h>
 
 #define JFN(name) Java_com_promenar_infinity_desktop_nativebridge_MacChromeBridge_##name
 
@@ -1334,4 +1336,78 @@ JNIEXPORT jstring JNICALL JFN(screensaverOverlayDebugInfo)(JNIEnv *env, jclass c
             snap.blackouts, snap.hideMenu ? 1 : 0, snap.hideDock ? 1 : 0];
         return (*env)->NewStringUTF(env, info.UTF8String);
     }
+}
+
+// 只查询当前进程与系统压力。内核导出的值与 dispatch 内存压力等级一致，读不到时保留缺测。
+#define MEMORY_JFN(name) Java_com_promenar_infinity_domain_runtime_RuntimeMemoryNative_##name
+
+JNIEXPORT jlongArray JNICALL MEMORY_JFN(snapshot)(JNIEnv *env, jclass cls) {
+    jlong values[2] = {-1, 0};
+    mach_task_basic_info_data_t info = {0};
+    mach_msg_type_number_t count = MACH_TASK_BASIC_INFO_COUNT;
+    if (task_info(mach_task_self(), MACH_TASK_BASIC_INFO, (task_info_t)&info, &count) == KERN_SUCCESS) {
+        values[0] = (jlong)info.resident_size;
+    }
+    uint32_t pressure = 0;
+    size_t n = sizeof(pressure);
+    if (sysctlbyname("kern.memorystatus_vm_pressure_level", &pressure, &n, NULL, 0) == 0 &&
+        n == sizeof(pressure)) {
+        values[1] = pressure;
+    }
+    jlongArray result = (*env)->NewLongArray(env, 2);
+    if (result) (*env)->SetLongArrayRegion(env, result, 0, 2, values);
+    return result;
+}
+
+// 系统通知队列的线程不一定由 JVM 创建，只在回调期间附着。
+static void withMemoryEnv(JavaVM *vm, void (^work)(JNIEnv *)) {
+    JNIEnv *env = NULL;
+    jint state = (*vm)->GetEnv(vm, (void **)&env, JNI_VERSION_1_8);
+    if (state == JNI_EDETACHED) {
+        if ((*vm)->AttachCurrentThreadAsDaemon(vm, (void **)&env, NULL) != JNI_OK) return;
+    } else if (state != JNI_OK) {
+        return;
+    }
+    work(env);
+    if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+    if (state == JNI_EDETACHED) (*vm)->DetachCurrentThread(vm);
+}
+
+JNIEXPORT jlong JNICALL MEMORY_JFN(subscribe)(JNIEnv *env, jclass cls, jobject listener) {
+    JavaVM *vm = NULL;
+    if ((*env)->GetJavaVM(env, &vm) != JNI_OK) return 0;
+    jclass type = (*env)->GetObjectClass(env, listener);
+    if (!type) return 0;
+    jmethodID accept = (*env)->GetMethodID(env, type, "accept", "(I)V");
+    if (!accept) return 0;
+    jobject sink = (*env)->NewGlobalRef(env, listener);
+    if (!sink) return 0;
+    dispatch_source_t source = dispatch_source_create(DISPATCH_SOURCE_TYPE_MEMORYPRESSURE, 0,
+        DISPATCH_MEMORYPRESSURE_NORMAL | DISPATCH_MEMORYPRESSURE_WARN | DISPATCH_MEMORYPRESSURE_CRITICAL,
+        dispatch_get_global_queue(QOS_CLASS_UTILITY, 0));
+    if (!source) {
+        (*env)->DeleteGlobalRef(env, sink);
+        return 0;
+    }
+    __weak dispatch_source_t weakSource = source;
+    dispatch_source_set_event_handler(source, ^{
+        dispatch_source_t current = weakSource;
+        if (!current) return;
+        jint level = (jint)dispatch_source_get_data(current);
+        withMemoryEnv(vm, ^(JNIEnv *thread) {
+            (*thread)->CallVoidMethod(thread, sink, accept, level);
+        });
+    });
+    // 等本次事件处理完成再释放 Kotlin 回调，避免取消和投递并发时访问失效引用。
+    dispatch_source_set_cancel_handler(source, ^{
+        withMemoryEnv(vm, ^(JNIEnv *thread) { (*thread)->DeleteGlobalRef(thread, sink); });
+    });
+    dispatch_activate(source);
+    return (jlong)(intptr_t)(__bridge_retained void *)source;
+}
+
+JNIEXPORT void JNICALL MEMORY_JFN(unsubscribe)(JNIEnv *env, jclass cls, jlong handle) {
+    if (!handle) return;
+    dispatch_source_t source = (__bridge_transfer dispatch_source_t)(void *)(intptr_t)handle;
+    dispatch_source_cancel(source);
 }

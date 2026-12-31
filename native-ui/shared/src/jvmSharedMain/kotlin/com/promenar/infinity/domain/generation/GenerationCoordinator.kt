@@ -68,6 +68,13 @@ data class GenerationTaskSnapshot(
     val startedOrder: Long = 0,
     /** 正在等待自动重发的请求；进入重发前阶段以外的阶段即清除。 */
     val retry: GenerationRetry? = null,
+    /** 当前回复的本轮请求计时，随回复目标切换清空。 */
+    val timing: GenerationTiming? = null,
+    /** 仅展示模型明确回报的输出量。缺测、估算和协议默认值均保留为空。 */
+    val outputTokens: Int? = null,
+    /** 请求实际选中的路由，不读取会话的候选配置。 */
+    val modelId: String? = null,
+    val localModel: Boolean? = null,
 )
 
 
@@ -83,6 +90,8 @@ enum class CancellationReason { USER, TIMEOUT, REPLACED, SHUTDOWN, BACKGROUND_UN
 
 interface GenerationCoordinator {
     val sessions: StateFlow<Map<String, GenerationTaskSnapshot>>
+    /** 供常驻入口计数。完整实时读数请按需查看 [sessions]。 */
+    val activitySessions: StateFlow<Map<String, GenerationTaskSnapshot>> get() = sessions
     /** 最近发生状态变化的非终态任务，供旧调用方兼容。 */
     val active: StateFlow<GenerationTaskSnapshot?>
     fun observe(sessionId: String): StateFlow<GenerationTaskSnapshot?>

@@ -7,6 +7,7 @@ import com.promenar.infinity.domain.generation.GenerationFailure
 import com.promenar.infinity.domain.generation.GenerationFailureCode
 import com.promenar.infinity.domain.generation.GenerationPhase
 import com.promenar.infinity.domain.generation.GenerationRequest
+import com.promenar.infinity.domain.generation.GenerationTiming
 import com.promenar.infinity.domain.generation.GenerationRetry
 import com.promenar.infinity.domain.generation.GenerationSnapshot
 import com.promenar.infinity.domain.generation.GenerationRunner
@@ -275,6 +276,48 @@ class DefaultGenerationCoordinatorTest {
         assertThat(coordinator.active.value).isNull()
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `常驻入口忽略逐字更新而监测快照保留真实路由计时和回执`() = runTest {
+        val step = Channel<Unit>()
+        val timing = GenerationTiming(100, 210, 320)
+        val coordinator = coordinator { _, emit ->
+            emit(GenerationEvent.PhaseChanged(GenerationPhase.CONNECTING, GenerationTiming(100), "local::gguf", true))
+            emit(GenerationEvent.PhaseChanged(GenerationPhase.STREAMING))
+            step.receive()
+            repeat(10) { index ->
+                emit(GenerationEvent.SnapshotChanged(GenerationSnapshot(
+                    content = "字".repeat(index + 1), timing = GenerationTiming(100, 210),
+                    tokensEstimated = true, outputTokens = 11,
+                )))
+            }
+            step.receive()
+            emit(GenerationEvent.SnapshotChanged(GenerationSnapshot(content = "完成", outputTokens = 15, timing = timing)))
+            emit(GenerationEvent.PhaseChanged(GenerationPhase.COMPLETED))
+        }
+        val started = coordinator.start(request("s1", "a1")) as StartGenerationResult.Started
+        runCurrent()
+        val entry = coordinator.activitySessions.value
+        assertThat(entry.getValue("s1").localModel).isTrue()
+        assertThat(entry.getValue("s1").modelId).isEqualTo("local::gguf")
+        step.send(Unit)
+        runCurrent()
+        val live = coordinator.sessions.value.getValue("s1")
+        assertThat(live.generatedChars).isEqualTo(10)
+        assertThat(live.outputTokens).isNull()
+        assertThat(live.timing).isEqualTo(GenerationTiming(100, 210))
+        assertThat(coordinator.activitySessions.value).isSameInstanceAs(entry)
+        step.send(Unit)
+        runCurrent()
+        val end = coordinator.activitySessions.value.getValue("s1")
+        assertThat(end.phase).isEqualTo(GenerationPhase.COMPLETED)
+        assertThat(end.outputTokens).isEqualTo(15)
+        assertThat(end.timing).isEqualTo(timing)
+        assertThat(end.localModel).isTrue()
+        assertThat(coordinator.acknowledgeTerminal(started.taskId)).isTrue()
+        assertThat(coordinator.activitySessions.value).isEmpty()
+    }
+
     @Test
     fun `任务快照带出重试倒计时与正文加思考字数供会话列表驱动指示动效`() = runTest {
         val step = Channel<Unit>()
@@ -295,6 +338,7 @@ class DefaultGenerationCoordinatorTest {
         coordinator.start(request("s1", "a1"))
         runCurrent()
         assertThat(coordinator.observe("s1").value?.retry).isEqualTo(retry)
+        assertThat(coordinator.activitySessions.value.getValue("s1").retry).isEqualTo(retry)
 
         step.send(Unit)
         runCurrent()
@@ -320,7 +364,10 @@ class DefaultGenerationCoordinatorTest {
         val nextRound = CompletableDeferred<Unit>()
         val presentationStore = GenerationPresentationStore()
         val coordinator = coordinator(presentationStore = presentationStore) { _, emit ->
-            emit(GenerationEvent.SnapshotChanged(GenerationSnapshot(content = "答复", reasoning = "思考")))
+            emit(GenerationEvent.PhaseChanged(GenerationPhase.CONNECTING, GenerationTiming(100), "remote", false))
+            emit(GenerationEvent.SnapshotChanged(GenerationSnapshot(
+                content = "答复", reasoning = "思考", outputTokens = 2, timing = GenerationTiming(100, 130),
+            )))
             nextRound.await()
             emit(GenerationEvent.TargetChanged("a2"))
             awaitCancellation()
@@ -339,6 +386,12 @@ class DefaultGenerationCoordinatorTest {
         runCurrent()
         assertThat(task.value?.assistantMessageId).isEqualTo("a2")
         assertThat(task.value?.generatedChars).isEqualTo(0)
+        val next = coordinator.activitySessions.value.getValue("s1")
+        assertThat(next.assistantMessageId).isEqualTo("a2")
+        assertThat(next.timing).isNull()
+        assertThat(next.outputTokens).isNull()
+        assertThat(next.localModel).isNull()
+        assertThat(next.modelId).isNull()
         assertThat(presentation.value?.streamingMessageId).isEqualTo("a2")
         assertThat(presentation.value?.streamingContent).isEmpty()
     }

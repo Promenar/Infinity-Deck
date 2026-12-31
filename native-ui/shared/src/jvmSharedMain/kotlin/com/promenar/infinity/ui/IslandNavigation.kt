@@ -1,5 +1,7 @@
 package com.promenar.infinity.ui
 
+import com.promenar.infinity.ui.runtime.LocalRuntimeEntry
+import com.promenar.infinity.ui.runtime.RuntimeEntry
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -171,10 +173,16 @@ internal fun IslandPhone(
             .33f to c.background.copy(.94f),
             1f to c.background,
         )
-    Box(
+    BoxWithConstraints(
         Modifier.fillMaxWidth().height(105.dp).background(fill),
         contentAlignment = Alignment.BottomCenter,
     ) {
+        // 五个工作区仍共用原来的滑选范围。独立按钮与浮屿共用一层底部渐隐。
+        val detached = LocalRuntimeEntry.current != null
+        val narrow = maxWidth < 370.dp
+        val side = if (narrow) 50.dp else 56.dp
+        val edge = if (narrow) 9.dp else 16.dp
+        val extra = if (detached) { if (narrow) 50.dp else 62.dp } else 0.dp
         IslandTabs(
             selectedTab,
             onTabSelected,
@@ -182,12 +190,23 @@ internal fun IslandPhone(
             vertical = false,
             small = false,
             mod =
-                Modifier.padding(horizontal = 18.dp)
+                Modifier.padding(start = if (detached && narrow) edge else 18.dp, end = 18.dp + extra)
                     .padding(bottom = 13.dp)
                     .fillMaxWidth()
                     .height(56.dp)
                     .testTag("main_bottom_navigation"),
         )
+        if (detached) {
+            RuntimeEntry(
+                Modifier.align(Alignment.BottomEnd)
+                    .padding(end = edge, bottom = 13.dp + (56.dp - side) / 2)
+                    .size(side)
+                    .shadow(4.dp, CircleShape)
+                    .clip(CircleShape)
+                    .background(lerp(c.surfaceContainerLowest, c.primary, .045f))
+                    .border(.75.dp, c.primary.copy(.18f), CircleShape),
+            )
+        }
     }
 }
 

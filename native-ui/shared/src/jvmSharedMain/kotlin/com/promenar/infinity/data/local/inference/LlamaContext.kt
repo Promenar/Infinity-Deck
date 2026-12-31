@@ -149,6 +149,14 @@ class LlamaContext private constructor(
         config: GenerateConfig = GenerateConfig(),
         images: List<ByteArray> = emptyList(),
         onUsage: ((LocalGenerationUsage) -> Unit)? = null,
+    ): Flow<String> = generateMeasured(prompt, config, images, onUsage, null)
+
+    internal fun generateMeasured(
+        prompt: String,
+        config: GenerateConfig,
+        images: List<ByteArray>,
+        onUsage: ((LocalGenerationUsage) -> Unit)?,
+        observer: LocalTokenObserver?,
     ): Flow<String> = flow {
         // Gemma 4 模板已写入 BOS，分词时直接使用模板中的标记。
         val addBos = !prompt.startsWith("<bos><|turn>")
@@ -169,6 +177,7 @@ class LlamaContext private constructor(
             }
         }
 
+        observer?.update(promptTokens, 0)
         val imageTokens = lastPromptResult().imageTokens.toInt()
         val utf8 = Utf8TokenBuffer()
         var currentToken = sample()
@@ -177,6 +186,7 @@ class LlamaContext private constructor(
         var completionTokens = 0
         repeat(limit) { index ->
             completionTokens++
+            observer?.update(promptTokens, completionTokens)
             if (synchronized(nativeLock) { nativeIsEndToken(nativePtr, currentToken) }) {
                 utf8.finish().takeIf(String::isNotEmpty)?.let { emit(it) }
                 onUsage?.invoke(LocalGenerationUsage(promptTokens, completionTokens, imageTokens, images.size))

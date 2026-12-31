@@ -62,11 +62,13 @@ class DefaultGenerationCoordinator(
     private val completions = linkedMapOf<String, CompletableDeferred<GenerationTaskSnapshot?>>()
     private val sessionStates = ConcurrentHashMap<String, MutableStateFlow<GenerationTaskSnapshot?>>()
     private val mutableSessions = MutableStateFlow<Map<String, GenerationTaskSnapshot>>(emptyMap())
+    private val mutableActivitySessions = MutableStateFlow<Map<String, GenerationTaskSnapshot>>(emptyMap())
     private val mutableActive = MutableStateFlow<GenerationTaskSnapshot?>(null)
     private var startSequence = 0L
     private var queueDrainSuspensions = 0
 
     override val sessions: StateFlow<Map<String, GenerationTaskSnapshot>> = mutableSessions
+    override val activitySessions: StateFlow<Map<String, GenerationTaskSnapshot>> = mutableActivitySessions
     override val active: StateFlow<GenerationTaskSnapshot?> = mutableActive
 
     override fun observe(sessionId: String): StateFlow<GenerationTaskSnapshot?> =
@@ -204,14 +206,25 @@ class DefaultGenerationCoordinator(
                 is GenerationEvent.RetryScheduled -> previous.copy(retry = event.retry)
                 is GenerationEvent.PhaseChanged -> previous.copy(
                     phase = event.phase,
+                    timing = event.timing ?: previous.timing,
+                    modelId = if (event.phase == GenerationPhase.CONNECTING) event.modelId else previous.modelId,
+                    localModel = if (event.phase == GenerationPhase.CONNECTING) event.localModel else previous.localModel,
+                    outputTokens = previous.outputTokens.takeUnless { event.phase == GenerationPhase.CONNECTING },
                     retry = previous.retry.takeIf { event.phase in RETRY_PENDING_PHASES },
                 )
                 is GenerationEvent.SnapshotChanged -> previous.copy(
                     generatedChars = event.snapshot.content.length + event.snapshot.reasoning.length,
+                    timing = event.snapshot.timing ?: previous.timing,
+                    outputTokens = event.snapshot.outputTokens.takeIf { it > 0 && !event.snapshot.tokensEstimated },
                 )
                 is GenerationEvent.TargetChanged -> previous.copy(
                     assistantMessageId = event.assistantMessageId,
                     generatedChars = 0,
+                    timing = null,
+                    outputTokens = null,
+                    modelId = null,
+                    localModel = null,
+                    retry = null,
                 )
                 is GenerationEvent.Rejected -> previous.copy(phase = GenerationPhase.FAILED, error = GenerationError(event.failure))
                 is GenerationEvent.PersistenceFailed -> previous.copy(phase = GenerationPhase.PERSISTENCE_FAILED, error = GenerationError(event.failure))
@@ -412,7 +425,17 @@ class DefaultGenerationCoordinator(
         recent.remove(snapshot.sessionId)
         if (snapshot.phase !in TERMINAL_PHASES) recent[snapshot.sessionId] = Unit
         mutableSessions.value = mutableSessions.value + (snapshot.sessionId to snapshot)
-        if (task.snapshot !== snapshot) return
+        if (task.snapshot !== snapshot || mutableSessions.value[snapshot.sessionId]?.taskId != snapshot.taskId) return
+        // 常驻入口复用已生成的不可变快照表，仅在任务边界发生变化时唤醒收集者。
+        val previous = mutableActivitySessions.value[snapshot.sessionId]
+        if (previous == null || previous.taskId != snapshot.taskId ||
+            previous.assistantMessageId != snapshot.assistantMessageId ||
+            previous.phase != snapshot.phase || previous.retry != snapshot.retry ||
+            previous.queuePosition != snapshot.queuePosition
+        ) {
+            mutableActivitySessions.value = mutableSessions.value
+            if (task.snapshot !== snapshot || mutableSessions.value[snapshot.sessionId]?.taskId != snapshot.taskId) return
+        }
         refreshActiveLocked()
         if (task.snapshot !== snapshot) return
         sessionStates.getOrPut(snapshot.sessionId) { MutableStateFlow(null) }.value = snapshot
@@ -427,6 +450,7 @@ class DefaultGenerationCoordinator(
         if (taskId != null && current != null && current.taskId != taskId) return
         sessionStates[sessionId]?.value = null
         mutableSessions.value = mutableSessions.value - sessionId
+        if (sessionId in mutableActivitySessions.value) mutableActivitySessions.value = mutableSessions.value
         terminalOrder.remove(sessionId)
         recent.remove(sessionId)
         refreshActiveLocked()

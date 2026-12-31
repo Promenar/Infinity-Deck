@@ -3,6 +3,8 @@
 package com.promenar.infinity.ui.chat
 
 import com.promenar.infinity.ui.media.railWheel
+import com.promenar.infinity.ui.runtime.LocalRuntimeEntry
+import com.promenar.infinity.ui.runtime.RuntimeEntry
 import androidx.compose.foundation.LocalIndication
 import com.promenar.infinity.ui.theme.InfinityIndication
 import com.promenar.infinity.ui.theme.LocalInfinityPressCorner
@@ -4311,10 +4313,16 @@ internal fun ChatTopBar(
             LocalChatNavigationIcon.current?.invoke() ?: InfinityBackButton(onClick = onBack)
         },
         actions = {
+            // 已有导航轨的会话由轨道承载入口。直屏保留锁、检视器与选项的原有顺序。
+            val inlineRuntime = !LocalPlatformCapabilities.current.isDesktop &&
+                LocalChatNavigationIcon.current == null && LocalRuntimeEntry.current != null
+            val compactActions = inlineRuntime && androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width <
+                with(LocalDensity.current) { 370.dp.roundToPx() }
+            val target = if (compactActions) 42.dp else InfinitySpacing.MinimumTouchTarget
             if (touchLock != null) {
                 // 不生成时保留透明占位，标题宽度与 ⋮ 的位置不随生成开始结束跳动。
                 Box(
-                    Modifier.size(InfinitySpacing.MinimumTouchTarget)
+                    Modifier.width(target).height(InfinitySpacing.MinimumTouchTarget)
                         .graphicsLayer { alpha = if (touchLock.enabled) 1f else 0f }
                         .then(if (touchLock.enabled) Modifier else Modifier.clearAndSetSemantics {}),
                     contentAlignment = Alignment.Center,
@@ -4329,14 +4337,15 @@ internal fun ChatTopBar(
                     onClick = { finder.visible = true },
                 )
             }
-            if (panelHub != null) PanelHubButton(panelHub)
+            if (inlineRuntime) RuntimeEntry(Modifier.width(target))
+            if (panelHub != null) PanelHubButton(panelHub, Modifier.width(target))
             Box(Modifier.infinityPopoverAnchor(menuAnchor)) {
                 InfinityIconButton(
                     onClick = { showMenu = true },
                     variant = InfinityIconButtonVariant.Ghost,
                     size = InfinityIconButtonSize.Standard,
                     contentDescription = stringResource(Res.string.chat_cd_options),
-                    modifier = Modifier.testTag(UiTags.CHAT_OPTIONS),
+                    modifier = Modifier.width(target).testTag(UiTags.CHAT_OPTIONS),
                 ) {
                     Icon(
                         Icons.Rounded.MoreVert,

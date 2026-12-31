@@ -19,8 +19,18 @@ import com.promenar.infinity.data.model.json
 import java.util.UUID
 import kotlinx.coroutines.flow.Flow
 
+/** 运行中心不读取消息、审批参数或指令正文。 */
+data class RuntimeSessionLabel(val id: String, val title: String, val loopStatus: String, val updatedAt: Long)
+
 @Dao
 interface SessionDao {
+    @Query("SELECT id, title, loop_status AS loopStatus, updated_at AS updatedAt FROM sessions WHERE $SINGLE_SESSION_PREDICATE AND ((approval_request IS NOT NULL AND approval_request != '') OR loop_status IN ('waiting_for_input','waiting_for_approval'))")
+    fun observeRuntimePending(): Flow<List<RuntimeSessionLabel>>
+
+    @Query("SELECT id, title, loop_status AS loopStatus, updated_at AS updatedAt FROM sessions WHERE $SINGLE_SESSION_PREDICATE AND id IN (:ids)")
+    suspend fun runtimeLabels(ids: List<String>): List<RuntimeSessionLabel>
+
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(session: SessionEntity)
 

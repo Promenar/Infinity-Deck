@@ -38,6 +38,10 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 
 interface ChatGenerationRuntime {
+    /** 当前轮次已解析的模型。仅公开标识和路由类型，具体请求留在运行时。 */
+    val resolvedModelId: String? get() = null
+    val resolvedLocalModel: Boolean? get() = null
+
     suspend fun cancelBeforeStart(request: GenerationRequest) = Unit
     suspend fun prepare(request: GenerationRequest)
     suspend fun buildContext(request: GenerationRequest): GenerationPreparationOutcome
@@ -154,7 +158,12 @@ class ChatGenerationRunner(
             }
         }
         suspend fun phase(value: GenerationPhase, primary: Throwable? = null) =
-            safeEmit(GenerationEvent.PhaseChanged(value), primary)
+            safeEmit(GenerationEvent.PhaseChanged(
+                phase = value,
+                timing = snapshot.timing,
+                modelId = if (value == GenerationPhase.CONNECTING) runtime.resolvedModelId else null,
+                localModel = if (value == GenerationPhase.CONNECTING) runtime.resolvedLocalModel else null,
+            ), primary)
         fun Throwable.isRecoveryOf(original: CancellationException): Boolean {
             var current: Throwable? = this
             while (current != null) {
@@ -356,9 +365,9 @@ class ChatGenerationRunner(
                 val terminal: GenerationChunk.Completed
                 while (true) {
                     val outcome: GenerationChunk.Completed? = try {
-                        phase(GenerationPhase.CONNECTING)
                         val requestStartedAt = roundRequestStartedAt ?: clock().also { roundRequestStartedAt = it }
                         snapshot = snapshot.copy(timing = GenerationTiming(requestStartedAt))
+                        phase(GenerationPhase.CONNECTING)
                         val streamOutcome = com.promenar.infinity.data.exec.interruptOnSteering(steering) {
                         val stream = runtime.stream(request, attempt)
                         phase(GenerationPhase.THINKING)

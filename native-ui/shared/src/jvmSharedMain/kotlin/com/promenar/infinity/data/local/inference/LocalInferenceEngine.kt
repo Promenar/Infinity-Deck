@@ -18,7 +18,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.job
@@ -73,6 +72,14 @@ class LocalInferenceEngine internal constructor(
 
     private val scope = CoroutineScope(SupervisorJob() + ioDispatcher)
     private val operationMutex = Mutex()
+    private val monitor = LocalInferenceMonitor()
+
+    /** 仅在排队、持锁、首字和结束等边界发布。 */
+    val runtime: StateFlow<LocalInferenceRuntime> = monitor.state
+
+    /** 图表可见时按采样周期读取当前累计 Token，无需额外轮询任务。 */
+    fun runtimeSnapshot(): LocalInferenceRuntime = monitor.snapshot()
+
     private val lifecycleGuard = Any()
     private var isReleased = false
     private var activeOperation: Job? = null
@@ -189,7 +196,7 @@ class LocalInferenceEngine internal constructor(
         modelPath: String,
         config: LoadConfig = defaultLoadConfig(slot),
     ): Result<Unit> = withContext(ioDispatcher) {
-        withEngineLock(slot) { loadModelLocked(slot, modelPath, config) }
+        withEngineLock(slot, LocalOperationKind.LOAD) { loadModelLocked(slot, modelPath, config) }
     }
 
     private suspend fun loadModelLocked(
@@ -288,9 +295,31 @@ class LocalInferenceEngine internal constructor(
     }
 
     suspend fun unloadModel(slot: SlotType): Unit = withContext(ioDispatcher) {
-        withEngineLock(slot) {
+        withEngineLock(slot, LocalOperationKind.UNLOAD) {
             unloadSlotLocked(slot)
             onStateChanged?.invoke()
+        }
+    }
+
+    /** 当场检查空闲并预约锁，避免卸载请求排到下一轮生成或模型切换之后。 */
+    suspend fun unloadIfIdle(slot: SlotType): Boolean {
+        val state = slotResources(slot).first
+        val expected = state.value
+        if (!expected.isLoaded || expected.isLoading || !operationMutex.tryLock()) return false
+        try {
+            if (state.value !== expected || runtime.value.waiting.isNotEmpty()) return false
+            val request = monitor.operation(slot, LocalOperationKind.UNLOAD)
+            return withContext(ioDispatcher) {
+                runLocked(request, slot) {
+                    unloadSlotLocked(slot)
+                    onStateChanged?.invoke()
+                    true
+                }
+            }
+        } catch (_: ReleasedEngineException) {
+            return false
+        } finally {
+            operationMutex.unlock()
         }
     }
 
@@ -315,23 +344,33 @@ class LocalInferenceEngine internal constructor(
         onUsage: ((LocalGenerationUsage) -> Unit)?,
         modelName: String? = null,
     ): Flow<String> = flow {
-        withEngineLock(SlotType.MAIN) {
+        withEngineLock(SlotType.MAIN, LocalOperationKind.GENERATE) {
             if (modelName != null) ensureMainModelLoadedByNameLocked(modelName).getOrThrow()
             check(mainBackend.isLoaded) { "No model loaded in main slot" }
             // collect 返回前保留锁；结构化取消会等待正在执行的 JNI 调用及其收尾退出。
-            if (onUsage != null) {
-                emitAll(mainBackend.generateWithUsage(prompt, config, images, onUsage))
-            } else if (images.isEmpty()) {
-                emitAll(mainBackend.generate(prompt, config))
-            } else {
+            if (onUsage == null && images.isNotEmpty()) {
                 check(mainBackend.supportsVision) { "主模型视觉编码器尚未加载" }
-                emitAll(mainBackend.generate(prompt, config, images))
+            }
+            val progress = monitor.currentProgress()
+            val usage = onUsage?.let { callback ->
+                { result: LocalGenerationUsage ->
+                    progress.update(result.promptTokens, result.completionTokens)
+                    callback(result)
+                }
+            }
+            var firstText = true
+            mainBackend.generateMeasured(prompt, config, images, usage, progress).collect { text ->
+                if (firstText && text.isNotEmpty()) {
+                    firstText = false
+                    monitor.firstText()
+                }
+                emit(text)
             }
         }
     }.flowOn(ioDispatcher)
 
     suspend fun embed(text: String): Result<FloatArray> = withContext(ioDispatcher) {
-        withEngineLock(SlotType.EMBEDDING) {
+        withEngineLock(SlotType.EMBEDDING, LocalOperationKind.EMBED) {
             if (!embeddingBackend.isLoaded)
                 return@withEngineLock Result.failure(IllegalStateException("No embedding model loaded"))
             embeddingBackend.embed(text)
@@ -339,7 +378,7 @@ class LocalInferenceEngine internal constructor(
     }
 
     suspend fun embedBatch(texts: List<String>): Result<List<FloatArray>> = withContext(ioDispatcher) {
-        withEngineLock(SlotType.EMBEDDING) {
+        withEngineLock(SlotType.EMBEDDING, LocalOperationKind.EMBED) {
             if (!embeddingBackend.isLoaded)
                 return@withEngineLock Result.failure(IllegalStateException("No embedding model loaded"))
             val results = mutableListOf<FloatArray>()
@@ -358,7 +397,7 @@ class LocalInferenceEngine internal constructor(
         documents: List<String>,
         topN: Int = 5
     ): Result<List<Pair<Int, Float>>> = withContext(ioDispatcher) {
-        withEngineLock(SlotType.RERANK) {
+        withEngineLock(SlotType.RERANK, LocalOperationKind.RERANK) {
             if (!rerankBackend.isLoaded)
                 return@withEngineLock Result.failure(IllegalStateException("No reranker model loaded"))
 
@@ -407,7 +446,7 @@ class LocalInferenceEngine internal constructor(
         activity.idleJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
                 delay(timeoutMillis)
-                withEngineLock {
+                withEngineLock(slot, LocalOperationKind.UNLOAD, idleTimer = true) {
                     val shouldUnload = synchronized(lifecycleGuard) {
                         if (isReleased || activity.busy || activity.generation != generation ||
                             _idleUnloadTimeoutMillis.value == null || !stateField.value.isLoaded
@@ -441,10 +480,40 @@ class LocalInferenceEngine internal constructor(
         }
     }
 
-    private suspend fun <T> withEngineLock(activeSlot: SlotType? = null, block: suspend () -> T): T {
+    private suspend fun <T> withEngineLock(
+        slot: SlotType,
+        kind: LocalOperationKind = LocalOperationKind.PREPARE,
+        idleTimer: Boolean = false,
+        block: suspend () -> T,
+    ): T {
         synchronized(lifecycleGuard) { if (isReleased) throw ReleasedEngineException() }
-        return operationMutex.withLock {
-            coroutineScope {
+        val request = monitor.operation(slot, kind)
+        if (!operationMutex.tryLock()) {
+            monitor.enqueue(request)
+            try {
+                operationMutex.lock()
+            } catch (e: Throwable) {
+                monitor.dequeue(request)
+                throw e
+            }
+        }
+        try {
+            // 超时任务要先核对自己的槽位版本，不能在持锁时取消自身。
+            return runLocked(request, slot.takeUnless { idleTimer }, block)
+        } finally {
+            operationMutex.unlock()
+        }
+    }
+
+    private suspend fun <T> runLocked(
+        request: LocalInferenceOperation,
+        activeSlot: SlotType?,
+        block: suspend () -> T,
+    ): T {
+        monitor.acquired(request)
+        var error: Throwable? = null
+        try {
+            return coroutineScope {
                 currentCoroutineContext().ensureActive()
                 val operation = currentCoroutineContext().job
                 synchronized(lifecycleGuard) {
@@ -468,6 +537,11 @@ class LocalInferenceEngine internal constructor(
                     }
                 }
             }
+        } catch (e: Throwable) {
+            error = e
+            throw e
+        } finally {
+            monitor.released(error)
         }
     }
 

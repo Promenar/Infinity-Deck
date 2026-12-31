@@ -15,6 +15,10 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
+import androidx.navigation.compose.currentBackStackEntryAsState
+import com.promenar.infinity.ui.runtime.Destination
+import com.promenar.infinity.ui.runtime.RuntimeHost
+import com.promenar.infinity.ui.runtime.RuntimeSources
 import androidx.navigation.NavType
 import androidx.navigation.navArgument
 import com.promenar.infinity.BuildConfig
@@ -192,6 +196,50 @@ fun InfinityNavGraph(
     // 页面层级导航统一用视差推入：新页整页从右缘推入，旧页左移并压暗；返回反向。内屏同样按全宽推入。
     CompositionLocalProvider(
         com.promenar.infinity.ui.story.LocalTheaterOpenChatNavigator provides openTheaterStudioSession,
+    ) {
+    val destination by navController.currentBackStackEntryAsState()
+    RuntimeHost(
+        key = app,
+        compact = configuration.screenWidthDp < 600,
+        mergedRail = mainTabs.hubExpanded,
+        fromHeader = destination?.destination?.route == NavDestinations.CHAT_HERO,
+        enabled = onboardingState.step == OnboardingStep.COMPLETED,
+        load = {
+            RuntimeSources(
+                app, app.generationCoordinator, app.generationInteractions, app.database.sessionDao(),
+                app.backgroundJobController, app.scheduledTaskController, app.remoteTransferManager,
+                app.crossDeviceSyncController.state, app.realtimeSyncCoordinator.status,
+                app.localInferenceRuntimeGate.createIfAvailable { app.localInferenceEngine },
+                app.vectorizationQueueState,
+            )
+        },
+        navigate = { target, route ->
+            fun home() {
+                if (navController.currentDestination?.route != NavDestinations.MAIN_TAB_SCAFFOLD)
+                    navController.popBackStack(NavDestinations.MAIN_TAB_SCAFFOLD, false)
+            }
+            when (target) {
+                Destination.SESSION -> if (hubThreePane) {
+                    home()
+                    mainTabs.selectTab(AppTab.CHAT)
+                    mainTabs.restoreHubStack(listOf(NavDestinations.chatHero(route)))
+                } else if (navController.currentBackStackEntry?.arguments?.getString("sessionId") != route ||
+                    navController.currentDestination?.route != NavDestinations.CHAT_HERO) {
+                    navController.navigate(NavDestinations.chatHero(route))
+                }
+                Destination.SETTINGS -> if (settingsTwoPane) {
+                    home()
+                    mainTabs.selectTab(AppTab.SETTINGS)
+                    mainTabs.settingsLastRoot = route
+                    mainTabs.settingsStack = listOf(route)
+                } else navController.navigate(route)
+                Destination.LIBRARY, Destination.TRANSFERS -> {
+                    home()
+                    mainTabs.collapseHub()
+                    mainTabs.openLibrary(if (target == Destination.LIBRARY) LibraryPageKeys.OVERVIEW else LibraryPageKeys.TRANSFERS)
+                }
+            }
+        },
     ) {
     AndroidQuickFinder(app, navController, mainTabs, startDestination) {
         composablePage(NavDestinations.RECORDING_SETUP) {
@@ -467,6 +515,7 @@ fun InfinityNavGraph(
                 onNavigateBack = { navController.popBackStackFrom(backStackEntry) },
             )
         }
+    }
     }
     }
 }

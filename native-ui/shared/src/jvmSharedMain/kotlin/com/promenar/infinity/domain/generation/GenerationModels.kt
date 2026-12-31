@@ -170,7 +170,13 @@ sealed interface GenerationEvent {
     data class ProgressChanged(val progress: GenerationProgress) : GenerationEvent
     /** 本轮请求即将自动重发；新一轮开始输出后由展示层清除。 */
     data class RetryScheduled(val retry: GenerationRetry) : GenerationEvent
-    data class PhaseChanged(val phase: GenerationPhase) : GenerationEvent
+    data class PhaseChanged(
+        val phase: GenerationPhase,
+        val timing: GenerationTiming? = null,
+        /** 仅连接阶段携带本次请求的实际模型标识与路由类型。 */
+        val modelId: String? = null,
+        val localModel: Boolean? = null,
+    ) : GenerationEvent
     data class SnapshotChanged(val snapshot: GenerationSnapshot) : GenerationEvent
     data class TargetChanged(val assistantMessageId: String) : GenerationEvent
     data class Rejected(val failure: GenerationFailure) : GenerationEvent

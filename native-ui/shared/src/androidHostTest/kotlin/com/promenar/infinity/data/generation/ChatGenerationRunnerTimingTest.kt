@@ -4,6 +4,8 @@ import com.google.common.truth.Truth.assertThat
 import com.promenar.infinity.domain.generation.CompletionReason
 import com.promenar.infinity.domain.generation.GenerationChunk
 import com.promenar.infinity.domain.generation.GenerationFailure
+import com.promenar.infinity.domain.generation.GenerationPhase
+import com.promenar.infinity.domain.generation.StartGenerationResult
 import com.promenar.infinity.domain.generation.GenerationFailureCode
 import com.promenar.infinity.domain.generation.GenerationPreparationOutcome
 import com.promenar.infinity.domain.generation.GenerationRequest
@@ -22,6 +24,28 @@ import org.junit.Test
 /** 每轮请求开始、首个输出与结束时间点，以及缓存/推理用量随快照写入每条助手消息。 */
 class ChatGenerationRunnerTimingTest {
     private var now = 1_000L
+
+    @Test
+    fun `真实回执早于流结束也能在终态看到完整计时`() = runTest {
+        val runtime = TimingRuntime(listOf(flow {
+            now = 1_150
+            emit(GenerationChunk.Text("已完成"))
+            emit(GenerationChunk.Usage(45, 11, 56))
+            now = 1_500
+            emit(GenerationChunk.Completed(CompletionReason.END_TURN))
+        }))
+        val coordinator = DefaultGenerationCoordinator(
+            applicationScope = backgroundScope,
+            runnerFactory = GenerationRunnerFactory { _, _ -> ChatGenerationRunner(runtime) { now } },
+        )
+        val started = coordinator.start(request()) as StartGenerationResult.Started
+        val end = checkNotNull(coordinator.awaitTaskCompletion("session", started.taskId))
+        assertThat(end.phase).isEqualTo(GenerationPhase.COMPLETED)
+        assertThat(end.modelId).isEqualTo("resolved-model")
+        assertThat(end.localModel).isFalse()
+        assertThat(end.outputTokens).isEqualTo(11)
+        assertThat(end.timing).isEqualTo(GenerationTiming(1_000, 1_150, 1_500))
+    }
 
     @Test
     fun `单轮记录请求开始 首个非空输出与结束`() = runTest {
@@ -179,6 +203,8 @@ class ChatGenerationRunnerTimingTest {
         var onRetry: () -> Unit = {}
         var retries = 0
         private var streamIndex = 0
+        override val resolvedModelId = "resolved-model"
+        override val resolvedLocalModel = false
 
         override suspend fun prepare(request: GenerationRequest) = Unit
         override suspend fun buildContext(request: GenerationRequest) = GenerationPreparationOutcome.Ready

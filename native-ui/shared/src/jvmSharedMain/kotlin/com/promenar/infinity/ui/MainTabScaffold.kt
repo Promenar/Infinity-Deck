@@ -1,5 +1,10 @@
 package com.promenar.infinity.ui
 
+import com.promenar.infinity.ui.runtime.LocalRuntimeEntry
+import com.promenar.infinity.ui.runtime.RuntimeEntry
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
@@ -645,7 +650,22 @@ internal fun AdaptiveNavigationFrame(
                         .padding(vertical = 14.dp),
                     contentAlignment = Alignment.TopCenter,
                 ) {
-                    IslandNavigationRail(selectedTab, onTabSelected)
+                    if (LocalRuntimeEntry.current == null) {
+                        IslandNavigationRail(selectedTab, onTabSelected)
+                    } else {
+                        Column(
+                            Modifier.fillMaxSize(),
+                            verticalArrangement = Arrangement.SpaceBetween,
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            IslandNavigationRail(selectedTab, onTabSelected, modifier = Modifier.weight(1f, fill = false))
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Box(Modifier.width(32.dp).height(.7.dp).background(MaterialTheme.colorScheme.outlineVariant))
+                                Spacer(Modifier.height(8.dp))
+                                RuntimeEntry(enabled = railShift == null || reportRailClearance)
+                            }
+                        }
+                    }
                 }
                 Box(Modifier.fillMaxSize().testTag("main_navigation_content")) {
                     CompositionLocalProvider(LocalNavigationRailInset provides railInset, content = content)

@@ -1,5 +1,7 @@
 package com.promenar.infinity.ui.hub
 
+import com.promenar.infinity.ui.runtime.LocalRuntimeEntry
+import com.promenar.infinity.ui.runtime.RuntimeEntry
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.material3.HorizontalDivider
 import com.promenar.infinity.platform.LocalPlatformCapabilities
@@ -588,6 +590,11 @@ internal fun HubSessionStrip(
                 compact = true,
                 modifier = Modifier.padding(bottom = 8.dp).testTag("hub_merged_navigation"),
             )
+            if (LocalRuntimeEntry.current != null) {
+                Box(Modifier.fillMaxWidth().height(52.dp), contentAlignment = Alignment.Center) {
+                    RuntimeEntry(enabled = enabled)
+                }
+            }
         }
     }
 }

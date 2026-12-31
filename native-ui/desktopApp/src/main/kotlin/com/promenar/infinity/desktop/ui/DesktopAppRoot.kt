@@ -438,6 +438,17 @@ internal fun DesktopAppRoot(
                 onUiStateChange(uiState.copy(commandPaletteOpen = true))
             },
         ) {
+            com.promenar.infinity.desktop.shell.DesktopRuntimeHost(
+                graph = graph,
+                enabled = !showOnboarding,
+                onSession = openChatSession,
+                onSettings = dispatchSecondaryRoute,
+                onLibrary = { page ->
+                    fullPaneDestination = null
+                    mainTabsState.openLibrary(page)
+                    onUiStateChange(uiState.copy(workspace = DesktopWorkspace.LIBRARY, commandPaletteOpen = false))
+                },
+            ) {
             val scheme = MaterialTheme.colorScheme
             val reduce = LocalDesktopReduceMotion.current
             val density = LocalDensity.current.density
@@ -847,6 +858,7 @@ internal fun DesktopAppRoot(
             }
         }
     }
+    }
 }
 
 /** 桌面端导航轨底部「设置」与「跨设备同步」按钮单点亮蓝互斥判定。 */
@@ -899,6 +911,7 @@ private fun DesktopNavigationRail(
         Spacer(Modifier.weight(1f))
         DesktopHairline(Modifier.padding(horizontal = 14.dp))
 
+        com.promenar.infinity.ui.runtime.RuntimeEntry()
         // 下区 2 项统一 34dp 系统与状态控件：跨设备同步 / 外观模式三态循环
         DesktopRailSyncButton(
             status = realtimeSyncStatus,

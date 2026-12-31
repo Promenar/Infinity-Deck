@@ -71,6 +71,15 @@ class LlamaCppBackend : InferenceBackend {
         onUsage: (LocalGenerationUsage) -> Unit,
     ): Flow<String> = checkNotNull(ctx) { "主模型尚未加载" }.generate(prompt, config, images, onUsage)
 
+    override fun generateMeasured(
+        prompt: String,
+        config: GenerateConfig,
+        images: List<ByteArray>,
+        onUsage: ((LocalGenerationUsage) -> Unit)?,
+        observer: LocalTokenObserver,
+    ): Flow<String> = checkNotNull(ctx) { "No model loaded" }
+        .generateMeasured(prompt, config, images, onUsage, observer)
+
     override suspend fun embed(text: String): Result<FloatArray> {
         val context = ctx ?: return Result.failure(IllegalStateException("No model loaded"))
         return withContext(LocalInferenceDispatcher.dispatcher) {

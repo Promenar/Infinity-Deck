@@ -261,6 +261,10 @@ internal class DefaultChatGenerationRuntime(
     private var summarySpentTokens = 0L
     private var summaryUsageEstimated = false
     private var preparedRoute: ChatProviderRoute? = null
+    override val resolvedModelId: String?
+        get() = preparedRoute?.takeIf { it.failure == null }?.let { it.modelId ?: it.remoteModelId }
+    override val resolvedLocalModel: Boolean?
+        get() = preparedRoute?.takeIf { it.failure == null }?.useLocalProvider
     private var preparedContext: ContextBuilderResult? = null
     private var preparedContextSummary: String? = null
     private var preparedPrompt: PromptRequest? = null
