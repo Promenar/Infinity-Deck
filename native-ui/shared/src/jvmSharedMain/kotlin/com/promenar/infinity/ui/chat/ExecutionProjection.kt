@@ -193,6 +193,10 @@ internal fun projectExecutions(
     var assistant: Message? = null
     val owners = mutableMapOf<String, Message>()
     val receipts = mutableListOf<Pair<Message, String>>()
+    // 历史日志可以回看，但切换工作区前的相对路径不得解析到当前目录。
+    val lastSwitch = messages.indexOfLast { it.isWorkspaceSwitchNotice }
+    val previousOwners = if (lastSwitch < 0) emptySet() else
+        messages.take(lastSwitch).filter { it.role == MessageRole.ASSISTANT }.mapTo(hashSetOf()) { it.id }
     for (message in messages) {
         if (!message.isExecutionMessage()) continue
         val receiptOwner = if (message.role == MessageRole.TOOL) {
@@ -242,7 +246,11 @@ internal fun projectExecutions(
             mode = mode,
             cache = cache,
         )
-        if (row != null) records += row
+        if (row != null) {
+            val info = row.logInfo
+            records += if (info?.sourceBase != null && source.owner.id in previousOwners)
+                row.copy(logInfo = info.copy(sourceBase = null)) else row
+        }
     }
     remaining.values.forEach { records += it.standaloneRecord() }
     schedules.distinctBy { it.id }.forEach { records += it.scheduleRecord() }
@@ -380,10 +388,31 @@ private fun ExecutionCallSource.project(
     val start = job?.startedAtMillis ?: begin
     val end = if (job != null) job.endedAtMillis else result?.timestamp ?: message?.createdAt ?: entry?.updatedAt
     val includeFullDetails = mode == ExecutionProjectionMode.FULL
-    val output = if (includeFullDetails && command && !hidden) {
-        listOfNotNull(metadata.text("stdout"), metadata.text("stderr")).mapNotNull(::executionText)
-            .joinToString("\n").trimEnd().ifBlank { null }
-    } else null
+    val includeOutput = includeFullDetails && command && !hidden
+    val stdout = if (includeOutput) executionText(metadata.text("stdout")) else null
+    val stderr = if (includeOutput) executionText(metadata.text("stderr")) else null
+    val output = when {
+        stdout == null -> stderr
+        stderr == null -> stdout
+        stdout.endsWith('\n') || stdout.endsWith('\r') -> stdout + stderr
+        else -> "$stdout\n$stderr"
+    }
+    val logInfo = output?.let {
+        val truncated = listOf("truncated", "stdout_truncated", "stderr_truncated").any { key ->
+            (metadata?.get(key) as? JsonPrimitive)?.booleanOrNull == true
+        } || stdout?.startsWith("…(已截断，原始 ") == true || stderr?.startsWith("…(已截断，原始 ") == true
+        val cwd = args.text("cwd")
+        ExecutionLogInfo(
+            stderrStart = stderr?.let { output.length - it.length },
+            truncated = truncated,
+            sourceBase = when {
+                name == "ssh_exec" || name == "termux_exec" || args.text("host") != null -> null
+                cwd == null || cwd == "." -> ""
+                else -> executionText(cwd)?.takeIf { it == cwd }?.removePrefix("./")?.trimEnd('/')
+                    ?.takeIf(::isExecutionRelativePath)
+            },
+        )
+    }
     val record = ExecutionRecord(
         id = "call:${owner.id.length}:${owner.id}:$callId",
         title = title ?: source?.lineSequence()?.firstOrNull()?.take(80) ?: toolName,
@@ -391,7 +420,7 @@ private fun ExecutionCallSource.project(
         status = status, start = start,
         turn = anchor?.number, userMessageId = anchor?.userMessageId,
         duration = end?.minus(start)?.takeIf { it >= 0 && status.terminal },
-        output = output, exitCode = job?.exitCode ?: exit,
+        output = output, logInfo = logInfo, exitCode = job?.exitCode ?: exit,
         host = if (includeFullDetails && !hidden && (name == "ssh_exec" || name in transferTools)) {
             executionText(args.text("host") ?: job?.remoteHost)
         } else null,

@@ -31,7 +31,7 @@ enum class BuiltinSlashCommand(val commandName: String, val aliases: List<String
     }
 }
 
-/** 命令来源：内置命令，或全局（用户级）、工作区（项目级）技能。 */
+/** 命令来源：内置命令及技能、全局（用户级）技能、工作区（项目级）技能。 */
 enum class SlashCommandSource { BUILTIN, GLOBAL_SKILL, WORKSPACE_SKILL }
 
 /**
@@ -48,6 +48,7 @@ data class SlashCommand(
     val source: SlashCommandSource,
     val aliases: List<String> = emptyList(),
     val builtin: BuiltinSlashCommand? = null,
+    val overridesGlobal: Boolean = false,
 ) {
     val isSkill: Boolean get() = builtin == null
 }
@@ -67,7 +68,7 @@ object SlashCommandCatalog {
     }
 
     /**
-     * 把已启用技能转为命令：同名时只保留一条（工作区优先，与发送时的选取规则一致），
+     * 把已启用技能转为命令：同名时只保留一条（内置、工作区、全局依次优先，与发送时一致），
      * 与内置命令名重名的技能不进入目录（输入同名命令时执行内置命令）；与别名重名时技能优先。
      */
     fun skillCommands(skills: List<DiscoveredSkill>): List<SlashCommand> {
@@ -79,10 +80,15 @@ object SlashCommandCatalog {
                 val skill = (SkillSlashInvocation.select(group, name) as SkillSlashInvocation.Selection.Ready).skill
                 SlashCommand(
                     name = skill.name,
+                    overridesGlobal = skill.scope == SkillScope.PROJECT && group.any { it.scope == SkillScope.USER },
                     displayName = skill.displayName?.takeIf { it.isNotBlank() && it != skill.name },
                     description = (skill.shortDescription?.takeIf(String::isNotBlank) ?: skill.description)
                         .replace('\n', ' ').trim(),
-                    source = if (skill.scope == SkillScope.PROJECT) SlashCommandSource.WORKSPACE_SKILL else SlashCommandSource.GLOBAL_SKILL,
+                    source = when (skill.scope) {
+                        SkillScope.BUILTIN -> SlashCommandSource.BUILTIN
+                        SkillScope.PROJECT -> SlashCommandSource.WORKSPACE_SKILL
+                        SkillScope.USER -> SlashCommandSource.GLOBAL_SKILL
+                    },
                 )
             }
             .sortedBy { it.name }
@@ -94,7 +100,7 @@ object SlashCommandCatalog {
 
     /**
      * 按过滤词匹配命令名、显示名与别名，不区分大小写。排序：命令名前缀 > 显示名或别名前缀 > 任意位置包含；
-     * 同级内保持目录顺序（内置在前、技能按名称）。空过滤词返回全部。
+     * 补充匹配说明和来源。同级内保持目录顺序（内置在前、技能按名称）。空过滤词返回全部。
      */
     fun filter(commands: List<SlashCommand>, query: String): List<SlashCommand> {
         val key = query.trim().lowercase()
@@ -106,9 +112,18 @@ object SlashCommandCatalog {
                 name.startsWith(key) -> 0
                 others.any { it.lowercase().startsWith(key) } -> 1
                 name.contains(key) || others.any { it.lowercase().contains(key) } -> 2
+                command.description.contains(key, ignoreCase = true) || command.matchesSource(key) -> 3
                 else -> return@mapIndexedNotNull null
             }
             Triple(rank, index, command)
         }.sortedWith(compareBy({ it.first }, { it.second })).map { it.third }
     }
+
+    // 来源仅用于候选筛选，不作为可执行的命令别名。
+    private fun SlashCommand.matchesSource(key: String): Boolean = when (source) {
+        SlashCommandSource.BUILTIN -> if (isSkill) "内置 技能 built-in skill" else "内置 built-in"
+        SlashCommandSource.GLOBAL_SKILL -> "全局 技能 global skill"
+        SlashCommandSource.WORKSPACE_SKILL -> if (overridesGlobal) "工作区优先 技能 workspace priority skill"
+            else "工作区 技能 workspace skill"
+    }.contains(key)
 }

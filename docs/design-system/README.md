@@ -1,6 +1,6 @@
 # Infinity Deck 设计系统（Design System）
 
-> Version: v1.13 (2026-12-31)
+> Version: v1.14 (2026-12-31)
 > Scope: Infinity Deck Android 与 macOS 原生客户端（共享 Compose）与品牌官网（Astro / Web）
 > Authority: 本目录是 Infinity Deck 视觉人格、交互契约、设计令牌、可视化 VI 大卡与特殊渲染效果参考实现的单一权威归档根。
 

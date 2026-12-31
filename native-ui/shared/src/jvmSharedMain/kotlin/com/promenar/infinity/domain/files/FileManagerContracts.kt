@@ -2,6 +2,7 @@ package com.promenar.infinity.domain.files
 
 import com.promenar.infinity.domain.library.PendingStage
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 
 /*
  * 统一资源管理器的数据契约。资料页、会话资源管理器与 Linux 文件页都通过这里访问文件，
@@ -292,6 +293,10 @@ interface FileLocationsSource {
 
     /** 会话资源管理器：该会话可访问的工作区与挂载。 */
     fun observeSessionLocations(sessionId: String): Flow<List<FileLocation>>
+
+    /** 文件候选与日志只需本次主目录身份，不应触发 Git 状态刷新。 */
+    suspend fun currentSessionLocations(sessionId: String): List<FileLocation> =
+        observeSessionLocations(sessionId).first()
 
     /** Linux 文件页：本机 Linux 主目录；环境不可用时为 null。 */
     fun observeLinuxHome(): Flow<FileLocation?>

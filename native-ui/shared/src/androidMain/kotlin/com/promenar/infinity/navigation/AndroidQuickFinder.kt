@@ -15,41 +15,24 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
-import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.TheaterComedy
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -62,25 +45,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.backhandler.BackHandler
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.isShiftPressed
-import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -91,21 +63,15 @@ import com.promenar.infinity.data.local.db.THEATER_SESSION_MODE
 import com.promenar.infinity.platform.LocalPlatformCapabilities
 import com.promenar.infinity.ui.MainTabsState
 import com.promenar.infinity.ui.chat.inspectorWords
-import com.promenar.infinity.ui.common.InfinityIconButton
-import com.promenar.infinity.ui.common.InfinityIconButtonSize
-import com.promenar.infinity.ui.common.InfinityIconButtonVariant
-import com.promenar.infinity.ui.common.InfinitySearchBar
 import com.promenar.infinity.ui.common.LocalTouchQuickFind
+import com.promenar.infinity.ui.common.QuickFinderPanel
 import com.promenar.infinity.ui.common.QuickItem
 import com.promenar.infinity.ui.common.QuickKind
 import com.promenar.infinity.ui.common.TouchQuickFind
 import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
-import com.promenar.infinity.ui.common.nextCommandIndex
-import com.promenar.infinity.ui.common.searchCommands
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinityPureBlack
 import com.promenar.infinity.ui.theme.InfinityPureWhite
-import com.promenar.infinity.ui.theme.InfinitySpacing
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
@@ -191,7 +157,7 @@ internal fun AndroidQuickFinder(
 /**
  * 全局快速查找顶部浮层：
  * - 宽屏（折叠屏内屏/平板，>= 600dp）：顶部居中黑曜石命令浮窗（对齐桌面端 ⌘K）；
- * - 窄屏（外接键盘 Ctrl+K）：紧贴状态栏的顶部锚定搜索视图，带 imePadding()，彻底摒弃底部上滑面板。
+ * - 窄屏（外接键盘 Ctrl+K）：顶部锚定的经纬查找卡，带 imePadding()，彻底摒弃底部上滑面板。
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -253,6 +219,8 @@ private fun QuickFinderOverlayHost(
                         QuickKind.Chat,
                         it.lastMessage.orEmpty(),
                         Icons.Rounded.ChatBubbleOutline,
+                        excerpt = it.lastMessage.orEmpty(),
+                        updatedAt = it.updatedAt,
                     )
                 }.toList()
                 val cast = agents.filter { it.id != "__system__" && it.id != THEATER_SENTINEL_AGENT_ID }.map {
@@ -265,294 +233,48 @@ private fun QuickFinderOverlayHost(
             }.flowOn(Dispatchers.Default)
         }
         val catalog by flow.collectAsState(initial = emptyList())
-        var query by remember { mutableStateOf("") }
-        val results = remember(panels, catalog, query) {
-            searchCommands(panels + catalog, query).let { matches ->
-                if (query.isNotBlank()) matches else {
-                    matches.filterNot { it.kind == QuickKind.Action } +
-                        matches.filter { it.kind == QuickKind.Action }.take(3)
-                }
-            }
+        val items = remember(catalog, panels) {
+            catalog.filter { it.kind == QuickKind.Chat } + panels + catalog.filterNot { it.kind == QuickKind.Chat }
         }
-        var cursor by remember(query) { mutableStateOf<String?>(null) }
-        fun QuickItem.key() = "${kind.name}:$id"
-        val index = if (results.isEmpty()) -1 else results.indexOfFirst { it.key() == cursor }.coerceAtLeast(0)
-        val list = rememberLazyListState()
-        val field = remember { FocusRequester() }
-        val pick = { results.getOrNull(index)?.let(activate); Unit }
         val scheme = MaterialTheme.colorScheme
-        val dark = scheme.surface.luminance() < 0.5f
-
-        LaunchedEffect(Unit) { field.requestFocus() }
-        LaunchedEffect(query, index) {
-            if (index >= 0) {
-                val info = list.layoutInfo
-                if (query.isBlank() && index == 0 || info.visibleItemsInfo.none {
-                    it.index == index && it.offset >= info.viewportStartOffset && it.offset + it.size <= info.viewportEndOffset
-                }) {
-                    list.scrollToItem(index)
-                }
-            }
-        }
-
-        val keyModifier = Modifier.onPreviewKeyEvent { e ->
-            if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-            when (e.key) {
-                Key.DirectionDown, Key.DirectionUp, Key.Tab -> {
-                    val previous = e.key == Key.DirectionUp || (e.key == Key.Tab && e.isShiftPressed)
-                    cursor = results.getOrNull(nextCommandIndex(index, if (previous) -1 else 1, results.size))?.key()
-                }
-                Key.Enter, Key.NumPadEnter -> pick()
-                Key.Escape -> close()
-                else -> return@onPreviewKeyEvent false
-            }
-            true
-        }
-
-        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val dark = scheme.surface.luminance() < .5f
+        Box(
+            Modifier.fillMaxSize().background(InfinityPureBlack.copy(alpha = if (dark) .56f else .28f))
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = close),
+        )
+        BoxWithConstraints(
+            Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding(),
+            contentAlignment = Alignment.TopCenter,
+        ) {
             val wide = maxWidth >= 600.dp
-            if (wide) {
-                // 宽屏折叠屏/平板：轻压暗遮罩 + 顶部居中黑曜石悬浮命令卡
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(InfinityPureBlack.copy(alpha = if (dark) 0.56f else 0.28f))
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = close,
-                        ),
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .statusBarsPadding()
-                        .imePadding()
-                        .padding(top = 48.dp, start = 24.dp, end = 24.dp, bottom = 24.dp),
-                    contentAlignment = Alignment.TopCenter,
-                ) {
-                    val cardColor = if (dark) LocalDeckSurfaces.current.dialogContainer else scheme.surfaceContainerLowest
-                    val cardBorder = if (dark) InfinityPureWhite.copy(alpha = 0.14f) else scheme.outlineVariant.copy(alpha = 0.65f)
-                    val topGlint = if (dark) InfinityPureWhite.copy(alpha = 0.16f) else Color.Transparent
-                    Surface(
-                        modifier = Modifier
-                            .animateEnterExit(enter = cardEnter, exit = cardExit)
-                            .widthIn(max = 540.dp)
-                            .fillMaxWidth()
-                            .then(keyModifier)
-                            .drawWithContent {
-                                drawContent()
-                                if (topGlint.alpha > 0f) {
-                                    drawLine(
-                                        color = topGlint,
-                                        start = Offset(18.dp.toPx(), 0.5.dp.toPx()),
-                                        end = Offset(size.width - 18.dp.toPx(), 0.5.dp.toPx()),
-                                        strokeWidth = 0.75.dp.toPx(),
-                                    )
-                                }
-                            },
-                        shape = RoundedCornerShape(18.dp),
-                        color = cardColor,
-                        border = BorderStroke(1.dp, cardBorder),
-                        shadowElevation = 20.dp,
-                    ) {
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                InfinitySearchBar(
-                                    value = query,
-                                    onValueChange = { query = it },
-                                    placeholder = inspectorWords("查找会话、剧场、助手或面板", "Search chats, rooms, agents or panels"),
-                                    borderless = true,
-                                    onSearch = pick,
-                                    onEscape = close,
-                                    modifier = Modifier.weight(1f),
-                                    fieldModifier = Modifier.focusRequester(field).testTag("quick_find_input"),
-                                )
-                                InfinityIconButton(
-                                    icon = Icons.Rounded.Close,
-                                    contentDescription = inspectorWords("关闭", "Close"),
-                                    onClick = close,
-                                    variant = InfinityIconButtonVariant.Ghost,
-                                    size = InfinityIconButtonSize.Standard,
-                                    tint = scheme.onSurfaceVariant,
-                                    modifier = Modifier.size(40.dp),
-                                )
-                            }
-                            HorizontalDivider(
-                                thickness = 0.5.dp,
-                                color = if (dark) InfinityPureWhite.copy(alpha = 0.08f) else scheme.outlineVariant.copy(alpha = 0.45f),
-                            )
-                            QuickFinderResultsList(
-                                results = results,
-                                selectedIndex = index,
-                                listState = list,
-                                dark = dark,
-                                onActivate = activate,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(max = 420.dp)
-                                    .testTag("quick_results"),
-                            )
-                        }
-                    }
-                }
-            } else {
-                // 窄屏外接键盘 Ctrl+K：顶部锚定全幅黑曜石搜索视图（零上滑面板、零拖拽把手）
-                val panelBg = if (dark) LocalDeckSurfaces.current.solidContainer else scheme.background
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .animateEnterExit(enter = cardEnter, exit = cardExit)
-                        .background(panelBg)
-                        .statusBarsPadding()
-                        .navigationBarsPadding()
-                        .imePadding()
-                        .then(keyModifier),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 64.dp)
-                            .padding(start = 4.dp, end = InfinitySpacing.ScreenHorizontal),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        InfinityIconButton(
-                            icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = inspectorWords("关闭", "Close"),
-                            onClick = close,
-                            variant = InfinityIconButtonVariant.Ghost,
-                            size = InfinityIconButtonSize.Standard,
-                            tint = scheme.onSurfaceVariant,
-                            modifier = Modifier.size(InfinitySpacing.MinimumTouchTarget),
+            val top = when {
+                maxHeight < 400.dp -> 6.dp
+                wide -> 48.dp
+                else -> 54.dp
+            }
+            val side = if (wide) 24.dp else 12.dp
+            Surface(
+                modifier = Modifier.animateEnterExit(enter = cardEnter, exit = cardExit)
+                    .padding(start = side, end = side, top = top, bottom = 10.dp)
+                    .widthIn(max = 540.dp).fillMaxWidth().heightIn(max = 520.dp)
+                    .drawWithContent {
+                        drawContent()
+                        if (dark) drawLine(
+                            InfinityPureWhite.copy(alpha = .16f),
+                            Offset(18.dp.toPx(), .5.dp.toPx()), Offset(size.width - 18.dp.toPx(), .5.dp.toPx()),
+                            strokeWidth = .75.dp.toPx(),
                         )
-                        InfinitySearchBar(
-                            value = query,
-                            onValueChange = { query = it },
-                            placeholder = inspectorWords("搜索会话、剧场、助手或面板", "Search chats, rooms, agents or panels"),
-                            borderless = true,
-                            onSearch = pick,
-                            onEscape = close,
-                            modifier = Modifier.weight(1f),
-                            fieldModifier = Modifier.focusRequester(field).testTag("quick_find_input"),
-                        )
-                    }
-                    HorizontalDivider(
-                        thickness = 0.5.dp,
-                        color = if (dark) InfinityPureWhite.copy(alpha = 0.08f) else scheme.outlineVariant.copy(alpha = 0.45f),
-                    )
-                    QuickFinderResultsList(
-                        results = results,
-                        selectedIndex = index,
-                        listState = list,
-                        dark = dark,
-                        onActivate = activate,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f)
-                            .testTag("quick_results"),
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun QuickFinderResultsList(
-    results: List<QuickItem>,
-    selectedIndex: Int,
-    listState: androidx.compose.foundation.lazy.LazyListState,
-    dark: Boolean,
-    onActivate: (QuickItem) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val scheme = MaterialTheme.colorScheme
-    LazyColumn(
-        modifier = modifier,
-        state = listState,
-        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-    ) {
-        if (results.isEmpty()) {
-            item(key = "quick_empty") {
-                Text(
-                    text = inspectorWords("没有匹配项", "No matches"),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = scheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 16.dp),
-                )
-            }
-        }
-        itemsIndexed(results, key = { _, item -> "${item.kind.name}:${item.id}" }) { position, item ->
-            val showHeader = position == 0 || results[position - 1].kind != item.kind
-            if (showHeader) {
-                val sectionTitle = when (item.kind) {
-                    QuickKind.Panel -> inspectorWords("当前会话面板", "Chat panels")
-                    QuickKind.Chat -> inspectorWords("最近会话", "Recent chats")
-                    QuickKind.Room -> inspectorWords("剧场", "Theater")
-                    QuickKind.Action -> inspectorWords("助手", "Agents")
-                }
-                Text(
-                    text = sectionTitle,
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
-                    color = scheme.primary,
-                    maxLines = 1,
-                    modifier = Modifier.padding(
-                        start = 12.dp,
-                        top = if (position == 0) 6.dp else 12.dp,
-                        bottom = 4.dp,
-                    ),
-                )
-            }
-            val selected = position == selectedIndex
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(56.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(
-                        if (selected) scheme.primary.copy(alpha = if (dark) 0.16f else 0.12f) else Color.Transparent,
-                    )
-                    .clickable(role = Role.Button) { onActivate(item) }
-                    .padding(horizontal = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    },
+                shape = RoundedCornerShape(18.dp),
+                color = when {
+                    !dark -> scheme.surfaceContainerLowest
+                    wide -> LocalDeckSurfaces.current.dialogContainer
+                    else -> LocalDeckSurfaces.current.solidContainer
+                },
+                border = BorderStroke(1.dp, if (dark) InfinityPureWhite.copy(.14f) else scheme.outlineVariant.copy(.65f)),
+                shadowElevation = 20.dp,
             ) {
-                Icon(
-                    imageVector = item.icon ?: Icons.Rounded.Search,
-                    contentDescription = null,
-                    tint = if (selected) scheme.primary else scheme.onSurfaceVariant,
-                    modifier = Modifier.size(19.dp),
-                )
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = item.title,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = scheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Spacer(Modifier.height(1.dp))
-                    Text(
-                        text = item.hint,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = scheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                Icon(
-                    imageVector = Icons.Rounded.ChevronRight,
-                    contentDescription = null,
-                    tint = scheme.onSurfaceVariant.copy(alpha = 0.72f),
-                    modifier = Modifier.size(18.dp),
-                )
+                QuickFinderPanel(items, visible, desktop = false, onActivate = activate, close = close)
             }
         }
     }

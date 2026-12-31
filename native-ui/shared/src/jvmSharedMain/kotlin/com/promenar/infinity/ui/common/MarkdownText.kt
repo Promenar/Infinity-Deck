@@ -1,5 +1,11 @@
 package com.promenar.infinity.ui.common
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import com.promenar.infinity.resources.common_cd_collapse
+import com.promenar.infinity.resources.common_cd_expand
+import com.promenar.infinity.ui.theme.InfinityMotion
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -1077,6 +1083,7 @@ private fun ReadingCodeBlock(
     val clipboard = LocalClipboardManager.current
     val richRenderer = LocalMarkdownRichBlockRenderer.current
     val htmlExporter = richRenderer.rememberHtmlArtifactExporter()
+    var expanded by remember { mutableStateOf(true) }
     var editing by remember { mutableStateOf(false) }
     var editedCode by remember(code) { mutableStateOf(code) }
     var copied by remember { mutableStateOf(false) }
@@ -1088,7 +1095,7 @@ private fun ReadingCodeBlock(
     val editDescription = stringResource(if (editing) Res.string.code_block_save else Res.string.code_block_edit)
     val fullScreenDescription = stringResource(Res.string.code_block_full_screen)
     val exportDescription = stringResource(Res.string.code_block_export_png)
-    val lineCount = code.lines().size
+    val lineCount = remember(code) { code.lineSequence().count() }
     val blockDescription = pluralStringResource(Res.plurals.code_block_description, lineCount, languageName, lineCount)
     LaunchedEffect(copied) { if (copied) { delay(2000); copied = false } }
     val message = LocalMessageReading.current
@@ -1102,9 +1109,17 @@ private fun ReadingCodeBlock(
         val band = if (message) Modifier.height(40.dp).messageCodeHeader() else Modifier.height(36.dp)
         Box(Modifier.fillMaxWidth().then(band).testTag("CHAT_MARKDOWN_CODE_HEADER")) {
         Row(
-            Modifier.fillMaxWidth().align(Alignment.Center).wrapContentHeight(unbounded = true).height(48.dp).padding(start = 16.dp, end = 4.dp),
+            Modifier.fillMaxWidth().align(Alignment.Center).wrapContentHeight(unbounded = true).height(48.dp).padding(horizontal = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            InfinityIconButton(
+                icon = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                contentDescription = stringResource(if (expanded) Res.string.common_cd_collapse else Res.string.common_cd_expand),
+                onClick = { expanded = !expanded },
+                size = InfinityIconButtonSize.Compact,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(40.dp),
+            )
             Text(
                 languageName, Modifier.weight(1f),
                 style = if (message) InfinityTypography.labelSmall.copy(fontFamily = InfinityMonospace) else InfinityTypography.labelSmall,
@@ -1118,7 +1133,7 @@ private fun ReadingCodeBlock(
                     onClick = { fullScreen = true },
                     size = InfinityIconButtonSize.Compact,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(48.dp),
+                    modifier = Modifier.size(40.dp),
                 )
                 if (htmlExporter != null) {
                     InfinityIconButton(
@@ -1127,7 +1142,7 @@ private fun ReadingCodeBlock(
                         onClick = { htmlHandle?.let(htmlExporter) },
                         size = InfinityIconButtonSize.Compact,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(48.dp),
+                        modifier = Modifier.size(40.dp),
                     )
                 }
             }
@@ -1135,10 +1150,14 @@ private fun ReadingCodeBlock(
                 InfinityIconButton(
                     icon = if (editing) Icons.Rounded.Check else Icons.Rounded.Edit,
                     contentDescription = editDescription,
-                    onClick = { if (editing) onCodeChange(editedCode); editing = !editing },
+                    onClick = {
+                        if (editing) onCodeChange(editedCode)
+                        editing = !editing
+                        expanded = true
+                    },
                     size = InfinityIconButtonSize.Compact,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(48.dp),
+                    modifier = Modifier.size(40.dp),
                 )
             }
             InfinityIconButton(
@@ -1155,26 +1174,50 @@ private fun ReadingCodeBlock(
                 },
                 size = InfinityIconButtonSize.Compact,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(48.dp),
+                modifier = Modifier.size(40.dp),
             )
         }
         }
-        if (editing) {
-            InfinityTextField(
-                value = editedCode,
-                onValueChange = { editedCode = it },
-                textStyle = LocalMarkdownTypography.current.code.forInput(),
-                modifier = Modifier.fillMaxWidth().padding(12.dp),
-            )
-        } else Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = if (message) 11.dp else 4.dp, bottom = 12.dp).testTag("CHAT_MARKDOWN_CODE_BODY")) { codeContent() }
-        if (!editing && isRenderableHtml) {
-            richRenderer.HtmlArtifactPreview(
-                code = code,
-                language = language,
-                fontSize = fontSize,
-                onHandleReady = { htmlHandle = it },
-                modifier = Modifier.padding(8.dp),
-            )
+        AnimatedVisibility(visible = expanded, enter = InfinityMotion.expandIn, exit = InfinityMotion.shrinkOut) {
+            Column(Modifier.fillMaxWidth()) {
+                if (editing) {
+                    InfinityTextField(
+                        value = editedCode,
+                        onValueChange = { editedCode = it },
+                        textStyle = LocalMarkdownTypography.current.code.forInput(),
+                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                    )
+                } else {
+                    Row(
+                        Modifier.fillMaxWidth().padding(top = if (message) 11.dp else 4.dp, bottom = 12.dp, end = 8.dp)
+                            .testTag("CHAT_MARKDOWN_CODE_BODY"),
+                    ) {
+                        if (lineCount > 1) {
+                            val style = LocalMarkdownTypography.current.code
+                            androidx.compose.foundation.text.selection.DisableSelection {
+                                Text(
+                                    remember(lineCount) { (1..lineCount).joinToString("\n") },
+                                    style = style.copy(textAlign = androidx.compose.ui.text.style.TextAlign.End),
+                                    modifier = Modifier.background(MaterialTheme.colorScheme.primary.copy(.045f))
+                                        .padding(horizontal = 8.dp).then(rememberStableCodeEdges(style)),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    softWrap = false,
+                                )
+                            }
+                        }
+                        Box(Modifier.weight(1f).padding(start = if (lineCount > 1) 6.dp else 16.dp)) { codeContent() }
+                    }
+                }
+                if (!editing && isRenderableHtml) {
+                    richRenderer.HtmlArtifactPreview(
+                        code = code,
+                        language = language,
+                        fontSize = fontSize,
+                        onHandleReady = { htmlHandle = it },
+                        modifier = Modifier.padding(8.dp),
+                    )
+                }
+            }
         }
     }
     if (fullScreen) richRenderer.HtmlArtifactFullscreen(code = code, fontSize = fontSize, onDismiss = { fullScreen = false })

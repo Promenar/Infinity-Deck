@@ -765,6 +765,11 @@ private fun SharedChatRouteBody(
     // 媒体不可用占位请求定位的工作区目录；资源管理器打开后消费。
     // 定位请求只在当前仓库有效，不跨工作区恢复到同名文件；保持按 sessionId 稳定引用，避免 setChatPages/inspectorPageSlot 捕获陈旧 MutableState。
     val repositoryKey = Triple(boundWorkspaceId, uiState.session?.worktreeDirectory, workspaceRefresh)
+    val fileServices = rememberPlatformResourceExplorerServices(sessionId).fileManagerServices
+    val workbench = remember(sessionId, repositoryKey, fileServices, workspaceStatus) {
+        WorkbenchFiles(fileServices, sessionId, workspaceStatus)
+    }
+    val currentWorkbench by rememberUpdatedState(workbench)
     var pendingChange by remember(sessionId) { mutableStateOf<GitChangeRef?>(null) }
     var pendingFile by remember(sessionId) { mutableStateOf<String?>(null) }
     var gitSnapshot by remember(sessionId) {
@@ -810,7 +815,10 @@ private fun SharedChatRouteBody(
             }
             if (ChatPage.Explorer !in next) workspaceLocatePath = null
             if (next.lastOrNull() != ChatPage.Git) pendingChange = null
-            if (next.lastOrNull() != ChatPage.Explorer) pendingFile = null
+            if (next.lastOrNull() != ChatPage.Explorer) {
+                pendingFile = null
+                currentWorkbench.linked = null
+            }
         }
     }
     val openChatPage: (ChatPage) -> Unit = remember(setChatPages) {
@@ -1150,6 +1158,7 @@ private fun SharedChatRouteBody(
                         initialFolderPath = workspaceLocatePath,
                         revealArtifact = revealArtifact,
                         onOpenArtifacts = { openChatPage(ChatPage.Canvas) },
+                        gitStatus = (gitSnapshot?.result as? com.promenar.infinity.data.git.GitInspectResult.Success)?.value,
                         gitChanges = remember(gitSnapshot?.result) { gitChangeRefs(gitSnapshot) },
                         onOpenChange = { ref ->
                             pendingChange = ref
@@ -1167,6 +1176,7 @@ private fun SharedChatRouteBody(
                         isActive = currentPages.lastOrNull() == ChatPage.Git,
                         pendingChange = pendingChange.takeIf { currentPages.lastOrNull() == ChatPage.Git },
                         onChangeConsumed = { pendingChange = null },
+                        onOpenWorkspace = { openChatPage(ChatPage.Explorer) },
                         onLocateFile = { path ->
                             pendingFile = path
                             workspaceLocatePath = null
@@ -1738,6 +1748,7 @@ private fun SharedChatRouteBody(
                 }
 
                 Box(Modifier.fillMaxSize()) {
+                CompositionLocalProvider(LocalWorkbenchFiles provides workbench) {
                 ChatScreenContent(
                     state = ChatScreenState(
                         sessionId = sessionId,
@@ -1803,6 +1814,7 @@ private fun SharedChatRouteBody(
                     snackbarData = snackbarData,
                     inspectorPageSlot = inspectorPageSlot,
                 )
+                }
                 DesktopDropOverlay(
                     visible = desktopDropPreview != null,
                     icon = if (onlyWorkspaceRefs) Icons.Rounded.Folder else Icons.Rounded.UploadFile,

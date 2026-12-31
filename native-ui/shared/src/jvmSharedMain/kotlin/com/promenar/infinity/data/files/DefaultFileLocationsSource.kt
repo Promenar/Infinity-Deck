@@ -40,6 +40,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.withContext
 
@@ -193,6 +194,11 @@ internal class DefaultFileLocationsSource(
     }
 
     /** 与资料页同样先发出不含 Git 信息的位置，Git 状态较慢时不会先显示“此位置暂不可用”。 */
+    override suspend fun currentSessionLocations(sessionId: String): List<FileLocation> {
+        val session = sessions.first().firstOrNull { it.id == sessionId } ?: return emptyList()
+        return sessionLocations(SessionLocationInputs(session), linuxReady.first(), emptyList(), git = false)
+    }
+
     override fun observeSessionLocations(sessionId: String): Flow<List<FileLocation>> =
         // 会话表任何一行的写入（含其它会话的时间戳）都会让 Room 重新发值；只按本会话决定位置的字段去重，
         // 否则频繁写入会不断取消尚未算完的位置，面板一直停在“此位置暂不可用”。

@@ -1,0 +1,10 @@
+<resources>
+    <string name="diff_reader_previous">Previous change</string>
+    <string name="diff_reader_next">Next change</string>
+    <string name="diff_reader_position">File position</string>
+    <string name="diff_reader_copy">Copy changes</string>
+    <string name="diff_reader_before">Before</string>
+    <string name="diff_reader_after">After</string>
+    <string name="diff_reader_omission">… %1$d lines omitted</string>
+    <string name="diff_reader_fold">Collapse %1$d unchanged lines</string>
+</resources>

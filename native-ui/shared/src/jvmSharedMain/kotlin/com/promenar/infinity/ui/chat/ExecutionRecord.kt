@@ -29,7 +29,8 @@ internal data class ExecutionRecord(
     val timed: Boolean = false,
     val job: BackgroundJob? = null, // 当前会话可操作作业
     val schedule: ScheduledTask? = null,
-    val liveKey: String? = null // 能够确认能查看前台输出时提供
+    val liveKey: String? = null, // 能够确认能查看前台输出时提供
+    val logInfo: ExecutionLogInfo? = null,
 ) {
     val clearable get() = schedule == null && status.terminal
 }

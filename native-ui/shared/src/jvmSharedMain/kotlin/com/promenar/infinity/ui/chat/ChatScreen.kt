@@ -799,12 +799,16 @@ private fun ChatScreenContentBody(
     val scope = rememberCoroutineScope()
     // 只在第一个词仍在输入时弹出候选：文本以 / 开头且尚未出现空白。
     val slashQuery = com.promenar.infinity.ui.chat.command.SlashCommandCatalog.triggerQuery(inputText, inputText.length)
-    val slashPaletteVisible = slashQuery != null
+    val workbench = LocalWorkbenchFiles.current
+    val paletteKeys = com.promenar.infinity.ui.chat.command.rememberSlashPaletteNavigation()
+    val cursor = remember(workbench) { ReferenceCursor() }
+    val fileQuery = if (workbench != null && slashQuery == null && cursor.atEnd) referenceQuery(inputText) else null
+    val slashPaletteVisible = slashQuery != null || fileQuery != null
     val slashMatches = remember(slashQuery, state.slashCommands) {
         slashQuery?.let { com.promenar.infinity.ui.chat.command.SlashCommandCatalog.filter(state.slashCommands, it) }.orEmpty()
     }
-    LaunchedEffect(slashPaletteVisible) {
-        if (slashPaletteVisible) actions.onSlashPaletteShown()
+    LaunchedEffect(slashQuery != null) {
+        if (slashQuery != null) actions.onSlashPaletteShown()
     }
 
     LaunchedEffect(showModelHint) {
@@ -1868,6 +1872,15 @@ private fun ChatScreenContentBody(
                                         activity = agentActivity,
                                         loading = executionHistory.loading,
                                         initialFilter = executionFilter,
+                                        verifySource = workbench?.let { w -> { path, line -> w.checkedSource(path,line) != null } },
+                                        onOpenSource = workbench?.let { w -> { path, line ->
+                                            scope.launch {
+                                                w.checkedSource(path,line)?.let { source ->
+                                                    w.linked = source
+                                                    actions.onSetInspectorPages(openChatPageRoot(ChatPage.Explorer))
+                                                }
+                                            }
+                                        } },
                                     )
                                 }
                             }
@@ -2679,7 +2692,8 @@ private fun ChatScreenContentBody(
                 }
             }
 
-            CompositionLocalProvider(LocalComposerBackdrop provides composerBackdrop) {
+            CompositionLocalProvider(LocalComposerBackdrop provides composerBackdrop,
+                LocalReferenceCursor provides cursor, LocalComposerKeys provides paletteKeys.takeIf { slashPaletteVisible }) {
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -2848,7 +2862,13 @@ private fun ChatScreenContentBody(
                                 }
                                 // 斜杠命令候选紧贴输入区，在排队托盘之下，二者同时出现时上下排列、互不遮挡。
                                 var lastSlashMatches by remember { mutableStateOf(slashMatches) }
-                                if (slashPaletteVisible) lastSlashMatches = slashMatches
+                                var lastSlash by remember { mutableStateOf("") }
+                                var lastReference by remember { mutableStateOf<String?>(null) }
+                                if (slashPaletteVisible) {
+                                    lastSlashMatches = slashMatches
+                                    lastSlash = slashQuery.orEmpty()
+                                    lastReference = fileQuery
+                                }
                                 AnimatedVisibility(
                                     visible = slashPaletteVisible,
                                     enter = fadeIn(tween(160)) +
@@ -2856,9 +2876,16 @@ private fun ChatScreenContentBody(
                                     exit = fadeOut(tween(120)) +
                                         shrinkVertically(TaskPanelSizeSpring, shrinkTowards = Alignment.Bottom),
                                 ) {
-                                    com.promenar.infinity.ui.chat.command.SlashCommandPalette(
+                                    val reference = lastReference
+                                    if (reference != null && workbench != null) {
+                                        ReferenceSuggestions(workbench,reference,inputText,actions.onTextChange,paletteKeys,queue.items.isNotEmpty())
+                                    } else com.promenar.infinity.ui.chat.command.SlashCommandPalette(
                                         commands = lastSlashMatches,
-                                        onPick = actions.onSlashCommandPicked,
+                                        onPick = { if(slashQuery != null) actions.onSlashCommandPicked(it) },
+                                        query = lastSlash,
+                                        onQueryChange = { if(slashQuery != null) actions.onTextChange("/$it") },
+                                        onClose = { if(slashQuery != null) actions.onTextChange("") },
+                                        navigation = paletteKeys,
                                     )
                                 }
                                 // 引用卡属于正在写的这条消息，紧贴输入区。

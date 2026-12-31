@@ -33,4 +33,21 @@ class CommandSearchTest {
         assertThat(shortcutPanel(-1)).isNull()
         assertThat(shortcutPanel(7)).isNull()
     }
+
+    @Test fun `按首个命中归组且组内保持检索排序与同名身份`() {
+        val a = QuickItem("a", "读书", "甲", QuickKind.Chat)
+        val b = QuickItem("a", "读", "乙", QuickKind.Room)
+        val c = QuickItem("c", "读书", "丙", QuickKind.Chat)
+        val d = QuickItem("d", "夜读", "丁", QuickKind.Room)
+        val matches = groupedCommandMatches(listOf(a, b, c, d), "读")
+        assertThat(matches).containsExactly(b, d, a, c).inOrder()
+        assertThat(groupedCommandMatches(listOf(a, b), "空白")).isEmpty()
+    }
+
+    @Test fun `会话摘要支持跨词查找并截取命中附近的文本`() {
+        val item = QuickItem("x", "读书", "甲", QuickKind.Chat, excerpt = "前言".repeat(90) + "\nOffline")
+        assertThat(groupedCommandMatches(listOf(item), "读 off")).containsExactly(item)
+        assertThat(commandExcerpt(item.excerpt, "读 off")).contains("Offline")
+        assertThat(commandExcerpt(item.excerpt, "读 off")).doesNotContain("\n")
+    }
 }

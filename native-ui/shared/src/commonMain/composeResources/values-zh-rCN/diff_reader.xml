@@ -1,0 +1,10 @@
+<resources>
+    <string name="diff_reader_previous">上一处修改</string>
+    <string name="diff_reader_next">下一处修改</string>
+    <string name="diff_reader_position">文件位置</string>
+    <string name="diff_reader_copy">复制差异</string>
+    <string name="diff_reader_before">修改前</string>
+    <string name="diff_reader_after">修改后</string>
+    <string name="diff_reader_omission">… 省略 %1$d 行</string>
+    <string name="diff_reader_fold">收起 %1$d 行未改动内容</string>
+</resources>

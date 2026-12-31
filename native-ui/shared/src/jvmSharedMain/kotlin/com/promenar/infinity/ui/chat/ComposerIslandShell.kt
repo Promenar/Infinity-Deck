@@ -273,7 +273,10 @@ internal fun ChatComposerIslandShell(
                                         selection = TextRange(text.length),
                                     )
                                 }
+                                val cursor = LocalReferenceCursor.current
+                                val keys = LocalComposerKeys.current
                                 SideEffect {
+                                    cursor?.atEnd = fieldValue.selection.collapsed && fieldValue.selection.end == text.length
                                     if (fieldValueState.text != text) {
                                         fieldValueState = fieldValue
                                     }
@@ -318,6 +321,9 @@ internal fun ChatComposerIslandShell(
                                         .heightIn(min = if (compactTextTopPadding) 42.dp else InfinitySpacing.MinimumTouchTarget)
                                         .infinityImeSafeKeyEvent { keyEvent ->
                                             val isComposing = fieldValue.composition != null
+                                            if (!isComposing && keys?.handle?.invoke(keyEvent) == true) {
+                                                return@infinityImeSafeKeyEvent true
+                                            }
                                             if (isDesktop && !isComposing) {
                                                 // 桌面端支持 ⌘+Enter 发送与 ⌘+V / Ctrl+V 粘贴剪贴板图片。
                                                 if (keyEvent.isMetaPressed && !keyEvent.isShiftPressed && !keyEvent.isCtrlPressed && !keyEvent.isAltPressed &&

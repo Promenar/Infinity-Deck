@@ -129,6 +129,8 @@ class DefaultFileLocationsSourceTest {
             cachedWorkspaceGitStatus = { GitInspectResult.Success(status("cached")) },
             invalidateGitStatus = { invalidations++ },
         )
+        assertEquals(emptyList<com.promenar.infinity.domain.files.FileLocation>(), locations.currentSessionLocations("missing"))
+        assertEquals(0, invalidations)
         val first = withTimeout(5_000) { locations.observeLibraryLocations().first() }
         assertEquals("cached", first.last().gitBranch)
         assertEquals(1, invalidations)

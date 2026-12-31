@@ -87,6 +87,8 @@ sealed interface FileDiffContent {
     data class Lines(
         val lines: List<NumberedDiffLine>,
         val segments: List<DiffSegment>,
+        /** 仅有局部差异时，无法用末个区段的行号推断文件总长。 */
+        val hasCompleteSource: Boolean = true,
     ) : FileDiffContent
 }
 

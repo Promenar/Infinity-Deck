@@ -160,6 +160,8 @@ data class DesktopPaletteSessionItem(
     val id: String,
     val title: String,
     val agentName: String,
+    val excerpt: String = "",
+    val updatedAt: Long = 0L,
 )
 
 data class DesktopPaletteTheaterItem(
@@ -201,6 +203,8 @@ fun rememberDesktopCommandPaletteSnapshot(graph: DesktopAppGraph): DesktopComman
                         id = entity.id,
                         title = entity.title.ifBlank { untitledSession },
                         agentName = agentNames[entity.agentId].orEmpty().ifBlank { defaultAgent },
+                        excerpt = entity.lastMessage.orEmpty(),
+                        updatedAt = entity.updatedAt,
                     )
                 }
                 .toList()

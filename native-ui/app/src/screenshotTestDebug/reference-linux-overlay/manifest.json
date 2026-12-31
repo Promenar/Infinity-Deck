@@ -373,8 +373,8 @@
       "linux_sha256": "205046c6051337ab9964637bb6a7789df32000b2730cdb097c16bdfe75a2ee98"
     },
     "com/promenar/infinity/ui/chat/SlashCommandScreenshotTestKt/slashCommandPaletteDarkPreview_斜杠命令 生成中 深中411_8289caf1_0.png": {
-      "base_sha256": "677c2d481260456d576df2ccf0045119bfc181a40c9be62849abeff4b703d874",
-      "linux_sha256": "677c2d481260456d576df2ccf0045119bfc181a40c9be62849abeff4b703d874"
+      "base_sha256": "f9a961a5171af002a6e4ca7fefb45ac584af30532b3935598c9ce9561146bb98",
+      "linux_sha256": "f9a961a5171af002a6e4ca7fefb45ac584af30532b3935598c9ce9561146bb98"
     },
     "com/promenar/infinity/ui/chat/SubagentScreenshotTestKt/subagentViewerDarkPreview_子代理查看页 深色_67144fa6_0.png": {
       "base_sha256": "ecc704e7fdb4c63694a03e0e72898fad42fed9ad8f286bfe490515df7d6efef2",
@@ -473,8 +473,8 @@
       "linux_sha256": "397fb0e92859d24eaf94d2883a746a8164b71fad7ce95eaba132afd612485e8c"
     },
     "com/promenar/infinity/ui/git/GitChangesPanelScreenshotTestKt/gitFileDiffDarkPreview_Git 单文件差异 深中360_f17b28f0_0.png": {
-      "base_sha256": "af25ceee3d9d7caf5937c7d4ff23589120cae26615e12c83631f7376ab5214c3",
-      "linux_sha256": "af25ceee3d9d7caf5937c7d4ff23589120cae26615e12c83631f7376ab5214c3"
+      "base_sha256": "f3b03f6b2ef551757a479ce90de060b9a237b757c114772ed4235a086e2aa19e",
+      "linux_sha256": "f3b03f6b2ef551757a479ce90de060b9a237b757c114772ed4235a086e2aa19e"
     },
     "com/promenar/infinity/ui/git/GitChangesPanelScreenshotTestKt/gitPanelStatesDarkPreview_Git 状态 深中360_51297bc7_0.png": {
       "base_sha256": "e7ad054e5689c685034c8098af8eed7123ed1b9f8232cd3f27f5320f53cceceb",

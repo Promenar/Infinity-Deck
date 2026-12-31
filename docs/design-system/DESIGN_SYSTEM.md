@@ -1,6 +1,6 @@
 # Infinity Deck 视觉与交互宪法（Design System）
 
-> Version: v1.13 (2026-12-31)
+> Version: v1.14 (2026-12-31)
 > Status: Active — 全站 UI 设计、原型评审、组件开发与视觉验收唯一权威规范
 > Code Truth: `native-ui/shared/src/jvmSharedMain/kotlin/com/promenar/infinity/ui/theme/` · `native-ui/shared/src/jvmSharedMain/kotlin/com/promenar/infinity/ui/common/` · `website/src/styles/global.css`
 
@@ -86,6 +86,7 @@ Infinity Deck 的全站视觉气质定义为**「神秘、深邃、精致的星�
 | 外观与首页 | 经典和云银各自跟随明暗、主题色、动态取色及纯黑设置。一级入口共用浮屿导航、浮澜轻列表及选中底面，分组不编号。人物用圆形头像，房间属于场景，深幕用低对比斜剪卡司与蒙版，缺图保留可读层级。 | `IslandNavigation.kt`、`common/FloatingList.kt`、`hub/AgentHubScreen.kt`、`story/TheaterLobbyCast.kt` |
 | 设置与表单 | 行序统一二级页分组、序号、行尾和分隔线。桌面舒展布局让标题与正文共享对齐线。模型选择、会话设置和智能体编辑沿用光谱的功能布局与经纬小标题，能力和容量取实际配置。 | `settings/`、`common/` |
 | 会话与检视器 | 保留左右身份差异、精序轮次线及编号。智能体与剧场检视器复用经纬，画室按潮线全宽。双栖工作区文件图标按目录深度对齐。多栏优先保证正文宽度。 | `chat/ChatScreen.kt`、`chat/ExecutionTurns.kt`、`story/TheaterInspectorTrace.kt` |
+| 工作台候选与变更 | 查找和命令按真实对象组织，引用仅来自当前工作区，键盘选择优先于发送。日志与文件差异分别表达，按已存事实定位。片段标注省略，统计缺失时保留已知范围。 | `common/QuickFinderPanel.kt`、`chat/WorkbenchReading.kt`、`chat/ExecutionLogDetail.kt`、`common/diff/FileDiffView.kt`、`git/WorkspaceSummary.kt` |
 | 阅读与导航 | 流光正文尊重自定义字体，标题用简洁下划线，引用和表格保持低反差。文档沉浸阅读保留读写位置、可选行号与章节细节。会话多轮用左侧刻度代替并列滚动条，按真实问题定位，目录与检视器互斥，原轮次标仍进入执行记录。 | `chat/ChatTurnDirectory.kt`、`chat/ChatTurnMeter.kt`、`rag/DocEditorScreen.kt` |
 | 生成、审批与输入 | 流弦节点连接执行过程，可靠总量才显示进度刻度。普通说明轻量内联，长命令、文件差异、权限与多行选项由 `DecisionDetail` 局部承托。操作见 §6.2。潮汐浮岛保持圆形发送与状态光圈同心，菜单原点跟随入口。 | `chat/DecisionFlowLayout.kt`、`chat/TaskProgressScale.kt`、`chat/ChatInlineComponents.kt` |
 | 剧场与媒体 | 织境的立绘、消息与核心状态共用画面。保留展示模式，状态仅取真实剧本和状态板。桌面 HUD 在消息流顶部，避免不透明横条截断背景。录音与回放按实际采样和说话人着色。 | `story/TheaterStageFusion.kt`、`story/TheaterStageScreen.kt`、`recording/` |

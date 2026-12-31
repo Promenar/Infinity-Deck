@@ -59,13 +59,13 @@ internal fun ExecutionStatus.executionLabel() = stringResource(
     },
 )
 
-private val clockFormat = DateTimeFormatter.ofPattern("HH:mm:ss")
+internal val executionClockFormat = DateTimeFormatter.ofPattern("HH:mm:ss")
 private val dateFormat = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
 
 @Composable
 internal fun ExecutionLine(
     entry: NumberedExecution, total: Int, open: Boolean, activity: AgentActivityState?,
-    onLocate: (ExecutionRecord) -> Unit, toggle: () -> Unit,
+    onLocate: (ExecutionRecord) -> Unit, onOpenLog: () -> Unit, toggle: () -> Unit,
 ) {
     val row = entry.record
     val colors = MaterialTheme.colorScheme
@@ -140,7 +140,7 @@ internal fun ExecutionLine(
                 Row(Modifier.fillMaxWidth().padding(top = 3.dp), verticalAlignment = Alignment.CenterVertically) {
                     InfinityScrollingLine(Modifier.weight(1f).padding(end = 4.dp), fadeWidth = 12.dp) {
                         InfinityMetaLine(
-                            listOfNotNull(stamp?.let { clockFormat.format(it) }, origin, row.host, row.agent),
+                            listOfNotNull(stamp?.let { executionClockFormat.format(it) }, origin, row.host, row.agent),
                             style = mono, maxLines = 1, color = colors.onSurfaceVariant,
                         )
                     }
@@ -171,7 +171,7 @@ internal fun ExecutionLine(
             open, enter = expandVertically(tween(duration)) + fadeIn(tween(duration)),
             exit = shrinkVertically(tween(duration)) + fadeOut(tween(duration)),
         ) {
-            ExecutionDetails(row, activity, origin, stamp?.let { dateFormat.format(it) }, accent, onLocate)
+            ExecutionDetails(row, activity, origin, stamp?.let { dateFormat.format(it) }, accent, onLocate, onOpenLog)
         }
     }
 }
@@ -196,7 +196,7 @@ private fun ExecutionElapsed(row: ExecutionRecord, color: Color) {
 @Composable
 private fun ExecutionDetails(
     row: ExecutionRecord, activity: AgentActivityState?, origin: String, stamp: String?,
-    accent: Color, onLocate: (ExecutionRecord) -> Unit,
+    accent: Color, onLocate: (ExecutionRecord) -> Unit, onOpenLog: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val clipboard = LocalPlatformUiActions.current
@@ -227,7 +227,7 @@ private fun ExecutionDetails(
         }
         if (live != null) EmbeddedToolLiveOutput(live.snapshot)
         else if (activity != null && job != null && running && !job.state.isTerminal) activity.access.liveOutput(job)
-        row.output?.takeIf { it.isNotBlank() }?.let { ExecutionOutput(it, ExecutionFilter.ERRORS.accepts(row)) }
+        row.output?.takeIf { it.isNotBlank() }?.let { ExecutionOutput(it, ExecutionFilter.ERRORS.accepts(row), onOpenLog) }
         val exit = row.exitCode?.let { stringResource(Res.string.agent_jobs_exit_badge, it) }
         val next = row.schedule?.takeIf { it.enabled }?.nextFireAtMillis?.let {
             val now = activity?.nowMillis ?: System.currentTimeMillis()
@@ -288,7 +288,7 @@ private fun ExecutionDetails(
 }
 
 @Composable
-private fun ExecutionOutput(text: String, failed: Boolean) {
+private fun ExecutionOutput(text: String, failed: Boolean, onOpenLog: () -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
     val duration = if (rememberAnimationsEnabled()) 165 else 0
@@ -300,6 +300,10 @@ private fun ExecutionOutput(text: String, failed: Boolean) {
             Text(
                 stringResource(if (failed) Res.string.execution_error_output else Res.string.execution_output),
                 Modifier.weight(1f), fontSize = 12.sp, color = colors.onSurfaceVariant,
+            )
+            InfinityIconButton(
+                Icons.Rounded.OpenInFull, inspectorWords("查看日志", "View log"), onOpenLog,
+                size = InfinityIconButtonSize.Compact,
             )
             Icon(
                 if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,

@@ -1,5 +1,24 @@
 package com.promenar.infinity.ui.chat.diff
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.OpenInFull
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import com.promenar.infinity.resources.common_cd_collapse
+import com.promenar.infinity.resources.common_cd_expand
+import com.promenar.infinity.ui.common.InfinityIconButton
+import com.promenar.infinity.ui.common.InfinityIconButtonSize
+import com.promenar.infinity.ui.common.diff.DiffCopyButton
+import com.promenar.infinity.ui.common.diff.DiffSliceBody
+import com.promenar.infinity.ui.common.diff.FileDiffContent
+import com.promenar.infinity.ui.common.diff.patchText
+import com.promenar.infinity.ui.common.diff.previewSlice
+import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.common.InfinitySheetHeight
 import com.promenar.infinity.ui.common.InfinityModalSheet
 import androidx.compose.foundation.clickable
@@ -135,13 +154,54 @@ internal fun FileChangeList(
     Column(modifier.fillMaxWidth().testTag("CHAT_FILE_CHANGES")) {
         // 列表各项等高：任一文件带“移自”第二行时，其余文件行也按双行高排版。
         ProvideUniformRowHeight(twoLine = changes.any { it.fromPath != null }) {
-            changes.forEach { change -> FileChangeRow(change, onClick = { onOpen(change) }) }
+            changes.forEach { change ->
+                val lines = remember(change) { change.toDiffModel()?.content as? FileDiffContent.Lines }
+                val slice = remember(lines) { lines?.previewSlice() }
+                val open = { onOpen(change) }
+                if (slice == null) {
+                    FileChangeRow(change, onClick = open)
+                } else {
+                    var expanded by rememberSaveable(change.path) { mutableStateOf(changes.size == 1) }
+                    val c = MaterialTheme.colorScheme
+                    Surface(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                        shape = InfinityShapeTokens.Small,
+                        color = c.surfaceContainerLow.copy(.73f),
+                        border = BorderStroke(1.dp, c.outlineVariant.copy(.46f)),
+                    ) {
+                        Column(Modifier.fillMaxWidth()) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                InfinityIconButton(
+                                    if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                    stringResource(if (expanded) Res.string.common_cd_collapse else Res.string.common_cd_expand),
+                                    { expanded = !expanded }, Modifier.size(40.dp),
+                                    size = InfinityIconButtonSize.Compact, tint = c.onSurfaceVariant,
+                                )
+                                FileChangeRow(change, onClick = open, modifier = Modifier.weight(1f), snippet = true)
+                                DiffCopyButton { requireNotNull(lines).patchText() }
+                                InfinityIconButton(
+                                    Icons.Rounded.OpenInFull, stringResource(Res.string.file_change_open_diff_action),
+                                    open, Modifier.size(40.dp), size = InfinityIconButtonSize.Compact, tint = c.primary,
+                                )
+                            }
+                            AnimatedVisibility(visible = expanded, enter = InfinityMotion.expandIn, exit = InfinityMotion.shrinkOut) {
+                                DiffSliceBody(slice)
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
 
 @Composable
-internal fun FileChangeRow(change: FileChangeSummary, onClick: () -> Unit, modifier: Modifier = Modifier) {
+internal fun FileChangeRow(
+    change: FileChangeSummary,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    snippet: Boolean = false,
+) {
     val typeLabel = fileChangeTypeLabel(change.change)
     val description = listOfNotNull(
         typeLabel,
@@ -170,7 +230,7 @@ internal fun FileChangeRow(change: FileChangeSummary, onClick: () -> Unit, modif
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
     ) {
-        Icon(
+        if (!snippet) Icon(
             imageVector = fileChangeIcon(change.change),
             contentDescription = null,
             tint = fileChangeTint(change.change),

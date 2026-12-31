@@ -81,6 +81,6 @@ fun FileDiffModel.Companion.fromHunks(
         fileName = fileName,
         changeKind = changeKind,
         stats = stats ?: statsOf(numbered),
-        content = FileDiffContent.Lines(numbered, segments),
+        content = FileDiffContent.Lines(numbered, segments, hasCompleteSource = false),
     )
 }

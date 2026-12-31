@@ -159,6 +159,7 @@ data class GitPanelActions(
     val onExit: (() -> Unit)? = null,
     /** 按仓库相对路径回到当前工作区的资源树。 */
     val onLocateFile: ((String) -> Unit)? = null,
+    val onOpenWorkspace: (() -> Unit)? = null,
 )
 
 /** 抓取时间按分钟取整，页头每隔这么久重算一次。 */
@@ -232,7 +233,8 @@ object GitDiffModels {
         if (sides.old.truncated || sides.new.truncated) {
             return FileDiffModel(fileName, kind, stats = null, content = FileDiffContent.Summary(FileDiffSummaryReason.LARGE_FILE))
         }
-        return FileDiffModel.fromTexts(sides.old.text.orEmpty(), sides.new.text.orEmpty(), fileName, changeKind = kind)
+        return FileDiffModel.fromTexts(sides.old.text.orEmpty(), sides.new.text.orEmpty(), fileName, changeKind = kind,
+            limits = com.promenar.infinity.ui.common.diff.FileDiffLimits(maxLinesPerSide = 20_000, contextLines = 2))
     }
 }
 

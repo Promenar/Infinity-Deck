@@ -145,6 +145,8 @@ internal fun ExecutionPanel(
     loading: Boolean,
     modifier: Modifier = Modifier,
     initialFilter: ExecutionFilter = ExecutionFilter.ALL,
+    verifySource: (suspend (String, Int) -> Boolean)? = null,
+    onOpenSource: ((String, Int) -> Unit)? = null,
 ) {
     var filter by remember(initialFilter) { mutableStateOf(initialFilter) }
     var source by remember { mutableStateOf(ExecutionSource.ALL) }
@@ -182,51 +184,63 @@ internal fun ExecutionPanel(
         newest = true
         resetScope()
     }
-    Column(modifier.fillMaxSize()) {
-        ExecutionStats(stats, filter, { filter = it; top() })
-        ExecutionToolbar(
-            stats = stats, filter = filter, count = visible.size, onFilter = { filter = it; top() },
-            source = source, onSource = { source = it; top() }, turn = turn, resetScope = ::resetScope,
-            search = search, onSearch = { search = it }, query = query, onQuery = { query = it; top() },
-            newest = newest, onReverse = { newest = !newest; top() },
-            canClear = !loading && finished.isNotEmpty(), onClear = { clearing = finished },
-        )
-        HorizontalDivider(Modifier.padding(horizontal = 15.dp, vertical = 5.dp), .6.dp, MaterialTheme.colorScheme.outlineVariant.copy(.68f))
-        LazyColumn(
-            Modifier.weight(1f).fillMaxWidth(), state = list,
-            contentPadding = PaddingValues(start = 11.dp, end = 11.dp, bottom = 16.dp),
-        ) {
-            if (visible.isEmpty()) item {
-                Column(
-                    Modifier.fillParentMaxSize(), horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
-                ) {
-                    if (loading) InfinityCircularProgressIndicator(Modifier.size(22.dp))
-                    Text(
-                        stringResource(when {
-                            loading -> Res.string.execution_loading
-                            rows.isEmpty() -> Res.string.execution_empty
-                            else -> Res.string.execution_no_match
-                        }),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium,
-                    )
-                    if (!loading && (rows.isNotEmpty() || turn != null || source != ExecutionSource.ALL || filter != ExecutionFilter.ALL || search)) {
-                        InfinityButton(stringResource(Res.string.execution_reset), ::reset, size = InfinityButtonSize.Compact)
+    var logId by remember { mutableStateOf<String?>(null) }
+    val detail = logId?.let { id -> rows.firstOrNull { it.id == id && !it.output.isNullOrBlank() } }
+    LaunchedEffect(logId, detail?.id) {
+        if (detail == null) logId = null
+    }
+    Crossfade(detail?.id, modifier.fillMaxSize(), tween(if (motion) 160 else 0), label = "执行日志") { id ->
+        if (id != null) {
+            val current = rows.firstOrNull { it.id == id && !it.output.isNullOrBlank() }
+            if (current != null) ExecutionLogDetail(current, { logId = null }, verifySource, onOpenSource)
+            return@Crossfade
+        }
+        Column(Modifier.fillMaxSize()) {
+            ExecutionStats(stats, filter, { filter = it; top() })
+            ExecutionToolbar(
+                stats = stats, filter = filter, count = visible.size, onFilter = { filter = it; top() },
+                source = source, onSource = { source = it; top() }, turn = turn, resetScope = ::resetScope,
+                search = search, onSearch = { search = it }, query = query, onQuery = { query = it; top() },
+                newest = newest, onReverse = { newest = !newest; top() },
+                canClear = !loading && finished.isNotEmpty(), onClear = { clearing = finished },
+            )
+            HorizontalDivider(Modifier.padding(horizontal = 15.dp, vertical = 5.dp), .6.dp, MaterialTheme.colorScheme.outlineVariant.copy(.68f))
+            LazyColumn(
+                Modifier.weight(1f).fillMaxWidth(), state = list,
+                contentPadding = PaddingValues(start = 11.dp, end = 11.dp, bottom = 16.dp),
+            ) {
+                if (visible.isEmpty()) item {
+                    Column(
+                        Modifier.fillParentMaxSize(), horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
+                    ) {
+                        if (loading) InfinityCircularProgressIndicator(Modifier.size(22.dp))
+                        Text(
+                            stringResource(when {
+                                loading -> Res.string.execution_loading
+                                rows.isEmpty() -> Res.string.execution_empty
+                                else -> Res.string.execution_no_match
+                            }),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium,
+                        )
+                        if (!loading && (rows.isNotEmpty() || turn != null || source != ExecutionSource.ALL || filter != ExecutionFilter.ALL || search)) {
+                            InfinityButton(stringResource(Res.string.execution_reset), ::reset, size = InfinityButtonSize.Compact)
+                        }
                     }
                 }
-            }
-            items(visible, key = { it.record.id }) { entry ->
-                val record = entry.record
-                val open = expanded == record.id
-                Column(if (motion) Modifier.animateItem() else Modifier) {
-                    ExecutionLine(entry, rows.size, open, activity, onLocate, toggle = {
-                        expanded = if (open) null else record.id
-                        val index = visible.indexOfFirst { it.record.id == record.id }
-                        if (!open && index >= 0) scope.launch {
-                            if (motion) list.animateScrollToItem(index) else list.scrollToItem(index)
-                        }
-                    })
-                    HorizontalDivider(Modifier.padding(start = 28.dp, end = 7.dp), .55.dp, MaterialTheme.colorScheme.outlineVariant.copy(.52f))
+                items(visible, key = { it.record.id }) { entry ->
+                    val record = entry.record
+                    val open = expanded == record.id
+                    Column(if (motion) Modifier.animateItem() else Modifier) {
+                        ExecutionLine(entry, rows.size, open, activity, onLocate, onOpenLog = { logId = record.id }, toggle = {
+                            expanded = if (open) null else record.id
+                            val index = visible.indexOfFirst { it.record.id == record.id }
+                            if (!open && index >= 0) scope.launch {
+                                if (motion) list.animateScrollToItem(index) else list.scrollToItem(index)
+                            }
+                        })
+                        HorizontalDivider(Modifier.padding(start = 28.dp, end = 7.dp), .55.dp, MaterialTheme.colorScheme.outlineVariant.copy(.52f))
+                    }
                 }
             }
         }

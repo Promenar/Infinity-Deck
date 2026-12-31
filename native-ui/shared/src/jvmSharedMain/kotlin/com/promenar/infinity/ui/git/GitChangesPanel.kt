@@ -236,6 +236,7 @@ fun GitChangesPage(
     pendingChange: GitChangeRef? = null,
     onChangeConsumed: () -> Unit = {},
     onLocateFile: ((String) -> Unit)? = null,
+    onOpenWorkspace: (() -> Unit)? = null,
     isActive: Boolean = true,
 ) {
     val factory = LocalGitPanelViewModelFactory.current?.invoke(sessionId)
@@ -251,6 +252,7 @@ fun GitChangesPage(
         pendingChange = pendingChange,
         onChangeConsumed = onChangeConsumed,
         onLocateFile = onLocateFile,
+        onOpenWorkspace = onOpenWorkspace,
         isActive = isActive,
     )
 }
@@ -266,6 +268,7 @@ fun GitChangesPage(
     pendingChange: GitChangeRef? = null,
     onChangeConsumed: () -> Unit = {},
     onLocateFile: ((String) -> Unit)? = null,
+    onOpenWorkspace: (() -> Unit)? = null,
     isActive: Boolean = true,
 ) {
     val viewModel: GitPanelViewModel = viewModel(
@@ -278,6 +281,7 @@ fun GitChangesPage(
         pendingChange = pendingChange,
         onChangeConsumed = onChangeConsumed,
         onLocateFile = onLocateFile,
+        onOpenWorkspace = onOpenWorkspace,
         isActive = isActive,
     )
 }
@@ -289,6 +293,7 @@ fun GitChangesPage(
     pendingChange: GitChangeRef? = null,
     onChangeConsumed: () -> Unit = {},
     onLocateFile: ((String) -> Unit)? = null,
+    onOpenWorkspace: (() -> Unit)? = null,
     isActive: Boolean = true,
 ) {
     // 预组合页不订阅仓库，也不消费跳转或拦截返回。先打开面板，再顺序处理外部请求。
@@ -322,6 +327,7 @@ fun GitChangesPage(
             onBack = { viewModel.back() },
             onExit = onExit,
             onLocateFile = onLocateFile?.takeIf { isActive },
+            onOpenWorkspace = onOpenWorkspace,
         ),
         modifier = gitPageModifier(),
     )
@@ -399,6 +405,10 @@ fun GitChangesPanel(
                     if (file != null) DiffContent(file.diff, actions.onRefresh) else CommitDetailContent(detail, actions)
                 }
             }
+        }
+        actions.onOpenWorkspace?.let { open ->
+            WorkspaceSummary(readyStatus?.takeIf { state.tab == GitPanelTab.CHANGES && state.detail == null },
+                com.promenar.infinity.ui.chat.ChatPage.Explorer, open)
         }
     }
 }

@@ -1,6 +1,21 @@
 package com.promenar.infinity.ui.common.diff
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.material.icons.rounded.UnfoldLess
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.runtime.key
+import androidx.compose.runtime.rememberCoroutineScope
+import com.promenar.infinity.resources.diff_reader_before
+import com.promenar.infinity.resources.diff_reader_after
+import com.promenar.infinity.resources.diff_reader_fold
+import com.promenar.infinity.resources.diff_reader_omission
+import com.promenar.infinity.resources.common_cd_collapse
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.rememberScrollableState
 import androidx.compose.foundation.gestures.scrollable
@@ -90,6 +105,7 @@ import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityIdentifierText
+import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.theme.InfinityMonospace
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.infinityDomainColors
@@ -153,6 +169,9 @@ fun FileDiffView(
     modifier: Modifier = Modifier,
     initialMode: FileDiffViewMode? = null,
     maxViewportHeight: Dp = FileDiffViewDefaults.MaxViewportHeight,
+    showFileName: Boolean = true,
+    targetLine: Int? = null,
+    showHeader: Boolean = true,
 ) {
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val viewportWidth = maxWidth
@@ -161,18 +180,18 @@ fun FileDiffView(
         } else {
             FileDiffViewMode.SIDE_BY_SIDE
         }
-        var chosenMode by rememberSaveable { mutableStateOf(initialMode) }
+        var chosenMode by rememberSaveable(initialMode, showHeader) { mutableStateOf(initialMode) }
         val mode = chosenMode ?: autoMode
         val content = model.content
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = MaterialTheme.shapes.medium,
-            color = MaterialTheme.colorScheme.surfaceContainerLowest,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            shape = MaterialTheme.shapes.small,
+            color = MaterialTheme.colorScheme.surfaceContainerLow.copy(.73f),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(.46f)),
         ) {
             Column {
-                FileDiffHeader(
-                    model = model,
+                if (showHeader) FileDiffHeader(
+                    model = if (showFileName) model else model.copy(fileName = null),
                     mode = mode,
                     showModeToggle = content is FileDiffContent.Lines && content.lines.isNotEmpty(),
                     onToggleMode = {
@@ -183,14 +202,16 @@ fun FileDiffView(
                         }
                     },
                 )
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                if (showHeader) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(.46f))
                 when (content) {
                     FileDiffContent.Binary -> DiffMessage(stringResource(Res.string.file_diff_binary))
                     is FileDiffContent.Summary -> DiffMessage(summaryMessage(model, content.reason))
                     is FileDiffContent.Lines -> if (content.lines.isEmpty()) {
                         DiffMessage(stringResource(Res.string.file_diff_no_changes))
                     } else {
-                        DiffViewport(content, mode, viewportWidth, maxViewportHeight)
+                        key(content, targetLine) {
+                            DiffViewport(content, mode, viewportWidth, maxViewportHeight, targetLine)
+                        }
                     }
                 }
             }
@@ -220,15 +241,18 @@ private fun FileDiffHeader(
         horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
     ) {
         if (model.fileName != null) {
-            InfinityIdentifierText(
-                text = model.fileName,
-                modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
+            InfinityScrollingLine(modifier = Modifier.weight(1f), alignEnd = true) {
+                InfinityIdentifierText(
+                    text = model.fileName,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                )
+            }
         }
         DiffCounts(model, if (model.fileName == null) Modifier.weight(1f) else Modifier)
         if (showModeToggle) {
+            DiffCopyButton { (model.content as FileDiffContent.Lines).patchText() }
             val toSideBySide = mode == FileDiffViewMode.UNIFIED
             InfinityIconButton(
                 icon = if (toSideBySide) Icons.Rounded.VerticalSplit else Icons.Rounded.ViewStream,
@@ -300,51 +324,6 @@ private fun DiffMessage(text: String) {
     )
 }
 
-/** 列表项：统一视图的一行、并排视图的一行，或一个尚未展开的折叠区段。 */
-private sealed interface DiffListItem {
-    val key: String
-    val contentType: Int
-
-    data class Unified(val line: NumberedDiffLine, override val key: String) : DiffListItem {
-        override val contentType: Int get() = 0
-    }
-
-    data class Paired(val row: SideBySideRow, override val key: String) : DiffListItem {
-        override val contentType: Int get() = 1
-    }
-
-    data class Fold(val segmentIndex: Int, val hiddenCount: Int) : DiffListItem {
-        override val key: String get() = "fold-$segmentIndex"
-        override val contentType: Int get() = 2
-    }
-
-    /** 内容未保存的未变更区段（见 [OmittedDiffSegment]），不可展开。 */
-    data class Omitted(val segmentIndex: Int, val lineCount: Int?) : DiffListItem {
-        override val key: String get() = "omitted-$segmentIndex"
-        override val contentType: Int get() = 3
-    }
-}
-
-private fun buildDiffItems(
-    segments: List<DiffSegment>,
-    pairedSegments: List<List<SideBySideRow>>?,
-    expanded: Set<Int>,
-): List<DiffListItem> = buildList {
-    segments.forEachIndexed { segmentIndex, segment ->
-        when {
-            segment is OmittedDiffSegment -> add(DiffListItem.Omitted(segmentIndex, segment.lineCount))
-            segment is DiffSegment.Folded && segmentIndex !in expanded ->
-                add(DiffListItem.Fold(segmentIndex, segment.lines.size))
-            pairedSegments != null -> pairedSegments[segmentIndex].forEachIndexed { index, row ->
-                add(DiffListItem.Paired(row, "pair-$segmentIndex-$index"))
-            }
-            else -> segment.lines.forEachIndexed { index, line ->
-                add(DiffListItem.Unified(line, "line-$segmentIndex-$index"))
-            }
-        }
-    }
-}
-
 /** 行号栏、标记栏与代码列内容的测量宽度；全部按当前字体与字号测量，大字号下同步放大。 */
 @Immutable
 private data class DiffMetrics(
@@ -354,7 +333,7 @@ private data class DiffMetrics(
     val sideCodeWidth: Dp,
 )
 
-private val DiffNumberPadding = 6.dp
+private val DiffNumberPadding = 4.dp
 private val DiffCodePadding = 8.dp
 private val DiffDividerWidth = 1.dp
 
@@ -392,26 +371,48 @@ private fun DiffViewport(
     mode: FileDiffViewMode,
     viewportWidth: Dp,
     maxViewportHeight: Dp,
+    targetLine: Int?,
+    slice: DiffSlice? = null,
 ) {
+    val compact = slice != null
+    val split = mode == FileDiffViewMode.SIDE_BY_SIDE
+    val small = compact || (split && viewportWidth < FileDiffViewDefaults.SideBySideMinWidth)
     val codeStyle = MaterialTheme.typography.bodySmall.copy(
         fontFamily = InfinityMonospace,
+        fontSize = if (small) 11.5.sp else 12.sp,
+        lineHeight = if (small) 19.5.sp else 20.sp,
+        letterSpacing = 0.sp,
+        fontFeatureSettings = "tnum",
         lineBreak = LineBreak.Simple,
     )
     val metrics = rememberDiffMetrics(content.lines, codeStyle)
     val colors = fileDiffColors()
-    var expanded by remember(content) { mutableStateOf(emptySet<Int>()) }
+    val folds = remember(content) { content.segments.indices.filter { content.segments[it] is DiffSegment.Folded }.toSet() }
+    var expanded by remember(content, targetLine) {
+        mutableStateOf(folds.filterTo(mutableSetOf()) { i ->
+            targetLine != null && content.segments[i].lines.any { it.newLineNumber == targetLine }
+        }.toSet())
+    }
     val pairedSegments = remember(content, mode) {
-        if (mode == FileDiffViewMode.SIDE_BY_SIDE) content.segments.map { pairSideBySide(it.lines) } else null
+        if (split) content.segments.map { pairSideBySide(it.lines) } else null
     }
     val items = remember(content, pairedSegments, expanded) {
         buildDiffItems(content.segments, pairedSegments, expanded)
     }
-    // 代码列可见宽度：统一视图扣除两栏行号与标记栏；并排视图按半宽扣除一栏行号与标记栏。
-    val codeViewportWidth = when (mode) {
-        FileDiffViewMode.UNIFIED -> viewportWidth - metrics.numberWidth * 2 - metrics.markerWidth
-        FileDiffViewMode.SIDE_BY_SIDE -> (viewportWidth - DiffDividerWidth) / 2 - metrics.numberWidth - metrics.markerWidth
+    val jumps = remember(items) { items.changeStarts() }
+    var selected by remember(content, targetLine) {
+        mutableStateOf(content.lines.firstOrNull { targetLine != null && it.newLineNumber == targetLine }
+            ?: content.lines.firstOrNull { it.kind != DiffLineKind.CONTEXT })
     }
-    val codeContentWidth = if (mode == FileDiffViewMode.UNIFIED) metrics.unifiedCodeWidth else metrics.sideCodeWidth
+    val focus = remember(items, selected) {
+        items.indexOfFirst { selected != null && (it.anchor === selected || (it is DiffListItem.Paired && it.row.old === selected)) }
+            .takeIf { it >= 0 } ?: jumps.firstOrNull() ?: 0
+    }
+    val rail = if (compact) 0.dp else 14.dp
+    val doubleNumbers = !compact && !split && viewportWidth >= 520.dp
+    val codeViewportWidth = (viewportWidth - rail - if (split) DiffDividerWidth else 0.dp) /
+        (if (split) 2 else 1) - metrics.numberWidth * (if (doubleNumbers) 2 else 1) - metrics.markerWidth
+    val codeContentWidth = if (split) metrics.sideCodeWidth else metrics.unifiedCodeWidth
     val maxScroll = with(LocalDensity.current) {
         if (codeViewportWidth.value.isFinite()) (codeContentWidth - codeViewportWidth).toPx().coerceAtLeast(0f) else 0f
     }
@@ -424,29 +425,86 @@ private fun DiffViewport(
         current - target
     }
     val codeOffset: () -> Int = remember { { -scrollPx.coerceAtMost(currentMaxScroll).roundToInt() } }
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(max = maxViewportHeight)
-            .scrollable(scrollableState, Orientation.Horizontal, enabled = maxScroll > 0f),
-    ) {
-        LazyColumn(
-            modifier = Modifier.fillMaxWidth(),
-            contentPadding = PaddingValues(vertical = InfinitySpacing.XSmall),
-        ) {
-            items(items, key = { it.key }, contentType = { it.contentType }) { item ->
-                when (item) {
-                    is DiffListItem.Unified -> UnifiedDiffRow(item.line, metrics, colors, codeStyle, codeOffset)
-                    is DiffListItem.Paired -> SideBySideDiffRow(item.row, metrics, colors, codeStyle, codeOffset)
-                    is DiffListItem.Fold -> FoldedDiffRow(
-                        hiddenCount = item.hiddenCount,
-                        colors = colors,
-                        onExpand = { expanded = expanded + item.segmentIndex },
-                    )
-                    is DiffListItem.Omitted -> OmittedDiffRow(item.lineCount, colors)
-                }
+    val pan = Modifier.fillMaxWidth().scrollable(scrollableState, Orientation.Horizontal, enabled = maxScroll > 0f)
+    if (slice != null) {
+        Column(pan.padding(bottom = 6.dp)) {
+            @Composable
+            fun omission(n: Int?) {
+                if (n != 0) Text(
+                    if (n == null) stringResource(Res.string.file_diff_omitted_unknown)
+                    else stringResource(Res.string.diff_reader_omission, n),
+                    Modifier.padding(start = metrics.numberWidth + metrics.markerWidth),
+                    style = MaterialTheme.typography.labelSmall, color = colors.number, maxLines = 1, softWrap = false,
+                )
+            }
+            omission(slice.before)
+            slice.lines.forEach { line ->
+                UnifiedDiffRow(line, metrics, colors, codeStyle, codeOffset, false, selected === line) { selected = line }
+            }
+            omission(slice.after)
+        }
+        return
+    }
+    val state = key(mode) { rememberLazyListState((focus - 2).coerceAtLeast(0)) }
+    val scope = rememberCoroutineScope()
+    Column(Modifier.fillMaxWidth().heightIn(max = maxViewportHeight)) {
+        if (split) Row(Modifier.fillMaxWidth().background(colors.fold).padding(vertical = 5.dp)) {
+            for (id in listOf(Res.string.diff_reader_before, Res.string.diff_reader_after)) {
+                Text(stringResource(id), Modifier.weight(1f).padding(start = 12.dp),
+                    color = colors.number, style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
             }
         }
+        Box(Modifier.weight(1f, fill = false).fillMaxWidth()) {
+            LazyColumn(
+                state = state,
+                modifier = pan.padding(end = rail),
+                contentPadding = PaddingValues(vertical = InfinitySpacing.XSmall),
+            ) {
+                items(items, key = { it.key }, contentType = { it.contentType }) { item ->
+                    when (item) {
+                        is DiffListItem.Unified -> UnifiedDiffRow(item.line, metrics, colors, codeStyle, codeOffset,
+                            doubleNumbers, item === items[focus]) { selected = item.line }
+                        is DiffListItem.Paired -> SideBySideDiffRow(item.row, metrics, colors, codeStyle, codeOffset,
+                            item === items[focus]) { selected = item.anchor }
+                        is DiffListItem.Fold -> FoldedDiffRow(
+                            hiddenCount = item.hiddenCount,
+                            colors = colors,
+                            expanded = item.segmentIndex in expanded,
+                            onExpand = {
+                                expanded = if (item.segmentIndex in expanded) expanded - item.segmentIndex else expanded + item.segmentIndex
+                            },
+                        )
+                        is DiffListItem.Omitted -> OmittedDiffRow(item.lineCount, colors)
+                    }
+                }
+            }
+            Box(Modifier.matchParentSize()) {
+                DiffRail(items.size, jumps, state, Modifier.align(Alignment.CenterEnd).width(rail).fillMaxHeight())
+            }
+        }
+        val anchor = items.getOrNull(focus)?.anchor
+        val total = remember(content, anchor?.newLineNumber == null) {
+            if (!content.hasCompleteSource) null
+            else content.lines.maxOfOrNull { if (anchor?.newLineNumber == null) it.oldLineNumber ?: 0 else it.newLineNumber ?: 0 }
+        }
+        val number = items.getOrNull(focus)?.lineNumber
+        DiffNavigation(
+            position = if (number == null) "" else if (total == null) "$number" else "$number / $total",
+            jumps = jumps, focus = focus, canFold = folds.isNotEmpty(), expanded = expanded.isNotEmpty(),
+            toggle = { expanded = if (expanded.isEmpty()) folds else emptySet() },
+            jump = { index ->
+                selected = items[index].anchor
+                scope.launch { state.animateScrollToItem((index - 2).coerceAtLeast(0)) }
+            },
+        )
+    }
+}
+
+@Composable
+internal fun DiffSliceBody(slice: DiffSlice) {
+    val content = remember(slice) { FileDiffContent.Lines(slice.lines, listOf(DiffSegment.Shown(slice.lines))) }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        DiffViewport(content, FileDiffViewMode.UNIFIED, maxWidth, Dp.Infinity, null, slice)
     }
 }
 
@@ -457,6 +515,9 @@ private fun UnifiedDiffRow(
     colors: FileDiffColors,
     codeStyle: TextStyle,
     codeOffset: () -> Int,
+    doubleNumbers: Boolean,
+    focused: Boolean,
+    onFocus: () -> Unit,
 ) {
     val palette = colors.paletteFor(line.kind)
     val description = lineDescription(line)
@@ -465,10 +526,19 @@ private fun UnifiedDiffRow(
             .fillMaxWidth()
             .height(IntrinsicSize.Min)
             .background(palette.background)
+            .drawWithContent {
+                if (focused) {
+                    drawRect(colors.context.marker.copy(.055f))
+                    drawLine(colors.context.marker.copy(.55f), Offset(0f, size.height), Offset(size.width, size.height), 1f)
+                }
+                drawContent()
+            }
+            .clickable(onClick = onFocus)
             .clearAndSetSemantics { contentDescription = description },
     ) {
-        LineNumberCell(line.oldLineNumber, metrics.numberWidth, palette, colors, codeStyle)
-        LineNumberCell(line.newLineNumber, metrics.numberWidth, palette, colors, codeStyle)
+        if (doubleNumbers) LineNumberCell(line.oldLineNumber, metrics.numberWidth, palette, colors, codeStyle)
+        LineNumberCell(if (doubleNumbers) line.newLineNumber else line.newLineNumber ?: line.oldLineNumber,
+            metrics.numberWidth, palette, colors, codeStyle)
         DiffLineBody(line, metrics, palette, colors, codeStyle, codeOffset, Modifier.weight(1f))
     }
 }
@@ -480,6 +550,8 @@ private fun SideBySideDiffRow(
     colors: FileDiffColors,
     codeStyle: TextStyle,
     codeOffset: () -> Int,
+    focused: Boolean,
+    onFocus: () -> Unit,
 ) {
     val oldDescription = row.old?.let { lineDescription(it) }
     val newDescription = row.new?.let { lineDescription(it) }
@@ -492,6 +564,14 @@ private fun SideBySideDiffRow(
         modifier = Modifier
             .fillMaxWidth()
             .height(IntrinsicSize.Min)
+            .drawWithContent {
+                if (focused) {
+                    drawRect(colors.context.marker.copy(.055f))
+                    drawLine(colors.context.marker.copy(.55f), Offset(0f, size.height), Offset(size.width, size.height), 1f)
+                }
+                drawContent()
+            }
+            .clickable(onClick = onFocus)
             .clearAndSetSemantics { contentDescription = description },
     ) {
         SideCell(row.old, row.old?.oldLineNumber, metrics, colors, codeStyle, codeOffset, Modifier.weight(1f))
@@ -551,7 +631,7 @@ private fun DiffLineBody(
             color = palette.marker,
             softWrap = false,
             maxLines = 1,
-            modifier = Modifier.width(metrics.markerWidth),
+            modifier = Modifier.width(metrics.markerWidth).fillMaxHeight().background(palette.gutter),
         )
         Box(
             Modifier
@@ -565,8 +645,10 @@ private fun DiffLineBody(
                     .offset { IntOffset(codeOffset(), 0) }
                     .padding(end = DiffCodePadding),
             ) {
+                val domain = MaterialTheme.infinityDomainColors
+                val code = remember(line.content, domain) { highlightDiffSource(diffDisplayText(line.content), domain) }
                 Text(
-                    text = diffDisplayText(line.content),
+                    text = code,
                     style = codeStyle,
                     color = colors.code,
                     softWrap = false,
@@ -597,13 +679,22 @@ private fun LineNumberCell(
     Text(
         text = number?.toString().orEmpty(),
         style = codeStyle.copy(textAlign = TextAlign.End),
-        color = colors.number,
+        color = if (palette == colors.context) colors.number else palette.marker,
         softWrap = false,
         maxLines = 1,
         modifier = Modifier
             .width(width)
             .fillMaxHeight()
             .background(palette.gutter)
+            .drawWithContent {
+                if (palette != colors.context && number != null) {
+                    drawRect(palette.marker.copy(.65f), size = Size(1.6.dp.toPx(), size.height))
+                }
+                if (number != null && number % 5 == 0) {
+                    drawLine(palette.marker.copy(.54f), Offset(0f, size.height / 2), Offset(4.dp.toPx(), size.height / 2), 1.dp.toPx())
+                }
+                drawContent()
+            }
             .padding(horizontal = DiffNumberPadding),
     )
 }
@@ -613,16 +704,18 @@ private fun LineNumberCell(
 private fun FoldedDiffRow(
     hiddenCount: Int,
     colors: FileDiffColors,
+    expanded: Boolean,
     onExpand: () -> Unit,
 ) {
-    val label = pluralStringResource(Res.plurals.file_diff_expand_unchanged, hiddenCount, hiddenCount)
+    val label = if (expanded) stringResource(Res.string.diff_reader_fold, hiddenCount)
+    else pluralStringResource(Res.plurals.file_diff_expand_unchanged, hiddenCount, hiddenCount)
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = InfinitySpacing.MinimumTouchTarget)
+            .heightIn(min = 36.dp)
             .background(colors.fold)
             .clickable(
-                onClickLabel = stringResource(Res.string.file_diff_expand_action),
+                onClickLabel = stringResource(if (expanded) Res.string.common_cd_collapse else Res.string.file_diff_expand_action),
                 role = Role.Button,
                 onClick = onExpand,
             )
@@ -631,17 +724,19 @@ private fun FoldedDiffRow(
         horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
     ) {
         Icon(
-            imageVector = Icons.Rounded.UnfoldMore,
+            imageVector = if (expanded) Icons.Rounded.UnfoldLess else Icons.Rounded.UnfoldMore,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(InfinitySpacing.RowIconSize),
+            modifier = Modifier.size(16.dp),
         )
         Text(
             text = label,
-            style = MaterialTheme.typography.labelLarge,
+            style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.weight(1f),
+            maxLines = 1, softWrap = false,
+            modifier = Modifier.weight(1f, fill = false),
         )
+        Spacer(Modifier.weight(.3f).height(1.dp).background(MaterialTheme.colorScheme.primary.copy(.13f)))
     }
 }
 
@@ -716,8 +811,7 @@ private data class FileDiffColors(
 }
 
 /**
- * 增删配色取自主题 token：新增用 `successContainer` / `success`，删除用 `errorContainer` / `error`，
- * 底色以半透明叠在 `surfaceContainerLowest` 上，深浅色与动态取色下正文都保持 `onSurface` 可读。
+ * 以主题成功色与错误色轻染行底和行号栏。
  */
 @Composable
 @ReadOnlyComposable
@@ -727,21 +821,21 @@ private fun fileDiffColors(): FileDiffColors {
     return FileDiffColors(
         context = DiffLinePalette(
             background = Color.Transparent,
-            gutter = scheme.surfaceContainerLow,
-            marker = scheme.onSurfaceVariant,
+            gutter = scheme.primary.copy(.045f),
+            marker = scheme.primary,
         ),
         added = DiffLinePalette(
-            background = domain.successContainer.copy(alpha = 0.45f),
-            gutter = domain.successContainer.copy(alpha = 0.75f),
+            background = domain.success.copy(alpha = .095f),
+            gutter = domain.success.copy(alpha = .045f),
             marker = domain.success,
         ),
         removed = DiffLinePalette(
-            background = scheme.errorContainer.copy(alpha = 0.45f),
-            gutter = scheme.errorContainer.copy(alpha = 0.75f),
+            background = scheme.error.copy(alpha = .095f),
+            gutter = scheme.error.copy(alpha = .045f),
             marker = scheme.error,
         ),
         emptySide = scheme.surfaceContainer,
-        fold = scheme.surfaceContainerLow,
+        fold = scheme.primary.copy(.055f),
         divider = scheme.outlineVariant,
         number = scheme.onSurfaceVariant,
         code = scheme.onSurface,

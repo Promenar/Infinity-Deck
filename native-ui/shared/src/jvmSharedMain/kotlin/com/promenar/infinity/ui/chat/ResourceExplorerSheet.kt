@@ -1,4 +1,5 @@
 package com.promenar.infinity.ui.chat
+import com.promenar.infinity.ui.theme.hierarchicalTransition
 
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.mount_title
@@ -126,18 +127,21 @@ internal fun repositoryLocationId(
     mode: ResourceExplorerWorkspaceMode,
     locations: List<FileLocation>,
 ): String? = locations.singleOrNull { location ->
-    !location.accessLost && when (mode) {
+    !location.accessLost && !location.isSecondarySessionPrivate &&
+        (location.sessionId == null || location.sessionId == sessionId) && when (mode) {
         ResourceExplorerWorkspaceMode.Private ->
-            location.kind == FileLocationKind.SESSION_WORKSPACE && location.id == "session:$sessionId"
+            location.kind == FileLocationKind.SESSION_WORKSPACE && (location.id == "session:$sessionId" || (location.sessionId == sessionId && location.id == "desktop-session:$sessionId"))
         is ResourceExplorerWorkspaceMode.Directory ->
             (location.kind == FileLocationKind.PROJECT || location.kind == FileLocationKind.BRANCH_WORKTREE) &&
-                location.id == "workspace:${mode.workspaceId}"
+                (location.id == "workspace:${mode.workspaceId}" ||
+                    (location.id.startsWith("desktop-workspace:") && location.sessionId == sessionId &&
+                        (location.workspaceId == mode.workspaceId || location.kind == FileLocationKind.BRANCH_WORKTREE)))
         else -> false
     }
 }?.id
 
 internal fun repositoryFileRef(locationId: String?, path: String): FileRef? {
-    if (locationId == null || path.split('/').any { it.isEmpty() || it == "." || it == ".." }) return null
+    if (locationId == null || path.any { it == '\\' || it.isISOControl() } || path.split('/').any { it.isEmpty() || it == "." || it == ".." }) return null
     return FileRef(locationId, "/$path")
 }
 
@@ -153,6 +157,7 @@ fun ResourceExplorerPage(
     revealArtifact: Boolean = false,
     onOpenArtifacts: () -> Unit,
     gitChanges: Map<String, GitChangeRef>,
+    gitStatus: com.promenar.infinity.data.git.GitStatus? = null,
     onOpenChange: (GitChangeRef) -> Unit,
     repositoryPath: String?,
     onFileConsumed: () -> Unit,
@@ -263,17 +268,36 @@ fun ResourceExplorerPage(
         // 整页覆盖时避开完整系统安全区（含底部导航栏）；检视器与竖屏上滑抽屉由内层统一 56dp 页头承担 4dp 顶距。
         modifier = if (onBack == null) Modifier else Modifier.windowInsetsPadding(WindowInsets.safeDrawing),
     ) {
-        FileManagerPane(
+        val files = LocalWorkbenchFiles.current
+        val linked = files?.linked?.takeIf { it.ref.locationId == repositoryId }
+        androidx.compose.animation.AnimatedContent(
+            targetState = linked,
+            transitionSpec = { hierarchicalTransition { if (it == null) 0 else 1 } },
+            label = "日志源码定位",
+        ) { source ->
+        if (source != null && files != null) {
+            LinkedSource(source, { files.linked = null }, gitChanges[source.ref.path.removePrefix("/")]?.let { ref ->
+                { onOpenChange(ref) }
+            })
+        } else FileManagerPane(
             controller = controller,
             host = resourceExplorerHost(onBack, onOpenGit, actions).copy(
                 hostActions = draftActions + diffActions,
-                folderHeader = { ResourceShelf(sessionId, onOpenArtifacts) },
+                folderHeader = { folder ->
+                    androidx.compose.foundation.layout.Column {
+                        ResourceShelf(sessionId, onOpenArtifacts)
+                        if (folder.locationId == repositoryId && folder.path == "/") {
+                            com.promenar.infinity.ui.git.WorkspaceSummary(gitStatus, ChatPage.Git, onOpenGit)
+                        }
+                    }
+                },
                 workspaceItemStatus = { item ->
                     changeFor(item)?.let { ref -> GitChangeMark(ref) { onOpenChange(ref) } }
                 },
             ),
             modifier = Modifier.fillMaxSize(),
         )
+        }
     }
     if (managerOpen && externalManager != null) {
         ExternalFoldersPanel(

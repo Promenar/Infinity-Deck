@@ -87,4 +87,26 @@ class SlashCommandCatalogTest {
         assertThat(BuiltinSlashCommand.byAlias("SUMMARY")).isEqualTo(BuiltinSlashCommand.COMPACT)
         assertThat(BuiltinSlashCommand.byAlias("rename")).isNull()
     }
+
+    @Test fun `仅已启用的跨来源重名技能显示工作区优先`() {
+        val commands = SlashCommandCatalog.build(builtins, listOf(
+            slashTestSkill("check"), slashTestSkill("check", SkillScope.PROJECT, description = "验证改动"),
+            slashTestSkill("demo", status = SkillStatus.DISABLED), slashTestSkill("demo", SkillScope.PROJECT),
+        ))
+        assertThat(commands.filter { it.overridesGlobal }.map { it.name }).containsExactly("check")
+        assertThat(SlashCommandCatalog.filter(commands, "验证").single().name).isEqualTo("check")
+        assertThat(SlashCommandCatalog.filter(commands, "工作区").map { it.name }).containsExactly("check", "demo").inOrder()
+        assertThat(SlashCommandCatalog.filter(commands, "内置")).containsExactlyElementsIn(builtins).inOrder()
+    }
+
+    @Test fun `同名内置技能保留技能行为并显示实际来源`() {
+        val command = SlashCommandCatalog.skillCommands(listOf(
+            slashTestSkill("report", SkillScope.BUILTIN),
+            slashTestSkill("report", SkillScope.PROJECT),
+            slashTestSkill("report"),
+        )).single()
+        assertThat(command.source).isEqualTo(SlashCommandSource.BUILTIN)
+        assertThat(command.isSkill).isTrue()
+        assertThat(command.overridesGlobal).isFalse()
+    }
 }
