@@ -89,6 +89,7 @@ Infinity Deck 的全站视觉气质定义为**「神秘、深邃、精致的星�
 | 工作台候选与变更 | 查找和命令按真实对象组织，引用仅来自当前工作区，键盘选择优先于发送。日志与文件差异分别表达，按已存事实定位。片段标注省略，统计缺失时保留已知范围。 | `common/QuickFinderPanel.kt`、`chat/WorkbenchReading.kt`、`chat/ExecutionLogDetail.kt`、`common/diff/FileDiffView.kt`、`git/WorkspaceSummary.kt` |
 | 阅读与导航 | 流光正文尊重自定义字体，标题用简洁下划线，引用和表格保持低反差。文档沉浸阅读保留读写位置、可选行号与章节细节。会话多轮用左侧刻度代替并列滚动条，按真实问题定位，目录与检视器互斥，原轮次标仍进入执行记录。 | `chat/ChatTurnDirectory.kt`、`chat/ChatTurnMeter.kt`、`rag/DocEditorScreen.kt` |
 | 生成、审批与输入 | 流弦节点连接执行过程，可靠总量才显示进度刻度。普通说明轻量内联，长命令、文件差异、权限与多行选项由 `DecisionDetail` 局部承托。操作见 §6.2。潮汐浮岛保持圆形发送与状态光圈同心，菜单原点跟随入口。 | `chat/DecisionFlowLayout.kt`、`chat/TaskProgressScale.kt`、`chat/ChatInlineComponents.kt` |
+| 多媒体与附件 | 映带·经纬。消息多图等高横排，溢出才循环，桌面悬停滚轮横移。查看器按原组计数，缩略图与刻度同步定位。返回当前图片，保留缩放、原图操作和减少动态效果。音视频仅展示真实采样和抽帧，缺失时保留可用操作。 | `media/Filmstrip.kt`、`renderer/ImageLightbox.kt`、`media/WorkspaceMediaCards.kt`、`media/WorkspaceMediaTimeline.kt` |
 | 剧场与媒体 | 织境的立绘、消息与核心状态共用画面。保留展示模式，状态仅取真实剧本和状态板。桌面 HUD 在消息流顶部，避免不透明横条截断背景。录音与回放按实际采样和说话人着色。 | `story/TheaterStageFusion.kt`、`story/TheaterStageScreen.kt`、`recording/` |
 | 资料、记忆与数据页 | 资料库经纬分组、澄境概要，长数值保留精确值入口。主动记忆按时间、来源、范围管理，分类用于筛选。潮线用量与流弦传输展示真实序列，统计范围、无数据和零值须可区分。 | `library/LibraryDigest.kt`、`memory/`、`settings/TokenUsageTrend.kt`、`library/TransferRateChart.kt` |
 

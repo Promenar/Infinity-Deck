@@ -60,22 +60,17 @@ class ImageLightboxGestureMathTest {
         assertThat(ImageLightboxGestureMath.formatTransformSummary(1f, 4)).isNull()
     }
 
-    @Test fun `底部多图分页指示点使用深色半透明胶囊底托与高对比点色且无硬编码颜色`() {
-        val moduleRoot = Path.of(System.getProperty("user.dir") ?: ".").let { root ->
-            if (Files.isDirectory(root.resolve("src/androidMain"))) root else root.resolve("shared")
-        }
-        val lightboxSource = Files.readString(
-            moduleRoot.resolve("src/jvmSharedMain/kotlin/com/promenar/infinity/ui/renderer/ImageLightbox.kt"),
-        )
-        val bottomBar = lightboxSource
-            .substringAfter("private fun LightboxBottomBar(")
-            .substringBefore("private suspend fun loadImageBitmap(")
-
-        assertThat(bottomBar).contains("shape = CircleShape")
-        assertThat(bottomBar).contains("color = scheme.scrim.copy(alpha = 0.62f)")
-        assertThat(bottomBar).contains("padding(horizontal = 10.dp, vertical = 5.dp)")
-        assertThat(bottomBar).contains("overlayTint.copy(alpha = 0.45f)")
-        assertThat(lightboxSource).doesNotContain("Color.Black")
-        assertThat(lightboxSource).doesNotContain("Color.White")
+    @Test fun `底部按真实张数懒加载缩略图并保留操作和主题取色`() {
+        val module = Path.of(System.getProperty("user.dir")).let { if (Files.isDirectory(it.resolve("src"))) it else it.resolve("shared") }
+        val source = Files.readString(module.resolve("src/jvmSharedMain/kotlin/com/promenar/infinity/ui/renderer/ImageLightbox.kt"))
+        val bottom = source.substringAfter("private fun LightboxBottomBar(")
+        assertThat(bottom).contains("LazyRow(")
+        assertThat(bottom).contains("items(pages.size)")
+        assertThat(bottom).contains("navigate(i)")
+        assertThat(bottom).contains("railWheel(")
+        assertThat(source).contains("InfinityDropdownMenu(")
+        assertThat(source).contains("item.onClick()")
+        assertThat(source).doesNotContain("Color.Black")
+        assertThat(source).doesNotContain("Color.White")
     }
 }

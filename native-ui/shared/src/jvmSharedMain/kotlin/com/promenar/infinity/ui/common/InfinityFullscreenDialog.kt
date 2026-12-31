@@ -21,11 +21,12 @@ import com.promenar.infinity.platform.PlatformSystemBarEffect
 fun InfinityFullscreenDialog(
     onDismissRequest: () -> Unit,
     systemBarColor: Color = MaterialTheme.colorScheme.surfaceContainer,
+    contentTransition: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     Dialog(
         onDismissRequest = onDismissRequest,
-        properties = platformFullscreenDialogProperties(),
+        properties = platformFullscreenDialogProperties(contentTransition),
     ) {
         PlatformDialogWindowEffect(dimAmount = 0f, fullscreen = true)
         PlatformSystemBarEffect(darkTheme = systemBarColor.luminance() <= 0.5f)

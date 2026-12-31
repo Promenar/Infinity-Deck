@@ -56,4 +56,7 @@
     <string name="media_toast_storage_permission_required">Storage permission required</string>
     <string name="media_toast_diagram_not_ready">Diagram not ready</string>
     <string name="media_share_image_chooser">Share image</string>
+    <string name="media_long_image">Tall image</string>
+    <string name="media_viewer_more">More actions</string>
+    <string name="media_viewer_zoom">Zoom in</string>
 </resources>

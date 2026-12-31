@@ -56,4 +56,7 @@
     <string name="media_toast_storage_permission_required">需要存储权限</string>
     <string name="media_toast_diagram_not_ready">图表尚未就绪</string>
     <string name="media_share_image_chooser">分享图片</string>
+    <string name="media_long_image">长图</string>
+    <string name="media_viewer_more">更多操作</string>
+    <string name="media_viewer_zoom">放大</string>
 </resources>

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.runtime.toMutableStateList
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -122,22 +123,39 @@ fun WorkspaceImageGroupViewer(
     items: List<WorkspaceImageItem>,
     startIndex: Int,
     onDismiss: () -> Unit,
+    filmState: FilmstripState? = null,
+    filmIndex: (Int) -> Int = { it },
 ) {
     val environment = LocalWorkspaceMedia.current ?: return
     if (items.isEmpty()) return
     var currentIndex by rememberSaveable { mutableIntStateOf(startIndex.coerceIn(0, items.lastIndex)) }
-    val resolvedItems = items.map { item ->
-        val resolved = rememberWorkspaceMediaResolution(environment, item.path)
-        val model = WorkspaceMediaModel(environment.sessionId, item.path, resolved?.identity)
-        Triple(item, resolved?.available, model)
+    // 只有当前页需要解析保存、标注与分享目标。图片由 Coil 按可见页加载。
+    val active = currentIndex.coerceIn(items.indices)
+    val current = items[active]
+    val resolved = rememberWorkspaceMediaResolution(environment, current.path)
+    val initialPages = remember(items, environment.sessionId, environment.cache) {
+        items.map { item ->
+            val cached = environment.cache.get(environment.sessionId, item.path)
+            val model = WorkspaceMediaModel(environment.sessionId, item.path, cached?.identity)
+            ImageLightboxPage(
+                imageUrl = model.toUri(),
+                model = model,
+                title = item.title?.takeIf(String::isNotBlank) ?: mediaDisplayName(item.path),
+                subtitle = item.subtitle,
+            )
+        }
     }
-    val pages = resolvedItems.map { (item, _, model) ->
-        ImageLightboxPage(
-            imageUrl = model.toUri(),
-            model = model,
-            title = item.title?.takeIf(String::isNotBlank) ?: mediaDisplayName(item.path),
-            subtitle = item.subtitle,
-        )
+    // 文件原地更新后，展示和操作必须同时切换到新版本，重复路径也需同步。
+    val pages = remember(initialPages) { initialPages.toMutableStateList() }
+    val identity = resolved?.identity
+    LaunchedEffect(pages, current.path, resolved) {
+        if (resolved == null) return@LaunchedEffect
+        val previous = pages[active].model as WorkspaceMediaModel
+        if (previous.identity == identity) return@LaunchedEffect
+        val updated = previous.copy(identity = identity)
+        items.forEachIndexed { i, item ->
+            if (item.path == current.path) pages[i] = pages[i].copy(imageUrl = updated.toUri(), model = updated)
+        }
     }
     val viewerNotice = remember { InfinityNoticeController() }
     val messenger = remember(viewerNotice) {
@@ -157,12 +175,13 @@ fun WorkspaceImageGroupViewer(
         val annotate = LocalImageAnnotationLauncher.current
         ImageLightboxGallery(
             pages = pages,
+            filmState = filmState,
+            filmIndex = filmIndex,
             startIndex = currentIndex,
             onDismiss = onDismiss,
             onPageChanged = { currentIndex = it },
             actionsForPage = { pageIndex ->
-                val target = resolvedItems.getOrNull(pageIndex)
-                val available = target?.second
+                val available = resolved?.available?.takeIf { pageIndex == active }
                 fun withAvailable(action: (MediaResolution.Available) -> Unit): () -> Unit = {
                     if (available != null) action(available) else messenger.show(unavailableText, true)
                 }
@@ -171,7 +190,7 @@ fun WorkspaceImageGroupViewer(
                     onShare = withAvailable(runner::share),
                     onOpenWith = withAvailable(runner::openWith),
                     onAnnotate = annotate?.let { launch ->
-                        withAvailable { onDismiss(); launch(target!!.first.path) }
+                        withAvailable { onDismiss(); launch(current.path) }
                     },
                 )
             },
@@ -186,7 +205,7 @@ fun WorkspaceImageGroupViewer(
     }
 }
 
-/** 按类别打开已解析媒体：图片进 Lightbox，视频按平台能力进全屏播放或缩略图外部播放面板，音频与其它文件进底部面板。 */
+/** 按类别打开已解析媒体：图片进 Lightbox，视频按平台能力进全屏播放或缩略图外部播放面板，音频进全屏播放，其它文件进底部面板。 */
 @Composable
 fun WorkspaceMediaViewerFor(
     available: MediaResolution.Available,
@@ -206,9 +225,7 @@ fun WorkspaceMediaViewerFor(
                 }
             }
         }
-        MediaKind.AUDIO -> MediaPanelSheet(onDismiss = onDismiss) {
-            WorkspaceAudioCard(available = available, autoPlay = true, showActions = true)
-        }
+        MediaKind.AUDIO -> WorkspaceAudioFullscreen(available, onDismiss)
         MediaKind.FILE -> MediaPanelSheet(onDismiss = onDismiss) {
             WorkspaceFileCard(available = available, model = model)
         }
@@ -238,7 +255,7 @@ fun WorkspaceMediaViewer(path: String, onDismiss: () -> Unit) {
     }
 }
 
-/** 音频、普通文件与不可用占位的面板；与全站上滑面板同一外壳，宽窗口居中显示。 */
+/** 普通文件与不可用占位的面板；与全站上滑面板同一外壳，宽窗口居中显示。 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun MediaPanelSheet(onDismiss: () -> Unit, content: @Composable () -> Unit) {

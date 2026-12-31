@@ -35,6 +35,9 @@ internal object MacAudioPlaybackBridge {
         if (handle != 0L) nativeClose(handle)
     }
 
+    fun filmFrames(path: String): Array<ByteArray>? = if (isAvailable) nativeFilmFrames(path) else null
+
+    @JvmStatic private external fun nativeFilmFrames(path: String): Array<ByteArray>?
     @JvmStatic private external fun nativeOpen(path: String): Long
     @JvmStatic private external fun nativePlay(handle: Long)
     @JvmStatic private external fun nativePause(handle: Long)

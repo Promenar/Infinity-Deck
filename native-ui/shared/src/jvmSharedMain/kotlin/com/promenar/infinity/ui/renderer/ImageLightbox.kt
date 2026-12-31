@@ -2,7 +2,6 @@ package com.promenar.infinity.ui.renderer
 
 import com.promenar.infinity.ui.common.fullscreenSideInsets
 import com.promenar.infinity.ui.common.fullscreenBodyInsets
-import com.promenar.infinity.ui.common.FullscreenHeader
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
@@ -10,7 +9,40 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.layout.PaddingValues
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
+import androidx.compose.foundation.border
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.ZoomIn
+import androidx.compose.material.icons.rounded.ZoomOut
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.isCtrlPressed
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import com.promenar.infinity.ui.theme.InfinityMonospace
+import androidx.compose.ui.unit.sp
+import com.promenar.infinity.resources.media_viewer_more
+import com.promenar.infinity.resources.media_viewer_zoom
+import com.promenar.infinity.resources.artifact_kind_image
+import com.promenar.infinity.ui.common.InfinityDropdownMenu
+import com.promenar.infinity.ui.common.InfinityMenuItem
+import com.promenar.infinity.ui.media.FilmstripState
+import com.promenar.infinity.ui.media.railWheel
+import kotlin.math.abs
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -30,7 +62,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -74,7 +105,6 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -114,7 +144,6 @@ import com.promenar.infinity.ui.common.ReportInfinityNoticeTopOffset
 import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import com.promenar.infinity.ui.testing.UiTags
 import com.promenar.infinity.ui.theme.InfinityMotion
-import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.ThemePreferenceStore
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import java.util.Locale
@@ -122,7 +151,7 @@ import kotlin.math.hypot
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 
-/** 查看器底部操作；提供时替代按地址重新下载图片的旧保存与分享。 */
+/** 查看器操作；提供时替代按地址重新下载图片的旧保存与分享。 */
 data class ImageLightboxActions(
     val onSave: () -> Unit,
     val onShare: () -> Unit,
@@ -235,8 +264,8 @@ fun ImageLightbox(
 /**
  * 全站统一多图大图查看器：
  * - 未放大态左右滑动切换上下张，双指捏合或双击平滑缩放（1×–5×），放大态锁定翻页并做边界夹紧拖拽；
- * - 移除触摸无级旋转，改为底部按钮每次顺时针 90° 旋转，并提供一键复位与顶栏状态提示；
- * - 宽屏（>=600dp）保留左右辅助翻页按钮，360dp 大字号下工具栏自适应纯图标单行展示。
+ * - 移除触摸无级旋转，改为操作菜单每次顺时针 90° 旋转，并提供一键复位与顶栏状态提示；
+ * - 宽屏（>=600dp）保留左右辅助翻页按钮，底部按真实页序展示带刻度的缩略图。
  */
 @Composable
 fun ImageLightboxGallery(
@@ -245,6 +274,8 @@ fun ImageLightboxGallery(
     onDismiss: () -> Unit,
     actionsForPage: ((Int) -> ImageLightboxActions?)? = null,
     onPageChanged: ((Int) -> Unit)? = null,
+    filmState: FilmstripState? = null,
+    filmIndex: (Int) -> Int = { it },
     overlay: (@Composable BoxScope.(Int) -> Unit)? = null,
 ) {
     if (pages.isEmpty()) return
@@ -267,8 +298,29 @@ fun ImageLightboxGallery(
     val currentIndex = pagerState.currentPage.coerceIn(0, pages.lastIndex)
     val currentPage = pages[currentIndex]
 
-    LaunchedEffect(currentIndex) {
+    val reveal = remember { Animatable(if (reduceMotion) 1f else 0f) }
+    var closing by remember { mutableStateOf(false) }
+    val dismiss by rememberUpdatedState(onDismiss)
+    val drag = remember { Animatable(0f) }
+    var zoomSignal by remember { mutableIntStateOf(0) }
+    val close: () -> Unit = { closing = true }
+    LaunchedEffect(closing, reduceMotion) {
+        if (closing) {
+            if (!reduceMotion) reveal.animateTo(0f, tween(275))
+            dismiss()
+        } else if (reduceMotion) reveal.snapTo(1f) else reveal.animateTo(1f, tween(355))
+    }
+    LaunchedEffect(currentIndex, filmState) {
         onPageChanged?.invoke(currentIndex)
+        filmState?.reveal(filmIndex(currentIndex))
+    }
+    val navigate: (Int) -> Unit = { index ->
+        if (!closing && index in pages.indices && index != currentIndex) {
+            scope.launch {
+                if (reduceMotion) pagerState.scrollToPage(index)
+                else pagerState.animateScrollToPage(index, animationSpec = tween(249))
+            }
+        }
     }
 
     var currentScale by remember { mutableFloatStateOf(ImageLightboxGestureMath.MIN_SCALE) }
@@ -292,7 +344,8 @@ fun ImageLightboxGallery(
     val isZoomed = ImageLightboxGestureMath.isZoomed(currentScale)
     val transformSummary = ImageLightboxGestureMath.formatTransformSummary(currentScale, quarterTurns)
     val resetEnabled = ImageLightboxGestureMath.isTransformed(currentScale, quarterTurns)
-    val compactLabels = with(LocalDensity.current) { fontScale >= 1.25f }
+    val zoom = { zoomSignal++; Unit }
+    val keyboard = remember { FocusRequester() }
 
     val animatedRotation by animateFloatAsState(
         targetValue = quarterTurns * 90f,
@@ -305,21 +358,51 @@ fun ImageLightboxGallery(
     val pillSurface = scheme.scrim.copy(alpha = 0.6f)
 
     InfinityFullscreenDialog(
-        onDismissRequest = onDismiss,
-        systemBarColor = scheme.scrim,
+        onDismissRequest = close,
+        systemBarColor = scheme.background,
+        contentTransition = true,
     ) {
         ReportInfinityNoticeTopOffset(12.dp)
+        LaunchedEffect(Unit) { keyboard.requestFocus() }
+        var windowOffset by remember { mutableStateOf(Offset.Zero) }
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
-                .background(scheme.scrim.copy(alpha = 0.96f)),
+                .onGloballyPositioned { windowOffset = it.positionInWindow() }
+                .focusRequester(keyboard)
+                .onPreviewKeyEvent {
+                    if (it.type != KeyEventType.KeyDown) false else when (it.key) {
+                        Key.DirectionLeft -> { navigate(currentIndex - 1); true }
+                        Key.DirectionRight -> { navigate(currentIndex + 1); true }
+                        Key.Equals, Key.Plus, Key.NumPadAdd -> { if (!isZoomed) zoom(); true }
+                        Key.Minus, Key.NumPadSubtract -> { resetTransform(); true }
+                        else -> false
+                    }
+                }.focusable(),
         ) {
             val isWide = maxWidth >= 600.dp
+            Canvas(Modifier.matchParentSize()) {
+                val opacity = (1f - drag.value / size.height.coerceAtLeast(1f)).coerceIn(.35f, 1f)
+                drawRect(scheme.background.copy(alpha = (reveal.value * 1.65f).coerceAtMost(1f) * opacity))
+            }
 
             HorizontalPager(
                 state = pagerState,
-                userScrollEnabled = !isZoomed,
-                modifier = Modifier.fillMaxSize(),
+                userScrollEnabled = !isZoomed && !closing,
+                modifier = Modifier.fillMaxSize().graphicsLayer {
+                    val fraction = reveal.value
+                    val down = drag.value
+                    val retreat = (down / size.height.coerceAtLeast(1f)).coerceIn(0f, .6f)
+                    val target = if (fraction < 1f) filmState?.origin(filmIndex(currentIndex)) else null
+                    val distance = 1f - fraction
+                    val start = if (target == null) .94f else
+                        maxOf(target.width / size.width, target.height / size.height).coerceIn(.05f, 1f)
+                    scaleX = start * distance + fraction * (1f - retreat * .32f)
+                    scaleY = scaleX
+                    translationX = if (target != null) (target.center.x - windowOffset.x - size.width / 2) * distance else 0f
+                    translationY = down * fraction + if (target != null) (target.center.y - windowOffset.y - size.height / 2) * distance else 0f
+                    alpha = if (target == null) fraction else (fraction * 3f).coerceAtMost(1f)
+                },
             ) { pageIndex ->
                 val pageItem = pages[pageIndex]
                 val isActive = pageIndex == currentIndex
@@ -328,6 +411,9 @@ fun ImageLightboxGallery(
                     isActive = isActive,
                     rotationDegrees = if (isActive) animatedRotation else 0f,
                     resetSignal = resetSignal,
+                    zoomSignal = zoomSignal,
+                    drag = drag,
+                    onDismiss = close,
                     reduceMotion = reduceMotion,
                     onTap = { showChrome = !showChrome },
                     onTransformChanged = { nextScale, nextOffset ->
@@ -339,11 +425,111 @@ fun ImageLightboxGallery(
                 )
             }
 
+            val chrome = showChrome && !closing
+            // 第一帧先放置当前页，预览带稍后进入，避免首帧同时装载多张缩略图。
+            var stripReady by remember { mutableStateOf(reduceMotion) }
+            LaunchedEffect(reduceMotion) {
+                if (!reduceMotion) androidx.compose.runtime.withFrameNanos { }
+                stripReady = true
+            }
+            val actionItems = buildList {
+                add(
+                    LightboxActionItem(
+                        icon = Icons.Rounded.RestartAlt,
+                        shortLabel = stringResource(Res.string.media_lightbox_action_reset),
+                        description = stringResource(Res.string.media_action_reset_zoom),
+                        enabled = resetEnabled,
+                        onClick = resetTransform,
+                    ),
+                )
+                add(
+                    LightboxActionItem(
+                        icon = Icons.Rounded.RotateRight,
+                        shortLabel = stringResource(Res.string.media_lightbox_action_rotate),
+                        description = stringResource(Res.string.media_action_rotate),
+                        onClick = { quarterTurns = ImageLightboxGestureMath.nextQuarterTurns(quarterTurns) },
+                    ),
+                )
+                add(
+                    LightboxActionItem(
+                        icon = Icons.Rounded.SaveAlt,
+                        shortLabel = stringResource(Res.string.media_lightbox_action_save),
+                        description = stringResource(Res.string.media_action_save),
+                        onClick = {
+                            if (currentActions != null) currentActions.onSave()
+                            else scope.launch { defaultActions.saveImage(currentPage.imageUrl, defaultFeedback) }
+                        },
+                    ),
+                )
+                add(
+                    LightboxActionItem(
+                        icon = Icons.Rounded.Share,
+                        shortLabel = stringResource(Res.string.media_lightbox_action_share),
+                        description = stringResource(Res.string.media_action_share),
+                        onClick = {
+                            if (currentActions != null) currentActions.onShare()
+                            else scope.launch { defaultActions.shareImage(currentPage.imageUrl, defaultFeedback) }
+                        },
+                    ),
+                )
+                currentActions?.onAnnotate?.let { annotate ->
+                    add(
+                        LightboxActionItem(
+                            icon = Icons.Rounded.Draw,
+                            shortLabel = stringResource(Res.string.media_lightbox_action_annotate),
+                            description = stringResource(Res.string.annotation_cd_edit_image),
+                            testTag = UiTags.IMAGE_LIGHTBOX_ANNOTATE,
+                            onClick = annotate,
+                        ),
+                    )
+                }
+                currentActions?.onOpenWith?.let { openWith ->
+                    add(
+                        LightboxActionItem(
+                            icon = Icons.Rounded.OpenInNew,
+                            shortLabel = stringResource(Res.string.media_lightbox_action_open_with),
+                            description = stringResource(Res.string.media_action_open_with),
+                            onClick = openWith,
+                        ),
+                    )
+                }
+                if (currentActions?.onSetAsWallpaper != null || defaultActions.canSetAsWallpaper) {
+                    val wallpaperOkMsg = stringResource(Res.string.wallpaper_notice_set_success)
+                    val wallpaperFailMsg = stringResource(Res.string.wallpaper_notice_import_failed)
+                    val darkForWallpaper = scheme.background.luminance() < 0.5f
+                    add(
+                        LightboxActionItem(
+                            icon = Icons.Rounded.Wallpaper,
+                            shortLabel = stringResource(Res.string.media_lightbox_action_wallpaper),
+                            description = stringResource(Res.string.media_action_set_wallpaper),
+                            testTag = "IMAGE_LIGHTBOX_SET_WALLPAPER",
+                            onClick = {
+                                val customHandler = currentActions?.onSetAsWallpaper
+                                if (customHandler != null) {
+                                    customHandler()
+                                } else {
+                                    scope.launch {
+                                        defaultActions.setAsWallpaper(
+                                            model = currentPage.model ?: currentPage.imageUrl,
+                                            dark = darkForWallpaper,
+                                            successMessage = wallpaperOkMsg,
+                                            failureMessage = wallpaperFailMsg,
+                                        )
+                                    }
+                                }
+                            },
+                        ),
+                    )
+                }
+            }
             AnimatedVisibility(
-                visible = showChrome,
+                visible = chrome,
                 enter = fadeIn(if (reduceMotion) snap() else tween(InfinityMotion.DurationShort)),
                 exit = fadeOut(if (reduceMotion) snap() else tween(InfinityMotion.DurationShort)),
-                modifier = Modifier.align(Alignment.TopCenter),
+                modifier = Modifier.align(Alignment.TopCenter).graphicsLayer {
+                    alpha = reveal.value
+                    translationY = -10.dp.toPx() * (1f - reveal.value)
+                },
             ) {
                 LightboxTopBar(
                     currentIndex = currentIndex,
@@ -351,13 +537,16 @@ fun ImageLightboxGallery(
                     title = currentPage.title,
                     subtitle = currentPage.subtitle,
                     transformSummary = transformSummary,
-                    onDismiss = onDismiss,
+                    onDismiss = close,
+                    zoomed = isZoomed,
+                    onZoom = zoom,
+                    actions = actionItems,
                 )
             }
 
             if (isWide && pages.size > 1) {
                 AnimatedVisibility(
-                    visible = showChrome && currentIndex > 0,
+                    visible = chrome && currentIndex > 0,
                     enter = fadeIn(if (reduceMotion) snap() else tween(InfinityMotion.DurationShort)),
                     exit = fadeOut(if (reduceMotion) snap() else tween(InfinityMotion.DurationShort)),
                     modifier = Modifier.align(Alignment.CenterStart).fullscreenSideInsets().padding(start = 16.dp),
@@ -365,13 +554,13 @@ fun ImageLightboxGallery(
                     InfinityIconButton(
                         icon = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
                         contentDescription = stringResource(Res.string.media_action_previous),
-                        onClick = { scope.launch { pagerState.animateScrollToPage((currentIndex - 1).coerceAtLeast(0)) } },
+                        onClick = { navigate(currentIndex - 1) },
                         tint = overlayTint,
                         modifier = Modifier.clip(CircleShape).background(pillSurface),
                     )
                 }
                 AnimatedVisibility(
-                    visible = showChrome && currentIndex < pages.lastIndex,
+                    visible = chrome && currentIndex < pages.lastIndex,
                     enter = fadeIn(if (reduceMotion) snap() else tween(InfinityMotion.DurationShort)),
                     exit = fadeOut(if (reduceMotion) snap() else tween(InfinityMotion.DurationShort)),
                     modifier = Modifier.align(Alignment.CenterEnd).fullscreenSideInsets().padding(end = 16.dp),
@@ -379,7 +568,7 @@ fun ImageLightboxGallery(
                     InfinityIconButton(
                         icon = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                         contentDescription = stringResource(Res.string.media_action_next),
-                        onClick = { scope.launch { pagerState.animateScrollToPage((currentIndex + 1).coerceAtMost(pages.lastIndex)) } },
+                        onClick = { navigate(currentIndex + 1) },
                         tint = overlayTint,
                         modifier = Modifier.clip(CircleShape).background(pillSurface),
                     )
@@ -387,107 +576,15 @@ fun ImageLightboxGallery(
             }
 
             AnimatedVisibility(
-                visible = showChrome,
+                visible = chrome && stripReady && pages.size > 1,
                 enter = fadeIn(if (reduceMotion) snap() else tween(InfinityMotion.DurationShort)),
                 exit = fadeOut(if (reduceMotion) snap() else tween(InfinityMotion.DurationShort)),
-                modifier = Modifier.align(Alignment.BottomCenter),
+                modifier = Modifier.align(Alignment.BottomCenter).graphicsLayer {
+                    alpha = reveal.value
+                    translationY = 15.dp.toPx() * (1f - reveal.value)
+                },
             ) {
-                val actionItems = buildList {
-                    add(
-                        LightboxActionItem(
-                            icon = Icons.Rounded.RestartAlt,
-                            shortLabel = stringResource(Res.string.media_lightbox_action_reset),
-                            description = stringResource(Res.string.media_action_reset_zoom),
-                            enabled = resetEnabled,
-                            onClick = resetTransform,
-                        ),
-                    )
-                    add(
-                        LightboxActionItem(
-                            icon = Icons.Rounded.RotateRight,
-                            shortLabel = stringResource(Res.string.media_lightbox_action_rotate),
-                            description = stringResource(Res.string.media_action_rotate),
-                            onClick = { quarterTurns = ImageLightboxGestureMath.nextQuarterTurns(quarterTurns) },
-                        ),
-                    )
-                    add(
-                        LightboxActionItem(
-                            icon = Icons.Rounded.SaveAlt,
-                            shortLabel = stringResource(Res.string.media_lightbox_action_save),
-                            description = stringResource(Res.string.media_action_save),
-                            onClick = {
-                                if (currentActions != null) currentActions.onSave()
-                                else scope.launch { defaultActions.saveImage(currentPage.imageUrl, defaultFeedback) }
-                            },
-                        ),
-                    )
-                    add(
-                        LightboxActionItem(
-                            icon = Icons.Rounded.Share,
-                            shortLabel = stringResource(Res.string.media_lightbox_action_share),
-                            description = stringResource(Res.string.media_action_share),
-                            onClick = {
-                                if (currentActions != null) currentActions.onShare()
-                                else scope.launch { defaultActions.shareImage(currentPage.imageUrl, defaultFeedback) }
-                            },
-                        ),
-                    )
-                    currentActions?.onAnnotate?.let { annotate ->
-                        add(
-                            LightboxActionItem(
-                                icon = Icons.Rounded.Draw,
-                                shortLabel = stringResource(Res.string.media_lightbox_action_annotate),
-                                description = stringResource(Res.string.annotation_cd_edit_image),
-                                testTag = UiTags.IMAGE_LIGHTBOX_ANNOTATE,
-                                onClick = annotate,
-                            ),
-                        )
-                    }
-                    currentActions?.onOpenWith?.let { openWith ->
-                        add(
-                            LightboxActionItem(
-                                icon = Icons.Rounded.OpenInNew,
-                                shortLabel = stringResource(Res.string.media_lightbox_action_open_with),
-                                description = stringResource(Res.string.media_action_open_with),
-                                onClick = openWith,
-                            ),
-                        )
-                    }
-                    if (currentActions?.onSetAsWallpaper != null || defaultActions.canSetAsWallpaper) {
-                        val wallpaperOkMsg = stringResource(Res.string.wallpaper_notice_set_success)
-                        val wallpaperFailMsg = stringResource(Res.string.wallpaper_notice_import_failed)
-                        val darkForWallpaper = scheme.background.luminance() < 0.5f
-                        add(
-                            LightboxActionItem(
-                                icon = Icons.Rounded.Wallpaper,
-                                shortLabel = stringResource(Res.string.media_lightbox_action_wallpaper),
-                                description = stringResource(Res.string.media_action_set_wallpaper),
-                                testTag = "IMAGE_LIGHTBOX_SET_WALLPAPER",
-                                onClick = {
-                                    val customHandler = currentActions?.onSetAsWallpaper
-                                    if (customHandler != null) {
-                                        customHandler()
-                                    } else {
-                                        scope.launch {
-                                            defaultActions.setAsWallpaper(
-                                                model = currentPage.model ?: currentPage.imageUrl,
-                                                dark = darkForWallpaper,
-                                                successMessage = wallpaperOkMsg,
-                                                failureMessage = wallpaperFailMsg,
-                                            )
-                                        }
-                                    }
-                                },
-                            ),
-                        )
-                    }
-                }
-                LightboxBottomBar(
-                    currentIndex = currentIndex,
-                    pageCount = pages.size,
-                    actions = actionItems,
-                    compactLabels = compactLabels || actionItems.size >= 6,
-                )
+                if (pages.size > 1) LightboxBottomBar(pages, currentIndex, reduceMotion, navigate)
             }
 
             overlay?.invoke(this, currentIndex)
@@ -501,6 +598,9 @@ private fun LightboxZoomablePage(
     isActive: Boolean,
     rotationDegrees: Float,
     resetSignal: Int,
+    zoomSignal: Int,
+    drag: Animatable<Float, androidx.compose.animation.core.AnimationVector1D>,
+    onDismiss: () -> Unit,
     reduceMotion: Boolean,
     onTap: () -> Unit,
     onTransformChanged: (Float, Offset) -> Unit,
@@ -511,6 +611,8 @@ private fun LightboxZoomablePage(
     var scale by remember(page.model ?: page.imageUrl) { mutableFloatStateOf(ImageLightboxGestureMath.MIN_SCALE) }
     var offset by remember(page.model ?: page.imageUrl) { mutableStateOf(Offset.Zero) }
 
+    var imageRatio by remember(page.imageUrl) { mutableFloatStateOf(0f) }
+    var lastZoom by remember { mutableIntStateOf(zoomSignal) }
     LaunchedEffect(isActive, resetSignal) {
         if (!isActive || resetSignal > 0) {
             scale = ImageLightboxGestureMath.MIN_SCALE
@@ -518,47 +620,83 @@ private fun LightboxZoomablePage(
         }
     }
 
+    fun magnify(tap: Offset) {
+        val targetScale = if (ImageLightboxGestureMath.isZoomed(scale)) {
+            ImageLightboxGestureMath.MIN_SCALE
+        } else {
+            ImageLightboxGestureMath.DOUBLE_TAP_SCALE
+        }
+        val targetOffset = if (targetScale <= ImageLightboxGestureMath.MIN_SCALE || viewportSize.width <= 0 || viewportSize.height <= 0) {
+            Offset.Zero
+        } else {
+            val center = Offset(viewportSize.width / 2f, viewportSize.height / 2f)
+            val desired = (center - tap) * (targetScale - 1f)
+            ImageLightboxGestureMath.clampOffset(desired, viewportSize, targetScale)
+        }
+        if (reduceMotion) {
+            scale = targetScale
+            offset = targetOffset
+            onTransformChanged(scale, offset)
+        } else {
+            val startScale = scale
+            val startOffset = offset
+            scope.launch {
+                val progress = Animatable(0f)
+                progress.animateTo(1f, tween(InfinityMotion.effectiveDurationMedium, easing = InfinityMotion.EmphasizedDecelerate)) {
+                    val t = value
+                    scale = startScale + (targetScale - startScale) * t
+                    offset = Offset(
+                        startOffset.x + (targetOffset.x - startOffset.x) * t,
+                        startOffset.y + (targetOffset.y - startOffset.y) * t,
+                    )
+                    onTransformChanged(scale, offset)
+                }
+            }
+        }
+    }
+    LaunchedEffect(zoomSignal, isActive) {
+        if (isActive && zoomSignal > 0 && zoomSignal != lastZoom) {
+            magnify(Offset(viewportSize.width / 2f, viewportSize.height / 2f))
+        }
+        lastZoom = zoomSignal
+    }
+    val desktop = LocalPlatformCapabilities.current.isDesktop
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .pointerInput(desktop, isActive, viewportSize) {
+                if (desktop && isActive) awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        if (event.type != PointerEventType.Scroll) continue
+                        val change = event.changes.firstOrNull() ?: continue
+                        val dy = change.scrollDelta.y
+                        if (dy == 0f || change.isConsumed) continue
+                        if (imageRatio in .001f..0.62f && !event.keyboardModifiers.isCtrlPressed) {
+                            val target = (size.width / (size.height * imageRatio)).coerceIn(1f, 5f)
+                            if (scale <= 1.01f) {
+                                scale = target
+                                offset = Offset(0f, size.height * (target - 1f) / 2)
+                            }
+                            offset = ImageLightboxGestureMath.clampOffset(offset - Offset(0f, dy * 54.dp.toPx()), viewportSize, scale)
+                        } else {
+                            val old = scale
+                            scale = ImageLightboxGestureMath.clampScale(old * kotlin.math.exp((-dy * .15f).coerceIn(-1f, 1f)))
+                            val relative = change.position - Offset(size.width / 2f, size.height / 2f)
+                            offset = ImageLightboxGestureMath.clampOffset(relative + (offset - relative) * (scale / old), viewportSize, scale)
+                        }
+                        onTransformChanged(scale, offset)
+                        change.consume()
+                    }
+                }
+            }
             .onSizeChanged { viewportSize = it }
             .pointerInput(isActive, viewportSize) {
                 detectTapGestures(
                     onTap = { onTap() },
                     onDoubleTap = { tap ->
                         if (!isActive) return@detectTapGestures
-                        val targetScale = if (ImageLightboxGestureMath.isZoomed(scale)) {
-                            ImageLightboxGestureMath.MIN_SCALE
-                        } else {
-                            ImageLightboxGestureMath.DOUBLE_TAP_SCALE
-                        }
-                        val targetOffset = if (targetScale <= ImageLightboxGestureMath.MIN_SCALE || viewportSize.width <= 0 || viewportSize.height <= 0) {
-                            Offset.Zero
-                        } else {
-                            val center = Offset(viewportSize.width / 2f, viewportSize.height / 2f)
-                            val desired = (center - tap) * (targetScale - 1f)
-                            ImageLightboxGestureMath.clampOffset(desired, viewportSize, targetScale)
-                        }
-                        if (reduceMotion) {
-                            scale = targetScale
-                            offset = targetOffset
-                            onTransformChanged(scale, offset)
-                        } else {
-                            val startScale = scale
-                            val startOffset = offset
-                            scope.launch {
-                                val progress = Animatable(0f)
-                                progress.animateTo(1f, tween(InfinityMotion.effectiveDurationMedium, easing = InfinityMotion.EmphasizedDecelerate)) {
-                                    val t = value
-                                    scale = startScale + (targetScale - startScale) * t
-                                    offset = Offset(
-                                        startOffset.x + (targetOffset.x - startOffset.x) * t,
-                                        startOffset.y + (targetOffset.y - startOffset.y) * t,
-                                    )
-                                    onTransformChanged(scale, offset)
-                                }
-                            }
-                        }
+                        magnify(tap)
                     },
                 )
             }
@@ -567,6 +705,8 @@ private fun LightboxZoomablePage(
                     awaitFirstDown(requireUnconsumed = false)
                     var passedSlop = false
                     var accumulatedPan = Offset.Zero
+                    var pulling = false
+                    var pulled = 0f
                     do {
                         val event = awaitPointerEvent()
                         val pressedCount = event.changes.count { it.pressed }
@@ -594,8 +734,21 @@ private fun LightboxZoomablePage(
                                 event.changes.forEach { if (it.positionChanged()) it.consume() }
                             }
                         }
-                        // 未放大且单指触摸：不消费事件，完全交还外层 HorizontalPager 翻页。
+                        else if (!passedSlop && !event.changes.any { it.isConsumed }) {
+                            accumulatedPan += panChange
+                            if (!pulling && abs(accumulatedPan.x) > viewConfig.touchSlop) passedSlop = true
+                            if (!passedSlop && accumulatedPan.y > viewConfig.touchSlop) pulling = true
+                            if (pulling) {
+                                pulled = accumulatedPan.y.coerceAtLeast(0f)
+                                if (!reduceMotion) scope.launch { drag.snapTo(pulled) }
+                                event.changes.forEach { if (it.positionChanged()) it.consume() }
+                            }
+                        }
                     } while (event.changes.any { it.pressed })
+                    if (pulling) {
+                        if (!passedSlop && pulled > minOf(viewportSize.height * .17f, 120.dp.toPx())) onDismiss()
+                        else scope.launch { drag.animateTo(0f, if (reduceMotion) snap() else tween(184)) }
+                    }
                 }
             },
         contentAlignment = Alignment.Center,
@@ -603,6 +756,10 @@ private fun LightboxZoomablePage(
         AsyncImage(
             model = page.model ?: page.imageUrl,
             contentDescription = page.title,
+            onSuccess = { result ->
+                val intrinsic = result.painter.intrinsicSize
+                if (intrinsic.width > 0 && intrinsic.height > 0) imageRatio = intrinsic.width / intrinsic.height
+            },
             contentScale = ContentScale.Fit,
             modifier = Modifier
                 .fillMaxSize()
@@ -625,68 +782,55 @@ private fun LightboxTopBar(
     subtitle: String?,
     transformSummary: String?,
     onDismiss: () -> Unit,
+    zoomed: Boolean,
+    onZoom: () -> Unit,
+    actions: List<LightboxActionItem>,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val overlayTint = MaterialTheme.infinityDomainColors.overlayContent
-    val pillSurface = scheme.scrim.copy(alpha = 0.6f)
-    FullscreenHeader(
-        onClose = onDismiss,
-        closeLabel = stringResource(Res.string.media_action_close),
-        immersive = true,
-        desktopGap = 10.dp,
-        modifier = Modifier
-            .background(Brush.verticalGradient(listOf(scheme.scrim.copy(alpha = 0.85f), Color.Transparent)))
-            .statusBarsPadding(),
+    val ink = scheme.onSurface
+    val surface = Modifier.clip(CircleShape).background(ink.copy(alpha = .065f))
+    var menu by remember(currentIndex) { mutableStateOf(false) }
+    Row(
+        Modifier.fillMaxWidth()
+            .background(Brush.verticalGradient(listOf(scheme.background, scheme.background.copy(.94f), scheme.background.copy(.83f), Color.Transparent)))
+            .statusBarsPadding().fullscreenSideInsets()
+            .padding(start = if (LocalPlatformCapabilities.current.supportsNativeMacWindowChrome) 84.dp else 10.dp,
+                end = 10.dp, top = 8.dp, bottom = 16.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
+        InfinityIconButton(Icons.Rounded.Close, stringResource(Res.string.media_action_close), onDismiss,
+            modifier = surface, tint = ink)
         if (pageCount > 1) {
-            Surface(shape = CircleShape, color = pillSurface) {
-                Text(
-                    text = stringResource(Res.string.media_carousel_page, currentIndex + 1, pageCount),
-                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                    fontWeight = FontWeight.SemiBold,
-                    color = overlayTint,
-                    maxLines = 1,
-                    softWrap = false,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                )
-            }
+            Text((currentIndex + 1).toString().padStart(2, '0'), color = scheme.primary, fontSize = 22.sp,
+                fontFamily = InfinityMonospace, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+            Box(Modifier.width(1.dp).height(22.dp).background(ink.copy(.22f)))
         }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            title?.takeIf(String::isNotBlank)?.let {
-                Text(
-                    text = it,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = overlayTint,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            subtitle?.takeIf(String::isNotBlank)?.let {
-                Text(
-                    text = it,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = overlayTint.copy(alpha = 0.72f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+        Column(Modifier.weight(1f)) {
+            Text(title?.takeIf { it.isNotBlank() } ?: stringResource(Res.string.artifact_kind_image),
+                color = ink, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val details = listOfNotNull(
+                transformSummary, if (pageCount > 1) stringResource(Res.string.media_carousel_page, currentIndex + 1, pageCount) else null,
+                subtitle?.takeIf { it.isNotBlank() },
+            ).joinToString("  ·  ")
+            if (details.isNotEmpty()) Text(details, color = ink.copy(.72f), style = MaterialTheme.typography.labelSmall,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        transformSummary?.let { summary ->
-            Surface(
-                shape = CircleShape,
-                color = scheme.primaryContainer.copy(alpha = 0.92f),
-            ) {
-                Text(
-                    text = summary,
-                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                    fontWeight = FontWeight.SemiBold,
-                    color = scheme.onPrimaryContainer,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                )
+        InfinityIconButton(if (zoomed) Icons.Rounded.ZoomOut else Icons.Rounded.ZoomIn,
+            stringResource(if (zoomed) Res.string.media_action_reset_zoom else Res.string.media_viewer_zoom),
+            onZoom, tint = ink, modifier = surface)
+        Box {
+            InfinityIconButton(Icons.Rounded.MoreHoriz, stringResource(Res.string.media_viewer_more),
+                { menu = true }, tint = ink, modifier = surface)
+            InfinityDropdownMenu(expanded = menu, onDismissRequest = { menu = false }, alignToAnchorEnd = true) {
+                actions.forEach { item ->
+                    InfinityMenuItem(
+                        text = { Text(item.shortLabel) },
+                        leadingIcon = { Icon(item.icon, item.description, Modifier.size(20.dp)) },
+                        modifier = item.testTag?.let { Modifier.testTag(it) } ?: Modifier,
+                        enabled = item.enabled,
+                        onClick = { menu = false; item.onClick() },
+                    )
+                }
             }
         }
     }
@@ -694,93 +838,63 @@ private fun LightboxTopBar(
 
 @Composable
 private fun LightboxBottomBar(
+    pages: List<ImageLightboxPage>,
     currentIndex: Int,
-    pageCount: Int,
-    actions: List<LightboxActionItem>,
-    compactLabels: Boolean,
+    reduceMotion: Boolean,
+    navigate: (Int) -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val overlayTint = MaterialTheme.infinityDomainColors.overlayContent
-    val toolbarSurface = scheme.scrim.copy(alpha = 0.82f)
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(Brush.verticalGradient(listOf(Color.Transparent, scheme.scrim.copy(alpha = 0.86f))))
-            .fullscreenBodyInsets()
-            .padding(horizontal = 14.dp, vertical = 14.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+    val cells = rememberLazyListState(initialFirstVisibleItemIndex = currentIndex)
+    val desktop = LocalPlatformCapabilities.current.isDesktop
+    BoxWithConstraints(
+        Modifier.fillMaxWidth()
+            .background(Brush.verticalGradient(listOf(Color.Transparent, scheme.background.copy(.91f), scheme.background.copy(.96f))))
+            .fullscreenBodyInsets().height(84.dp),
+        contentAlignment = Alignment.Center,
     ) {
-        if (pageCount > 1) {
-            // 深色半透明胶囊底托确保白底角色设定图等高亮度画面下分页指示点依然清晰可辨。
-            Surface(
-                shape = CircleShape,
-                color = scheme.scrim.copy(alpha = 0.62f),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    val dotCount = pageCount.coerceAtMost(9)
-                    val mappedActive = if (pageCount <= 9) currentIndex else (currentIndex * (dotCount - 1) / (pageCount - 1).coerceAtLeast(1))
-                    for (i in 0 until dotCount) {
-                        val active = i == mappedActive
-                        Box(
-                            Modifier
-                                .height(6.dp)
-                                .width(if (active) 16.dp else 6.dp)
-                                .clip(CircleShape)
-                                .background(if (active) overlayTint else overlayTint.copy(alpha = 0.45f)),
-                        )
-                    }
-                }
-            }
+        val centerOffset = with(LocalDensity.current) { -((maxWidth - 109.dp) / 2).roundToPx().coerceAtLeast(0) }
+        LaunchedEffect(currentIndex, centerOffset) {
+            if (reduceMotion || abs(cells.firstVisibleItemIndex - currentIndex) > 15)
+                cells.scrollToItem(currentIndex, centerOffset)
+            else cells.animateScrollToItem(currentIndex, centerOffset)
         }
-
-        Surface(
-            shape = InfinityShapeTokens.XLarge,
-            color = toolbarSurface,
-            border = BorderStroke(0.5.dp, overlayTint.copy(alpha = 0.16f)),
-            modifier = Modifier.widthIn(max = 460.dp).fillMaxWidth(),
+        LazyRow(
+            modifier = Modifier.railWheel(desktop, cells), state = cells,
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = if (compactLabels) 6.dp else 8.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                actions.forEach { item ->
-                    val tint = if (item.enabled) overlayTint else overlayTint.copy(alpha = 0.38f)
-                    Surface(
-                        shape = InfinityShapeTokens.Large,
-                        color = Color.Transparent,
-                        onClick = item.onClick,
-                        enabled = item.enabled,
-                        modifier = Modifier.weight(1f).let { mod -> item.testTag?.let { mod.testTag(it) } ?: mod },
-                    ) {
-                        Column(
-                            Modifier.padding(horizontal = 2.dp, vertical = if (compactLabels) 8.dp else 6.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
-                        ) {
-                            Icon(
-                                imageVector = item.icon,
-                                contentDescription = item.description,
-                                tint = tint,
-                                modifier = Modifier.size(20.dp),
-                            )
-                            if (!compactLabels) {
-                                Text(
-                                    text = item.shortLabel,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = tint,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis,
+            items(pages.size) { i ->
+                val selected = i == currentIndex
+                val page = pages[i]
+                val amount by animateFloatAsState(if (selected) 1f else 0f,
+                    if (reduceMotion) snap() else tween(210), label = "film_selection")
+                val shape = InfinityShapeTokens.XSmall
+                Box(
+                    Modifier.width((49 + 28 * amount).dp).height(68.dp)
+                        .clickable { navigate(i) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Canvas(Modifier.matchParentSize()) {
+                            for (tick in 0..4) {
+                                val middle = tick == 2
+                                val x = size.width * (tick + .5f) / 5
+                                val length = if (middle) 6.dp.toPx() else 2.5.dp.toPx()
+                                val y = size.height - 3.dp.toPx()
+                                drawLine(
+                                    if (middle && selected) scheme.primary else scheme.onSurface.copy(if (middle) .41f else .18f),
+                                    Offset(x, y), Offset(x, y - length), if (middle) 1.4.dp.toPx() else .7.dp.toPx(),
                                 )
                             }
-                        }
                     }
+                    AsyncImage(
+                        model = page.model ?: page.imageUrl,
+                        contentDescription = stringResource(Res.string.media_carousel_page, i + 1, pages.size),
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxWidth().height((43 + 4 * amount).dp)
+                            .clip(shape).background(scheme.surfaceVariant)
+                            .border(1.5.dp, scheme.primary.copy(alpha = .95f * amount), shape),
+                    )
                 }
             }
         }

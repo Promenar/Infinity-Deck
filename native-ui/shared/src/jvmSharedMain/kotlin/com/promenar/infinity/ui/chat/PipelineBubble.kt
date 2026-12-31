@@ -3,6 +3,15 @@ package com.promenar.infinity.ui.chat
 import androidx.compose.foundation.shape.RoundedCornerShape
 import com.promenar.infinity.ui.theme.LocalDeckSurfaces
 import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.media_long_image
+import com.promenar.infinity.domain.media.ImageAnnotation
+import com.promenar.infinity.ui.media.FilmCaption
+import com.promenar.infinity.ui.media.FilmRecord
+import com.promenar.infinity.ui.media.FilmRecordIcon
+import com.promenar.infinity.ui.media.Filmstrip
+import com.promenar.infinity.ui.media.rememberFilmstripState
+import com.promenar.infinity.ui.renderer.ImageLightboxGallery
+import com.promenar.infinity.ui.renderer.ImageLightboxPage
 import com.promenar.infinity.resources.chat_action_branch
 import com.promenar.infinity.resources.chat_action_cancel_read_aloud
 import com.promenar.infinity.resources.chat_action_copy
@@ -2647,23 +2656,12 @@ private fun ToolInvocationCard(
             if (!resultMedia.isNullOrEmpty()) {
                 com.promenar.infinity.ui.media.ToolMediaList(media = resultMedia)
             }
-            val displayedImages = images.take(4)
-            var groupViewerStart by remember(displayedImages) { mutableStateOf<Int?>(null) }
-            displayedImages.forEachIndexed { idx, imageModel ->
-                ChatImageThumbnail(
-                    imageModel = imageModel,
-                    contentDescription = stringResource(Res.string.chat_cd_tool_image),
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp, max = 220.dp).clip(MaterialTheme.shapes.small),
-                    contentScale = ContentScale.Fit,
-                    onOpen = if (displayedImages.size > 1) ({ groupViewerStart = idx }) else null,
-                )
-            }
-            val activeGroupStart = groupViewerStart
-            if (activeGroupStart != null) {
-                com.promenar.infinity.ui.renderer.ImageLightboxGallery(
-                    pages = displayedImages.map { com.promenar.infinity.ui.renderer.ImageLightboxPage(imageUrl = it) },
-                    startIndex = activeGroupStart,
-                    onDismiss = { groupViewerStart = null },
+            if (images.isNotEmpty()) {
+                ChatImageGroup(
+                    images = images,
+                    description = stringResource(Res.string.chat_cd_tool_image),
+                    singleModifier = Modifier.fillMaxWidth().heightIn(min = 120.dp, max = 220.dp),
+                    singleScale = ContentScale.Fit,
                 )
             }
             // 成功结果的文本是给模型的上下文，经“完整结果”查看；卡内只留错误说明。
@@ -2961,7 +2959,7 @@ private data class ContentSegmentArgs(
 //  工具图片结果解析
 // ─────────────────────────────────────────────────────────────────
 
-private fun extractToolImageModels(data: String?): List<String> {
+internal fun extractToolImageModels(data: String?): List<String> {
     if (data.isNullOrBlank()) return emptyList()
     val raw = data.trim()
     if (raw.startsWith("data:image/") || raw.startsWith("http://") || raw.startsWith("https://") || raw.startsWith("/")) {
@@ -3080,36 +3078,14 @@ fun UserMessageBubble(
                     ) {
                         if (!message.userDocuments.isNullOrEmpty()) MessageDocumentSummary(message.userDocuments.orEmpty())
                         if (!message.userImages.isNullOrEmpty()) {
-                            val userImages = message.userImages.orEmpty()
-                            var viewerStart by remember(userImages) { mutableStateOf<Int?>(null) }
-                            val imagesScroll = rememberScrollState()
-                            Row(
-                                modifier = Modifier
-                                    .widthIn(max = bubbleMaxWidth)
-                                    .horizontalFadingEdges(imagesScroll)
-                                    .horizontalScroll(imagesScroll)
-                                    .testTag("CHAT_USER_IMAGES"),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                userImages.forEachIndexed { idx, dataUrl ->
-                                    ChatImageThumbnail(
-                                        imageModel = dataUrl,
-                                        contentDescription = stringResource(Res.string.chat_cd_attached_image),
-                                        modifier = Modifier.size(160.dp).clip(InfinityShapeTokens.Medium)
-                                            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-                                        contentScale = ContentScale.Crop,
-                                        onOpen = if (userImages.size > 1) ({ viewerStart = idx }) else null,
-                                    )
-                                }
-                            }
-                            val activeViewerStart = viewerStart
-                            if (activeViewerStart != null) {
-                                com.promenar.infinity.ui.renderer.ImageLightboxGallery(
-                                    pages = userImages.map { com.promenar.infinity.ui.renderer.ImageLightboxPage(imageUrl = it) },
-                                    startIndex = activeViewerStart,
-                                    onDismiss = { viewerStart = null },
-                                )
-                            }
+                            ChatImageGroup(
+                                images = message.userImages.orEmpty(),
+                                description = stringResource(Res.string.chat_cd_attached_image),
+                                modifier = Modifier.widthIn(max = bubbleMaxWidth).testTag("CHAT_USER_IMAGES"),
+                                singleModifier = Modifier.size(160.dp),
+                                singleScale = ContentScale.Crop,
+                                annotations = message.userImageAnnotations,
+                            )
                         }
                         if (legacyAttachments.isNotEmpty()) LegacyAttachmentSummary(legacyAttachments)
                         UserMessageQuotes(message.quotes.orEmpty(), maxWidth = bubbleMaxWidth, fontSize = fontSize)
@@ -3836,26 +3812,70 @@ private fun LegacyAttachmentSummary(items: List<ChatLegacyAttachmentItem>) {
     ) {
         Text(stringResource(Res.string.chat_legacy_attachments_title), style = InfinityTypography.labelMedium)
         items.forEach { item ->
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag(UiTags.CHAT_LEGACY_ATTACHMENT_ENTRY)
-                    .clickable { openAttachment(item) }
-                    .padding(vertical = InfinitySpacing.XSmall),
-                horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(Icons.Rounded.AttachFile, contentDescription = null, modifier = Modifier.size(18.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(item.fileName, style = InfinityTypography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(
-                        if (item.unreadableReason == null) item.mimeType else stringResource(Res.string.chat_legacy_attachment_unreadable),
-                        style = InfinityTypography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
+            ChatDocumentRecord(
+                title = item.fileName,
+                detail = if (item.unreadableReason == null) item.mimeType else stringResource(Res.string.chat_legacy_attachment_unreadable),
+                icon = Icons.Rounded.AttachFile,
+                modifier = Modifier.testTag(UiTags.CHAT_LEGACY_ATTACHMENT_ENTRY),
+                onOpen = { openAttachment(item) },
+            )
         }
+    }
+}
+
+// 直接地址无尺寸时先预留宽度，仅可见项完成加载后按实际比例校准。
+internal fun chatFilmAspect(annotation: ImageAnnotation?): Float =
+    if (annotation != null && annotation.width > 0 && annotation.height > 0) {
+        annotation.width.toFloat() / annotation.height
+    } else 1.5f
+
+internal fun isChatLongImage(width: Int, height: Int): Boolean = width > 0 && height > width * 2.2f
+
+@Composable
+private fun ChatImageGroup(
+    images: List<String>,
+    description: String,
+    singleModifier: Modifier,
+    singleScale: ContentScale,
+    modifier: Modifier = Modifier,
+    annotations: List<ImageAnnotation?>? = null,
+) {
+    if (images.isEmpty()) return
+    if (images.size == 1) {
+        ChatImageThumbnail(
+            imageModel = images.first(),
+            contentDescription = description,
+            modifier = modifier.then(singleModifier).clip(InfinityShapeTokens.Large)
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+            contentScale = singleScale,
+        )
+        return
+    }
+    val film = rememberFilmstripState(images.size)
+    val ratios = remember(images) { androidx.compose.runtime.mutableStateMapOf<Int, Float>() }
+    var chosen by remember(images) { mutableStateOf<Int?>(null) }
+    Filmstrip(
+        count = images.size,
+        modifier = modifier,
+        state = film,
+        aspectRatio = { ratios[it] ?: chatFilmAspect(annotations?.getOrNull(it)) },
+    ) { index, cell ->
+        ChatImageThumbnail(
+            imageModel = images[index],
+            contentDescription = "$description ${index + 1} / ${images.size}",
+            modifier = cell.clip(InfinityShapeTokens.Small).background(MaterialTheme.colorScheme.surfaceContainerHigh),
+            contentScale = ContentScale.Crop,
+            onOpen = { chosen = index },
+            onRatio = { ratios[index] = it },
+        )
+    }
+    chosen?.let { start ->
+        ImageLightboxGallery(
+            pages = remember(images) { images.map { ImageLightboxPage(imageUrl = it) } },
+            startIndex = start,
+            onDismiss = { chosen = null },
+            filmState = film,
+        )
     }
 }
 
@@ -3866,18 +3886,32 @@ private fun ChatImageThumbnail(
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Fit,
     onOpen: (() -> Unit)? = null,
+    onRatio: ((Float) -> Unit)? = null,
 ) {
     var showLightbox by remember(imageModel) { mutableStateOf(false) }
     val press = remember { MutableInteractionSource() }
     // 缩略图按下整体变暗，不在图片上叠圆角状态层。
-    coil3.compose.AsyncImage(
-        model = imageModel,
-        contentDescription = contentDescription,
-        modifier = modifier.dimOnPress(press).clickable(interactionSource = press, indication = null) {
-            if (onOpen != null) onOpen() else showLightbox = true
-        },
-        contentScale = contentScale,
-    )
+    var longImage by remember(imageModel) { mutableStateOf(false) }
+    Box(modifier.dimOnPress(press).clickable(interactionSource = press, indication = null) {
+        if (onOpen != null) onOpen() else showLightbox = true
+    }, propagateMinConstraints = true) {
+        coil3.compose.AsyncImage(
+            model = imageModel,
+            contentDescription = contentDescription,
+            contentScale = contentScale,
+            alignment = if (longImage) Alignment.TopCenter else Alignment.Center,
+            onSuccess = { state ->
+                val image = state.result.image
+                longImage = isChatLongImage(image.width, image.height)
+                if (image.width > 0 && image.height > 0) onRatio?.invoke(image.width.toFloat() / image.height)
+            },
+        )
+        if (longImage) {
+            Box(Modifier.matchParentSize().padding(6.dp), contentAlignment = Alignment.BottomEnd) {
+                FilmCaption(stringResource(Res.string.media_long_image))
+            }
+        }
+    }
     if (showLightbox) {
         ImageLightbox(imageUrl = imageModel, onDismiss = { showLightbox = false })
     }
@@ -3891,25 +3925,32 @@ private fun MessageDocumentSummary(documents: List<MessageDocumentAttachment>) {
         horizontalAlignment = Alignment.End,
     ) {
         documents.forEach { document ->
-            Row(
-                modifier = Modifier.background(MaterialTheme.colorScheme.surfaceContainerLow, InfinityShapeTokens.Medium).padding(10.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                val reference = document.workspaceReference
-                Icon(if (reference != null) Icons.Rounded.Folder else Icons.Rounded.Description, contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
-                Column(modifier = Modifier.widthIn(max = 220.dp)) {
-                    Text(document.name, style = InfinityTypography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    // 已存入工作区的文档给出工作区内路径，与 Agent 用 read_file 读到的位置一致。
-                    Text(
-                        reference?.let { com.promenar.infinity.data.workspace.workspaceFileRelativePath(it.path).removePrefix("/") }
-                            ?: formatMessageDocumentBytes(document.sizeBytes),
-                        style = InfinityTypography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1, overflow = TextOverflow.MiddleEllipsis,
-                    )
-                }
-            }
+            val reference = document.workspaceReference
+            ChatDocumentRecord(
+                title = document.name,
+                detail = reference?.let { com.promenar.infinity.data.workspace.workspaceFileRelativePath(it.path).removePrefix("/") }
+                    ?: formatMessageDocumentBytes(document.sizeBytes),
+                icon = if (reference != null) Icons.Rounded.Folder else Icons.Rounded.Description,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ChatDocumentRecord(
+    title: String,
+    detail: String,
+    icon: ImageVector,
+    modifier: Modifier = Modifier,
+    onOpen: (() -> Unit)? = null,
+) {
+    FilmRecord(modifier = modifier, onClick = onOpen) {
+        FilmRecordIcon(icon)
+        Column(Modifier.weight(1f).padding(end = 6.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(title, style = InfinityTypography.bodyMedium, fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(detail, style = InfinityTypography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
         }
     }
 }

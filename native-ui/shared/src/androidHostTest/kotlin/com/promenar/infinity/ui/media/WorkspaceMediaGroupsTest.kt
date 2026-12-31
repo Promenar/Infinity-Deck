@@ -1,6 +1,8 @@
 package com.promenar.infinity.ui.media
 
 import com.google.common.truth.Truth.assertThat
+import com.promenar.infinity.domain.media.MediaKind
+import com.promenar.infinity.domain.media.MediaRef
 import com.promenar.infinity.ui.common.MarkdownMediaReference
 import org.junit.Test
 
@@ -8,11 +10,33 @@ class WorkspaceMediaGroupsTest {
     private fun ref(path: String) = MarkdownMediaReference(path, null, isLink = false)
 
     @Test
-    fun `矩阵最多四格，超出部分计入最后一格的加号数量`() {
-        assertThat((1..4).map(::mediaGalleryOverflow)).containsExactly(0, 0, 0, 0).inOrder()
-        assertThat(mediaGalleryOverflow(5)).isEqualTo(1)
-        assertThat(mediaGalleryOverflow(6)).isEqualTo(2)
-        assertThat(mediaGalleryOverflow(0)).isEqualTo(0)
+    fun `画带完整保留三十张图片及重复项，查看器页码可反查混排位置`() {
+        val items = (0 until 30).map { ref("media/a.png") }.toMutableList()
+        items.add(2, ref("media/video.mp4"))
+        val indices = mediaGroupImageIndices(items)
+        assertThat(indices).containsExactlyElementsIn((0..30).filterNot { it == 2 }).inOrder()
+        indices.forEachIndexed { page, index -> assertThat(mediaGroupImageViewerStart(items, index)).isEqualTo(page) }
+        assertThat(mediaGroupImageIndices(emptyList())).isEmpty()
+    }
+
+    @Test
+    fun `工具结果只合并连续的图片和影片并保留音频与文件原位`() {
+        assertThat(toolMediaSections(emptyList())).isEmpty()
+        val kinds = listOf(MediaKind.AUDIO, MediaKind.IMAGE, MediaKind.VIDEO, MediaKind.FILE, MediaKind.IMAGE)
+        assertThat(toolImagePositions(kinds)).containsExactly(1, 4).inOrder()
+        assertThat(toolImagePositions(listOf(MediaKind.IMAGE, MediaKind.FILE, MediaKind.IMAGE)))
+            .containsExactly(0, 2).inOrder()
+        assertThat(toolMediaSections(kinds)).containsExactly(0..0, 1..2, 3..3, 4..4).inOrder()
+    }
+
+    @Test
+    fun `长图限于尺寸有效且高宽比超过二点二的图片`() {
+        val ref = MediaRef("a.png", "image/png", MediaKind.IMAGE, 12L, width = 100, height = 221)
+        assertThat(ref.isTallImage()).isTrue()
+        assertThat(ref.copy(height = 220).isTallImage()).isFalse()
+        assertThat(ref.copy(width = null).isTallImage()).isFalse()
+        assertThat(ref.copy(width = 0).isTallImage()).isFalse()
+        assertThat(ref.copy(kind = MediaKind.VIDEO).isTallImage()).isFalse()
     }
 
     @Test

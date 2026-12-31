@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.material.icons.Icons
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -157,6 +159,7 @@ fun FullscreenVideoDialog(
             modifier = Modifier
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.scrim)
+                .filmPlaybackKeys(session)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -207,7 +210,8 @@ fun FullscreenVideoDialog(
                         MediaPlaybackControls(
                             session = session,
                             modifier = Modifier
-                                .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.55f))
+                                .widthIn(max = 820.dp)
+                                .background(Brush.verticalGradient(listOf(Color.Transparent, MaterialTheme.colorScheme.scrim.copy(alpha = .86f))))
                                 .fullscreenBodyInsets()
                                 .padding(horizontal = 8.dp, vertical = 4.dp),
                             onFullscreen = onDismiss,

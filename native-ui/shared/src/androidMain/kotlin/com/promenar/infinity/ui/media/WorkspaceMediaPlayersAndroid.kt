@@ -45,7 +45,10 @@ import androidx.media3.ui.compose.ContentFrame
 import androidx.media3.ui.compose.material3.buttons.MuteButton
 import androidx.media3.ui.compose.material3.buttons.PlayPauseButton
 import androidx.media3.ui.compose.material3.indicator.PositionAndDurationText
-import androidx.media3.ui.compose.material3.indicator.ProgressSlider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableLongStateOf
+import kotlinx.coroutines.delay
+import com.promenar.infinity.ui.sync.LocalWorkspaceVisible
 import com.promenar.infinity.domain.media.MediaResolution
 import com.promenar.infinity.domain.media.MediaSource
 import com.promenar.infinity.resources.Res
@@ -283,11 +286,29 @@ internal fun MediaProgressSlider(
         activeTrackColor = MaterialTheme.colorScheme.primary,
     ),
 ) {
-    ProgressSlider(
-        player = player,
-        modifier = modifier,
-        colors = colors,
-    )
+    var duration by remember(player) { mutableLongStateOf(player.duration.coerceAtLeast(0)) }
+    var position by remember(player) { mutableLongStateOf(player.currentPosition) }
+    DisposableEffect(player) {
+        val listener = object : Player.Listener {
+            override fun onEvents(player: Player, events: Player.Events) {
+                duration = player.duration.coerceAtLeast(0)
+                position = player.currentPosition
+            }
+        }
+        player.addListener(listener)
+        onDispose { player.removeListener(listener) }
+    }
+    val playing = rememberPlayerIsPlaying(player)
+    val visible = LocalWorkspaceVisible.current
+    LaunchedEffect(player, playing, visible) {
+        if (!visible) return@LaunchedEffect
+        do {
+            position = player.currentPosition
+            if (!playing) break
+            delay(100)
+        } while (true)
+    }
+    FilmTimeline(position, duration, { player.seekTo(it) }, modifier, colors.activeTrackColor)
 }
 
 /** 进度条与控制行：播放/暂停、时间、静音与全屏切换均使用 Media3 Material3 组件。 */
@@ -302,7 +323,7 @@ internal fun MediaPlaybackControls(
     compactOverlay: Boolean = false,
 ) {
     val progressLabel = stringResource(Res.string.media_playback_progress)
-    if (compactOverlay) {
+    if (compactOverlay || fullscreen) {
         val overlayColor = MaterialTheme.infinityDomainColors.overlayContent
         val sliderColors = SliderDefaults.colors(
             thumbColor = overlayColor,
@@ -318,7 +339,7 @@ internal fun MediaPlaybackControls(
                         horizontalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         PlayPauseButton(player = player)
-                        ProgressSlider(
+                        MediaProgressSlider(
                             player = player,
                             modifier = Modifier
                                 .weight(1f)
@@ -341,7 +362,7 @@ internal fun MediaPlaybackControls(
                     }
                 } else {
                     Column(modifier = Modifier.fillMaxWidth()) {
-                        ProgressSlider(
+                        MediaProgressSlider(
                             player = player,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -378,7 +399,7 @@ internal fun MediaPlaybackControls(
         return
     }
     Column(modifier = modifier.fillMaxWidth()) {
-        ProgressSlider(
+        MediaProgressSlider(
             player = player,
             modifier = Modifier
                 .fillMaxWidth()

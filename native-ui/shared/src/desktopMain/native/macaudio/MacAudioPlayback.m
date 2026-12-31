@@ -488,3 +488,47 @@ JNIEXPORT void JNICALL JFN(nativeClose)(JNIEnv *env, jclass cls, jlong handle) {
         if (failure != nil) throwIOException(env, failure);
     }
 }
+
+#import <AppKit/AppKit.h>
+
+// 仅为已经解析到本机文件的视频取小图。限制采样次数与输出尺寸，不向磁盘写入媒体。
+JNIEXPORT jobjectArray JNICALL JFN(nativeFilmFrames)(JNIEnv *env, jclass type, jstring path) {
+    @autoreleasepool {
+        NSString *name = fromJavaString(env, path);
+        if (!name.length) return NULL;
+        AVURLAsset *asset = [AVURLAsset URLAssetWithURL:[NSURL fileURLWithPath:name] options:nil];
+        double duration = CMTimeGetSeconds(asset.duration);
+        if (!isfinite(duration) || duration < 1 || duration > 86400) return NULL;
+        int count = (int)fmin(8, fmax(4, duration / 1.5));
+        AVAssetImageGenerator *generator = [[AVAssetImageGenerator alloc] initWithAsset:asset];
+        generator.appliesPreferredTrackTransform = YES;
+        generator.maximumSize = CGSizeMake(320, 180);
+        CMTime tolerance = CMTimeMakeWithSeconds(fmin(.35, duration / (count * 3)), 600);
+        generator.requestedTimeToleranceBefore = tolerance;
+        generator.requestedTimeToleranceAfter = tolerance;
+        jclass bytes = (*env)->FindClass(env, "[B");
+        if (!bytes) return NULL;
+        jobjectArray result = (*env)->NewObjectArray(env, count, bytes, NULL);
+        if (!result) return NULL;
+        for (int i = 0; i < count; i++) {
+            @autoreleasepool {
+                CMTime time = CMTimeMakeWithSeconds(duration * (i + .5) / count, 600);
+                CGImageRef image = [generator copyCGImageAtTime:time actualTime:NULL error:NULL];
+                if (!image) return NULL;
+                NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithCGImage:image];
+                CGImageRelease(image);
+                NSData *data = [rep representationUsingType:NSBitmapImageFileTypeJPEG
+                                                 properties:@{ NSImageCompressionFactor: @.90 }];
+                if (!data.length || data.length > 1048576) return NULL;
+                jbyteArray item = (*env)->NewByteArray(env, (jsize)data.length);
+                if (!item) return NULL;
+                (*env)->SetByteArrayRegion(env, item, 0, (jsize)data.length, (const jbyte *)data.bytes);
+                if ((*env)->ExceptionCheck(env)) return NULL;
+                (*env)->SetObjectArrayElement(env, result, i, item);
+                (*env)->DeleteLocalRef(env, item);
+                if ((*env)->ExceptionCheck(env)) return NULL;
+            }
+        }
+        return result;
+    }
+}

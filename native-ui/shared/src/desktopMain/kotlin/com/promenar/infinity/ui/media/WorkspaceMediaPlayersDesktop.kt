@@ -1,5 +1,8 @@
 package com.promenar.infinity.ui.media
 
+import com.promenar.infinity.desktop.nativebridge.MacAudioPlaybackBridge
+import androidx.compose.ui.graphics.toComposeImageBitmap
+import kotlinx.coroutines.sync.withPermit
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -18,7 +21,6 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderColors
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
@@ -471,37 +473,12 @@ internal actual fun MediaProgressSlider(
     modifier: Modifier,
     colors: SliderColors?,
 ) {
-    val total = session.durationMs
-    var scrubbing by remember(session) { mutableStateOf(false) }
-    var scrubFraction by remember(session) { mutableStateOf(0f) }
-    val fraction = if (scrubbing) {
-        scrubFraction
-    } else if (total > 0L) {
-        (session.currentPositionMs.toFloat() / total.toFloat()).coerceIn(0f, 1f)
-    } else {
-        0f
-    }
-    val resolvedColors = colors ?: SliderDefaults.colors(
-        thumbColor = MaterialTheme.colorScheme.primary,
-        activeTrackColor = MaterialTheme.colorScheme.primary,
-    )
-    Slider(
-        value = fraction,
-        onValueChange = { next ->
-            if (total > 0L) {
-                scrubbing = true
-                scrubFraction = next.coerceIn(0f, 1f)
-            }
-        },
-        onValueChangeFinished = {
-            if (scrubbing && total > 0L) {
-                session.seekTo((scrubFraction * total).toLong())
-            }
-            scrubbing = false
-        },
-        enabled = total > 0L,
-        colors = resolvedColors,
+    FilmTimeline(
+        position = session.currentPositionMs,
+        duration = session.durationMs,
+        onSeek = session::seekTo,
         modifier = modifier,
+        accent = colors?.activeTrackColor ?: MaterialTheme.colorScheme.primary,
     )
 }
 
@@ -631,4 +608,30 @@ internal actual fun MediaPlaybackControls(
             }
         }
     }
+}
+
+@Composable
+internal actual fun rememberFilmFrames(available: MediaResolution.Available): List<androidx.compose.ui.graphics.ImageBitmap> {
+    val file = (available.source as? MediaSource.LocalFile)?.file ?: return emptyList()
+    val visible = com.promenar.infinity.ui.sync.LocalWorkspaceVisible.current && !androidx.compose.ui.platform.LocalInspectionMode.current
+    var frames by remember(available) { mutableStateOf<List<androidx.compose.ui.graphics.ImageBitmap>?>(null) }
+    androidx.compose.runtime.LaunchedEffect(available, visible) {
+        if (!visible || frames != null) return@LaunchedEffect
+        delay(220)
+        frames = try {
+            filmDecodeGate.withPermit {
+                withContext(Dispatchers.IO) {
+                    MacAudioPlaybackBridge.filmFrames(file.absolutePath).orEmpty().map { jpeg ->
+                        ensureActive()
+                        org.jetbrains.skia.Image.makeFromEncoded(jpeg).use { it.toComposeImageBitmap() }
+                    }
+                }
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+    return frames.orEmpty()
 }

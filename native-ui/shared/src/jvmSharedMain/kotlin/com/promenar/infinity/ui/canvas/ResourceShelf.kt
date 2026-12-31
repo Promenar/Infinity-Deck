@@ -22,8 +22,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import com.promenar.infinity.ui.media.Filmstrip
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ExpandMore
@@ -168,20 +167,21 @@ private fun ShelfContent(model: ResourceShelfModel, session: CanvasSessionAccess
                 size = InfinityButtonSize.Compact, variant = InfinityButtonVariant.AccentSurface,
             )
         }
-        LazyRow(
-            modifier = Modifier.fillMaxWidth(),
-            contentPadding = PaddingValues(horizontal = 15.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(9.dp),
-        ) {
-            items(model.cards, key = { it.key }) { item ->
+        Filmstrip(
+            count = model.cards.size,
+            modifier = Modifier.padding(horizontal = 15.dp, vertical = 8.dp),
+            aspectRatio = { 1.32f },
+        ) { index, cell ->
+            val item = model.cards[index]
+            key(item.key) {
                 when (item) {
                     is ShelfItem.Saved -> {
                         val artifact = item.artifact
-                        ShelfCard(artifact.fileName ?: artifact.title, enabled, { session.openArtifact(artifact) }) {
+                        ShelfCard(cell, artifact.fileName ?: artifact.title, enabled, { session.openArtifact(artifact) }) {
                             key(artifact.currentVersion) { SavedPreview(session, artifact) }
                         }
                     }
-                    is ShelfItem.Pending -> PendingCard(session, item.candidate, enabled)
+                    is ShelfItem.Pending -> PendingCard(session, item.candidate, enabled, cell)
                 }
             }
         }
@@ -190,15 +190,15 @@ private fun ShelfContent(model: ResourceShelfModel, session: CanvasSessionAccess
 }
 
 @Composable
-private fun ShelfCard(name: String, enabled: Boolean, onClick: () -> Unit, preview: @Composable () -> Unit) {
+private fun ShelfCard(modifier: Modifier, name: String, enabled: Boolean, onClick: () -> Unit, preview: @Composable () -> Unit) {
     val tones = MaterialTheme.colorScheme
     Surface(
-        modifier = Modifier.width(128.dp).infinityPointerHand(),
-        onClick = onClick, enabled = enabled, shape = RoundedCornerShape(14.dp),
+        modifier = modifier.infinityPointerHand(),
+        onClick = onClick, enabled = enabled, shape = RoundedCornerShape(8.dp),
         color = tones.surfaceContainerLow, border = BorderStroke(.6.dp, tones.outlineVariant.copy(alpha = .75f)),
     ) {
         Column {
-            Box(Modifier.fillMaxWidth().height(74.dp), contentAlignment = Alignment.Center) { preview() }
+            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) { preview() }
             Text(
                 name, Modifier.fillMaxWidth().padding(horizontal = 9.dp, vertical = 8.dp),
                 fontSize = 12.sp, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold,
@@ -301,12 +301,12 @@ private fun MediaCover(model: Any, video: Boolean, kind: ArtifactKind) {
 }
 
 @Composable
-private fun PendingCard(session: CanvasSessionAccess, candidate: ArtifactCandidate, enabled: Boolean) {
+private fun PendingCard(session: CanvasSessionAccess, candidate: ArtifactCandidate, enabled: Boolean, cell: Modifier) {
     val media = LocalWorkspaceMedia.current?.takeIf { it.sessionId == session.sessionId }
     var preview by remember(candidate) { mutableStateOf(false) }
     val busy = session.batchActionInProgress
     var menu by remember(candidate, busy, enabled) { mutableStateOf(false) }
-    ShelfCard(candidate.fileName, enabled && (media != null || !busy), {
+    ShelfCard(cell, candidate.fileName, enabled && (media != null || !busy), {
         if (media != null) preview = true else menu = true
     }) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

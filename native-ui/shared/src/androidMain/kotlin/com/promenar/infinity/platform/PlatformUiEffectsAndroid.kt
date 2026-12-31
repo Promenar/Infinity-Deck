@@ -71,7 +71,7 @@ actual fun PlatformDialogWindowEffect(dimAmount: Float, fullscreen: Boolean) {
     }
 }
 
-actual fun platformFullscreenDialogProperties(): DialogProperties =
+actual fun platformFullscreenDialogProperties(contentTransition: Boolean): DialogProperties =
     DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
 
 actual fun platformConfirmDialogProperties(usePlatformDefaultWidth: Boolean): DialogProperties =
