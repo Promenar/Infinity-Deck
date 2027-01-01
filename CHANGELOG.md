@@ -14,6 +14,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.173.1-beta] - 2027-01-01
+
 - 外观设置中的「纯黑背景」可在跟随系统、浅色和深色模式下独立配置，实际进入深色时生效。统一经典与云银的纯黑面板、菜单、输入框及按钮底色，保留状态色与玻璃效果。
 
 ## [0.173.0-beta] - 2027-01-01
