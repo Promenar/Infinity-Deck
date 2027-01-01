@@ -5,6 +5,7 @@ import com.promenar.infinity.data.local.db.entity.WorkspaceMutationPayloadCodec
 import com.promenar.infinity.data.local.db.entity.WorkspaceMutationPayloadResult
 import com.promenar.infinity.data.local.db.entity.WorkspaceMutationStage
 import com.promenar.infinity.data.local.db.entity.WorkspaceMutationType
+import com.promenar.infinity.data.session.SessionWorkspaceRootPolicy
 import com.promenar.infinity.infra.util.Sha256Utils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -13,6 +14,7 @@ import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.Path
 import java.nio.file.SimpleFileVisitor
+import java.nio.file.StandardCopyOption
 import java.nio.file.attribute.BasicFileAttributes
 
 class WorkspaceMutationRecoveryException(message: String, cause: Throwable? = null) :
@@ -35,7 +37,13 @@ class WorkspaceMutationRecoveryCoordinator(
     private val identityIsExternal: Boolean = false,
     private val afterRootDeleted: (String) -> Unit = {},
     private val hasExternalRootIdentity: (Path) -> Boolean = { false },
+    private val rootPolicy: SessionWorkspaceRootPolicy = SessionWorkspaceRootPolicy(workspaceParent),
 ) {
+    init {
+        require(workspaceParent.toAbsolutePath().normalize() == rootPolicy.workspaceParent.toAbsolutePath().normalize()) {
+            "工作区父目录与根策略不一致"
+        }
+    }
     suspend fun recoverOrThrow() = withContext(Dispatchers.IO) {
         val entities = loadUnfinished()
         // 无法解析的 DELETE 无法证明属于文件还是会话；交给调用方按根或子系统隔离。
@@ -84,11 +92,11 @@ class WorkspaceMutationRecoveryCoordinator(
                 !isStageTarget(targetRelative, entity.operationId)) {
                 conflict("journal stage 目标与 operationId 不匹配")
             }
-            val source = resolveSafe(parent, payload.sourceRelativePath, allowReserved = false)
+            val expectedSessionExists = sessionExists(sessionId)
+            val allowMissingRestoreContainer = entity.state == WorkspaceMutationStage.DB_COMMITTED && !expectedSessionExists
+            val source = resolveJournalSource(payload.sourceRelativePath, allowMissingRestoreContainer)
             val target = resolveSafe(parent, targetRelative, allowReserved = true)
-            if (source.parent != parent) conflict("会话 journal 源不是专用根")
             WorkspaceMutationCoordinator.withBoundRoot(source, identity) {
-                val expectedSessionExists = sessionExists(sessionId)
                 fun verifyLayout(): Map<String, WorkspaceJournalLayout.LayoutNode>? {
                     if (existsNoFollow(target)) conflict("会话 journal 仍有暂存节点，不能安全放弃")
                     if (entity.state == WorkspaceMutationStage.PREPARED) {
@@ -104,9 +112,12 @@ class WorkspaceMutationRecoveryCoordinator(
                 val layout = verifyLayout()
                 var verified = false
                 val deleted = abandonUnchanged(entity, expectedSessionExists) {
-                    validateParent()
-                    resolveSafe(parent, payload.sourceRelativePath, allowReserved = false)
-                    resolveSafe(parent, targetRelative, allowReserved = true)
+                    val currentParent = validateParent()
+                    val currentSource = resolveJournalSource(payload.sourceRelativePath, allowMissingRestoreContainer)
+                    val currentTarget = resolveSafe(currentParent, targetRelative, allowReserved = true)
+                    if (currentParent != parent || currentSource != source || currentTarget != target) {
+                        conflict("会话 journal 的物理布局在检查后发生变化")
+                    }
                     if (verifyLayout() != layout) conflict("会话 journal 的物理布局在检查后发生变化")
                     verified = true
                 }
@@ -137,7 +148,9 @@ class WorkspaceMutationRecoveryCoordinator(
         if (!isStageTarget(expectedTargetRelative, entity.operationId)) {
             conflict("journal stage 目标与 operationId 不匹配")
         }
-        val source = resolveSafe(parent, payload.sourceRelativePath, allowReserved = false)
+        val dbExists = sessionExists(sessionId)
+        val allowMissingRestoreContainer = entity.state == WorkspaceMutationStage.DB_COMMITTED && !dbExists
+        val source = resolveJournalSource(payload.sourceRelativePath, allowMissingRestoreContainer)
         val target = resolveSafe(
             parent,
             expectedTargetRelative,
@@ -148,7 +161,6 @@ class WorkspaceMutationRecoveryCoordinator(
         }
         val sourceExists = existsNoFollow(source)
         val targetExists = existsNoFollow(target)
-        val dbExists = sessionExists(sessionId)
         var legacyTerminalStage = false
         if (sourceExists) verifyDirectory(source, expectedIdentity)
         if (targetExists) {
@@ -165,7 +177,7 @@ class WorkspaceMutationRecoveryCoordinator(
                 !dbExists -> conflict("PREPARED journal 的会话已消失")
                 sourceExists && !targetExists -> deletePrepared(entity.operationId)
                 !sourceExists && targetExists -> {
-                    Files.move(target, source)
+                    Files.move(target, source, StandardCopyOption.ATOMIC_MOVE)
                     deletePrepared(entity.operationId)
                 }
                 else -> conflict("PREPARED journal 文件布局冲突")
@@ -185,7 +197,8 @@ class WorkspaceMutationRecoveryCoordinator(
                 }
                 else -> {
                     Files.createDirectories(target.parent)
-                    Files.move(source, target)
+                    if (Files.isSymbolicLink(target.parent)) conflict("删除 stage 目录不可为符号链接")
+                    Files.move(source, target, StandardCopyOption.ATOMIC_MOVE)
                     deleteTreeKeepingIdentityUntilLast(target)
                     afterRootDeleted(expectedIdentity)
                     deleteCommitted(entity.operationId)
@@ -194,12 +207,16 @@ class WorkspaceMutationRecoveryCoordinator(
         }
     }
 
-    private fun validateParent(): Path {
-        val declared = workspaceParent.toAbsolutePath().normalize()
-        if (!Files.isDirectory(declared, LinkOption.NOFOLLOW_LINKS) || Files.isSymbolicLink(declared)) {
-            conflict("工作区父目录无效")
-        }
-        return declared.toFile().canonicalFile.toPath()
+    private fun resolveJournalSource(raw: String, allowMissingRestoreContainer: Boolean = false): Path = try {
+        rootPolicy.resolveJournalSource(raw, allowMissingRestoreContainer)
+    } catch (failure: SecurityException) {
+        conflict(failure.message ?: "journal 路径无效")
+    }
+
+    private fun validateParent(): Path = try {
+        rootPolicy.requireWorkspaceParent()
+    } catch (failure: SecurityException) {
+        conflict(failure.message ?: "工作区父目录无效")
     }
 
     private fun resolveSafe(parent: Path, raw: String, allowReserved: Boolean): Path {

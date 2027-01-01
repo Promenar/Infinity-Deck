@@ -164,7 +164,7 @@ class SessionListViewModel(
                     store.removeSession(id)
                     InfinityLogger.diagnostic(
                         "session.delete",
-                        mapOf("sessionId" to id, "retentionMode" to retentionMode.name, "deleted" to "Deleted"),
+                        mapOf("sessionId" to id, "retentionMode" to retentionMode.name, "deleted" to true, "outcome" to "Deleted"),
                     )
                 }
                 onDeleted()
@@ -204,7 +204,8 @@ class SessionListViewModel(
             sessionMutationMutex.withLock { operation() }
         } catch (cancellation: CancellationException) {
             throw cancellation
-        } catch (_: Exception) {
+        } catch (failure: Exception) {
+            InfinityLogger.logError("SessionListViewModel", failure)
             _operationFailed.value = true
         }
     }

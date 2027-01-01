@@ -109,14 +109,16 @@ class RoomSessionDeletionTransaction(private val database: InfinityDatabase) {
         }
         check(payload.databaseTargetUuid == target.sessionId) { "删除 journal 会话身份不匹配" }
         check(payload.expectedSha256 == target.rootIdentity) { "删除 journal 根身份不匹配" }
-        check(payload.sourceRelativePath == target.physicalRoot.fileName.toString()) { "删除 journal 根路径不匹配" }
+        check(payload.sourceRelativePath == target.sourceRelativePath) { "删除 journal 根路径不匹配" }
         val session = database.sessionDao().getById(target.sessionId)
             ?: throw IllegalStateException("待删除会话不存在")
         check(session.workspaceRootUuid == target.workspaceRootUuid) { "会话工作区 UUID 已变化" }
         val workspaceDao = database.workspaceDao()
         val shared = workspaceDao.getByLocation("branch_shared", target.workspaceRootUuid)
         check(shared == null || workspaceDao.countSessionReferences(shared.id) == 0) { "工作区已由分支引用" }
-        check(File(session.workspacePath.orEmpty()).canonicalFile.toPath() == target.physicalRoot.toFile().canonicalFile.toPath()) {
+        val declaredSessionPath = session.workspacePath?.takeIf(String::isNotBlank)
+            ?: throw IllegalStateException("会话工作区路径缺失")
+        check(SessionWorkspaceRootPolicy.isSameLocation(File(declaredSessionPath).toPath(), target.physicalRoot)) {
             "会话工作区路径已变化"
         }
     }

@@ -910,8 +910,10 @@ class DesktopAppGraph private constructor(
                 }
                 launch(Dispatchers.IO) {
                     runStage2Branch("sessionDeletion") {
-                        sessionDeletion.recoverPhysical()
-                        sessionDeletion.resumeAfterStartup()
+                        if (backupRuntime.state.value == BackupStartupState.Ready) {
+                            sessionDeletion.recoverPhysical()
+                            sessionDeletion.resumeAfterStartup()
+                        }
                     }
                 }
                 launch(Dispatchers.IO) {

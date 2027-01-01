@@ -11,6 +11,7 @@ import com.promenar.infinity.data.local.db.entity.WorkspaceMutationStage
 import com.promenar.infinity.data.local.db.entity.WorkspaceMutationType
 import com.promenar.infinity.infra.util.Sha256Utils
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import java.nio.file.FileVisitResult
 import java.nio.file.Files
@@ -33,20 +34,27 @@ class RoomSessionWorkspaceMutationJournal(
     private val afterRootDeleted: (String) -> Unit = {},
     private val identityIsExternal: Boolean = false,
     private val usesExternalIdentity: ((Path, String) -> Boolean)? = null,
+    private val rootPolicy: SessionWorkspaceRootPolicy = SessionWorkspaceRootPolicy(workspaceParent),
 ) : SessionWorkspaceMutationJournal {
+    init {
+        require(workspaceParent.toAbsolutePath().normalize() == rootPolicy.workspaceParent.toAbsolutePath().normalize()) {
+            "工作区父目录与根策略不一致"
+        }
+    }
+
     override suspend fun stage(target: SessionDeletionTarget): StagedSessionWorkspaceMutation =
         withContext(Dispatchers.IO) {
-            val parent = validateTarget(target)
+            val (parent, verified) = validateTarget(target)
             val operationId = operationIdFactory().also(::validateOperationId)
             val targetRelative = "${SESSION_DELETION_STAGING_DIRECTORY}/$operationId"
             val stagedPath = parent.resolve(targetRelative).normalize()
             check(!Files.exists(stagedPath, LinkOption.NOFOLLOW_LINKS)) { "删除 stage 目标已存在" }
             val payload = WorkspaceMutationPayload(
-                sourceRelativePath = target.physicalRoot.fileName.toString(),
+                sourceRelativePath = verified.sourceRelativePath,
                 targetRelativePath = targetRelative,
                 databaseTargetUuid = target.sessionId,
                 expectedSha256 = target.rootIdentity,
-                rootIdentityExternal = usesExternalIdentity?.invoke(target.physicalRoot, target.rootIdentity) ?: identityIsExternal,
+                rootIdentityExternal = usesExternalIdentity?.invoke(verified.physicalRoot, target.rootIdentity) ?: identityIsExternal,
             )
             val raw = WorkspaceMutationPayloadCodec.encode(payload)
             val now = clock()
@@ -65,16 +73,27 @@ class RoomSessionWorkspaceMutationJournal(
                     ),
                 )
             }
-            Files.createDirectories(stagedPath.parent)
-            if (Files.isSymbolicLink(stagedPath.parent)) throw SecurityException("删除 stage 目录不可为符号链接")
-            Files.move(target.physicalRoot, stagedPath, StandardCopyOption.ATOMIC_MOVE)
-            StagedSessionWorkspaceMutation(operationId, target)
+            try {
+                Files.createDirectories(stagedPath.parent)
+                if (Files.isSymbolicLink(stagedPath.parent)) throw SecurityException("删除 stage 目录不可为符号链接")
+                Files.move(verified.physicalRoot, stagedPath, StandardCopyOption.ATOMIC_MOVE)
+            } catch (failure: Throwable) {
+                withContext(NonCancellable) {
+                    // 仅当源仍在原位且未形成暂存目录时撤销本次 PREPARED，避免 EXDEV/IO 异常遗留悬挂记录阻断备份恢复。
+                    if (!exists(stagedPath) && exists(verified.physicalRoot)) {
+                        runCatching { database.workspaceMutationDao().deletePrepared(operationId) }
+                            .exceptionOrNull()?.let(failure::addSuppressed)
+                    }
+                }
+                throw failure
+            }
+            StagedSessionWorkspaceMutation(operationId, target.copy(physicalRoot = verified.physicalRoot, sourceRelativePath = verified.sourceRelativePath))
         }
 
     override suspend fun rollback(staged: StagedSessionWorkspaceMutation) = withContext(Dispatchers.IO) {
         validateJournal(staged, WorkspaceMutationStage.PREPARED)
-        val parent = workspaceParent.toFile().canonicalFile.toPath().normalize()
-        val source = staged.target.physicalRoot.toFile().canonicalFile.toPath().normalize()
+        val parent = rootPolicy.requireWorkspaceParent()
+        val source = rootPolicy.resolveJournalSource(staged.target.sourceRelativePath)
         val target = stagedPath(parent, staged.operationId)
         val sourceExists = exists(source)
         val targetExists = exists(target)
@@ -95,8 +114,8 @@ class RoomSessionWorkspaceMutationJournal(
         val journal = database.workspaceMutationDao().get(staged.operationId)
             ?: throw IllegalStateException("DB_COMMITTED 删除 journal 不存在")
         validateJournal(staged, WorkspaceMutationStage.DB_COMMITTED, journal)
-        val parent = workspaceParent.toFile().canonicalFile.toPath().normalize()
-        val source = staged.target.physicalRoot.toFile().canonicalFile.toPath().normalize()
+        val parent = rootPolicy.requireWorkspaceParent()
+        val source = rootPolicy.resolveJournalSource(staged.target.sourceRelativePath)
         val target = stagedPath(parent, staged.operationId)
         check(!exists(source) && exists(target)) { "DB_COMMITTED 删除文件布局冲突" }
         verifyIdentity(target, staged.target.rootIdentity)
@@ -128,27 +147,29 @@ class RoomSessionWorkspaceMutationJournal(
         check(payload.targetRelativePath == expectedTargetRelative) {
             "删除 journal stage 目标与 operationId 不匹配"
         }
-        check(payload.sourceRelativePath == staged.target.physicalRoot.fileName.toString()) {
+        check(payload.sourceRelativePath == staged.target.sourceRelativePath) {
             "删除 journal 根路径不匹配"
+        }
+        val resolvedSource = rootPolicy.resolveJournalSource(payload.sourceRelativePath)
+        check(SessionWorkspaceRootPolicy.isSameLocation(resolvedSource, staged.target.physicalRoot)) {
+            "删除 journal 根路径与物理目录不一致"
         }
         check(payload.databaseTargetUuid == staged.target.sessionId) { "删除 journal 会话身份不匹配" }
         check(payload.expectedSha256 == staged.target.rootIdentity) { "删除 journal 根身份不匹配" }
-        val parent = workspaceParent.toFile().canonicalFile.toPath().normalize()
-        val proofPath = stagedPath(parent, staged.operationId).takeIf(::exists) ?: staged.target.physicalRoot
+        val parent = rootPolicy.requireWorkspaceParent()
+        val proofPath = stagedPath(parent, staged.operationId).takeIf(::exists) ?: resolvedSource
         val external = usesExternalIdentity?.invoke(proofPath, staged.target.rootIdentity) ?: identityIsExternal
         check(payload.rootIdentityExternal == external) { "删除 journal 根身份布局不匹配" }
     }
 
-    private fun validateTarget(target: SessionDeletionTarget): Path {
-        // 审计缺陷 P1-10：DB/路径别名（/data/data 与 /data/user/0）形式不一致会误判越界，
-        // 两侧 canonical 归一后再比对；符号链接陷阱在归一后仍会落在父目录之外而被拒绝。
-        val parent = workspaceParent.toFile().canonicalFile.toPath().normalize()
-        val source = target.physicalRoot.toFile().canonicalFile.toPath().normalize()
-        if (!Files.isDirectory(parent) || source.parent != parent || !Files.isDirectory(source)) {
-            throw SecurityException("会话工作区根或父目录无效")
+    private fun validateTarget(target: SessionDeletionTarget): Pair<Path, SessionWorkspaceRootPolicy.VerifiedRoot> {
+        val parent = rootPolicy.requireWorkspaceParent()
+        val verified = rootPolicy.verifyPhysicalRoot(target.physicalRoot)
+        if (verified.sourceRelativePath != target.sourceRelativePath) {
+            throw SecurityException("会话工作区根相对路径与解析结果不一致")
         }
-        verifyIdentity(source, target.rootIdentity)
-        return parent
+        verifyIdentity(verified.physicalRoot, target.rootIdentity)
+        return parent to verified
     }
 
     private fun stagedPath(parent: Path, operationId: String): Path {

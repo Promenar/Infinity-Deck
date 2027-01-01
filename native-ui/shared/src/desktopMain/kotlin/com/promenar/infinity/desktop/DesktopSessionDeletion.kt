@@ -15,6 +15,7 @@ import com.promenar.infinity.data.session.SessionDeletionError
 import com.promenar.infinity.data.session.SessionDeletionErrorCode
 import com.promenar.infinity.data.session.SessionDeletionResult
 import com.promenar.infinity.data.session.SessionExecutionGate
+import com.promenar.infinity.data.session.SessionWorkspaceRootPolicy
 import com.promenar.infinity.data.session.desktopSessionIdentityUsesXattr
 import com.promenar.infinity.data.session.verifyPlatformSessionWorkspaceIdentity
 import com.promenar.infinity.data.story.catalog.StoryStudioWorkspaceDeletion
@@ -42,9 +43,20 @@ internal class DesktopSessionDeletion(
 ) {
     private val db = graph.database
     private val parent = graph.paths.workspacesDir.toPath()
-    private val resolver = RoomSessionDeletionTargetResolver(db, parent)
+    private val restoreParent = graph.platformPaths.noBackupFilesDir
+        .resolve(SessionWorkspaceRootPolicy.RESTORE_RUNTIME_DIRECTORY).toPath()
+    private val rootPolicy = SessionWorkspaceRootPolicy(
+        workspaceParent = parent,
+        restoreParent = restoreParent,
+        additionalParents = mapOf(
+            "session_workspaces" to graph.paths.dataDir.resolve("session_workspaces").toPath(),
+        ),
+    )
+    private val resolver = RoomSessionDeletionTargetResolver(db, parent, rootPolicy = rootPolicy)
     private val transaction = RoomSessionDeletionTransaction(db)
-    private val journal = RoomSessionWorkspaceMutationJournal(db, parent, usesExternalIdentity = ::desktopSessionIdentityUsesXattr)
+    private val journal = RoomSessionWorkspaceMutationJournal(
+        db, parent, usesExternalIdentity = ::desktopSessionIdentityUsesXattr, rootPolicy = rootPolicy,
+    )
     private val operations = ResourceFileOperations(db)
     private val runtime get() = graph.wave2S2
     private val projectsRoot = graph.sessionWorkspaceResolver.projectsRoot
@@ -60,6 +72,7 @@ internal class DesktopSessionDeletion(
         deletePrepared = { check(db.workspaceMutationDao().deletePrepared(it) == 1) },
         deleteCommitted = { check(db.workspaceMutationDao().deleteCommitted(it) == 1) },
         verifyRootIdentity = ::verifyPlatformSessionWorkspaceIdentity,
+        rootPolicy = rootPolicy,
     )
 
     suspend fun recoverPhysical() {
@@ -110,15 +123,22 @@ internal class DesktopSessionDeletion(
                     StartupWriteBarrier.requireWritable(sessionId = sessionId)
                     try {
                         val result = coordinator(removeWorktree).delete(sessionId, mode)
-                        InfinityLogger.diagnostic("session.delete", mapOf(
-                            "sessionId" to sessionId, "retentionMode" to mode.name,
-                            "deleted" to when (result) {
-                                SessionDeletionResult.Deleted -> "Deleted"
-                                SessionDeletionResult.AlreadyDeleted -> "AlreadyDeleted"
-                                is SessionDeletionResult.DeletedKeepingFiles -> "DeletedKeepingFiles"
-                                is SessionDeletionResult.Failed -> result.error.code.name
-                            },
-                        ))
+                        val fields = buildMap<String, Any?> {
+                            put("sessionId", sessionId)
+                            put("retentionMode", mode.name)
+                            put("deleted", result !is SessionDeletionResult.Failed)
+                            put(
+                                "outcome",
+                                when (result) {
+                                    SessionDeletionResult.Deleted -> "Deleted"
+                                    SessionDeletionResult.AlreadyDeleted -> "AlreadyDeleted"
+                                    is SessionDeletionResult.DeletedKeepingFiles -> "DeletedKeepingFiles"
+                                    is SessionDeletionResult.Failed -> "Failed"
+                                },
+                            )
+                            if (result is SessionDeletionResult.Failed) put("errorCode", result.error.code.name)
+                        }
+                        InfinityLogger.diagnostic("session.delete", fields)
                         if (result is SessionDeletionResult.Failed) InfinityLogger.logError("DesktopSessionDeletion", result.error.cause)
                         result
                     } finally {

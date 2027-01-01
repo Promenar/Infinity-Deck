@@ -1037,6 +1037,14 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
     val sessionExecutionGate by lazy { com.promenar.infinity.data.session.SessionExecutionGate() }
     private val sessionWorkspaceParent: java.nio.file.Path
         get() = File(filesDir, com.promenar.infinity.data.workspace.SessionPrivateWorkspacePaths.DIRECTORY_NAME).toPath()
+    private val sessionRestoreParent: java.nio.file.Path
+        get() = File(noBackupFilesDir, com.promenar.infinity.data.session.SessionWorkspaceRootPolicy.RESTORE_RUNTIME_DIRECTORY).toPath()
+    private val sessionWorkspaceRootPolicy: com.promenar.infinity.data.session.SessionWorkspaceRootPolicy
+        get() = com.promenar.infinity.data.session.SessionWorkspaceRootPolicy(
+            workspaceParent = sessionWorkspaceParent,
+            restoreParent = sessionRestoreParent,
+            additionalParents = mapOf("workspaces" to File(filesDir, "workspaces").toPath()),
+        )
     private val workspaceInternalStorage by lazy {
         com.promenar.infinity.data.repository.WorkspaceInternalStorage(File(noBackupFilesDir, "workspace-internal").canonicalFile.toPath())
     }
@@ -1071,10 +1079,17 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
                             check(session.workspaceRootUuid == snapshot.workspaceRootUuid) { "会话工作区绑定已变化" }
                             val root = checkNotNull(database.fileEntryDao().getAnyStateByUuidForLifecycle(snapshot.workspaceRootUuid, snapshot.workspaceRootUuid))
                             check(root.hash == payload?.expectedSha256 &&
-                                File(root.physicalRootPath).canonicalFile.toPath() == sessionWorkspaceParent.toFile().canonicalFile.toPath().resolve(payload!!.sourceRelativePath)) {
+                                com.promenar.infinity.data.session.SessionWorkspaceRootPolicy.isSameLocation(
+                                    File(root.physicalRootPath).toPath(),
+                                    sessionWorkspaceRootPolicy.resolveJournalSource(payload!!.sourceRelativePath, allowMissingRestoreContainer = false),
+                                )) {
                                 "会话根身份或路径不一致"
                             }
-                            check(session.workspacePath == null || File(session.workspacePath).canonicalFile == File(root.physicalRootPath).canonicalFile) { "会话根路径不一致" }
+                            check(session.workspacePath == null ||
+                                com.promenar.infinity.data.session.SessionWorkspaceRootPolicy.isSameLocation(
+                                    File(session.workspacePath).toPath(),
+                                    File(root.physicalRootPath).toPath(),
+                                )) { "会话根路径不一致" }
                             com.promenar.infinity.data.repository.StartupJournalConsistency.rootSnapshot(
                                 root, database.fileEntryDao().getAllStatesByWorkspaceRootForCleanup(root.uuid),
                                 com.promenar.infinity.data.repository.SecureWorkspaceFileOps(),
@@ -1099,6 +1114,7 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
             identityIsExternal = true,
             afterRootDeleted = privateWorkspaceFileOps::removePrivateData,
             hasExternalRootIdentity = privateWorkspaceFileOps::hasExternalRootIdentity,
+            rootPolicy = sessionWorkspaceRootPolicy,
         )
     }
     private val workspaceFileMutationJournal by lazy {
@@ -1115,6 +1131,7 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
                 privateWorkspaceFileOps.ensureRoot(path, initializeIdentity = false, expectedIdentity = identity)
                 Unit
             },
+            rootPolicy = sessionWorkspaceRootPolicy,
         )
     }
     private val privateWorkspaceFileRetention by lazy {
@@ -1172,6 +1189,7 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
             },
             afterRootDeleted = privateWorkspaceFileOps::removePrivateData,
             identityIsExternal = true,
+            rootPolicy = sessionWorkspaceRootPolicy,
         )
     }
 
@@ -1377,6 +1395,27 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
     ): com.promenar.infinity.data.session.SessionDeletionResult = try {
         withContext(Dispatchers.IO) {
             val result = sessionDeletionCoordinator.delete(sessionId, retentionMode)
+            val fields = buildMap<String, Any?> {
+                put("sessionId", sessionId)
+                put("retentionMode", retentionMode.name)
+                put("deleted", result !is com.promenar.infinity.data.session.SessionDeletionResult.Failed)
+                put(
+                    "outcome",
+                    when (result) {
+                        com.promenar.infinity.data.session.SessionDeletionResult.Deleted -> "Deleted"
+                        com.promenar.infinity.data.session.SessionDeletionResult.AlreadyDeleted -> "AlreadyDeleted"
+                        is com.promenar.infinity.data.session.SessionDeletionResult.DeletedKeepingFiles -> "DeletedKeepingFiles"
+                        is com.promenar.infinity.data.session.SessionDeletionResult.Failed -> "Failed"
+                    },
+                )
+                if (result is com.promenar.infinity.data.session.SessionDeletionResult.Failed) {
+                    put("errorCode", result.error.code.name)
+                }
+            }
+            InfinityLogger.diagnostic("session.delete", fields)
+            if (result is com.promenar.infinity.data.session.SessionDeletionResult.Failed) {
+                InfinityLogger.logError("SessionDeletion", result.error.cause)
+            }
             if (result !is com.promenar.infinity.data.session.SessionDeletionResult.Failed) {
                 timedApprovalGrants.revokeAll(sessionId)
                 // 会话删除后，宠物台词记忆与宽屏检视器持久化状态里对应的条目一并清掉。

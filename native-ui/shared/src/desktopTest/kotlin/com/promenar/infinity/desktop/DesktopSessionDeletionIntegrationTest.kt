@@ -172,6 +172,123 @@ class DesktopSessionDeletionIntegrationTest {
     }
 
     @Test
+    fun `备份恢复目录中的历史会话支持摘要查询与三种删除模式且不误删同级根`(): Unit = runBlocking {
+        DesktopAppGraph.createEphemeral(paths).use { graph ->
+            seedAgent(graph)
+            val txId = "e8529f84-66a1-465c-9fd5-a06577aa88e8"
+            val restoreBase = paths.dataDir.resolve("no-backup/backup-restore-runtime-v1")
+            val container = restoreBase.resolve("restore-$txId").apply { Files.createDirectories(toPath()) }
+            container.resolve(".restore-owner").writeText(txId)
+
+            val sibling = seedBackupRestoredRoot(graph, container, "sibling", "root-sibling", "同级保留")
+            val drop = seedBackupRestoredRoot(graph, container, "drop", "root-drop", "待删除")
+            val archive = seedBackupRestoredRoot(graph, container, "archive-restored", "root-archive", "待归档")
+            val promote = seedBackupRestoredRoot(graph, container, "promote-restored", "root-promote", "待晋升")
+
+            assertEquals(1, graph.privateWorkspaceSummary("drop")?.fileCount)
+            assertEquals(SessionDeletionResult.Deleted, graph.sessionManager.deleteSession("drop"))
+            assertFalse(drop.exists())
+            assertNull(graph.database.sessionDao().getById("drop"))
+
+            val archived = graph.sessionManager.deleteSession("archive-restored", SessionFileRetentionMode.ARCHIVE_TO_KNOWLEDGE)
+                as SessionDeletionResult.DeletedKeepingFiles
+            val library = graph.database.fileEntryDao().getActiveByUuid(archived.workspaceId, archived.workspaceId)
+            val archivePath = checkNotNull(archived.archivePath)
+            assertEquals("待归档", File(checkNotNull(library).physicalRootPath, archivePath.trimStart('/') + "/memo.txt").readText())
+            assertFalse(archive.exists())
+
+            val promoted = graph.sessionManager.deleteSession("promote-restored", SessionFileRetentionMode.PROMOTE_TO_PROJECT)
+                as SessionDeletionResult.DeletedKeepingFiles
+            val project = graph.sessionWorkspaceResolver.resolveWorkspace(promoted.workspaceId) as SessionWorkspace.Directory
+            assertEquals("待晋升", project.root.resolve("memo.txt").readText())
+            assertFalse(promote.exists())
+
+            // 同级恢复根、owner 标记完好，且恢复容器内不残留任何暂存目录
+            assertTrue(sibling.resolve("memo.txt").exists())
+            assertEquals("同级保留", sibling.resolve("memo.txt").readText())
+            assertEquals(txId, container.resolve(".restore-owner").readText())
+            assertEquals(setOf(".restore-owner", "root-sibling"), container.list()?.toSet())
+            assertTrue(graph.database.workspaceMutationDao().getUnfinished().isEmpty())
+
+            // 缺少有效 .restore-owner 的冒名恢复容器必须 fail-close 拒绝
+            val untrustedContainer = restoreBase.resolve("restore-untrusted-tx").apply { Files.createDirectories(toPath()) }
+            untrustedContainer.resolve(".restore-owner").writeText("wrong-tx-id")
+            val untrusted = seedBackupRestoredRoot(graph, untrustedContainer, "untrusted", "root-untrusted", "拒绝删除")
+            assertTrue(graph.deleteSessionRecoverably("untrusted") is SessionDeletionResult.Failed)
+            assertTrue(untrusted.resolve("memo.txt").exists())
+            assertTrue(graph.database.sessionDao().existsById("untrusted"))
+        }
+    }
+
+    @Test
+    fun `备份恢复目录的会话删除中断后启动恢复可原子回滚PREPARED并续做DB_COMMITTED`(): Unit = runBlocking {
+        val txId = "crash-recovery-tx"
+        lateinit var preparedRoot: File
+        lateinit var committedRoot: File
+        val stagedRoots = mutableListOf<File>()
+        DesktopAppGraph.createEphemeral(paths).use { graph ->
+            seedAgent(graph)
+            val restoreBase = paths.dataDir.resolve("no-backup/backup-restore-runtime-v1")
+            val container = restoreBase.resolve("restore-$txId").apply { Files.createDirectories(toPath()) }
+            container.resolve(".restore-owner").writeText(txId)
+            preparedRoot = seedBackupRestoredRoot(graph, container, "restored-prepared", "root-prepared", "应回滚回恢复容器")
+            committedRoot = seedBackupRestoredRoot(graph, container, "restored-committed", "root-committed", "应续做清理")
+
+            val policy = com.promenar.infinity.data.session.SessionWorkspaceRootPolicy(
+                workspaceParent = paths.workspacesDir.toPath(),
+                restoreParent = restoreBase.toPath(),
+            )
+            val resolver = RoomSessionDeletionTargetResolver(graph.database, paths.workspacesDir.toPath(), rootPolicy = policy)
+            val journal = RoomSessionWorkspaceMutationJournal(graph.database, paths.workspacesDir.toPath(), rootPolicy = policy)
+            val preparedTarget = checkNotNull(resolver.resolve("restored-prepared"))
+            val committedTarget = checkNotNull(resolver.resolve("restored-committed"))
+            for (target in listOf(preparedTarget, committedTarget)) {
+                val staged = journal.stage(target)
+                stagedRoots += paths.workspacesDir.resolve(".infinity_session_deletions/${staged.operationId}")
+                if (target == committedTarget) {
+                    RoomSessionDeletionTransaction(graph.database).delete(target, staged.operationId)
+                }
+            }
+            assertFalse(preparedRoot.exists())
+            assertFalse(committedRoot.exists())
+        }
+
+        DesktopAppGraph.createEphemeral(paths).use { graph ->
+            assertTrue(graph.database.sessionDao().existsById("restored-prepared"))
+            assertTrue(preparedRoot.exists())
+            assertEquals("应回滚回恢复容器", preparedRoot.resolve("memo.txt").readText())
+            assertFalse(graph.database.sessionDao().existsById("restored-committed"))
+            assertFalse(committedRoot.exists())
+            assertTrue(stagedRoots.none(File::exists))
+            assertTrue(graph.database.workspaceMutationDao().getUnfinished().isEmpty())
+        }
+    }
+
+    @Test
+    fun `DesktopExternalFolderBackend 根校验跳过根级保留项但仍拒绝子目录保留项与符号链接`(): Unit = runBlocking {
+        val root = Files.createDirectory(temporary.canonicalFile.toPath().resolve("ext-validate")).toFile()
+        root.resolve(".infinity_root_identity").writeText("nx1:test\nino=1")
+        root.resolve(".infinity_versions").mkdirs()
+        root.resolve("note.txt").writeText("ok")
+        val sub = root.resolve("sub").apply { mkdirs() }
+        sub.resolve("child.txt").writeText("child")
+
+        val backend = com.promenar.infinity.data.storage.DesktopExternalFolderBackend(root)
+        backend.validateTree("/")
+
+        // 子目录内出现保留目录名仍必须拒绝
+        val nestedReserved = sub.resolve(".infinity").apply { mkdirs() }
+        assertTrue(runCatching { backend.validateTree("/") }.isFailure)
+        nestedReserved.deleteRecursively()
+        backend.validateTree("/")
+
+        // 根级非保留符号链接仍必须拒绝
+        val outside = temporary.resolve("outside-secret.txt").apply { writeText("secret") }
+        Files.createSymbolicLink(root.resolve("evil-link.txt").toPath(), outside.toPath())
+        assertTrue(runCatching { backend.validateTree("/") }.isFailure)
+    }
+
+    @Test
     fun `Room拒绝提交时原子回滚记录和私有根`(): Unit = runBlocking {
         DesktopAppGraph.createEphemeral(paths).use { graph ->
             val root = seedPrivateRoot(graph, "rollback")
@@ -278,6 +395,33 @@ class DesktopSessionDeletionIntegrationTest {
         val root = graph.ensurePrivateRoot(id)
         graph.wave2S2.store.upsertSession(checkNotNull(graph.sessionRepository.getById(id)))
         return File(root.physicalRootPath)
+    }
+
+    private suspend fun seedBackupRestoredRoot(
+        graph: DesktopAppGraph,
+        container: File,
+        sessionId: String,
+        directoryName: String,
+        content: String,
+    ): File {
+        val root = container.resolve(directoryName)
+        Files.createDirectory(root.toPath())
+        val key = Files.readAttributes(root.toPath(), BasicFileAttributes::class.java, NOFOLLOW_LINKS).fileKey()
+        val nonce = UUID.randomUUID().toString()
+        val identity = PersistentFileIdentity.encode(nonce, key)
+        root.resolve(".infinity_root_identity").writeText(PersistentFileIdentity.marker(nonce, key))
+        root.resolve("memo.txt").writeText(content)
+        graph.database.sessionDao().insert(SessionEntity(sessionId, "agent", sessionId, createdAt = 1, updatedAt = 1))
+        graph.database.messageDao().insert(MessageEntity("message-$sessionId", sessionId, "user", content, createdAt = 1))
+        val rootUuid = "root-$sessionId"
+        val row = com.promenar.infinity.data.local.db.entity.FileEntry(
+            uuid = rootUuid, workspaceRootUuid = rootUuid, parentUuid = null, name = root.name,
+            hash = identity, isDirectory = true, physicalRootPath = root.path,
+            materializedPath = "/", createdAt = 1, updatedAt = 1,
+        )
+        graph.database.fileEntryDao().ensureSessionRoot(row, sessionId)
+        graph.wave2S2.store.upsertSession(checkNotNull(graph.sessionRepository.getById(sessionId)))
+        return root
     }
 
     private suspend fun rejectDelete(graph: DesktopAppGraph, id: String) {

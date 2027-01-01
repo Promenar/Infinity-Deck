@@ -409,6 +409,159 @@ class RoomSessionDeletionTransactionTest {
         Files.deleteIfExists(parent)
     }
 
+    @Test
+    fun `备份恢复容器与附加私有父目录支持解析、暂存回滚与完整提交清理`() = runBlocking<Unit> {
+        val base = Files.createTempDirectory("session-delete-multi-root").toFile().canonicalFile.toPath()
+        try {
+            val primary = Files.createDirectories(base.resolve("session_workspaces"))
+            val legacy = Files.createDirectories(base.resolve("workspaces"))
+            val restoreBase = Files.createDirectories(base.resolve("no_backup/backup-restore-runtime-v1"))
+            val txId = "restore-tx-android"
+            val container = Files.createDirectories(restoreBase.resolve("restore-$txId"))
+            Files.writeString(container.resolve(".restore-owner"), txId)
+
+            val policy = SessionWorkspaceRootPolicy(
+                workspaceParent = primary,
+                restoreParent = restoreBase,
+                additionalParents = mapOf("workspaces" to legacy),
+            )
+            val resolver = RoomSessionDeletionTargetResolver(
+                database = database,
+                workspaceParent = primary,
+                verifyIdentity = { _, _ -> },
+                rootPolicy = policy,
+            )
+            var opCounter = 0
+            val journal = RoomSessionWorkspaceMutationJournal(
+                database = database,
+                workspaceParent = primary,
+                operationIdFactory = { "op-${++opCounter}" },
+                verifyIdentity = { _, _ -> },
+                rootPolicy = policy,
+            )
+
+            // 1) 备份恢复目录：先 stage + rollback，再 stage + Room commit + complete
+            val restoredRoot = Files.createDirectories(container.resolve("root-restored"))
+            Files.writeString(restoredRoot.resolve("doc.txt"), "来自备份")
+            seedAllRelations(
+                rootPath = restoredRoot.toString(),
+                versionPath = restoredRoot.resolve(".infinity_versions/$ROOT/version.snapshot").toString(),
+            )
+            val restoredTarget = checkNotNull(resolver.resolve(SESSION))
+            assertThat(restoredTarget.sourceRelativePath).isEqualTo("backup-restore/restore-$txId/root-restored")
+            val rolledBack = journal.stage(restoredTarget)
+            assertThat(Files.exists(restoredRoot)).isFalse()
+            journal.rollback(rolledBack)
+            assertThat(Files.readString(restoredRoot.resolve("doc.txt"))).isEqualTo("来自备份")
+
+            val staged = journal.stage(restoredTarget)
+            RoomSessionDeletionTransaction(database).delete(restoredTarget, staged.operationId)
+            journal.complete(staged)
+            assertThat(Files.exists(restoredRoot)).isFalse()
+            assertThat(database.sessionDao().getById(SESSION)).isNull()
+            assertThat(database.workspaceMutationDao().getUnfinished()).isEmpty()
+            assertThat(Files.readString(container.resolve(".restore-owner"))).isEqualTo(txId)
+
+            // 2) Android 附加私有父目录（files/workspaces）：同样完整支持解析与删除
+            database.openHelper.writableDatabase.execSQL("DELETE FROM tags")
+            val legacyRoot = Files.createDirectories(legacy.resolve("legacy-session"))
+            Files.writeString(legacyRoot.resolve("note.txt"), "旧目录")
+            seedAllRelations(
+                rootPath = legacyRoot.toString(),
+                versionPath = legacyRoot.resolve(".infinity_versions/$ROOT/version.snapshot").toString(),
+            )
+            val legacyTarget = checkNotNull(resolver.resolve(SESSION))
+            assertThat(legacyTarget.sourceRelativePath).isEqualTo("parent/workspaces/legacy-session")
+            val legacyStaged = journal.stage(legacyTarget)
+            RoomSessionDeletionTransaction(database).delete(legacyTarget, legacyStaged.operationId)
+            journal.complete(legacyStaged)
+            assertThat(Files.exists(legacyRoot)).isFalse()
+            assertThat(database.sessionDao().getById(SESSION)).isNull()
+        } finally {
+            Files.walk(base).sorted(Comparator.reverseOrder()).forEach(Files::deleteIfExists)
+        }
+    }
+
+    @Test
+    fun `stage 移动失败且源仍在原位时自动撤销 PREPARED journal 避免阻断备份`() = runBlocking<Unit> {
+        val base = Files.createTempDirectory("session-stage-rollback").toFile().canonicalFile.toPath()
+        try {
+            val primary = Files.createDirectories(base.resolve("session_workspaces"))
+            val root = Files.createDirectories(primary.resolve("root-stage-fail"))
+            Files.writeString(root.resolve("doc.txt"), "保留")
+            // 用普通文件占据 .infinity_session_deletions，强制 Files.createDirectories 失败
+            Files.writeString(primary.resolve(".infinity_session_deletions"), "occupied")
+            seedAllRelations(
+                rootPath = root.toString(),
+                versionPath = root.resolve(".infinity_versions/$ROOT/version.snapshot").toString(),
+            )
+            val journal = RoomSessionWorkspaceMutationJournal(
+                database = database,
+                workspaceParent = primary,
+                operationIdFactory = { "op-stage-fail" },
+                verifyIdentity = { _, _ -> },
+            )
+            val target = SessionDeletionTarget(
+                sessionId = SESSION,
+                workspaceRootUuid = ROOT,
+                physicalRoot = root,
+                rootIdentity = "identity",
+                fileUuids = listOf(ROOT, FILE),
+                sourceRelativePath = "root-stage-fail",
+            )
+            assertThat(runCatching { journal.stage(target) }.isFailure).isTrue()
+            assertThat(Files.exists(root.resolve("doc.txt"))).isTrue()
+            assertThat(database.workspaceMutationDao().getUnfinished()).isEmpty()
+        } finally {
+            Files.walk(base).sorted(Comparator.reverseOrder()).forEach(Files::deleteIfExists)
+        }
+    }
+
+    @Test
+    fun `目标解析拒绝跨父目录别名多会话共享同一物理根与越界版本快照`() = runBlocking<Unit> {
+        val base = Files.createTempDirectory("session-resolver-alias").toFile().canonicalFile.toPath()
+        try {
+            val primary = Files.createDirectories(base.resolve("session_workspaces"))
+            val alias = Files.createSymbolicLink(base.resolve("alias_workspaces"), primary)
+            val root = Files.createDirectories(primary.resolve("shared-root"))
+            val versionDir = Files.createDirectories(root.resolve(".infinity_versions/$ROOT"))
+            val versionFile = Files.writeString(versionDir.resolve("v1.snapshot"), "ok")
+            seedAllRelations(rootPath = root.toString(), versionPath = versionFile.toString())
+
+            // 另一会话通过别名路径指向同一物理根时必须拒绝删除
+            database.openHelper.writableDatabase.execSQL(
+                "INSERT INTO sessions(id,agent_id,title,unread,is_pinned,created_at,updated_at,workspace_path,workspace_root_uuid) " +
+                    "VALUES('other-session','agent','other',0,0,1,1,'${alias.resolve("shared-root")}','other-root')",
+            )
+            val resolver = RoomSessionDeletionTargetResolver(
+                database = database,
+                workspaceParent = primary,
+                verifyIdentity = { _, _ -> },
+            )
+            assertThat(runCatching { resolver.resolve(SESSION) }.exceptionOrNull())
+                .isInstanceOf(SecurityException::class.java)
+
+            // 移走冲突会话后，若版本快照越出工作区则同样拒绝
+            database.openHelper.writableDatabase.execSQL("DELETE FROM sessions WHERE id = 'other-session'")
+            val outsideSnapshot = Files.writeString(base.resolve("outside.snapshot"), "bad")
+            database.openHelper.writableDatabase.execSQL(
+                "UPDATE file_versions SET content_path = ? WHERE id = 'version'",
+                arrayOf(outsideSnapshot.toString()),
+            )
+            assertThat(runCatching { resolver.resolve(SESSION) }.exceptionOrNull())
+                .isInstanceOf(SecurityException::class.java)
+
+            // 恢复合法版本路径后解析通过
+            database.openHelper.writableDatabase.execSQL(
+                "UPDATE file_versions SET content_path = ? WHERE id = 'version'",
+                arrayOf(versionFile.toString()),
+            )
+            assertThat(resolver.resolve(SESSION)?.physicalRoot).isEqualTo(root)
+        } finally {
+            Files.walk(base).sorted(Comparator.reverseOrder()).forEach(Files::deleteIfExists)
+        }
+    }
+
     private fun seedAllRelations(
         rootPath: String = "/tmp/root",
         versionPath: String = "/tmp/root/.infinity_versions/version.snapshot",

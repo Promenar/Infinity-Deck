@@ -191,6 +191,14 @@ object DiagnosticRedactor {
         "已认领工作区根目录不存在", "当前文件系统不支持 SecureDirectoryStream，拒绝降低路径安全保证", "当前文件系统不支持工作区文件 fsync", "文件端口不支持安全跨根移动",
         "清理目标不是普通节点", "清理目标不能是符号链接", "私有元数据不支持fsync", "私有元数据目录不能是符号链接", "私有元数据目录无效", "私有工作区元数据目录在打开期间发生替换",
         "私有工作区元数据缺少安全目录能力", "私有工作区元数据过大", "私有根身份与旧标记冲突", "私有根身份并发记录冲突", "私有根身份记录冲突",
+        "会话工作区根为符号链接", "会话工作区根不在应用专用父目录或类型无效", "会话工作区根匹配多个受信父目录",
+        "会话工作区根使用备份保留名称", "会话工作区根在路径核验期间发生变化", "会话工作区根相对路径与解析结果不一致",
+        "受信路径祖先包含可替换的符号链接", "删除 stage 目录不可为符号链接",
+        "journal 备份恢复容器名无效", "journal source 使用备份保留名称", "未配置备份恢复父目录",
+        "备份恢复父目录无效", "备份恢复尚未完成，拒绝访问恢复容器", "journal 备份恢复容器无效或未通过所有权核验",
+        "journal 引用未登记的工作区父目录", "附加工作区父目录无效", "附加工作区父目录与受保护目录冲突",
+        "附加工作区父目录存在重复绑定", "journal 源路径命名空间无效", "journal 源路径层级无效",
+        "journal source 使用无效或保留目录名", "工作区根并非当前会话唯一所有", "会话与根记录的物理路径不一致",
     )
     /** 系统调用失败只保留函数名、errno 与系统描述，不含路径。 */
     private val errnoMessage = Regex("[A-Za-z_][A-Za-z0-9_]{0,40} failed: E[A-Z0-9]{1,15} \\([A-Za-z ,'-]{1,60}\\)")
@@ -224,7 +232,7 @@ object DiagnosticRedactor {
         "WorkspaceCommand.clearMarker", "WorkspaceCommand.reconcile", "WorkspaceCommand.recover",
         "WorkspaceCommand.afterDelete", "WorkspaceCommand.publishIndex", "WorkspaceDelete.afterCommitted",
         "WorkspaceRecycle.afterCommitted", "WorkspaceRestore.afterCommitted", "WorkspaceCreate.cleanupOwnership",
-        "SessionListViewModel.loadSessions",
+        "SessionListViewModel.loadSessions", "SessionListViewModel", "SessionDeletion", "DesktopSessionDeletion",
     )
     private val uuid = Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
     private val reference = Regex("ref-[0-9a-f]{16}")
@@ -318,7 +326,7 @@ object DiagnosticRedactor {
         "theater.host_round" to keys("sessionId stage round elapsedMs toolCallCount completed textOnly"),
         "theater.host_tool_result" to keys("sessionId stage round toolName outcome reasonCode acceptedActions droppedActions"),
         "theater.host_outcome" to keys("sessionId stage requests repairs outcome reasonCode"),
-        "session.delete" to keys("sessionId targetId deleted elapsedMs"),
+        "session.delete" to keys("sessionId targetId deleted retentionMode outcome errorCode elapsedMs"),
         "mutation_refresh_failed" to keys("sessionId targetId cause reason"),
         "write_failed" to keys("sessionId targetId cause reason"),
         "user_attachment.workspace_store_failed" to keys("sessionId reason cause storage_reason"),

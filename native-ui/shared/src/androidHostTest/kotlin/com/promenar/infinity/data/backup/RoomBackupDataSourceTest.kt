@@ -4435,6 +4435,31 @@ class RoomBackupDataSourceTest {
         } finally { BackupStreams.deleteTree(cache) }
     }
 
+    @Test
+    fun `DB_COMMITTED 会话删除或损坏 DELETE journal 阻断备份而无关 CREATE 放行`() = runBlocking {
+        seedCompleteGraph()
+        // seedCompleteGraph 已内置一条 CREATE + DB_COMMITTED 记录，应放行快照
+        newDataSource().snapshot(CANONICAL_CONTENT).wipe()
+
+        val sqlite = db.openHelper.writableDatabase
+        // 插入 DB_COMMITTED 会话删除 journal，必须阻断备份
+        val sessionDeletePayload = """{"sourceRelativePath":"backup-restore/restore-tx1/root-1","targetRelativePath":".infinity_session_deletions/op-1","databaseTargetUuid":"session-1","expectedSha256":"id","rootIdentityExternal":false}"""
+        sqlite.execSQL(
+            """INSERT INTO workspace_mutations(operation_id,workspace_root_uuid,operation_type,payload_version,payload,payload_digest,state,created_at,updated_at)
+               VALUES('op-1','root-1','DELETE',1,?,'digest','DB_COMMITTED',100,100)""",
+            arrayOf<Any?>(sessionDeletePayload),
+        )
+        assertFailsWith<BackupValidationException> { newDataSource().snapshot(CANONICAL_CONTENT).wipe() }
+
+        // 替换为损坏 payload 的 DB_COMMITTED DELETE，同样 fail-close 阻断
+        sqlite.execSQL("UPDATE workspace_mutations SET payload = '{broken' WHERE operation_id = 'op-1'")
+        assertFailsWith<BackupValidationException> { newDataSource().snapshot(CANONICAL_CONTENT).wipe() }
+
+        // 清理后恢复正常
+        sqlite.execSQL("DELETE FROM workspace_mutations WHERE operation_id = 'op-1'")
+        newDataSource().snapshot(CANONICAL_CONTENT).wipe()
+    }
+
     private fun newDataSource(
         crashPoint: RestoreCrashPoint? = null,
         snapshotReadHook: (Path) -> Unit = {},

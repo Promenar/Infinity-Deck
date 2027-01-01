@@ -2710,9 +2710,25 @@ class RoomBackupDataSource(
     }
 
     private suspend fun requireWorkspaceMutationJournalRecovered() {
-        if (database.workspaceMutationDao().getPrepared().isNotEmpty()) {
+        val unfinished = database.workspaceMutationDao().getUnfinished()
+        val blocking = unfinished.any { entity ->
+            entity.state == com.promenar.infinity.data.local.db.entity.WorkspaceMutationStage.PREPARED ||
+                isUnfinishedSessionDeleteJournal(entity)
+        }
+        if (blocking) {
             throw BackupValidationException("存在未恢复的 workspace mutation journal")
         }
+    }
+
+    private fun isUnfinishedSessionDeleteJournal(
+        entity: com.promenar.infinity.data.local.db.entity.WorkspaceMutationEntity,
+    ): Boolean {
+        if (entity.operationType != com.promenar.infinity.data.local.db.entity.WorkspaceMutationType.DELETE) return false
+        val decoded = com.promenar.infinity.data.local.db.entity.WorkspaceMutationPayloadCodec
+            .decode(entity.payloadVersion, entity.payload)
+        val target = (decoded as? com.promenar.infinity.data.local.db.entity.WorkspaceMutationPayloadResult.Valid)
+            ?.payload?.targetRelativePath ?: return true
+        return WorkspaceInternalPaths.sessionStagingDirectories.any { target.startsWith("$it/") }
     }
 
     private suspend fun finishCommitted(record: RestoreJournalRecord) {

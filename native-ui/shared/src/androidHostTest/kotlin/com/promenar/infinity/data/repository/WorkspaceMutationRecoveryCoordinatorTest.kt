@@ -244,6 +244,126 @@ class WorkspaceMutationRecoveryCoordinatorTest {
         assertThat(Files.exists(fixture.source)).isTrue()
     }
 
+    @Test
+    fun `备份恢复容器与附加父目录支持PREPARED回滚、DB_COMMITTED续做与篡改owner拒绝`() = runTest {
+        val sandbox = Files.createTempDirectory("workspace-journal-restore-recovery").toFile().canonicalFile.toPath()
+        try {
+            val primary = Files.createDirectories(sandbox.resolve("session_workspaces"))
+            val legacy = Files.createDirectories(sandbox.resolve("workspaces"))
+            val restoreBase = Files.createDirectories(sandbox.resolve("no_backup/backup-restore-runtime-v1"))
+            val txId = "tx-recover"
+            val container = Files.createDirectories(restoreBase.resolve("restore-$txId"))
+            Files.writeString(container.resolve(".restore-owner"), txId)
+            val policy = com.promenar.infinity.data.session.SessionWorkspaceRootPolicy(
+                workspaceParent = primary,
+                restoreParent = restoreBase,
+                additionalParents = mapOf("workspaces" to legacy),
+            )
+
+            fun buildCoordinator(
+                entities: MutableList<WorkspaceMutationEntity>,
+                dbExists: Boolean,
+                deleted: MutableList<String>,
+            ) = WorkspaceMutationRecoveryCoordinator(
+                workspaceParent = primary,
+                loadUnfinished = { entities.toList() },
+                sessionExists = { dbExists },
+                deletePrepared = { deleted += it },
+                deleteCommitted = { deleted += it },
+                verifyRootIdentity = { path, expected ->
+                    check(Files.readString(path.resolve(".identity")) == expected)
+                },
+                identityMarkerName = ".identity",
+                rootPolicy = policy,
+            )
+
+            fun makeEntity(opId: String, sourceRel: String, stage: WorkspaceMutationStage): WorkspaceMutationEntity {
+                val raw = WorkspaceMutationPayloadCodec.encode(
+                    WorkspaceMutationPayload(
+                        sourceRelativePath = sourceRel,
+                        targetRelativePath = ".infinity_session_deletions/$opId",
+                        databaseTargetUuid = "session-1",
+                        expectedSha256 = "identity",
+                    ),
+                )
+                return WorkspaceMutationEntity(
+                    operationId = opId,
+                    workspaceRootUuid = "root-1",
+                    operationType = WorkspaceMutationType.DELETE,
+                    payload = raw,
+                    payloadDigest = Sha256Utils.hash(raw),
+                    state = stage,
+                    createdAt = 1,
+                    updatedAt = 1,
+                )
+            }
+
+            // 1) PREPARED 回滚恢复到 backup-restore 容器
+            val restoredSource = createRootAt(container.resolve("root-a"), "identity")
+            val stagedA = primary.resolve(".infinity_session_deletions/op-a")
+            Files.createDirectories(stagedA.parent)
+            Files.move(restoredSource, stagedA)
+            val deletedA = mutableListOf<String>()
+            buildCoordinator(
+                mutableListOf(makeEntity("op-a", "backup-restore/restore-$txId/root-a", WorkspaceMutationStage.PREPARED)),
+                dbExists = true,
+                deleted = deletedA,
+            ).recoverOrThrow()
+            assertThat(Files.exists(restoredSource)).isTrue()
+            assertThat(Files.exists(stagedA)).isFalse()
+            assertThat(deletedA).containsExactly("op-a")
+
+            // 2) DB_COMMITTED 续做清理附加父目录的未暂存源
+            val legacySource = createRootAt(legacy.resolve("legacy-b"), "identity")
+            val deletedB = mutableListOf<String>()
+            buildCoordinator(
+                mutableListOf(makeEntity("op-b", "parent/workspaces/legacy-b", WorkspaceMutationStage.DB_COMMITTED)),
+                dbExists = false,
+                deleted = deletedB,
+            ).recoverOrThrow()
+            assertThat(Files.exists(legacySource)).isFalse()
+            assertThat(deletedB).containsExactly("op-b")
+
+            // 3) 篡改 .restore-owner 后必须 fail-close
+            val badContainer = Files.createDirectories(restoreBase.resolve("restore-bad"))
+            Files.writeString(badContainer.resolve(".restore-owner"), "mismatch")
+            val badSource = createRootAt(badContainer.resolve("root-bad"), "identity")
+            val deletedBad = mutableListOf<String>()
+            val err = runCatching {
+                buildCoordinator(
+                    mutableListOf(makeEntity("op-bad", "backup-restore/restore-bad/root-bad", WorkspaceMutationStage.DB_COMMITTED)),
+                    dbExists = false,
+                    deleted = deletedBad,
+                ).recoverOrThrow()
+            }.exceptionOrNull()
+            assertThat(err).isInstanceOf(WorkspaceMutationRecoveryException::class.java)
+            assertThat(Files.exists(badSource)).isTrue()
+            assertThat(deletedBad).isEmpty()
+
+            // 4) DB_COMMITTED 且旧恢复容器已回收时可安全收敛不死锁；PREPARED 容器缺失仍 fail-close
+            val deletedGone = mutableListOf<String>()
+            buildCoordinator(
+                mutableListOf(makeEntity("op-gone", "backup-restore/restore-gone/root-gone", WorkspaceMutationStage.DB_COMMITTED)),
+                dbExists = false,
+                deleted = deletedGone,
+            ).recoverOrThrow()
+            assertThat(deletedGone).containsExactly("op-gone")
+
+            val deletedPreparedGone = mutableListOf<String>()
+            val preparedGoneErr = runCatching {
+                buildCoordinator(
+                    mutableListOf(makeEntity("op-pgone", "backup-restore/restore-gone/root-gone", WorkspaceMutationStage.PREPARED)),
+                    dbExists = true,
+                    deleted = deletedPreparedGone,
+                ).recoverOrThrow()
+            }.exceptionOrNull()
+            assertThat(preparedGoneErr).isInstanceOf(WorkspaceMutationRecoveryException::class.java)
+            assertThat(deletedPreparedGone).isEmpty()
+        } finally {
+            Files.walk(sandbox).sorted(Comparator.reverseOrder()).forEach(Files::deleteIfExists)
+        }
+    }
+
     private suspend fun assertConflict(fixture: Fixture) {
         assertThat(runCatching { fixture.coordinator.recoverOrThrow() }.exceptionOrNull())
             .isInstanceOf(WorkspaceMutationRecoveryException::class.java)

@@ -14,6 +14,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.173.3-beta] - 2027-01-01
+
+- 修复通过备份恢复或跨设备全量同步迁移而来的历史会话（工作区位于 `backup-restore-runtime-v1/restore-<txId>/`）及 Android 附加私有目录（`files/workspaces/`）下的旧会话无法删除、点击删除后提示「无法更新会话，请重试」且删除确认弹窗缺失文件摘要的问题。新增共享 `SessionWorkspaceRootPolicy` 统一核验主工作区父目录、宿主登记的附加私有父目录与带有效 `.restore-owner` 且非清理/非恢复中的备份恢复容器，完整支持直接删除、归档进知识库、转为项目空间以及中断后的 `PREPARED`/`DB_COMMITTED` 启动崩溃恢复，并兼容 Android `/data/data` 与 `/data/user/0` bind-mount 别名重绑定与跨别名独占有根核验。
+- 修复桌面端 `DesktopExternalFolderBackend.validateTree("/")` 未跳过根目录级内部保留项（如 `.infinity_root_identity`、`.infinity_versions`）导致归档进知识库失败的问题，与 Android 端 `RealPathExternalFolderBackend` 行为对齐，同时保持子目录保留名与符号链接的严格拦截。
+- 加固会话删除与备份恢复边界与可观测性：`RoomBackupDataSource` 同步拦截未收尾的 `DB_COMMITTED` 会话删除日志，`DesktopAppGraph` 启动删除恢复增加 `BackupStartupState.Ready` 门禁，`RoomSessionWorkspaceMutationJournal.stage()` 在移动失败且源目录仍在原位时自动撤销 `PREPARED` 记录；对齐双端 `session.delete` 结构化诊断字段（布尔 `deleted`、`retentionMode`、`outcome`、`errorCode`）与 `DiagnosticRedactor` 白名单。
+
 ## [0.173.2-beta] - 2027-01-01
 
 - 全面优化双端常驻动效与渲染吞吐（零视觉降级）：`LedMorphWordmark`、`LedMorphFilaments`、`StardustLedClock`、`ComposerGlowStyles` 与 `InfinityPageState` 接入白精灵图集与 GPU `drawVertices` 批处理（保留完整 1,190 灯珠、5 道光丝、85+ 柔光晕与三维纵深），并建立基于真实窗口坐标的不透明几何遮挡注册表（`OpaqueOcclusionRegistry`），全遮盖时自动停帧、露顶可见时保持鲜活，消除设置顶栏、运行中心与待机屏保的 RenderThread 瓶颈。

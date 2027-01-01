@@ -12,6 +12,7 @@ data class SessionDeletionTarget(
     val physicalRoot: Path,
     val rootIdentity: String,
     val fileUuids: List<String>,
+    val sourceRelativePath: String = physicalRoot.fileName.toString(),
 )
 
 sealed interface SessionDeletionResult {
@@ -288,6 +289,7 @@ class SessionDeletionCoordinator(
         sessionId == other.sessionId &&
             workspaceRootUuid == other.workspaceRootUuid &&
             physicalRoot.toAbsolutePath().normalize() == other.physicalRoot.toAbsolutePath().normalize() &&
+            sourceRelativePath == other.sourceRelativePath &&
             rootIdentity == other.rootIdentity
 
     private class DeletionPreparationException(

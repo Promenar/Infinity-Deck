@@ -218,7 +218,7 @@ class DesktopExternalFolderBackend(
         if (depth > MAX_DEPTH) tooLarge()
         checked.verify()
         if (checked.attributes.isDirectory) {
-            children(checked).forEach { visitTree(it, depth + 1) }
+            children(checked, skipRootReserved = checked.virtualPath == "/").forEach { visitTree(it, depth + 1) }
             checked.verify()
         }
     }
@@ -232,10 +232,11 @@ class DesktopExternalFolderBackend(
         Files.delete(checked.path)
     }
 
-    private fun children(parent: Checked): List<Checked> = Files.newDirectoryStream(parent.path).use { stream ->
+    private fun children(parent: Checked, skipRootReserved: Boolean = false): List<Checked> = Files.newDirectoryStream(parent.path).use { stream ->
         parent.verify()
-        stream.map { child ->
+        stream.mapNotNull { child ->
             val name = child.fileName.toString()
+            if (skipRootReserved && WorkspaceInternalPaths.isReservedName(name)) return@mapNotNull null
             ExternalFolderPaths.validateName(name)
             requirePath(parent.virtualPath.trimEnd('/') + "/" + name)
         }
