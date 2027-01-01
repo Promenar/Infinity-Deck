@@ -144,7 +144,7 @@ class MacKeychainSecretStore internal constructor(
         cached(id)?.let { return@synchronized it.value != null }
         val key = cacheScope to id
         val known = presenceCache[key]
-        if (known != null && System.nanoTime() - known < CACHE_TTL_NANOS) return@synchronized true
+        if (known != null && System.nanoTime() - known < PRESENCE_CACHE_TTL_NANOS) return@synchronized true
         presenceCache.remove(key)
         val status = findStatus(id)
         if (status == 0) presenceCache[key] = System.nanoTime()
@@ -178,15 +178,23 @@ class MacKeychainSecretStore internal constructor(
     }
 
     private fun cached(id: SecretId): CachedSecret? {
-        val entry = readCache[cacheScope to id] ?: return null
+        val key = cacheScope to id
+        val entry = readCache[key] ?: return null
         if (System.nanoTime() - entry.readAt < CACHE_TTL_NANOS) return entry
-        invalidate(id)
+        // 严格遵守 30s 明文清零 TTL；仅淘汰明文缓存，不误清不含明文的存在性正缓存。
+        readCache.remove(key)?.value?.fill(0)
         return null
     }
 
     private fun cache(id: SecretId, value: ByteArray?) {
-        presenceCache.remove(cacheScope to id)
-        readCache.put(cacheScope to id, CachedSecret(value?.copyOf(), System.nanoTime()))?.value?.fill(0)
+        val now = System.nanoTime()
+        val key = cacheScope to id
+        if (value != null) {
+            presenceCache[key] = now
+        } else {
+            presenceCache.remove(key)
+        }
+        readCache.put(key, CachedSecret(value?.copyOf(), now))?.value?.fill(0)
     }
 
     private fun invalidate(id: SecretId) {
@@ -269,8 +277,9 @@ class MacKeychainSecretStore internal constructor(
         private const val HEX = "0123456789abcdef"
         private val FORMAT = "InfinityDeck:1:".encodeToByteArray()
         private val mutationLock = Any()
-        // 限制进程内副本数量，条目过期后由下一次读取确认进程外改动。
+        // 限制进程内副本数量，明文缓存 30s 过期清零；无明文的存在性缓存延长至 5 分钟以减少重复 security fork。
         private const val CACHE_TTL_NANOS = 30_000_000_000L
+        private const val PRESENCE_CACHE_TTL_NANOS = 300_000_000_000L
         // 仅缓存存在性，不读取或保存密钥内容。
         private val presenceCache = object : LinkedHashMap<Pair<CacheScope, SecretId>, Long>(16, 0.75f, true) {
             override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Pair<CacheScope, SecretId>, Long>?): Boolean =

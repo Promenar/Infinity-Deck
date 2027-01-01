@@ -7,11 +7,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.promenar.infinity.desktop.DesktopAppGraph
+import com.promenar.infinity.domain.storage.RemoteTransferController
 import com.promenar.infinity.navigation.NavDestinations
 import com.promenar.infinity.recording.RecordingDesktopEntry
 import com.promenar.infinity.ui.MainTabsState
@@ -22,7 +24,9 @@ import com.promenar.infinity.ui.memory.factory
 import com.promenar.infinity.ui.rag.KnowledgeGraphViewModel
 import com.promenar.infinity.ui.rag.RagWorkspaceProvisioner
 import com.promenar.infinity.ui.rag.factory
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.withContext
 
 /**
  * macOS / Desktop 资料库主工作台入口：
@@ -79,11 +83,19 @@ fun LibraryScreen(
         factory = LibraryAskViewModel.factory(runtime),
     )
     val collections = remember(graph) { DatabaseDocumentCollections(graph.database) }
-    val memoryFactory = remember(graph) {
-        LongTermMemoryViewModel.factory(graph.wave3, graph.database, graph.preferences)
+    // 非首帧子页与弹窗依赖按需懒构造，避免首次切入资料页同步拉起图谱、缓存与 SSH 服务。
+    val lazyServices = remember(graph, runtime) {
+        object {
+            val memoryFactory by lazy {
+                LongTermMemoryViewModel.factory(graph.wave3, graph.database, graph.preferences)
+            }
+            val kgFactory by lazy {
+                KnowledgeGraphViewModel.factory(graph.wave3, graph.database)
+            }
+        }
     }
-    val kgFactory = remember(graph) {
-        KnowledgeGraphViewModel.factory(graph.wave3, graph.database)
+    val remoteTransfers by produceState<RemoteTransferController?>(initialValue = null, key1 = runtime) {
+        value = withContext(Dispatchers.IO) { runtime.remoteTransferController }
     }
     val clearCache: suspend () -> Unit = remember(runtime) {
         suspend { runtime.remotePreviewCache.clear() }
@@ -104,27 +116,27 @@ fun LibraryScreen(
                 onNotice = { message -> noticeController?.show(InfinityNoticeSeverity.INFO, message, source = InfinityNoticeSource.LIBRARY) },
             )
         } else {
-            LibraryScreen(
+            LibraryScreenLazy(
                 state = state,
                 layout = layout,
                 viewModel = viewModel,
                 askViewModel = askViewModel,
                 workspaceRootUuid = workspaceRootUuid,
                 collections = collections,
-                fileManagerServices = runtime.fileManagerServices,
-                externalFolderManager = runtime.externalFolderManager,
-                sshHostStore = graph.sshHostStore,
-                workspaceDirectoryBrowser = graph.workspaceDirectoryBrowser,
+                fileManagerServicesProvider = { runtime.fileManagerServices },
+                externalFolderManagerProvider = { runtime.externalFolderManager },
+                sshHostStoreProvider = { graph.sshHostStore },
+                workspaceDirectoryBrowserProvider = { graph.workspaceDirectoryBrowser },
                 onNavigateToSecondary = onNavigateToSecondary,
                 onOpenSession = onOpenSession,
-                kgHost = runtime.kgActionsHost,
+                kgHostProvider = { runtime.kgActionsHost },
                 onOpenRecording = handleOpenRecording,
-                remoteTransfers = runtime.remoteTransferController,
-                remoteCacheStats = runtime.remotePreviewCache.stats,
+                remoteTransfers = remoteTransfers,
+                remoteCacheStatsProvider = { runtime.remotePreviewCache.stats },
                 onClearRemotePreviewCache = clearCache,
                 onStartChatInWorkspace = startChat,
-                memoryViewModelFactory = memoryFactory,
-                knowledgeGraphViewModelFactory = kgFactory,
+                memoryViewModelFactoryProvider = { lazyServices.memoryFactory },
+                knowledgeGraphViewModelFactoryProvider = { lazyServices.kgFactory },
                 linuxFilesSlot = null,
             )
         }

@@ -26,6 +26,8 @@ import com.promenar.infinity.ui.common.InfinityNoticeHost
 import com.promenar.infinity.ui.common.LocalAmbientLightField
 import com.promenar.infinity.ui.common.LocalInfinityNoticeController
 import com.promenar.infinity.ui.common.backdropSource
+import com.promenar.infinity.ui.common.motion.LocalOpaqueOcclusionRegistry
+import com.promenar.infinity.ui.common.motion.OpaqueOcclusionRegistry
 import androidx.compose.ui.input.key.onKeyEvent
 import com.promenar.infinity.ui.common.isPlainEscapeDown
 import com.promenar.infinity.ui.common.rememberBackdropSource
@@ -194,6 +196,8 @@ open class MainActivity : ComponentActivity() {
         setContent {
             val themePreferences by app.themePreferenceStore.state.collectAsStateWithLifecycle()
             InfinityTheme(preferences = themePreferences) {
+                val opaqueOcclusionRegistry = remember { OpaqueOcclusionRegistry() }
+                CompositionLocalProvider(LocalOpaqueOcclusionRegistry provides opaqueOcclusionRegistry) {
                 com.promenar.infinity.ui.chat.ScriptFileApprovalDialog(app.scriptFileApprovals) { app.chatStore.getSession(it)?.title }
                 com.promenar.infinity.ui.chat.SubagentApprovalDialog(
                     broker = app.subagentApprovalBroker,
@@ -463,6 +467,7 @@ open class MainActivity : ComponentActivity() {
                         CanvasThumbnailOffscreenHost(canvasThumbnailController)
                     }
                     }
+                }
                 }
             }
         }

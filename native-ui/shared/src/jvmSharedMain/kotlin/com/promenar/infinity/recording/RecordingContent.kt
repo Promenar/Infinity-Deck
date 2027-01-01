@@ -92,10 +92,12 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.backhandler.BackHandler
@@ -128,6 +130,7 @@ import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -291,6 +294,7 @@ import com.promenar.infinity.resources.recording_waveform_scrub_pause_gap
 import com.promenar.infinity.resources.recording_waveform_scrub_release
 import com.promenar.infinity.resources.recording_waveform_scrub_status
 import com.promenar.infinity.ui.common.*
+import com.promenar.infinity.ui.common.motion.LocalMotionPaused
 import com.promenar.infinity.ui.common.motion.indicatorDesignSize
 import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import com.promenar.infinity.ui.theme.InfinityMonospace
@@ -308,7 +312,10 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.StringResource
@@ -471,6 +478,11 @@ internal fun RecordingContent(
             delay(250)
             playback.refreshPosition()
         }
+    }
+    // 将 4Hz 回放进度旁路同步至独立 StateFlow，避免在顶层组合读取 playback.position 触发整页重组。
+    val playbackPositionFlow = remember(playback) { MutableStateFlow(0f) }
+    LaunchedEffect(playback) {
+        snapshotFlow { playback.position }.collect { playbackPositionFlow.value = it }
     }
     val showHistory = {
         selected = null
@@ -647,7 +659,11 @@ internal fun RecordingContent(
                 route = route,
                 waveform = controller.waveform,
                 playing = playback.playing,
-                positionMs = playback.position,
+                positionMs = 0f,
+                positionMsFlow = playbackPositionFlow,
+                livePartial = controller.livePartial,
+                liveDurationMs = controller.liveDurationMs,
+                historySessions = controller.historySessions,
                 playbackEnvelope = playbackEnvelope,
                 playbackSpeed = playback.playbackSpeed,
                 onPlaybackSpeedChange = { speed -> playback.setPlaybackSpeed(speed) },
@@ -1297,6 +1313,9 @@ internal class RecordingView(
     val speakerModel: RecordingAsrModelState,
     val effectiveHotwords: List<RecordingHotword>,
     val waveform: StateFlow<RecordingWaveformSamples>,
+    val livePartial: StateFlow<String>? = null,
+    val liveDurationMs: StateFlow<Long>? = null,
+    val positionMsFlow: StateFlow<Float>? = null,
 ) {
     val active = current != null && state.activeId == current.id
     val paused = current?.phase == RecordingPhase.Paused
@@ -1304,6 +1323,8 @@ internal class RecordingView(
     val recognizing = current != null && state.recognizingId == current.id
     val canRecognize = asrModel == RecordingAsrModelState.Installed &&
         current?.let { recordingCanRecognize(it, state.activeId, state.recognizingId) } == true
+
+    fun currentPositionMs(): Float = positionMsFlow?.value ?: positionMs
 }
 
 /** 录音页只渲染状态和派发动作，录音、播放与整理的生命周期由宿主持有。 */
@@ -1316,6 +1337,10 @@ internal fun RecordingPageContent(
     waveform: StateFlow<RecordingWaveformSamples>,
     playing: Boolean = false,
     positionMs: Float = 0f,
+    positionMsFlow: StateFlow<Float>? = null,
+    livePartial: StateFlow<String>? = null,
+    liveDurationMs: StateFlow<Long>? = null,
+    historySessions: StateFlow<List<RecordingSession>>? = null,
     playbackEnvelope: List<Float> = emptyList(),
     playbackSpeed: Float = 1.0f,
     onPlaybackSpeedChange: (Float) -> Unit = {},
@@ -1458,6 +1483,9 @@ internal fun RecordingPageContent(
                 speakerModel = speakerModel,
                 effectiveHotwords = effectiveHotwords,
                 waveform = waveform,
+                livePartial = livePartial,
+                liveDurationMs = liveDurationMs,
+                positionMsFlow = positionMsFlow,
             )
             val transcriptBanners: @Composable () -> Unit = {
                 TranscriptPaneStatusBanners(view, onDownloadAsr, onCancelDownload, onCancelRecognize)
@@ -1555,6 +1583,8 @@ internal fun RecordingPageContent(
                 onSwitchToLocal = onSwitchToLocal,
                 onSpeakerSelect = onSpeakerSelect,
                 editor = editor,
+                historySessions = historySessions,
+                liveDurationMs = liveDurationMs,
             )
         } else {
         val outerWide = maxWidth >= RecordingWideWidth && maxHeight >= RecordingWideHeight + 64.dp
@@ -1648,6 +1678,9 @@ internal fun RecordingPageContent(
                         speakerModel = speakerModel,
                         effectiveHotwords = effectiveHotwords,
                         waveform = waveform,
+                        livePartial = livePartial,
+                        liveDurationMs = liveDurationMs,
+                        positionMsFlow = positionMsFlow,
                     )
                     val transcriptBanners: @Composable () -> Unit = {
                         TranscriptPaneStatusBanners(view, onDownloadAsr, onCancelDownload, onCancelRecognize)
@@ -1713,6 +1746,8 @@ internal fun RecordingPageContent(
                                         sidebar = false,
                                         onBack = if (mainTab || desktopMasterDetail) null else pageBack,
                                         onAddTile = onAddTile,
+                                        historySessions = historySessions,
+                                        liveDurationMs = liveDurationMs,
                                     )
                                 } else if (wide) {
                                     RecordingWideBody(
@@ -2127,10 +2162,13 @@ internal fun WorkspaceRecorder(
     val haptics = LocalInfinityHaptics.current
     val animationsEnabled = rememberAnimationsEnabled()
     val isDesktop = LocalPlatformCapabilities.current.isDesktop
-    val elapsed = if (view.active) view.state.durationMs else if (view.playing || view.positionMs > 0) view.positionMs.toLong() else current.durationMs
-    val waveformDuration = if (view.active) view.state.durationMs else current.durationMs
-    val speakerSpans = remember(current.segments, waveformDuration, current.distinguishSpeakers) {
-        buildRecordingWaveformSpeakerSpans(current.segments, waveformDuration, current.distinguishSpeakers, mergeGapMs = 0)
+    // 实时录音无已归属说话人分段时直接短路为空列表，避免订阅 1Hz 时长或重复扫描分段。
+    val hasAssignedSpeakers = remember(current.segments, current.distinguishSpeakers) {
+        current.distinguishSpeakers && current.segments.any { it.speakerId != null }
+    }
+    val staticSpeakerSpans = remember(current.segments, current.durationMs, hasAssignedSpeakers) {
+        if (!hasAssignedSpeakers) emptyList()
+        else buildRecordingWaveformSpeakerSpans(current.segments, current.durationMs, true, mergeGapMs = 0)
     }
     var draggingMs by remember(current.id) { mutableStateOf<Long?>(null) }
     var hoveringMs by remember(current.id) { mutableStateOf<Long?>(null) }
@@ -2280,14 +2318,26 @@ internal fun WorkspaceRecorder(
                 ) { (recovering, canSwitch, hintRes) ->
                     if (!recovering) {
                         key(current.id) {
-                            RecordingVoiceprint(
-                                spans = speakerSpans,
-                                waveform = view.waveform,
-                                liveDurationMs = waveformDuration,
-                                live = !view.paused && !view.state.opening,
-                                paused = view.paused,
-                                modifier = Modifier.fillMaxWidth().height(48.dp),
-                            )
+                            if (!hasAssignedSpeakers) {
+                                RecordingVoiceprint(
+                                    spans = emptyList(),
+                                    waveform = view.waveform,
+                                    liveDurationMs = 0L,
+                                    live = !view.paused && !view.state.opening,
+                                    paused = view.paused,
+                                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                                )
+                            } else {
+                                RecordingLiveSpeakerVoiceprint(
+                                    segments = current.segments,
+                                    waveform = view.waveform,
+                                    liveDurationMs = view.liveDurationMs,
+                                    fallbackDurationMs = view.state.durationMs,
+                                    live = !view.paused && !view.state.opening,
+                                    paused = view.paused,
+                                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                                )
+                            }
                         }
                     } else if (!wide && canSwitch) {
                         Row(
@@ -2366,11 +2416,10 @@ internal fun WorkspaceRecorder(
                         modifier = Modifier.widthIn(min = 168.dp, max = 236.dp),
                         verticalArrangement = Arrangement.spacedBy(3.dp),
                     ) {
-                        Text(
-                            text = recordingTimestamp(elapsed),
+                        RecordingLiveTimerText(
+                            liveDurationMs = view.liveDurationMs,
+                            fallbackMs = view.state.durationMs,
                             style = InfinityTypography.headlineSmall.copy(fontFamily = InfinityMonospace, fontFeatureSettings = "tnum"),
-                            maxLines = 1,
-                            softWrap = false,
                         )
                         statusRow(false)
                     }
@@ -2397,15 +2446,14 @@ internal fun WorkspaceRecorder(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Text(
-                            text = recordingTimestamp(elapsed),
+                        RecordingLiveTimerText(
+                            liveDurationMs = view.liveDurationMs,
+                            fallbackMs = view.state.durationMs,
                             style = InfinityTypography.titleLarge.copy(
                                 fontFamily = InfinityMonospace,
                                 fontFeatureSettings = "tnum",
                                 fontWeight = FontWeight.SemiBold,
                             ),
-                            maxLines = 1,
-                            softWrap = false,
                         )
                         Box(
                             modifier = Modifier.weight(1f),
@@ -2427,13 +2475,8 @@ internal fun WorkspaceRecorder(
             val isAudioSyncing = audioSyncState == RecordingAudioSyncState.SYNCING
             val isAudioTextOnly = audioSyncState == RecordingAudioSyncState.TEXT_ONLY
             val canPlay = current.audioBytes > 0 && !current.captureRollbackPending && !isAudioSyncing && !isAudioTextOnly
-            val currentPosition = view.positionMs.coerceIn(0f, current.durationMs.toFloat())
-            val duration = current.durationMs.coerceAtLeast(1).toFloat()
-            val displayElapsed = activeScrubMs ?: elapsed
-            val activePosition = activeScrubMs?.toFloat() ?: currentPosition
-            val activeFraction = (activePosition / duration).coerceIn(0f, 1f)
             val seekLabel = stringResource(Res.string.recording_ui_position)
-            val latestPosition by rememberUpdatedState(currentPosition)
+            val latestView by rememberUpdatedState(view)
             val latestOnSeek by rememberUpdatedState(onSeek)
             val latestOnSeekCommit by rememberUpdatedState(onSeekCommit)
             val latestParagraphs by rememberUpdatedState(paragraphs)
@@ -2516,12 +2559,14 @@ internal fun WorkspaceRecorder(
                     modifier = Modifier.widthIn(min = maxOf(if (wide) 73.dp else 54.dp, with(LocalDensity.current) { infoWidth.toDp() })),
                     verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
-                    Text(
-                        recordingTimestamp(displayElapsed),
+                    RecordingPlaybackTimeText(
+                        positionMsFlow = view.positionMsFlow,
+                        fallbackPositionMs = view.positionMs,
+                        playing = view.playing,
+                        totalDurationMs = current.durationMs,
+                        activeScrubMs = activeScrubMs,
                         style = timeStyle,
                         color = if (activeScrubMs != null) scheme.primary else scheme.onSurface,
-                        maxLines = 1,
-                        softWrap = false,
                     )
                     Text(
                         when {
@@ -2564,7 +2609,7 @@ internal fun WorkspaceRecorder(
                             if (!canPlay || current.durationMs <= 0L) return@pointerInput
                             awaitEachGesture {
                                 val down = awaitFirstDown(requireUnconsumed = false)
-                                val preDragPosition = latestPosition
+                                val preDragPosition = latestView.currentPositionMs().coerceIn(0f, latestDurationMs.toFloat())
                                 fun xToMs(x: Float): Long {
                                     val width = size.width.coerceAtLeast(1).toFloat()
                                     return ((x / width).coerceIn(0f, 1f) * latestDurationMs).toLong()
@@ -2653,13 +2698,15 @@ internal fun WorkspaceRecorder(
                         ),
                     contentAlignment = Alignment.Center,
                 ) {
-                    RecordingVoiceprint(
+                    RecordingPlaybackVoiceprint(
                         modifier = Modifier.fillMaxWidth().height(48.dp),
-                        spans = speakerSpans,
+                        spans = staticSpeakerSpans,
                         levels = view.playbackEnvelope,
-                        fraction = activeFraction,
+                        positionMsFlow = view.positionMsFlow,
+                        fallbackPositionMs = view.positionMs,
+                        totalDurationMs = current.durationMs,
+                        activeScrubMs = activeScrubMs,
                         playing = view.playing,
-                        scrubbing = activeScrubMs != null,
                         dimmed = isAudioTextOnly || isAudioSyncing,
                     )
                 }
@@ -2975,11 +3022,107 @@ private fun RecordingPlaybackSpeedButton(
     }
 }
 
-/** 录音中的红点；系统未关闭动画时缓慢明暗。 */
+/** 实时录音 1Hz 计时叶子节点，局部订阅时长流避免整个录音卡片每秒重组。 */
+@Composable
+private fun RecordingLiveTimerText(
+    liveDurationMs: StateFlow<Long>?,
+    fallbackMs: Long,
+    style: TextStyle,
+) {
+    val elapsedMs = liveDurationMs?.collectAsStateWithLifecycle()?.value ?: fallbackMs
+    Text(
+        text = recordingTimestamp(elapsedMs),
+        style = style,
+        maxLines = 1,
+        softWrap = false,
+    )
+}
+
+/** 续录且历史段落已带说话人标注时的局部声纹容器，仅在存在说话人分段时局部订阅实时时长。 */
+@Composable
+private fun RecordingLiveSpeakerVoiceprint(
+    segments: List<RecordingSegment>,
+    waveform: StateFlow<RecordingWaveformSamples>,
+    liveDurationMs: StateFlow<Long>?,
+    fallbackDurationMs: Long,
+    live: Boolean,
+    paused: Boolean,
+    modifier: Modifier,
+) {
+    val durationMs = liveDurationMs?.collectAsStateWithLifecycle()?.value ?: fallbackDurationMs
+    val spans = remember(segments, durationMs) {
+        buildRecordingWaveformSpeakerSpans(segments, durationMs, distinguishSpeakers = true, mergeGapMs = 0)
+    }
+    RecordingVoiceprint(
+        spans = spans,
+        waveform = waveform,
+        liveDurationMs = durationMs,
+        live = live,
+        paused = paused,
+        modifier = modifier,
+    )
+}
+
+/** 回放 4Hz 计时叶子节点，局部订阅播放进度流。 */
+@Composable
+private fun RecordingPlaybackTimeText(
+    positionMsFlow: StateFlow<Float>?,
+    fallbackPositionMs: Float,
+    playing: Boolean,
+    totalDurationMs: Long,
+    activeScrubMs: Long?,
+    style: TextStyle,
+    color: Color,
+) {
+    val positionMs = positionMsFlow?.collectAsStateWithLifecycle()?.value ?: fallbackPositionMs
+    val displayElapsed = activeScrubMs ?: if (playing || positionMs > 0f) positionMs.toLong() else totalDurationMs
+    Text(
+        text = recordingTimestamp(displayElapsed),
+        style = style,
+        color = color,
+        maxLines = 1,
+        softWrap = false,
+    )
+}
+
+/** 回放 4Hz 声纹播放头叶子节点，局部订阅播放进度流避免外层录音卡与正文区重组。 */
+@Composable
+private fun RecordingPlaybackVoiceprint(
+    modifier: Modifier,
+    spans: List<RecordingWaveformSpeakerSpan>,
+    levels: List<Float>,
+    positionMsFlow: StateFlow<Float>?,
+    fallbackPositionMs: Float,
+    totalDurationMs: Long,
+    activeScrubMs: Long?,
+    playing: Boolean,
+    dimmed: Boolean,
+) {
+    val positionMs = positionMsFlow?.collectAsStateWithLifecycle()?.value ?: fallbackPositionMs
+    val currentPosition = positionMs.coerceIn(0f, totalDurationMs.toFloat())
+    val duration = totalDurationMs.coerceAtLeast(1L).toFloat()
+    val activePosition = activeScrubMs?.toFloat() ?: currentPosition
+    val activeFraction = (activePosition / duration).coerceIn(0f, 1f)
+    RecordingVoiceprint(
+        modifier = modifier,
+        spans = spans,
+        levels = levels,
+        fraction = activeFraction,
+        playing = playing,
+        scrubbing = activeScrubMs != null,
+        dimmed = dimmed,
+    )
+}
+
+/** 录音中的红点；仅在工作区可见且未暂停动效时缓慢明暗。 */
 @Composable
 private fun RecordingDot() {
     val color = MaterialTheme.colorScheme.error
-    val pulse = if (rememberAnimationsEnabled() && !LocalInspectionMode.current) {
+    val animate = rememberAnimationsEnabled() &&
+        !LocalInspectionMode.current &&
+        LocalWorkspaceVisible.current &&
+        !LocalMotionPaused.current
+    val pulse = if (animate) {
         rememberInfiniteTransition(label = "recordingDot").animateFloat(
             initialValue = 1f,
             targetValue = 0.35f,
@@ -3296,10 +3439,25 @@ internal fun RecordingTranscriptList(
     val leadingCount = if (leading != null) 1 else 0
     val lastIndex = leadingCount + paragraphs.size + (if (live) 1 else 0) - 1
     val inspecting = LocalInspectionMode.current
-    LaunchedEffect(current.id, paragraphs.size, live, view.state.partial.length / PartialFollowStep) {
-        if (!inspecting && view.active && lastIndex >= 0 && !list.isScrollInProgress && list.followsEnd()) {
-            list.scrollToItem(lastIndex)
+    val latestLastIndex by rememberUpdatedState(lastIndex)
+    LaunchedEffect(current.id, paragraphs.size, live) {
+        if (!inspecting && view.active && latestLastIndex >= 0 && !list.isScrollInProgress && list.followsEnd()) {
+            list.scrollToItem(latestLastIndex)
         }
+    }
+    // 实时听写跟随仅订阅步进后的长度桶，不触发逐字稿列表整体重组。
+    LaunchedEffect(current.id, live, view.livePartial) {
+        val partialFlow = view.livePartial ?: return@LaunchedEffect
+        if (inspecting || !live) return@LaunchedEffect
+        partialFlow
+            .map { it.length / PartialFollowStep }
+            .distinctUntilChanged()
+            .collect {
+                val target = latestLastIndex
+                if (target >= 0 && !list.isScrollInProgress && list.followsEnd()) {
+                    list.scrollToItem(target)
+                }
+            }
     }
     LaunchedEffect(current.id, seekJumpSeq) {
         if (!inspecting && !view.active && seekJumpSeq > 0 && paragraphs.isNotEmpty()) {
@@ -3307,7 +3465,28 @@ internal fun RecordingTranscriptList(
             list.animateScrollToItem(leadingCount + targetIdx)
         }
     }
-    val playingIndex = if (view.playing) recordingParagraphAt(paragraphs, view.positionMs.toLong()) else -1
+    // 回放段落高亮仅在跨段落变化时产出新下标，避免 4Hz positionMs 驱动整列重组。
+    val playingIndex by produceState(
+        initialValue = if (view.playing) recordingParagraphAt(paragraphs, view.currentPositionMs().toLong()) else -1,
+        view.playing,
+        paragraphs,
+        view.positionMsFlow,
+        view.positionMs,
+    ) {
+        if (!view.playing) {
+            value = -1
+            return@produceState
+        }
+        val flow = view.positionMsFlow
+        if (flow == null) {
+            value = recordingParagraphAt(paragraphs, view.positionMs.toLong())
+            return@produceState
+        }
+        flow
+            .map { recordingParagraphAt(paragraphs, it.toLong()) }
+            .distinctUntilChanged()
+            .collect { value = it }
+    }
     val stamp = InfinityTypography.labelMedium.copy(fontFamily = InfinityMonospace)
     val reading = InfinityTypography.bodyLarge.forReading()
     val hotwordPattern = remember(view.effectiveHotwords) { recordingHotwordPattern(view.effectiveHotwords) }
@@ -3403,14 +3582,11 @@ internal fun RecordingTranscriptList(
                     color = MaterialTheme.colorScheme.primary,
                     style = stamp,
                 )
-                LiveTranscriptText(
-                    text = when {
-                        view.state.opening -> stringResource(Res.string.recording_ui_opening)
-                        view.state.audioOnly -> stringResource(Res.string.recording_asr_audio_only_live)
-                        view.state.partial.isBlank() -> stringResource(Res.string.recording_ui_listening)
-                        else -> view.state.partial
-                    },
-                    animate = !view.state.opening && !view.state.audioOnly,
+                LiveTranscriptLeaf(
+                    livePartial = view.livePartial,
+                    fallbackPartial = view.state.partial,
+                    opening = view.state.opening,
+                    audioOnly = view.state.audioOnly,
                 )
             }
         }
@@ -3420,6 +3596,26 @@ internal fun RecordingTranscriptList(
             }
         }
     }
+}
+
+/** 5–10Hz 实时听写叶子节点：局部订阅 partial 流，隔离外层列表与卡片重组。 */
+@Composable
+private fun LiveTranscriptLeaf(
+    livePartial: StateFlow<String>?,
+    fallbackPartial: String,
+    opening: Boolean,
+    audioOnly: Boolean,
+) {
+    val partial = livePartial?.collectAsStateWithLifecycle()?.value ?: fallbackPartial
+    LiveTranscriptText(
+        text = when {
+            opening -> stringResource(Res.string.recording_ui_opening)
+            audioOnly -> stringResource(Res.string.recording_asr_audio_only_live)
+            partial.isBlank() -> stringResource(Res.string.recording_ui_listening)
+            else -> partial
+        },
+        animate = !opening && !audioOnly,
+    )
 }
 
 /** 动画参与正文排版，始终跟在最后一个字后面。 */

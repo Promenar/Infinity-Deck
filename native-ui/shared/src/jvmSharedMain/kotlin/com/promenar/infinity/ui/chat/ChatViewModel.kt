@@ -160,13 +160,17 @@ import com.promenar.infinity.data.chat.queue.PanelMessageOrigin
 import com.promenar.infinity.data.production.PanelMessageListener
 import com.promenar.infinity.domain.generation.GenerationPhase
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.delay
@@ -378,6 +382,11 @@ private fun readBoundedChatImageBytes(input: InputStream, maxBytes: Int = MAX_AN
     }
     return output.toByteArray()
 }
+
+internal data class ChatStreamingOverlay(
+    val content: String = "",
+    val messageId: String? = null,
+)
 
 data class ChatUiState(
     val session: Session? = null,
@@ -659,6 +668,11 @@ class ChatViewModel(
     private val _currentSessionId = MutableStateFlow<String?>(null)
     private var sessionLoadJob: Job? = null
     private var sessionLoadVersion = 0L
+    private val stage2HydrationJobs = ConcurrentHashMap<String, Job>()
+    internal var windowedSessionLoader: (suspend (String, Int) -> Pair<Session, Int>?)? =
+        (sessionRepository as? SessionRepository)?.let { repo ->
+            { id, limit -> repo.getByIdWindowed(id, limit) }
+        }
     private data class HistoryWindowRequest(val sessionId: String? = null, val limit: Int = DEFAULT_HISTORY_WINDOW_SIZE)
     private val historyWindowRequest = MutableStateFlow(HistoryWindowRequest())
 
@@ -830,12 +844,28 @@ class ChatViewModel(
 
     private val agentName = activeAgent.map(configResolver::resolveName)
 
-    private data class StreamingOverlay(
-        val content: String = "",
-        val messageId: String? = null,
-    )
-
-    private val _streamingOverlay = MutableStateFlow(StreamingOverlay())
+    private val _streamingOverlay = MutableStateFlow(ChatStreamingOverlay())
+    /** 重新生成期间被替换、暂不展示的旧回复；成功后由运行时删除，失败或取消后恢复展示。 */
+    private val _replacingMessageIds = MutableStateFlow<Set<String>>(emptySet())
+    /** 仅在轮次切换/清空时变更，供历史窗口锚定流式目标消息，绝不随高频 chunk 触发 uiState combine。 */
+    private val _streamingTargetMessageId = MutableStateFlow<String?>(null)
+    private val latestVisibleAssistantId: kotlinx.coroutines.flow.Flow<String?> = combine(
+        store.state,
+        _currentSessionId,
+        _replacingMessageIds,
+    ) { state, sessionId, replacingIds ->
+        val messages = state.sessions.firstOrNull { it.id == sessionId }?.messages.orEmpty()
+        messages.lastOrNull { it.role == MessageRole.ASSISTANT && it.id !in replacingIds }?.id
+    }.distinctUntilChanged()
+    internal val streamingOverlay: StateFlow<ChatStreamingOverlay> = combine(
+        _streamingOverlay,
+        latestVisibleAssistantId,
+    ) { overlay, latestAssistantId ->
+        val matchesLatestAssistant = overlay.messageId == null || overlay.messageId == latestAssistantId
+        val effectiveContent = if (matchesLatestAssistant) overlay.content else ""
+        val effectiveMessageId = overlay.messageId?.takeIf { effectiveContent.isNotEmpty() }
+        ChatStreamingOverlay(content = effectiveContent, messageId = effectiveMessageId)
+    }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.Eagerly, ChatStreamingOverlay())
     private val _error = MutableStateFlow<String?>(null)
     private val workspaceErrors = MutableStateFlow<Map<String, String>>(emptyMap())
     private val annotationStore by lazy { host.annotationStore() }
@@ -1024,8 +1054,6 @@ class ChatViewModel(
     private fun sendPreparationMutex(sessionId: String) = sendPreparationMutexes.getOrPut(sessionId) { Mutex() }
     private val approvalSubmissionMutexes = ConcurrentHashMap<String, Mutex>()
     private fun approvalSubmissionMutex(sessionId: String) = approvalSubmissionMutexes.getOrPut(sessionId) { Mutex() }
-    /** 重新生成期间被替换、暂不展示的旧回复；成功后由运行时删除，失败或取消后恢复展示。 */
-    private val _replacingMessageIds = MutableStateFlow<Set<String>>(emptySet())
     private val stateBoardRepository = host.stateBoardRepository
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val stateBoard = combine(_currentSessionId, _replacingMessageIds) { session, excluded -> session to excluded }
@@ -1081,7 +1109,7 @@ class ChatViewModel(
         _isGenerating,
         _isLoading,
         _generationStatus,
-        _streamingOverlay,
+        _streamingTargetMessageId,
         _error,
         _generationNotice,
         _generationFailureSurface,
@@ -1100,7 +1128,7 @@ class ChatViewModel(
         val rawIsGenerating = args[3] as Boolean
         val isLoading = args[4] as Boolean
         val rawStatus = args[5] as GenerationStatus
-        val overlay = args[6] as StreamingOverlay
+        val streamingTargetId = args[6] as String?
         val error = (args[7] as String?) ?: (args[14] as Map<String, String>)[sessionId]
         val generationNotice = args[8] as UiStatusNotice?
         val generationFailureSurface = args[9] as com.promenar.infinity.data.generation.GenerationFailureSurface?
@@ -1120,23 +1148,25 @@ class ChatViewModel(
         val status = effectiveApprovalState.status
 
         val session = state.sessions.find { it.id == sessionId }
-        if (session != null) {
+        val partialEntry = sessionId?.let { store.partialHydration(it) }
+        if (session != null && partialEntry == null) {
             updateTokenIndicator(session, isGenerating)
-        } else {
+        } else if (session == null) {
             tokenEstimateJob?.cancel()
             lastTokenEstimateSession = null
+            lastTokenEstimateSessionId = null
+            lastTokenEstimateMessageCount = -1
+            lastTokenEstimateModelId = null
             lastTokenEstimateGenerating = null
         }
         val visibleMessages = historyWindowSlicer.visibleMessages(session?.messages.orEmpty(), replacingMessageIds)
         val latestAssistantId = visibleMessages.lastOrNull { it.role == MessageRole.ASSISTANT }?.id
-        val matchesLatestAssistant = overlay.messageId == null || overlay.messageId == latestAssistantId
-        val effectiveStreamingContent = if (matchesLatestAssistant) overlay.content else ""
-        val effectiveStreamingMessageId = overlay.messageId?.takeIf { effectiveStreamingContent.isNotEmpty() }
-        val windowLimit = listOfNotNull(session?.approvalRequest?.assistantMessageId, effectiveStreamingMessageId)
+        val effectiveStreamingAnchor = streamingTargetId?.takeIf { it == latestAssistantId }
+        val windowLimit = listOfNotNull(session?.approvalRequest?.assistantMessageId, effectiveStreamingAnchor)
             .fold(historyRequest.limit) { limit, anchor ->
                 ChatHistoryWindowSlicer.ensureMessageIncluded(visibleMessages, limit, anchor)
             }
-        val window = historyWindowSlicer.slice(visibleMessages, windowLimit)
+        val window = historyWindowSlicer.slice(visibleMessages, windowLimit, knownTotalCount = partialEntry?.knownTotalCount)
         ChatUiState(
             session = session,
             agentName = agentName,
@@ -1144,8 +1174,8 @@ class ChatViewModel(
             isGenerating = isGenerating,
             isLoading = isLoading,
             status = status,
-            streamingContent = effectiveStreamingContent,
-            streamingMessageId = effectiveStreamingMessageId,
+            streamingContent = "",
+            streamingMessageId = null,
             error = backgroundServiceStoppedError?.message ?: error,
             generationNotice = generationNotice,
             generationFailureSurface = generationFailureSurface,
@@ -1162,6 +1192,30 @@ class ChatViewModel(
         val sessionId = state.session?.id ?: return
         val window = state.historyWindow
         if (!window.hasOlder || sessionId != _currentSessionId.value) return
+        val partial = store.partialHydration(sessionId)
+        if (partial != null) {
+            viewModelScope.launch {
+                try {
+                    partial.fullLoad.await()
+                } catch (_: CancellationException) {
+                    currentCoroutineContext().ensureActive()
+                    return@launch
+                } catch (_: Throwable) {
+                    return@launch
+                }
+                if (_currentSessionId.value == sessionId && store.partialHydration(sessionId) == null) {
+                    applyLoadOlderHistory(sessionId)
+                }
+            }
+            return
+        }
+        applyLoadOlderHistory(sessionId)
+    }
+
+    private fun applyLoadOlderHistory(sessionId: String) {
+        val state = uiState.value
+        val window = state.historyWindow
+        if (state.session?.id != sessionId || !window.hasOlder || sessionId != _currentSessionId.value) return
         historyWindowRequest.update { request ->
             if (request.sessionId != sessionId || window.loadedCount < request.limit) request else
                 request.copy(limit = window.loadedCount + minOf(window.remainingCount, HISTORY_WINDOW_PAGE_STEP))
@@ -1170,11 +1224,48 @@ class ChatViewModel(
 
     fun ensureMessageVisible(messageId: String) {
         val sessionId = _currentSessionId.value ?: return
+        val partial = store.partialHydration(sessionId)
+        if (partial != null) {
+            viewModelScope.launch {
+                try {
+                    partial.fullLoad.await()
+                } catch (_: CancellationException) {
+                    currentCoroutineContext().ensureActive()
+                    return@launch
+                } catch (_: Throwable) {
+                    return@launch
+                }
+                if (_currentSessionId.value == sessionId && store.partialHydration(sessionId) == null) {
+                    applyEnsureMessageVisible(sessionId, messageId)
+                }
+            }
+            return
+        }
+        applyEnsureMessageVisible(sessionId, messageId)
+    }
+
+    private fun applyEnsureMessageVisible(sessionId: String, messageId: String) {
         val visible = visibleHistoryMessages(store.getSession(sessionId), _replacingMessageIds.value)
         historyWindowRequest.update { request ->
             if (request.sessionId != sessionId) request else
                 request.copy(limit = ChatHistoryWindowSlicer.ensureMessageIncluded(visible, request.limit, messageId))
         }
+    }
+
+    private suspend fun ensureNotPartiallyHydrated(sessionId: String): Session? {
+        store.getHydratedSession(sessionId)?.let { return it }
+        store.partialHydration(sessionId)?.let { entry ->
+            try {
+                entry.fullLoad.await()
+            } catch (_: CancellationException) {
+                currentCoroutineContext().ensureActive()
+            } catch (_: Throwable) {
+                // Stage 2 失败时交由下方回退至常规全量水合。
+            }
+            store.getHydratedSession(sessionId)?.let { return it }
+        }
+        // 未完整水合（含 Stage 2 中断或仅摘要入库）时强制走全量水合，防止写路径读取残缺窗口。
+        return store.getOrLoadSession(sessionId) { sessionRepository.getById(sessionId) }
     }
 
     private fun visibleHistoryMessages(session: Session?, replacingIds: Set<String>): List<Message> {
@@ -1339,7 +1430,8 @@ class ChatViewModel(
                                 else consumeAcceptedDraft(sessionId)
                             }
                             if (pendingDraftClearTaskId != DRAFT_PENDING_START) pendingDraftClearTaskId = null
-                            _streamingOverlay.value = StreamingOverlay()
+                            _streamingOverlay.value = ChatStreamingOverlay()
+                            _streamingTargetMessageId.value = null
                             _postProcessTasks.value = emptyList()
                             _generationRetry.value = null
                             _tailnetWait.value = null
@@ -1353,10 +1445,13 @@ class ChatViewModel(
                             return@collect
                         }
                         _ragPhases.value = presentation.ragPhases
-                        _streamingOverlay.value = StreamingOverlay(
+                        _streamingOverlay.value = ChatStreamingOverlay(
                             content = presentation.streamingContent,
                             messageId = presentation.streamingMessageId,
                         )
+                        _streamingTargetMessageId.value = presentation.streamingMessageId?.takeIf {
+                            presentation.streamingContent.isNotEmpty()
+                        }
                         if (
                             pendingDraftClearTaskId != null &&
                             (
@@ -1833,7 +1928,7 @@ class ChatViewModel(
         generationJobs[sessionId] = viewModelScope.launch {
             try {
                 sendPreparationMutex(sessionId).withLock {
-                    val current = store.getSession(sessionId) ?: return@withLock
+                    val current = ensureNotPartiallyHydrated(sessionId) ?: return@withLock
                     if (_currentSessionId.value != sessionId || _isImportingDocument.value || current.approvalRequest != null) return@withLock
                     closePendingApprovalBeforeNewTurn(sessionId)
                     _generationStatus.value = GenerationStatus.UPLOADING
@@ -1914,7 +2009,7 @@ class ChatViewModel(
             try {
                 sendPreparationMutex(sessionId).withLock {
                     closePendingApprovalBeforeNewTurn(sessionId)
-                    val session = store.getSession(sessionId) ?: return@withLock
+                    val session = ensureNotPartiallyHydrated(sessionId) ?: return@withLock
                     if (_currentSessionId.value == sessionId) {
                         _generationStatus.update { GenerationStatus.UPLOADING }
                         _isGenerating.update { true }
@@ -2236,7 +2331,7 @@ class ChatViewModel(
                                 return@preparation
                             }
                             closePendingApprovalBeforeNewTurn(sessionId)
-                            val session = store.getSession(sessionId) ?: error("会话已删除")
+                            val session = ensureNotPartiallyHydrated(sessionId) ?: error("会话已删除")
                             _isGenerating.value = true
                             _generationStatus.value = GenerationStatus.UPLOADING
                             val imageAnnotations = item.imagePaths.map { readAnnotationForSend(fileToPlatformChatUri(java.io.File(it)), session) }
@@ -3246,10 +3341,106 @@ class ChatViewModel(
             autoStartBranchIfPending(sessionId)
             return
         }
+        val existingPartial = store.partialHydration(sessionId)
+        val partialSession = if (existingPartial != null) store.getSession(sessionId) else null
+        if (existingPartial != null && partialSession != null) {
+            _isLoading.value = false
+            _inputText.value = liveInput ?: generationPresentationStore.composerText(sessionId) ?: partialSession.draft.orEmpty()
+            if (!reattaching) restoreComposerAttachments(sessionId)
+            selectSessionId(sessionId)
+            abandonedPermissionSession?.let(generationPresentationStore::markSubmittedDraftRecoverable)
+            partialSession.ragOptions?.let { _currentRagOptions.value = it }
+            if (!reattaching) restoreHistoricalRagProjection(sessionId)
+            viewModelScope.launch { restoreFailedComposerDraft(sessionId) }
+            autoStartBranchIfPending(sessionId)
+            if (stage2HydrationJobs[sessionId]?.isActive != true && !existingPartial.fullLoad.isCompleted) {
+                launchStage2FullHydration(sessionId, existingPartial.fullLoad)
+            }
+            return
+        }
 
         sessionLoadJob = viewModelScope.launch {
             _isLoading.update { true }
             try {
+                val windowedLoader = windowedSessionLoader
+                val loadToken = if (windowedLoader != null && store.partialHydration(sessionId) == null) {
+                    store.beginLoadToken(sessionId)
+                } else null
+                val windowedResult = try {
+                    if (loadToken != null) {
+                        windowedLoader!!.invoke(sessionId, DEFAULT_HISTORY_WINDOW_SIZE)
+                    } else null
+                } catch (failure: Throwable) {
+                    if (loadToken != null) store.endLoadToken(sessionId, loadToken)
+                    throw failure
+                }
+                if (windowedResult != null && loadToken != null) {
+                    try {
+                        val (windowedSession, totalCount) = windowedResult
+                        // Stage 1：在 Default 池并行预热底部 4-6 条可见助手消息的 Markdown 解析缓存，消除首屏布局抖动。
+                        withContext(Dispatchers.Default) {
+                            prewarmVisibleMarkdownCaches(windowedSession.messages)
+                        }
+                        if (requestVersion != sessionLoadVersion) return@launch
+                        val needsStage2 = totalCount > windowedSession.messages.size
+                        if (needsStage2) {
+                            val fullLoad = CompletableDeferred<Unit>()
+                            val enteredPartial = store.applyPartialHydration(
+                                windowedSession = windowedSession,
+                                knownTotalCount = totalCount,
+                                fullLoad = fullLoad,
+                                loadToken = loadToken,
+                            )
+                            // 一旦登记部分水合，立即启动 Stage 2 后台全量加载，避免中途切走导致 fullLoad 无人完成。
+                            if (enteredPartial) {
+                                launchStage2FullHydration(sessionId, fullLoad)
+                            }
+                            val loaded = store.getSession(sessionId) ?: return@launch
+                            if (loaded.ragOptions == null) {
+                                val defaultOptions = getDefaultRagOptions(loaded.agentId)
+                                sessionManager.updateSession(sessionId, mapOf("ragOptions" to defaultOptions))
+                            }
+                            if (loaded.workspaceRootUuid.isNullOrBlank()) ensureSessionWorkspace(sessionId)
+                            if (requestVersion != sessionLoadVersion) return@launch
+                            val current = store.getSession(sessionId) ?: return@launch
+                            _inputText.value = liveInput ?: generationPresentationStore.composerText(sessionId) ?: current.draft.orEmpty()
+                            if (!reattaching) restoreComposerAttachments(sessionId)
+                            selectSessionId(sessionId)
+                            autoStartBranchIfPending(sessionId)
+                            current.ragOptions?.let { _currentRagOptions.value = it }
+                            restoreHistoricalRagProjection(sessionId)
+                            restoreFailedComposerDraft(sessionId)
+                            _isLoading.value = false
+                            return@launch
+                        } else {
+                            val hydrated = store.completeFullHydration(
+                                id = sessionId,
+                                fullSession = windowedSession,
+                                loadToken = loadToken,
+                            ) ?: return@launch
+                            if (hydrated.ragOptions == null) {
+                                val defaultOptions = getDefaultRagOptions(hydrated.agentId)
+                                sessionManager.updateSession(sessionId, mapOf("ragOptions" to defaultOptions))
+                            }
+                            if (hydrated.workspaceRootUuid.isNullOrBlank()) ensureSessionWorkspace(sessionId)
+                            if (requestVersion != sessionLoadVersion) return@launch
+                            val latest = store.getHydratedSession(sessionId) ?: return@launch
+                            _inputText.value = liveInput ?: generationPresentationStore.composerText(sessionId) ?: latest.draft.orEmpty()
+                            if (!reattaching) restoreComposerAttachments(sessionId)
+                            selectSessionId(sessionId)
+                            autoStartBranchIfPending(sessionId)
+                            latest.ragOptions?.let { _currentRagOptions.value = it }
+                            restoreHistoricalRagProjection(sessionId)
+                            messageManager.reconcileTurnMemory(sessionId)
+                            restoreFailedComposerDraft(sessionId)
+                            return@launch
+                        }
+                    } finally {
+                        store.endLoadToken(sessionId, loadToken)
+                    }
+                } else if (loadToken != null) {
+                    store.endLoadToken(sessionId, loadToken)
+                }
                 val session = store.getOrLoadSession(sessionId) { sessionRepository.getById(sessionId) }
                 if (session != null) {
                     if (session.ragOptions == null) {
@@ -3283,11 +3474,76 @@ class ChatViewModel(
         }
     }
 
+    /** Stage 2：后台全量加载并与 Stage 1 后的本地增量按消息 ID 安全合并。 */
+    private fun launchStage2FullHydration(sessionId: String, fullLoad: CompletableDeferred<Unit>) {
+        stage2HydrationJobs.remove(sessionId)?.cancel()
+        lateinit var job: Job
+        job = viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val full = sessionRepository.getById(sessionId)
+                if (full != null) {
+                    store.completeFullHydration(sessionId, full, fullLoad)
+                    if (_currentSessionId.value == sessionId) {
+                        messageManager.reconcileTurnMemory(sessionId)
+                        store.getHydratedSession(sessionId)?.let { updateTokenIndicator(it, _isGenerating.value) }
+                    }
+                } else {
+                    store.abortPartialHydration(sessionId, fullLoad)
+                }
+            } catch (cancelled: CancellationException) {
+                store.abortPartialHydration(sessionId, fullLoad, cancelled)
+                throw cancelled
+            } catch (failure: Exception) {
+                InfinityLogger.logError("后台全量水合会话失败", failure)
+                store.abortPartialHydration(sessionId, fullLoad, failure)
+            } finally {
+                stage2HydrationJobs.remove(sessionId, job)
+            }
+        }
+        stage2HydrationJobs[sessionId] = job
+    }
+
+    private suspend fun prewarmVisibleMarkdownCaches(messages: List<Message>) {
+        val candidates = messages.asReversed().asSequence()
+            .filter { it.role == MessageRole.ASSISTANT && it.content.isNotBlank() }
+            .take(6)
+            .toList()
+        if (candidates.isEmpty()) return
+        coroutineScope {
+            candidates.map { msg ->
+                async(Dispatchers.Default) {
+                    val text = msg.content
+                    if (text.length > com.promenar.infinity.ui.common.PreparedReadingContentCache.DEFAULT_MAX_ENTRY_CHARS) {
+                        return@async
+                    }
+                    runCatching {
+                        val preparedEntry = com.promenar.infinity.ui.common.PreparedReadingContentCache.shared
+                            .getOrPrepare(text, isStreaming = false, isMessageReading = true)
+                        for (positioned in preparedEntry.segments) {
+                            val segment = positioned.segment as? com.promenar.infinity.ui.common.ContentSegment.Markdown ?: continue
+                            val segmentText = segment.content
+                            if (segmentText.isBlank() ||
+                                segmentText.length > com.promenar.infinity.ui.common.ParsedMarkdownStateCache.DEFAULT_MAX_ENTRY_CHARS
+                            ) continue
+                            if (com.promenar.infinity.ui.common.ParsedMarkdownStateCache.shared.get(segmentText) == null) {
+                                val parsed = com.mikepenz.markdown.model.parseMarkdown(content = segmentText)
+                                if (parsed is com.mikepenz.markdown.model.State.Success && parsed.content == segmentText) {
+                                    com.promenar.infinity.ui.common.ParsedMarkdownStateCache.shared.put(segmentText, parsed)
+                                }
+                            }
+                        }
+                    }
+                }
+            }.awaitAll()
+        }
+    }
+
     private fun resetSessionTransientState() {
         submittedDraft = null
         _replacingMessageIds.value = emptySet()
         _deletionUndo.value = null
-        _streamingOverlay.value = StreamingOverlay()
+        _streamingOverlay.value = ChatStreamingOverlay()
+        _streamingTargetMessageId.value = null
         _postProcessTasks.value = emptyList()
         _generationRetry.value = null
         _ragPhases.value = emptyList()
@@ -4188,27 +4444,26 @@ class ChatViewModel(
      */
     fun deleteMessage(messageId: String) {
         val sessionId = _currentSessionId.value ?: return
-        val session = store.getSession(sessionId) ?: return
-        val target = session.messages.find { it.id == messageId } ?: return
-        val targetIds = if (target.role == MessageRole.USER) {
-            listOf(messageId)
-        } else {
-            buildPipelineGroups(session.messages)
-                .firstOrNull { group -> !group.isUser && group.messages.any { it.id == messageId } }
-                ?.messages?.map { it.id }
-                ?: listOf(messageId)
-        }
-
         viewModelScope.launch {
-            val approvalTarget = store.getSession(sessionId)?.approvalRequest?.assistantMessageId
+            val fullSession = ensureNotPartiallyHydrated(sessionId) ?: return@launch
+            val target = fullSession.messages.find { it.id == messageId } ?: return@launch
+            val targetIds = if (target.role == MessageRole.USER) {
+                listOf(messageId)
+            } else {
+                buildPipelineGroups(fullSession.messages)
+                    .firstOrNull { group -> !group.isUser && group.messages.any { it.id == messageId } }
+                    ?.messages?.map { it.id }
+                    ?: listOf(messageId)
+            }
+            val approvalTarget = fullSession.approvalRequest?.assistantMessageId
             val questionTarget = askUserLedger.pending(sessionId)?.assistantMessageId
-            val expanded = targetIds.flatMapTo(linkedSetOf()) { messageRemovalIds(session.messages, it) }
+            val expanded = targetIds.flatMapTo(linkedSetOf()) { messageRemovalIds(fullSession.messages, it) }
             if ((approvalTarget != null && approvalTarget in expanded) || (questionTarget != null && questionTarget in expanded)) {
                 sendPreparationMutex(sessionId).withLock {
                     closePendingApprovalBeforeNewTurn(sessionId)
                 }
             }
-            val current = store.getSession(sessionId)?.messages.orEmpty()
+            val current = ensureNotPartiallyHydrated(sessionId)?.messages.orEmpty()
             val removalIds = targetIds.flatMapTo(linkedSetOf()) { messageRemovalIds(current, it) }
             val messagesToRestore = current.filter { it.id in removalIds }
             // 删除会级联删掉这些回答的引用记录，先保存一份供撤销放回。
@@ -4298,7 +4553,7 @@ class ChatViewModel(
                     // 等上一任务完成回滚后再读原消息，连续编辑共用同一份已提交历史。
                     generationCoordinator.cancelAndJoinSession(sessionId, com.promenar.infinity.domain.generation.CancellationReason.USER)
                     closePendingApprovalBeforeNewTurn(sessionId)
-                    val session = store.getSession(sessionId) ?: return@withLock
+                    val session = ensureNotPartiallyHydrated(sessionId) ?: return@withLock
                     val index = session.messages.indexOfFirst { it.id == messageId && it.role == MessageRole.USER && it.isConversationMessage() }
                     if (index < 0) return@withLock
                     val user = session.messages[index]
@@ -4354,7 +4609,7 @@ class ChatViewModel(
                 try {
                     generationCoordinator.cancelAndJoinSession(sessionId, com.promenar.infinity.domain.generation.CancellationReason.USER)
                     closePendingApprovalBeforeNewTurn(sessionId)
-                    val session = store.getSession(sessionId) ?: return@withLock
+                    val session = ensureNotPartiallyHydrated(sessionId) ?: return@withLock
                     val currentIndex = session.messages.indexOfFirst { it.id == userMessageId }
                     if (currentIndex < 0) return@withLock
                     val userMessage = session.messages[currentIndex]
@@ -4664,6 +4919,9 @@ class ChatViewModel(
 
     private var tokenEstimateJob: Job? = null
     private var lastTokenEstimateSession: Session? = null
+    private var lastTokenEstimateSessionId: String? = null
+    private var lastTokenEstimateMessageCount: Int = -1
+    private var lastTokenEstimateModelId: String? = null
     private var lastTokenEstimateGenerating: Boolean? = null
 
     private fun updateTokenIndicator(
@@ -4682,7 +4940,21 @@ class ChatViewModel(
         if (!force && session === lastTokenEstimateSession && isGenerating == lastTokenEstimateGenerating) {
             return
         }
+        // 流式生成中消息数量与模型均未变化时跳过重复估算，仅在回合起点、工具落库、生成结束或强制刷新时重算。
+        if (!force &&
+            isGenerating &&
+            lastTokenEstimateGenerating == true &&
+            session.id == lastTokenEstimateSessionId &&
+            session.messages.size == lastTokenEstimateMessageCount &&
+            session.modelId == lastTokenEstimateModelId
+        ) {
+            lastTokenEstimateSession = session
+            return
+        }
         lastTokenEstimateSession = session
+        lastTokenEstimateSessionId = session.id
+        lastTokenEstimateMessageCount = session.messages.size
+        lastTokenEstimateModelId = session.modelId
         lastTokenEstimateGenerating = isGenerating
         tokenEstimateJob?.cancel()
         tokenEstimateJob = viewModelScope.launch(tokenEstimateDispatcher) {

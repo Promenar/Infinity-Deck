@@ -132,7 +132,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.StringResource
@@ -158,7 +160,9 @@ import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillRow
 import com.promenar.infinity.ui.common.InfinityPillTone
 import com.promenar.infinity.ui.common.textActionShape
+import com.promenar.infinity.ui.common.motion.LocalMotionPaused
 import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
+import com.promenar.infinity.ui.sync.LocalWorkspaceVisible
 import androidx.compose.ui.unit.sp
 import com.promenar.infinity.data.model.Citation
 import com.promenar.infinity.data.model.ExecutionStep
@@ -211,21 +215,30 @@ fun SummaryIndicator(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            val infiniteTransition = rememberInfiniteTransition(label = "pulse")
-            val alpha by infiniteTransition.animateFloat(
-                initialValue = 0.3f,
-                targetValue = 1f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(1000),
-                    repeatMode = RepeatMode.Reverse
-                ),
-                label = "alpha"
-            )
+            val inspecting = LocalInspectionMode.current
+            val pulseActive = rememberAnimationsEnabled() &&
+                !inspecting &&
+                LocalWorkspaceVisible.current &&
+                !LocalMotionPaused.current
+            val alphaState = if (pulseActive) {
+                val infiniteTransition = rememberInfiniteTransition(label = "pulse")
+                infiniteTransition.animateFloat(
+                    initialValue = 0.3f,
+                    targetValue = 1f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(1000),
+                        repeatMode = RepeatMode.Reverse
+                    ),
+                    label = "alpha"
+                )
+            } else {
+                null
+            }
             Box(
                 modifier = Modifier
                     .size(8.dp)
+                    .graphicsLayer { alpha = alphaState?.value ?: if (inspecting) 0.3f else 1f }
                     .clip(CircleShape)
-                    .alpha(alpha)
                     .background(MaterialTheme.colorScheme.primary)
             )
             Text(
@@ -578,7 +591,13 @@ private fun TimelineStep(
             modifier = Modifier.width(14.dp)
         ) {
             val dotColor = if (isActive) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary
-            val dotAlpha by if (isActive) {
+            val inspecting = LocalInspectionMode.current
+            val pulseActive = isActive &&
+                rememberAnimationsEnabled() &&
+                !inspecting &&
+                LocalWorkspaceVisible.current &&
+                !LocalMotionPaused.current
+            val dotAlphaState = if (pulseActive) {
                 rememberInfiniteTransition(label = "dot_pulse").animateFloat(
                     initialValue = 0.4f,
                     targetValue = 1f,
@@ -586,14 +605,14 @@ private fun TimelineStep(
                     label = "alpha"
                 )
             } else {
-                remember { mutableStateOf(1f) }
+                null
             }
 
             Box(
                 modifier = Modifier
                     .size(12.dp)
+                    .graphicsLayer { alpha = dotAlphaState?.value ?: if (isActive && inspecting) 0.4f else 1f }
                     .clip(CircleShape)
-                    .alpha(dotAlpha)
                     .background(dotColor)
                     .border(2.dp, MaterialTheme.colorScheme.surfaceContainerLow, CircleShape)
             )
@@ -709,23 +728,32 @@ fun PostProcessChip(
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             if (task.status == PostProcessStatus.RUNNING) {
-                val infiniteTransition = rememberInfiniteTransition(label = "pp_pulse_${task.id}")
-                val alpha by infiniteTransition.animateFloat(
-                    initialValue = 0.4f,
-                    targetValue = 1f,
-                    animationSpec = infiniteRepeatable(
-                        animation = tween(800),
-                        repeatMode = RepeatMode.Reverse
-                    ),
-                    label = "pp_alpha_${task.id}"
-                )
+                val inspecting = LocalInspectionMode.current
+                val pulseActive = rememberAnimationsEnabled() &&
+                    !inspecting &&
+                    LocalWorkspaceVisible.current &&
+                    !LocalMotionPaused.current
+                val alphaState = if (pulseActive) {
+                    val infiniteTransition = rememberInfiniteTransition(label = "pp_pulse_${task.id}")
+                    infiniteTransition.animateFloat(
+                        initialValue = 0.4f,
+                        targetValue = 1f,
+                        animationSpec = infiniteRepeatable(
+                            animation = tween(800),
+                            repeatMode = RepeatMode.Reverse
+                        ),
+                        label = "pp_alpha_${task.id}"
+                    )
+                } else {
+                    null
+                }
                 Icon(
                     icon,
                     contentDescription = null,
                     tint = iconColor,
                     modifier = Modifier
                         .size(12.dp)
-                        .alpha(alpha)
+                        .graphicsLayer { alpha = alphaState?.value ?: if (inspecting) 0.4f else 1f }
                 )
             } else {
                 Icon(

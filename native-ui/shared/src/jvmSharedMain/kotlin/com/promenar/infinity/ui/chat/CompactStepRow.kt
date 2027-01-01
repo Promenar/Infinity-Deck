@@ -293,7 +293,9 @@ internal fun CompactStepRow(
  */
 @Composable
 internal fun RetrievalScanIcon(tint: Color, modifier: Modifier = Modifier) {
-    val animate = rememberStreamAnimationsEnabled() == true
+    val animate = rememberStreamAnimationsEnabled() == true &&
+        LocalWorkspaceVisible.current &&
+        !LocalMotionPaused.current
     val phase = if (animate) {
         rememberInfiniteTransition(label = "retrievalScan")
             .animateFloat(0f, 1f, infiniteRepeatable(tween(1400, easing = LinearEasing)), label = "retrievalScanPhase")

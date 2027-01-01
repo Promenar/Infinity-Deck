@@ -116,7 +116,7 @@ class DefaultFileLocationsSourceTest {
         assertTrue(sftp.capabilities.supportsAttachToSession)
     }
 
-    @Test fun `重新打开时先发出共享缓存并触发刷新`() = runBlocking {
+    @Test fun `重新打开时先发出共享缓存且不自动失效既有Git缓存`() = runBlocking {
         val workspace = WorkspaceEntity("project", WorkspaceEntity.KIND_PROJECT, "项目", "project", 1)
         val directory = SessionWorkspace.Directory(workspace, File("/fictional/project"))
         var invalidations = 0
@@ -133,7 +133,7 @@ class DefaultFileLocationsSourceTest {
         assertEquals(0, invalidations)
         val first = withTimeout(5_000) { locations.observeLibraryLocations().first() }
         assertEquals("cached", first.last().gitBranch)
-        assertEquals(1, invalidations)
+        assertEquals(0, invalidations)
     }
 
     @Test fun `手动刷新位置时先使共享 Git 缓存失效`() {

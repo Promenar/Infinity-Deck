@@ -27,8 +27,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -48,6 +49,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import coil3.compose.AsyncImagePainter
+import coil3.compose.LocalPlatformContext
+import coil3.request.ImageRequest
+import coil3.size.Precision
+import coil3.size.Size as CoilSize
 import com.promenar.infinity.domain.media.MediaKind
 import com.promenar.infinity.domain.media.MediaRef
 import com.promenar.infinity.resources.Res
@@ -96,6 +101,8 @@ internal fun mediaGroupImageViewerStart(items: List<MarkdownMediaReference>, ite
 private val GalleryCellShape = InfinityShapeTokens.Small
 private val CarouselFrameShape = InfinityShapeTokens.Medium
 private val GroupMaxWidth = 560.dp
+private val FilmstripThumbDecodeSize = CoilSize(768, 512)
+private val CarouselThumbDecodeSize = CoilSize(1280, 960)
 
 /** 明确声明的画廊和工具结果共用同一条等高画带，比例在可见项解析后补齐。 */
 @Composable
@@ -139,8 +146,9 @@ internal fun WorkspaceMediaGallery(
             modifier = cell,
             shape = GalleryCellShape,
             background = MaterialTheme.colorScheme.surfaceContainerHigh,
-            onRatio = { ratios[index] = it },
+            onRatio = { ratio -> if (ratios[index] != ratio) ratios[index] = ratio },
             tool = hints != null,
+            decodeSize = FilmstripThumbDecodeSize,
         )
     }
     viewerStart?.let { start ->
@@ -189,6 +197,7 @@ internal fun WorkspaceMediaCarousel(items: List<MarkdownMediaReference>, modifie
                     modifier = Modifier.fillMaxSize(),
                     shape = RectangleShape,
                     background = Color.Transparent,
+                    decodeSize = CarouselThumbDecodeSize,
                 )
             }
             MediaPagerControls(
@@ -278,6 +287,7 @@ private fun MediaGroupCell(
     background: Color,
     onRatio: ((Float) -> Unit)? = null,
     tool: Boolean = false,
+    decodeSize: CoilSize = FilmstripThumbDecodeSize,
 ) {
     val environment = LocalWorkspaceMedia.current
     val resolved = if (environment != null) rememberWorkspaceMediaResolution(environment, reference.path) else null
@@ -298,9 +308,15 @@ private fun MediaGroupCell(
         null -> stringResource(if (loading) Res.string.media_loading else Res.string.media_unavailable_title)
     }
     val ref = available?.ref
+    var lastReportedRatio by remember(reference.path) { mutableFloatStateOf(Float.NaN) }
     if (onRatio != null && ref?.width != null && ref.height != null && ref.width > 0 && ref.height > 0) {
         val ratio = mediaAspectRatio(ref.width, ref.height, 1.5f)
-        SideEffect { onRatio(ratio) }
+        SideEffect {
+            if (lastReportedRatio != ratio) {
+                lastReportedRatio = ratio
+                onRatio(ratio)
+            }
+        }
     }
     val viewLabel = stringResource(Res.string.media_action_view)
     val clickModifier = if (available != null && model != null) {
@@ -322,7 +338,12 @@ private fun MediaGroupCell(
         if (loading) {
             InfinityCircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
         } else if (available != null && model != null) {
-            AvailableCellContent(ref = available.ref, model = model, contentScale = contentScale)
+            AvailableCellContent(
+                ref = available.ref,
+                model = model,
+                contentScale = contentScale,
+                decodeSize = decodeSize,
+            )
             if (tool && available.ref.kind == MediaKind.VIDEO) {
                 WorkspaceFilmActions(available, Modifier.align(Alignment.TopEnd).padding(5.dp), overlay = true)
             }
@@ -340,7 +361,12 @@ private fun MediaGroupCell(
 }
 
 @Composable
-private fun BoxScope.AvailableCellContent(ref: MediaRef, model: WorkspaceMediaModel, contentScale: ContentScale) {
+private fun BoxScope.AvailableCellContent(
+    ref: MediaRef,
+    model: WorkspaceMediaModel,
+    contentScale: ContentScale,
+    decodeSize: CoilSize,
+) {
     if (ref.kind != MediaKind.IMAGE && ref.kind != MediaKind.VIDEO) {
         Icon(
             imageVector = mediaKindIcon(ref.kind, ref.mimeType),
@@ -353,9 +379,17 @@ private fun BoxScope.AvailableCellContent(ref: MediaRef, model: WorkspaceMediaMo
     val video = ref.kind == MediaKind.VIDEO
     val longImage = !video && ref.isTallImage()
     var failed by remember(model) { mutableStateOf(false) }
+    val platformContext = LocalPlatformContext.current
+    val imageRequest = remember(platformContext, model, decodeSize) {
+        ImageRequest.Builder(platformContext)
+            .data(model)
+            .size(decodeSize)
+            .precision(Precision.INEXACT)
+            .build()
+    }
     if (video) Box(Modifier.matchParentSize().background(MaterialTheme.colorScheme.scrim))
     AsyncImage(
-        model = model,
+        model = imageRequest,
         contentDescription = null,
         modifier = Modifier.matchParentSize(),
         contentScale = contentScale,

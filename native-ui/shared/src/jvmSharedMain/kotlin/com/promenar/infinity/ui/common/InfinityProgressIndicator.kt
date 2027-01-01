@@ -15,7 +15,6 @@ import androidx.compose.foundation.progressSemantics
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
@@ -26,13 +25,17 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.promenar.infinity.ui.theme.LocalDeckSurfaces
+import com.promenar.infinity.ui.common.motion.LocalMotionPaused
 import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
+import com.promenar.infinity.ui.sync.LocalWorkspaceVisible
 import com.promenar.infinity.ui.theme.InfinityPureWhite
+import com.promenar.infinity.ui.theme.LocalDeckSurfaces
 import com.promenar.infinity.ui.theme.infinityDomainColors
 
 internal fun normalizeProgressFraction(raw: Float): Float =
@@ -107,10 +110,13 @@ fun InfinityLinearProgressIndicator(
         trackColor
     }
     val borderColor = if (dark) InfinityPureWhite.copy(alpha = 0.10f) else scheme.outlineVariant.copy(alpha = 0.45f)
-    val animate = rememberAnimationsEnabled() && !LocalInspectionMode.current
-    val phase = if (animate) {
+    val animate = rememberAnimationsEnabled() &&
+        !LocalInspectionMode.current &&
+        LocalWorkspaceVisible.current &&
+        !LocalMotionPaused.current
+    val phaseState = if (animate) {
         val transition = rememberInfiniteTransition(label = "infinityLinearProgress")
-        val value by transition.animateFloat(
+        transition.animateFloat(
             initialValue = -0.35f,
             targetValue = 1.35f,
             animationSpec = infiniteRepeatable(
@@ -119,9 +125,8 @@ fun InfinityLinearProgressIndicator(
             ),
             label = "infinityLinearProgressPhase",
         )
-        value
     } else {
-        0.48f
+        null
     }
     val brightColor = if (dark) lerp(color, InfinityPureWhite, 0.30f) else color
 
@@ -129,27 +134,32 @@ fun InfinityLinearProgressIndicator(
         modifier = modifier
             .defaultMinSize(minWidth = 24.dp, minHeight = 6.dp)
             .progressSemantics()
+            .graphicsLayer()
             .clip(CircleShape)
             .background(resolvedTrack)
             .border(0.5.dp, borderColor, CircleShape)
             .drawWithCache {
+                val segmentW = size.width * 0.42f
+                val brush = Brush.horizontalGradient(
+                    0f to color.copy(alpha = 0f),
+                    0.32f to color.copy(alpha = 0.85f),
+                    0.68f to brightColor,
+                    1f to color.copy(alpha = 0f),
+                    startX = 0f,
+                    endX = segmentW,
+                )
+                val cornerRadius = CornerRadius(size.height / 2f, size.height / 2f)
                 onDrawBehind {
-                    val segmentW = size.width * 0.42f
+                    val phase = phaseState?.value ?: 0.48f
                     val left = (phase * size.width) - segmentW / 2f
-                    val brush = Brush.horizontalGradient(
-                        0f to color.copy(alpha = 0f),
-                        0.32f to color.copy(alpha = 0.85f),
-                        0.68f to brightColor,
-                        1f to color.copy(alpha = 0f),
-                        startX = left,
-                        endX = left + segmentW,
-                    )
-                    drawRoundRect(
-                        brush = brush,
-                        topLeft = Offset(left, 0f),
-                        size = Size(segmentW, size.height),
-                        cornerRadius = CornerRadius(size.height / 2f, size.height / 2f),
-                    )
+                    translate(left = left) {
+                        drawRoundRect(
+                            brush = brush,
+                            topLeft = Offset.Zero,
+                            size = Size(segmentW, size.height),
+                            cornerRadius = cornerRadius,
+                        )
+                    }
                 }
             },
     )
@@ -173,10 +183,13 @@ fun InfinityCircularProgressIndicator(
     } else {
         trackColor
     }
-    val animate = rememberAnimationsEnabled() && !LocalInspectionMode.current
-    val rotation = if (animate) {
+    val animate = rememberAnimationsEnabled() &&
+        !LocalInspectionMode.current &&
+        LocalWorkspaceVisible.current &&
+        !LocalMotionPaused.current
+    val rotationState = if (animate) {
         val transition = rememberInfiniteTransition(label = "infinityCircularProgress")
-        val angle by transition.animateFloat(
+        transition.animateFloat(
             initialValue = 0f,
             targetValue = 360f,
             animationSpec = infiniteRepeatable(
@@ -185,9 +198,8 @@ fun InfinityCircularProgressIndicator(
             ),
             label = "infinityCircularProgressAngle",
         )
-        angle
     } else {
-        -60f
+        null
     }
 
     Canvas(
@@ -195,6 +207,7 @@ fun InfinityCircularProgressIndicator(
             .defaultMinSize(minWidth = 24.dp, minHeight = 24.dp)
             .progressSemantics(),
     ) {
+        val rotation = rotationState?.value ?: -60f
         val strokePx = strokeWidth.toPx()
         val diameter = (size.minDimension - strokePx).coerceAtLeast(1f)
         val topLeft = Offset((size.width - diameter) / 2f, (size.height - diameter) / 2f)

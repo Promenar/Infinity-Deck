@@ -62,9 +62,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -92,6 +94,7 @@ import com.promenar.infinity.domain.files.FileLocation
 import com.promenar.infinity.domain.files.FileLocationKind
 import com.promenar.infinity.domain.files.FileLocationStorageKind
 import com.promenar.infinity.domain.files.FileRef
+import com.promenar.infinity.domain.storage.RemoteTransferController
 import com.promenar.infinity.platform.LocalPlatformCapabilities
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.desktop_skills_subtitle
@@ -286,14 +289,62 @@ private fun FileLocation.navSubtitle(accessLostText: String, retainedSessionCoun
     return originAndName ?: git
 }
 
-/** 左列与外屏文件页共用的四组导航：快速访问、本地空间、环境与远程、智能视图。 */
+private data class SharedLibraryNavGroups(
+    val viewModel: LibraryViewModel,
+    val groups: List<LibraryNavGroup>,
+)
+
+private val LocalSharedLibraryNavGroups = compositionLocalOf<SharedLibraryNavGroups?> { null }
+
+/**
+ * 在资料页宿主层一次性订阅并构建四组导航，经 [LocalSharedLibraryNavGroups] 共享给左列、
+ * 图标条、合并栏、概览速览与位置列表，消除同页多处重复订阅与列表分配。
+ */
+@Composable
+internal fun ProvideLibraryNavGroups(
+    viewModel: LibraryViewModel,
+    remoteTransfers: RemoteTransferController?,
+    onManageMounts: () -> Unit,
+    onAddRemoteMount: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    val groups = computeLibraryNavGroups(
+        viewModel = viewModel,
+        remoteTransfers = remoteTransfers,
+        onManageMounts = onManageMounts,
+        onAddRemoteMount = onAddRemoteMount,
+    )
+    val shared = remember(viewModel, groups) { SharedLibraryNavGroups(viewModel, groups) }
+    CompositionLocalProvider(LocalSharedLibraryNavGroups provides shared, content = content)
+}
+
+/** 左列与外屏文件页共用的四组导航：优先复用宿主共享结果，未包宿主时自动回退本地计算。 */
 @Composable
 internal fun rememberLibraryNavGroups(host: LibraryPageHost): List<LibraryNavGroup> {
-    val pending by host.viewModel.pending.collectAsStateWithLifecycle()
-    val overview by host.viewModel.overview.collectAsStateWithLifecycle()
-    val locations by host.viewModel.locations.collectAsStateWithLifecycle()
-    val transferSummary by remember(host.remoteTransfers) {
-        host.remoteTransfers?.summary ?: flowOf(null)
+    val shared = LocalSharedLibraryNavGroups.current
+    if (shared != null && shared.viewModel === host.viewModel) {
+        return shared.groups
+    }
+    return computeLibraryNavGroups(
+        viewModel = host.viewModel,
+        remoteTransfers = host.remoteTransfers,
+        onManageMounts = host.onManageMounts,
+        onAddRemoteMount = host.onAddRemoteMount,
+    )
+}
+
+@Composable
+private fun computeLibraryNavGroups(
+    viewModel: LibraryViewModel,
+    remoteTransfers: RemoteTransferController?,
+    onManageMounts: () -> Unit,
+    onAddRemoteMount: () -> Unit,
+): List<LibraryNavGroup> {
+    val pending by viewModel.pending.collectAsStateWithLifecycle()
+    val overview by viewModel.overview.collectAsStateWithLifecycle()
+    val locations by viewModel.locations.collectAsStateWithLifecycle()
+    val transferSummary by remember(remoteTransfers) {
+        remoteTransfers?.summary ?: flowOf(null)
     }.collectAsStateWithLifecycle(initialValue = null)
     val isDesktop = LocalPlatformCapabilities.current.isDesktop
     val supportsLocalLinux = LocalPlatformCapabilities.current.supportsLocalLinuxRuntime
@@ -422,7 +473,7 @@ internal fun rememberLibraryNavGroups(host: LibraryPageHost): List<LibraryNavGro
                 ),
                 accentAction = true,
             ),
-            onAction = host.onManageMounts,
+            onAction = onManageMounts,
         ),
         LibraryNavGroup(
             kind = LibraryNavGroupKind.ENV_AND_REMOTE,
@@ -434,7 +485,7 @@ internal fun rememberLibraryNavGroups(host: LibraryPageHost): List<LibraryNavGro
                 title = stringResource(Res.string.explorer_action_add_remote_host),
                 accentAction = true,
             ),
-            onAction = host.onAddRemoteMount,
+            onAction = onAddRemoteMount,
         ),
         LibraryNavGroup(
             kind = LibraryNavGroupKind.SMART_VIEWS,

@@ -1,5 +1,6 @@
 package com.promenar.infinity.data.local.db.dao
 
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Delete
 import androidx.room.Insert
@@ -126,6 +127,49 @@ interface VectorDao {
 
     @Query("SELECT * FROM vectors WHERE id = :vectorId AND " + ACTIVE_VECTOR)
     suspend fun getById(vectorId: String): VectorEntity?
+
+    @Query("SELECT * FROM vectors WHERE id IN (:ids) AND " + ACTIVE_VECTOR)
+    suspend fun getByIds(ids: List<String>): List<VectorEntity>
+
+    /** 仅取首条有效向量 BLOB 用于维度核验，严禁拉全表。 */
+    @Query("SELECT embedding FROM vectors WHERE " + ACTIVE_VECTOR + " LIMIT 1")
+    suspend fun getFirstActiveEmbedding(): ByteArray?
+
+    @Query("SELECT id, embedding FROM vectors WHERE " + ACTIVE_VECTOR)
+    suspend fun getAllEmbeddings(): List<VectorEmbeddingProjection>
+
+    @Query("SELECT id, embedding FROM vectors WHERE doc_id = :docId AND " + ACTIVE_VECTOR)
+    suspend fun getEmbeddingsByDocId(docId: String): List<VectorEmbeddingProjection>
+
+    @Query("SELECT id, embedding FROM vectors WHERE doc_id IN (:docIds) AND " + ACTIVE_VECTOR)
+    suspend fun getEmbeddingsByDocIds(docIds: List<String>): List<VectorEmbeddingProjection>
+
+    @Query("SELECT id, embedding FROM vectors WHERE session_id = :sessionId AND " + ACTIVE_VECTOR)
+    suspend fun getEmbeddingsBySessionId(sessionId: String): List<VectorEmbeddingProjection>
+
+    @Query("SELECT id, embedding FROM vectors WHERE substr(metadata, 1, length('{\"type\":\"') + length(:type) + 1) = '{\"type\":\"' || :type || '\"' AND " + ACTIVE_VECTOR)
+    suspend fun getEmbeddingsByType(type: String): List<VectorEmbeddingProjection>
+
+    @Query("SELECT id, embedding FROM vectors WHERE session_id = :sessionId AND substr(metadata, 1, length('{\"type\":\"') + length(:type) + 1) = '{\"type\":\"' || :type || '\"' AND " + ACTIVE_VECTOR)
+    suspend fun getEmbeddingsBySessionIdAndType(sessionId: String, type: String): List<VectorEmbeddingProjection>
+
+    @Query("SELECT id, embedding FROM vectors WHERE substr(metadata, 1, length('{\"type\":\"') + length(:type) + 1) = '{\"type\":\"' || :type || '\"' AND doc_id IN (:docIds) AND " + ACTIVE_VECTOR)
+    suspend fun getEmbeddingsByTypeAndDocIds(type: String, docIds: List<String>): List<VectorEmbeddingProjection>
+
+    @Query("SELECT id, embedding, start_message_id, end_message_id FROM vectors WHERE $TYPE_IS AND $CONVERSATION_ROW AND vectors.session_id = :sessionId AND $ACTIVE_VECTOR_ALIAS")
+    suspend fun getConversationEmbeddingsBySession(type: String, sessionId: String): List<VectorConversationEmbeddingProjection>
+
+    @Query("SELECT id, embedding, start_message_id, end_message_id FROM vectors WHERE $TYPE_IS AND $CONVERSATION_ROW AND $SESSIONS_OF_AGENT AND $ACTIVE_VECTOR_ALIAS")
+    suspend fun getConversationEmbeddingsByAgent(type: String, agentId: String): List<VectorConversationEmbeddingProjection>
+
+    @Query("SELECT id, embedding, start_message_id, end_message_id FROM vectors WHERE $TYPE_IS AND $CONVERSATION_ROW AND $SESSIONS_OF_SHARED_AGENTS AND $ACTIVE_VECTOR_ALIAS")
+    suspend fun getConversationEmbeddingsBySharedAgents(type: String, agentId: String, privateAgentIds: List<String>): List<VectorConversationEmbeddingProjection>
+
+    @Query("SELECT id, embedding FROM vectors WHERE $DOCUMENT_ROW AND $ACTIVE_VECTOR_ALIAS")
+    suspend fun getAllDocumentEmbeddings(): List<VectorEmbeddingProjection>
+
+    @Query("SELECT id, embedding FROM vectors WHERE $DOCUMENT_ROW AND $DOCUMENT_IN_SCOPE AND $ACTIVE_VECTOR_ALIAS")
+    suspend fun getDocumentEmbeddingsInScope(rootUuids: List<String>, documentIds: List<String>): List<VectorEmbeddingProjection>
 
     @Query("SELECT * FROM vectors WHERE doc_id = :docId AND " + ACTIVE_VECTOR)
     suspend fun getByDocId(docId: String): List<VectorEntity>
@@ -283,4 +327,43 @@ interface VectorDao {
 
     data class TypeCount(val type: String, val count: Int)
     data class SessionCount(val session_id: String, val count: Int)
+}
+
+/** 阶段一向量粗排轻量投影：只取 (id, embedding)，避免全表反序列化正文与元数据。 */
+data class VectorEmbeddingProjection(
+    val id: String,
+    val embedding: ByteArray,
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is VectorEmbeddingProjection) return false
+        return id == other.id && embedding.contentEquals(other.embedding)
+    }
+
+    override fun hashCode(): Int = 31 * id.hashCode() + embedding.contentHashCode()
+}
+
+/** 对话向量阶段一轻量投影：保留起止消息 ID 供替换隔离过滤，仍跳过正文与元数据列。 */
+data class VectorConversationEmbeddingProjection(
+    val id: String,
+    val embedding: ByteArray,
+    @ColumnInfo(name = "start_message_id") val startMessageId: String?,
+    @ColumnInfo(name = "end_message_id") val endMessageId: String?,
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is VectorConversationEmbeddingProjection) return false
+        return id == other.id &&
+            startMessageId == other.startMessageId &&
+            endMessageId == other.endMessageId &&
+            embedding.contentEquals(other.embedding)
+    }
+
+    override fun hashCode(): Int {
+        var result = id.hashCode()
+        result = 31 * result + embedding.contentHashCode()
+        result = 31 * result + (startMessageId?.hashCode() ?: 0)
+        result = 31 * result + (endMessageId?.hashCode() ?: 0)
+        return result
+    }
 }

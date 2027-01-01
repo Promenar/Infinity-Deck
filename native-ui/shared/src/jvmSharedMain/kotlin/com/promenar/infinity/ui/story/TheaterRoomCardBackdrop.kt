@@ -388,14 +388,7 @@ internal fun TheaterRoomCinemaBackdrop(
         if (shown.size == 1) {
             val item = shown.first()
             val itemAccent = theaterActorAccent(item.label.ifBlank { item.path }, item.accentColor, isGm = false)
-            val request = remember(item.path, platformContext) {
-                ImageRequest.Builder(platformContext)
-                    .data(File(item.path))
-                    .size(Size(512, 360))
-                    .crossfade(false)
-                    .build()
-            }
-            Box(
+            BoxWithConstraints(
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
                     .fillMaxHeight()
@@ -409,6 +402,15 @@ internal fun TheaterRoomCinemaBackdrop(
                         ),
                     ),
             ) {
+                val targetW = constraints.maxWidth.coerceIn(1, 1024)
+                val targetH = constraints.maxHeight.coerceIn(1, 1024)
+                val request = remember(item.path, targetW, targetH, platformContext) {
+                    ImageRequest.Builder(platformContext)
+                        .data(File(item.path))
+                        .size(Size(targetW, targetH))
+                        .crossfade(false)
+                        .build()
+                }
                 AsyncImage(
                     model = request,
                     contentDescription = null,
@@ -439,14 +441,16 @@ internal fun TheaterRoomCinemaBackdrop(
                 val slices = remember(widthPx, heightPx, shown.size) {
                     computeSlantedCollageSlices(widthPx, heightPx, shown.size, THEATER_HUB_COLLAGE_SLANT_RATIO)
                 }
+                val sliceHeightPx = heightPx.roundToInt().coerceIn(1, 1024)
 
                 slices.forEachIndexed { idx, slice ->
                     val item = shown[idx]
                     val itemAccent = theaterActorAccent(item.label.ifBlank { item.path }, item.accentColor, isGm = false)
-                    val request = remember(item.path, platformContext) {
+                    val sliceWidthPx = slice.boxWidth.roundToInt().coerceIn(1, 1024)
+                    val request = remember(item.path, sliceWidthPx, sliceHeightPx, platformContext) {
                         ImageRequest.Builder(platformContext)
                             .data(File(item.path))
-                            .size(Size(360, 360))
+                            .size(Size(sliceWidthPx, sliceHeightPx))
                             .crossfade(false)
                             .build()
                     }

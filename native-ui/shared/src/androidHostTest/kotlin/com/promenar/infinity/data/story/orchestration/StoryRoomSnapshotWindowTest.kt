@@ -19,13 +19,16 @@ import com.promenar.infinity.data.story.catalog.StoryExternalKnowledgeConfig
 import com.promenar.infinity.data.story.catalog.StoryMood
 import com.promenar.infinity.data.story.catalog.StoryParticipantDraft
 import com.promenar.infinity.data.story.catalog.StoryPerspective
+import com.promenar.infinity.data.story.catalog.StoryPortraitAsset
 import com.promenar.infinity.data.story.catalog.StoryPortraitManifest
 import com.promenar.infinity.data.story.catalog.StoryRoomConfig
 import com.promenar.infinity.data.story.catalog.StoryRoomDraft
 import com.promenar.infinity.data.story.catalog.StoryRoomManager
+import com.promenar.infinity.data.story.catalog.StorySceneManifest
 import com.promenar.infinity.data.story.catalog.effectivePortraitManifest
 import com.promenar.infinity.data.story.catalog.portraitPng
 import com.promenar.infinity.data.story.catalog.snapshot
+import com.promenar.infinity.data.story.catalog.storySnapshotJson
 import com.promenar.infinity.data.story.external.StoryExternalTestLibrary
 import com.promenar.infinity.data.story.graph.StoryGraphFact
 import com.promenar.infinity.data.story.graph.StoryGraphService
@@ -34,6 +37,7 @@ import com.promenar.infinity.data.story.retrieval.StoryRetrievalService
 import com.promenar.infinity.data.story.state.StoryBoardPartition
 import com.promenar.infinity.data.story.state.StoryStateBoardEnvelope
 import com.promenar.infinity.data.story.storage.CharacterCardEntity
+import com.promenar.infinity.data.story.storage.SessionSceneAssetEntity
 import com.promenar.infinity.data.story.storage.StoryArtifactEntity
 import com.promenar.infinity.data.story.storage.StoryDiceRollEntity
 import com.promenar.infinity.data.story.storage.StoryRoomEntity
@@ -443,6 +447,61 @@ class StoryRoomSnapshotWindowTest {
         } finally {
             observer.cancel()
         }
+    }
+
+    @Test fun `房间快照计算场景图片存在状态且渐进窗口先发L0基础态再发L1完整态`() = runBlocking<Unit> {
+        val files = StoryExternalTestLibrary(db)
+        files.seed()
+        val room = createRoom(StoryExternalKnowledgeConfig(
+            enabled = true,
+            collections = listOf(StoryExternalCollectionMount(files.work, cutoffDocId = files.first)),
+        ))
+        seedHistory(room, 2)
+        val sceneFile = assets.newFile("scene-bg.png").apply { writeBytes(portraitPng()) }
+        val manifestJson = storySnapshotJson.encodeToString(
+            StorySceneManifest(default = StoryPortraitAsset(sceneFile.absolutePath)),
+        )
+        db.storySceneAssetDao().insertRoomScene(
+            SessionSceneAssetEntity(
+                id = "scene-binding-1",
+                sessionId = room.sessionId,
+                name = "港口夜雾",
+                manifestJson = manifestJson,
+                createdAt = 1L,
+                updatedAt = 1L,
+            ),
+        )
+        val currentRoom = checkNotNull(db.storyRoomDao().getRoom(room.sessionId))
+        db.storyRoomDao().updateRoom(currentRoom.copy(activeSceneBindingId = "scene-binding-1"))
+
+        val service = StoryRoomSnapshotService(db)
+        val progressiveItems = Channel<StoryRoomSnapshot>(Channel.UNLIMITED)
+        val observer = launch {
+            service.observeRoomSnapshotWindow(room.sessionId, StoryReader.Player, flowOf(60), progressive = true)
+                .collect { window -> window.snapshot?.let { progressiveItems.send(it) } }
+        }
+        try {
+            val l0 = withTimeout(10_000) { progressiveItems.receive() }
+            assertTrue(l0.activeSceneImageExists)
+            assertEquals("scene-binding-1", l0.activeSceneBindingId)
+            assertEquals(2, l0.timeline.size)
+            assertTrue(l0.externalMountDiagnostics.isEmpty())
+
+            val l1 = withTimeout(10_000) { progressiveItems.receive() }
+            assertTrue(l1.activeSceneImageExists)
+            assertEquals("第1章.md", l1.externalMountDiagnostics.single().cutoffTitle)
+        } finally {
+            observer.cancel()
+        }
+
+        // 删除场景图片文件后，新服务读取应如实报告 activeSceneImageExists == false。
+        assertTrue(sceneFile.delete())
+        val afterDelete = checkNotNull(
+            withTimeout(10_000) {
+                StoryRoomSnapshotService(db).observeRoomSnapshot(room.sessionId, StoryReader.Player, flowOf(60)).first()
+            },
+        )
+        assertFalse(afterDelete.activeSceneImageExists)
     }
 
     private suspend fun createRoom(external: StoryExternalKnowledgeConfig = StoryExternalKnowledgeConfig()) =

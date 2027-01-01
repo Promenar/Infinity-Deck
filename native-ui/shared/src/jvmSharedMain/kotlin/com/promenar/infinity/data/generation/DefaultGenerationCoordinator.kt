@@ -18,6 +18,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -37,6 +38,7 @@ class DefaultGenerationCoordinator(
     private val executionGate: com.promenar.infinity.data.session.SessionExecutionGate? = null,
     private val compactionService: ContextCompactionService? = null,
     private val maxConcurrent: Int = MAX_CONCURRENT_GENERATIONS,
+    private val charCountPublishIntervalMs: Long = DEFAULT_CHAR_COUNT_PUBLISH_INTERVAL_MS,
 ) : GenerationCoordinator {
     private class Task(
         val taskId: String,
@@ -45,6 +47,10 @@ class DefaultGenerationCoordinator(
         var snapshot: GenerationTaskSnapshot,
     ) {
         var job: Job? = null
+        var charPublishJob: Job? = null
+        var hasPublishedSnapshot: Boolean = false
+        var lastSnapshotPublishAtMs: Long = 0L
+        var lastPublishedSnapshot: GenerationTaskSnapshot = snapshot
         var occupiesSlot = false
         var terminalAcknowledged = false
         var queuedCleanup = false
@@ -231,12 +237,57 @@ class DefaultGenerationCoordinator(
                 is GenerationEvent.Failed -> previous.copy(phase = GenerationPhase.FAILED, error = GenerationError(event.failure))
             }
             if (next.phase in SLOT_RELEASE_PHASES) releaseSlotLocked(task)
+            if (event is GenerationEvent.SnapshotChanged) {
+                val published = task.lastPublishedSnapshot
+                val now = clock()
+                val elapsed = if (!task.hasPublishedSnapshot) Long.MAX_VALUE else (now - task.lastSnapshotPublishAtMs).coerceAtLeast(0L)
+                val onlyCharCountChanged = published.taskId == next.taskId &&
+                    published.assistantMessageId == next.assistantMessageId &&
+                    published.phase == next.phase &&
+                    published.timing == next.timing &&
+                    published.outputTokens == next.outputTokens &&
+                    published.modelId == next.modelId &&
+                    published.localModel == next.localModel &&
+                    published.retry == next.retry &&
+                    published.progress == next.progress &&
+                    published.error == next.error
+                if (onlyCharCountChanged && charCountPublishIntervalMs > 0L && elapsed < charCountPublishIntervalMs) {
+                    // 仅字符数高频增长时先在锁内更新最新快照，控制面 Map 拷贝与状态广播按 >=200ms 节流合批。
+                    task.snapshot = next
+                    if (task.charPublishJob?.isActive != true) {
+                        val waitMs = (charCountPublishIntervalMs - elapsed).coerceIn(1L, charCountPublishIntervalMs)
+                        task.charPublishJob = applicationScope.launch {
+                            delay(waitMs)
+                            synchronized(lifecycleLock) {
+                                if (tasks[task.request.sessionId] !== task || task.finished) return@synchronized
+                                task.charPublishJob = null
+                                if (task.snapshot != task.lastPublishedSnapshot) {
+                                    task.hasPublishedSnapshot = true
+                                    task.lastSnapshotPublishAtMs = clock()
+                                    publishLocked(task, task.snapshot)
+                                }
+                            }
+                        }
+                    }
+                    return
+                }
+                task.hasPublishedSnapshot = true
+                task.lastSnapshotPublishAtMs = now
+            } else {
+                // 阶段/目标/终态变化立即透传，同时重置字符计数节流基线以保证新阶段首帧即时反映。
+                task.hasPublishedSnapshot = false
+                task.lastSnapshotPublishAtMs = 0L
+            }
+            task.charPublishJob?.cancel()
+            task.charPublishJob = null
             publishLocked(task, next)
         }
     }
 
     private fun publishTerminal(task: Task, phase: GenerationPhase, error: GenerationError?) = synchronized(lifecycleLock) {
         if (tasks[task.request.sessionId] !== task || task.finished || task.snapshot.phase == GenerationPhase.PERSISTENCE_FAILED) return@synchronized
+        task.charPublishJob?.cancel()
+        task.charPublishJob = null
         val next = task.snapshot.copy(phase = phase, error = error, queuePosition = null)
         presentationStore.publishTerminal(task.request.sessionId, task.taskId, phase, error?.failure)
         releaseSlotLocked(task)
@@ -245,6 +296,8 @@ class DefaultGenerationCoordinator(
 
     private fun finishTask(task: Task, cause: Throwable?) = synchronized(lifecycleLock) {
         if (task.finished || tasks[task.request.sessionId] !== task) return@synchronized
+        task.charPublishJob?.cancel()
+        task.charPublishJob = null
         if (cause != null && task.snapshot.phase !in SLOT_RELEASE_PHASES) {
             val phase = if (cause is CancellationException) GenerationPhase.CANCELLED else GenerationPhase.FAILED
             val error = GenerationError(cause.failureOrUnknown())
@@ -422,6 +475,7 @@ class DefaultGenerationCoordinator(
 
     private fun publishLocked(task: Task, snapshot: GenerationTaskSnapshot) {
         task.snapshot = snapshot
+        task.lastPublishedSnapshot = snapshot
         recent.remove(snapshot.sessionId)
         if (snapshot.phase !in TERMINAL_PHASES) recent[snapshot.sessionId] = Unit
         mutableSessions.value = mutableSessions.value + (snapshot.sessionId to snapshot)
@@ -472,11 +526,12 @@ class DefaultGenerationCoordinator(
 
     internal fun retainedSessionStateCount(): Int = mutableSessions.value.size
 
-    private companion object {
-        val TERMINAL_PHASES = setOf(
+    companion object {
+        const val DEFAULT_CHAR_COUNT_PUBLISH_INTERVAL_MS: Long = 200L
+        private val TERMINAL_PHASES = setOf(
             GenerationPhase.COMPLETED, GenerationPhase.FAILED,
             GenerationPhase.CANCELLED, GenerationPhase.PERSISTENCE_FAILED,
         )
-        val SLOT_RELEASE_PHASES = TERMINAL_PHASES + setOf(GenerationPhase.WAITING_APPROVAL, GenerationPhase.WAITING_INPUT)
+        private val SLOT_RELEASE_PHASES = TERMINAL_PHASES + setOf(GenerationPhase.WAITING_APPROVAL, GenerationPhase.WAITING_INPUT)
     }
 }

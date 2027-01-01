@@ -38,6 +38,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 import com.promenar.infinity.data.model.ModelInfo
 import com.promenar.infinity.ui.common.status.UiStatusNotice
 import com.promenar.infinity.ui.avatar.AvatarCropFiles
@@ -134,7 +135,21 @@ class SettingsViewModel(
     private var avatarImportJob: Job? = null
 
     private val _skills = MutableStateFlow<List<SkillInfo>>(emptyList())
-    val skills: StateFlow<List<SkillInfo>> = _skills.asStateFlow()
+    private val skillsStateFlow: StateFlow<List<SkillInfo>> = _skills.asStateFlow()
+    private val skillsLoadRequested = AtomicBoolean(false)
+    private val skillsObserving = AtomicBoolean(false)
+    val skills: StateFlow<List<SkillInfo>>
+        get() {
+            ensureSkillsLoaded()
+            return skillsStateFlow
+        }
+
+    /** 仅在首次访问内置工具列表时触发后台加载与一次性历史迁移，避免打开设置首页即执行百余次资源读取。 */
+    fun ensureSkillsLoaded() {
+        if (skillsLoadRequested.compareAndSet(false, true)) {
+            loadSkillsAsync(migrate = true)
+        }
+    }
 
     private val _userSkills = MutableStateFlow<List<CustomSkillEntity>>(emptyList())
     val userSkills: StateFlow<List<CustomSkillEntity>> = _userSkills.asStateFlow()
@@ -251,7 +266,9 @@ class SettingsViewModel(
                 if (revision > 0L) {
                     loadUserProfile()
                     loadPreferences()
-                    loadSkillsAsync(migrate = false)
+                    if (skillsLoadRequested.get()) {
+                        loadSkillsAsync(migrate = false)
+                    }
                 }
             }
         }
@@ -261,23 +278,33 @@ class SettingsViewModel(
         loadUserProfile()
         loadPreferences()
         loadKnowledgeStats()
-        loadSkillsAsync(migrate = true)
         observeSkills()
-        // 提供商和模型已由 ProviderManager 在 init 时加载
+        // 提供商和模型已由 ProviderManager 在 init 时加载；内置工具列表按需访问时再后台加载。
     }
 
     private fun observeSkills() {
-        viewModelScope.launch {
+        if (!skillsObserving.compareAndSet(false, true)) return
+        viewModelScope.launch(backgroundDispatcher) {
             app.skillRepository.getAllCustomSkills().collectLatest { all ->
                 // Filter out any skills that might have IDs matching preset skills to avoid duplication in UI
                 val presetIds = setOf("web_search", "calculator", "image_generation")
                 _userSkills.value = all.filter { it.id !in presetIds }
             }
         }
-        viewModelScope.launch {
+        viewModelScope.launch(backgroundDispatcher) {
             app.skillRepository.getAllMcpServers().collectLatest { entities ->
+                if (entities.isEmpty()) {
+                    _mcpServers.value = emptyList()
+                    return@collectLatest
+                }
+                val snapshotsByServer = if (entities.size == 1) {
+                    val serverId = entities[0].id
+                    mapOf(serverId to app.skillRepository.getMcpToolSnapshots(serverId))
+                } else {
+                    app.skillRepository.getAllMcpToolSnapshots().groupBy { it.serverId }
+                }
                 _mcpServers.value = entities.map { entity ->
-                    val snapshots = app.skillRepository.getMcpToolSnapshots(entity.id)
+                    val snapshots = snapshotsByServer[entity.id].orEmpty()
                     val supported = isModernMcpServer(entity.type, entity.url, entity.id)
                     McpServerUiModel(
                         id = entity.id,
@@ -763,7 +790,12 @@ class SettingsViewModel(
 
 
     fun refreshAll() {
-        loadAll()
+        loadUserProfile()
+        loadPreferences()
+        loadKnowledgeStats()
+        if (skillsLoadRequested.get()) {
+            loadSkillsAsync(migrate = false)
+        }
     }
 
     fun deleteModel(id: String) = providerSettings.deleteModel(id)

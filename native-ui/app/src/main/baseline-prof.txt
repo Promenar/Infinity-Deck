@@ -48,6 +48,22 @@ HPLcom/promenar/infinity/ui/canvas/**;->**(**)**
 Lcom/promenar/infinity/ui/renderer/**;
 HPLcom/promenar/infinity/ui/renderer/**;->**(**)**
 
+# ─── 7b. 剧场、运行中心、媒体、录音、知识库与跨设备同步热点 ───
+Lcom/promenar/infinity/ui/story/**;
+HPLcom/promenar/infinity/ui/story/**;->**(**)**
+Lcom/promenar/infinity/data/story/**;
+HPLcom/promenar/infinity/data/story/**;->**(**)**
+Lcom/promenar/infinity/ui/runtime/**;
+HSPLcom/promenar/infinity/ui/runtime/**;->**(**)**
+Lcom/promenar/infinity/ui/media/**;
+HPLcom/promenar/infinity/ui/media/**;->**(**)**
+Lcom/promenar/infinity/recording/**;
+HPLcom/promenar/infinity/recording/**;->**(**)**
+Lcom/promenar/infinity/ui/rag/**;
+HPLcom/promenar/infinity/ui/rag/**;->**(**)**
+Lcom/promenar/infinity/ui/sync/**;
+HPLcom/promenar/infinity/ui/sync/**;->**(**)**
+
 # ─── 8. 数据与存储核心（Room、仓储、服务商与核心实体） ───
 Lcom/promenar/infinity/data/local/**;
 HSPLcom/promenar/infinity/data/local/**;->**(**)**
@@ -58,7 +74,7 @@ HSPLcom/promenar/infinity/data/manager/**;->**(**)**
 Lcom/promenar/infinity/data/model/**;
 HSPLcom/promenar/infinity/data/model/**;->**(**)**
 
-# ─── 9. Jetpack Compose / Navigation / Room 核心运行时热点 ───
+# ─── 9. Jetpack Compose / Navigation / Room / Coil3 核心运行时热点 ───
 Landroidx/compose/runtime/**;
 HSPLandroidx/compose/runtime/**;->**(**)**
 Landroidx/compose/ui/node/**;
@@ -83,3 +99,5 @@ Landroidx/navigation/**;
 HSPLandroidx/navigation/**;->**(**)**
 Landroidx/room/**;
 HSPLandroidx/room/**;->**(**)**
+Lcoil3/**;
+HSPLcoil3/**;->**(**)**

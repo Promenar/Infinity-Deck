@@ -53,6 +53,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -71,7 +72,6 @@ import com.promenar.infinity.data.model.MediaModelSettings
 import com.promenar.infinity.data.model.ModelInfo
 import com.promenar.infinity.data.model.ModelPricing
 import com.promenar.infinity.data.model.ResolvedModelPricing
-import com.promenar.infinity.platform.LocalPlatformCapabilities
 import com.promenar.infinity.resources.shared_loading
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -224,6 +224,37 @@ internal data class EditorPricingKey(
 /** 空结果与查询尚未完成需要区分，避免加载期间把目录价误作空值提交。 */
 private data class EditorPrice(val resolved: ResolvedModelPricing?)
 
+/** 进程级计价解析 LRU 缓存：规格库解析器刷新时自动失效，双端异步查价复开模型零等待。 */
+private object EditorPricingCache {
+    private const val MAX_ENTRIES = 128
+    private var cachedResolver: Any? = null
+    private val entries = object : LinkedHashMap<EditorPricingKey, EditorPrice>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<EditorPricingKey, EditorPrice>?): Boolean =
+            size > MAX_ENTRIES
+    }
+
+    @Synchronized
+    fun get(key: EditorPricingKey): EditorPrice? {
+        val currentResolver = ModelCatalogRuntime.resolver
+        if (cachedResolver !== currentResolver) {
+            entries.clear()
+            cachedResolver = currentResolver
+            return null
+        }
+        return entries[key]
+    }
+
+    @Synchronized
+    fun put(key: EditorPricingKey, price: EditorPrice) {
+        val currentResolver = ModelCatalogRuntime.resolver
+        if (cachedResolver !== currentResolver) {
+            entries.clear()
+            cachedResolver = currentResolver
+        }
+        entries[key] = price
+    }
+}
+
 /**
  * 模型编辑整页（与模型列表同屏切换）：顶栏一键测速、品牌身份头卡、自适应规格与时间线、
  * 两行均衡零裁切类型选择器、可视化能力胶囊、会话请求头与统一语义红删除操作。
@@ -272,12 +303,19 @@ internal fun ModelEditorScreen(
     var showMediaPresetPicker by remember(model.id) { mutableStateOf(false) }
     var showPricingEditor by remember(model.id) { mutableStateOf(false) }
     val pricingKey = EditorPricingKey(model)
-    val asyncPricing = onSetCustomPricing != null && LocalPlatformCapabilities.current.isDesktop
-    val desktopPrice = remember(pricingKey) { mutableStateOf<EditorPrice?>(null) }
-    if (asyncPricing) {
-        // 目录匹配与静态价格表首次加载放在后台，行和编辑面板共同读取同一份价格。
+    val asyncPricing = onSetCustomPricing != null && !LocalInspectionMode.current
+    val resolvedPriceState = remember(pricingKey, asyncPricing) {
+        mutableStateOf(if (asyncPricing) EditorPricingCache.get(pricingKey) else null)
+    }
+    if (asyncPricing && resolvedPriceState.value == null) {
+        // 双端统一将目录匹配与静态价格表首次加载放到后台并写入进程级 LRU，行和编辑面板共享同一份价格。
         LaunchedEffect(pricingKey) {
-            desktopPrice.value = withContext(Dispatchers.Default) { EditorPrice(pricingKey.resolve()) }
+            val loaded = withContext(Dispatchers.Default) {
+                EditorPricingCache.get(pricingKey) ?: EditorPrice(pricingKey.resolve()).also {
+                    EditorPricingCache.put(pricingKey, it)
+                }
+            }
+            resolvedPriceState.value = loaded
         }
     }
 
@@ -874,7 +912,7 @@ internal fun ModelEditorScreen(
             }
             if (onSetCustomPricing != null) {
                 item("pricing") {
-                    val price = if (asyncPricing) desktopPrice.value else remember(pricingKey) { EditorPrice(pricingKey.resolve()) }
+                    val price = if (asyncPricing) resolvedPriceState.value else remember(pricingKey) { EditorPrice(pricingKey.resolve()) }
                     val resolvedPricing = price?.resolved
                     val pricing = resolvedPricing?.pricing
                     InfinitySettingsSection(
@@ -1019,14 +1057,16 @@ internal fun ModelEditorScreen(
                         )
                     }
                 }
-                InfinityMultiChoiceSheet(
-                    show = showCapabilities,
-                    title = capabilitiesTitle,
-                    choices = capabilityChoices,
-                    selected = activeCaps,
-                    onToggle = { key -> activeCaps = if (key in activeCaps) activeCaps - key else activeCaps + key },
-                    onDismiss = { showCapabilities = false },
-                )
+                if (showCapabilities) {
+                    InfinityMultiChoiceSheet(
+                        show = true,
+                        title = capabilitiesTitle,
+                        choices = capabilityChoices,
+                        selected = activeCaps,
+                        onToggle = { key -> activeCaps = if (key in activeCaps) activeCaps - key else activeCaps + key },
+                        onDismiss = { showCapabilities = false },
+                    )
+                }
             }
             val showReasoningControl = !isMediaModel && selectedType.lowercase() !in setOf("embedding", "rerank")
             if (showReasoningControl) {
@@ -1083,8 +1123,8 @@ internal fun ModelEditorScreen(
         )
     }
 
-    if (showPricingEditor && onSetCustomPricing != null && (!asyncPricing || desktopPrice.value != null)) {
-        val resolvedPricing = if (asyncPricing) desktopPrice.value?.resolved else remember(pricingKey) { pricingKey.resolve() }
+    if (showPricingEditor && onSetCustomPricing != null && (!asyncPricing || resolvedPriceState.value != null)) {
+        val resolvedPricing = if (asyncPricing) resolvedPriceState.value?.resolved else remember(pricingKey) { pricingKey.resolve() }
         val savedMsg = stringResource(Res.string.token_pricing_saved)
         val resetMsg = stringResource(Res.string.token_pricing_reset_done)
         ModelPricingEditorSheet(

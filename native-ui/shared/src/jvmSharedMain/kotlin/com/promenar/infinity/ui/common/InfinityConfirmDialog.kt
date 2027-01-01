@@ -29,6 +29,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,6 +56,8 @@ import com.promenar.infinity.platform.PlatformDialogWindowEffect
 import com.promenar.infinity.platform.platformConfirmDialogProperties
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.common_btn_cancel
+import com.promenar.infinity.ui.common.motion.ProvideIsolatedOcclusionScope
+import com.promenar.infinity.ui.common.motion.trackOpaqueOcclusion
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinityTypography
 import com.promenar.infinity.ui.theme.LocalDesktopReduceMotion
@@ -116,6 +120,16 @@ fun InfinityConfirmDialog(
                 }
             }
             val narrow = isNarrowPanelWindow()
+            val occlusionKey = remember { Any() }
+            val cornerInsetPx = with(LocalDensity.current) { InfinityPanelCorner.toPx() }
+            val cardOpaqueSettled by remember(alpha, scale) {
+                derivedStateOf {
+                    !alpha.isRunning &&
+                        !scale.isRunning &&
+                        alpha.value >= 0.999f &&
+                        scale.value >= 0.999f
+                }
+            }
             val dialogWidthModifier = if (properties.usePlatformDefaultWidth) {
                 Modifier
             } else {
@@ -136,6 +150,11 @@ fun InfinityConfirmDialog(
                 cancelButtonModifier = cancelButtonModifier,
                 modifier = dialogWidthModifier
                     .then(modifier)
+                    .trackOpaqueOcclusion(
+                        key = occlusionKey,
+                        active = cardOpaqueSettled,
+                        cornerInsetPx = cornerInsetPx,
+                    )
                     .infinityDismissOnEscape(enabled = properties.dismissOnBackPress, onDismiss = onDismissRequest)
                     .graphicsLayer {
                     this.alpha = alpha.value
@@ -196,45 +215,47 @@ internal fun InfinityConfirmDialogCard(
         contentColor = scheme.onSurface,
         shadowElevation = 4.dp,
     ) {
-        Column(
-            Modifier.fillMaxWidth()
-                .heightIn(max = maxHeight)
-                .infinityPanelLight(accent, dark)
-                .padding(start = inset, end = inset, top = 20.dp, bottom = 16.dp),
-        ) {
-            // 短窗和大字号下优先保证按钮可达，只有正文超出剩余高度时才滚动。
-            Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-                if (hasHeader) {
-                    InfinityPanelHeading(
-                        title = title,
-                        titleTrailing = titleTrailing,
-                        icon = icon ?: if (isDestructive) Icons.Rounded.WarningAmber else Icons.Rounded.Info,
-                        accent = accent,
-                        message = message,
-                        messageSegments = messageSegments,
-                    )
+        ProvideIsolatedOcclusionScope {
+            Column(
+                Modifier.fillMaxWidth()
+                    .heightIn(max = maxHeight)
+                    .infinityPanelLight(accent, dark)
+                    .padding(start = inset, end = inset, top = 20.dp, bottom = 16.dp),
+            ) {
+                // 短窗和大字号下优先保证按钮可达，只有正文超出剩余高度时才滚动。
+                Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                    if (hasHeader) {
+                        InfinityPanelHeading(
+                            title = title,
+                            titleTrailing = titleTrailing,
+                            icon = icon ?: if (isDestructive) Icons.Rounded.WarningAmber else Icons.Rounded.Info,
+                            accent = accent,
+                            message = message,
+                            messageSegments = messageSegments,
+                        )
+                    }
+                    if (content != null) {
+                        if (hasHeader) Spacer(Modifier.height(16.dp))
+                        Column(Modifier.fillMaxWidth().heightIn(max = maxHeight)) { content() }
+                    }
                 }
-                if (content != null) {
-                    if (hasHeader) Spacer(Modifier.height(16.dp))
-                    Column(Modifier.fillMaxWidth().heightIn(max = maxHeight)) { content() }
+                if (content != null || !hasHeader) {
+                    Spacer(Modifier.height(16.dp))
+                    Spacer(Modifier.fillMaxWidth().height(0.5.dp).background(scheme.outlineVariant.copy(alpha = 0.55f)))
                 }
+                Spacer(Modifier.height(8.dp))
+                DialogButtons(
+                    confirmText = confirmText,
+                    cancelText = cancelText,
+                    onConfirm = onConfirm,
+                    onCancel = onCancel,
+                    isDestructive = isDestructive,
+                    confirmEnabled = confirmEnabled,
+                    cancelEnabled = cancelEnabled,
+                    confirmButtonModifier = confirmButtonModifier,
+                    cancelButtonModifier = cancelButtonModifier,
+                )
             }
-            if (content != null || !hasHeader) {
-                Spacer(Modifier.height(16.dp))
-                Spacer(Modifier.fillMaxWidth().height(0.5.dp).background(scheme.outlineVariant.copy(alpha = 0.55f)))
-            }
-            Spacer(Modifier.height(8.dp))
-            DialogButtons(
-                confirmText = confirmText,
-                cancelText = cancelText,
-                onConfirm = onConfirm,
-                onCancel = onCancel,
-                isDestructive = isDestructive,
-                confirmEnabled = confirmEnabled,
-                cancelEnabled = cancelEnabled,
-                confirmButtonModifier = confirmButtonModifier,
-                cancelButtonModifier = cancelButtonModifier,
-            )
         }
     }
 }

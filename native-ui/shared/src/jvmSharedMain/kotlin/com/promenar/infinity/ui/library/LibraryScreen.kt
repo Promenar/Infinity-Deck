@@ -6,21 +6,22 @@ import com.promenar.infinity.ui.common.InfinityNoticeSource
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -30,13 +31,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.promenar.infinity.data.library.ask.DefaultChunkLocator
@@ -93,7 +100,9 @@ import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.common.InfinityNoticeSeverity
 import com.promenar.infinity.ui.common.InfinityTextField
 import com.promenar.infinity.ui.common.LocalInfinityNoticeController
+import com.promenar.infinity.ui.common.LocalPaneTransitioning
 import com.promenar.infinity.ui.common.ReportInfinityNoticeHorizontalClearance
+import com.promenar.infinity.ui.common.motion.LocalMotionPaused
 import com.promenar.infinity.ui.hub.HubListPaneWidth
 import com.promenar.infinity.ui.theme.forInput
 import kotlinx.coroutines.CancellationException
@@ -195,15 +204,76 @@ fun LibraryScreen(
     knowledgeGraphViewModelFactory: ViewModelProvider.Factory? = null,
     linuxFilesSlot: (@Composable () -> Unit)? = null,
 ) {
+    LibraryScreenLazy(
+        state = state,
+        layout = layout,
+        viewModel = viewModel,
+        askViewModel = askViewModel,
+        workspaceRootUuid = workspaceRootUuid,
+        collections = collections,
+        fileManagerServicesProvider = { fileManagerServices },
+        externalFolderManagerProvider = { externalFolderManager },
+        sshHostStoreProvider = { sshHostStore },
+        workspaceDirectoryBrowserProvider = { workspaceDirectoryBrowser },
+        onNavigateToSecondary = onNavigateToSecondary,
+        onOpenSession = onOpenSession,
+        kgHostProvider = kgHost?.let { { it } },
+        onOpenRecording = onOpenRecording,
+        remoteTransfers = remoteTransfers,
+        remoteCacheStatsProvider = remoteCacheStats?.let { { it } },
+        onClearRemotePreviewCache = onClearRemotePreviewCache,
+        onStartChatInWorkspace = onStartChatInWorkspace,
+        memoryViewModelFactoryProvider = memoryViewModelFactory?.let { { it } },
+        knowledgeGraphViewModelFactoryProvider = knowledgeGraphViewModelFactory?.let { { it } },
+        linuxFilesSlot = linuxFilesSlot,
+    )
+}
+
+/** 资料库跨端主入口（惰性服务装配版）：非首帧弹窗与子页依赖按需触发，避免首帧拉起冷单例。 */
+@Composable
+internal fun LibraryScreenLazy(
+    state: MainTabsState,
+    layout: LibraryLayout,
+    viewModel: LibraryViewModel,
+    askViewModel: LibraryAskViewModel,
+    workspaceRootUuid: StateFlow<String?>,
+    collections: LibraryDocumentCollections,
+    fileManagerServicesProvider: () -> FileManagerServices,
+    externalFolderManagerProvider: () -> IExternalFolderManager,
+    sshHostStoreProvider: () -> SshHostStore,
+    workspaceDirectoryBrowserProvider: () -> WorkspaceDirectoryBrowser,
+    onNavigateToSecondary: (String) -> Unit,
+    onOpenSession: (String) -> Unit,
+    kgHostProvider: (() -> LibraryKgActionsHost?)? = null,
+    onOpenRecording: ((String?) -> Unit)? = null,
+    remoteTransfers: RemoteTransferController? = null,
+    remoteCacheStatsProvider: (() -> StateFlow<RemotePreviewCacheStats>?)? = null,
+    onClearRemotePreviewCache: (suspend () -> Unit)? = null,
+    onStartChatInWorkspace: (suspend (workspaceId: String, title: String) -> String?)? = null,
+    memoryViewModelFactoryProvider: (() -> ViewModelProvider.Factory?)? = null,
+    knowledgeGraphViewModelFactoryProvider: (() -> ViewModelProvider.Factory?)? = null,
+    linuxFilesSlot: (@Composable () -> Unit)? = null,
+) {
     var mountsOpen by rememberSaveable { mutableStateOf(false) }
     var newProjectOpen by rememberSaveable { mutableStateOf(false) }
     var sftpAddOpen by rememberSaveable { mutableStateOf(false) }
     var editingSftpMountId by rememberSaveable { mutableStateOf<String?>(null) }
     val noticeController = LocalInfinityNoticeController.current
     val scope = rememberCoroutineScope()
-    val libraryMounts by remember(externalFolderManager) {
-        externalFolderManager.observeMounts(ExternalMountPaths.LIBRARY_SCOPE)
-    }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val handleNewProject = remember { { newProjectOpen = true } }
+    val handleManageMounts = remember { { mountsOpen = true } }
+    val handleAddRemoteMount = remember {
+        {
+            editingSftpMountId = null
+            sftpAddOpen = true
+        }
+    }
+    val handleEditSftpMount: (String) -> Unit = remember {
+        { mountId ->
+            sftpAddOpen = false
+            editingSftpMountId = mountId
+        }
+    }
     LibraryScreenContent(
         state = state,
         layout = layout,
@@ -213,28 +283,23 @@ fun LibraryScreen(
         collections = collections,
         onNavigateToSecondary = onNavigateToSecondary,
         onOpenSession = onOpenSession,
-        onNewProject = { newProjectOpen = true },
-        onManageMounts = { mountsOpen = true },
-        onAddRemoteMount = {
-            editingSftpMountId = null
-            sftpAddOpen = true
-        },
-        onEditSftpMount = { mountId ->
-            sftpAddOpen = false
-            editingSftpMountId = mountId
-        },
+        onNewProject = handleNewProject,
+        onManageMounts = handleManageMounts,
+        onAddRemoteMount = handleAddRemoteMount,
+        onEditSftpMount = handleEditSftpMount,
         remoteTransfers = remoteTransfers,
-        remoteCacheStats = remoteCacheStats,
-        fileManagerServices = fileManagerServices,
-        kgHost = kgHost,
+        remoteCacheStatsProvider = remoteCacheStatsProvider,
+        fileManagerServicesProvider = fileManagerServicesProvider,
+        kgHostProvider = kgHostProvider,
         onOpenRecording = onOpenRecording,
         onClearRemotePreviewCache = onClearRemotePreviewCache,
         onStartChatInWorkspace = onStartChatInWorkspace,
-        memoryViewModelFactory = memoryViewModelFactory,
-        knowledgeGraphViewModelFactory = knowledgeGraphViewModelFactory,
+        memoryViewModelFactoryProvider = memoryViewModelFactoryProvider,
+        knowledgeGraphViewModelFactoryProvider = knowledgeGraphViewModelFactoryProvider,
         linuxFilesSlot = linuxFilesSlot,
     )
     if (newProjectOpen) {
+        val workspaceDirectoryBrowser = remember(workspaceDirectoryBrowserProvider) { workspaceDirectoryBrowserProvider() }
         val twoPane = layout is LibraryLayout.TwoPane
         val projectNavigator = remember(state, twoPane) { LibraryNavigator(state, twoPane) }
         var projectName by rememberSaveable { mutableStateOf("") }
@@ -287,40 +352,48 @@ fun LibraryScreen(
         }
     }
     if (mountsOpen) {
+        val externalFolderManager = remember(externalFolderManagerProvider) { externalFolderManagerProvider() }
         LibraryMountsSheet(
             manager = externalFolderManager,
             onDismiss = { mountsOpen = false },
         )
     }
-    val editingMount = editingSftpMountId?.let { id -> libraryMounts.firstOrNull { it.id == id } }
-    if (sftpAddOpen || editingMount != null) {
-        val twoPane = layout is LibraryLayout.TwoPane
-        val mountNavigator = remember(state, twoPane) { LibraryNavigator(state, twoPane) }
-        val removeAction: (() -> Unit)? = if (editingMount != null) {
-            {
-                val locationId = "external:${editingMount.id}"
-                viewModel.removeExternalMount(editingMount.id) {
-                    val current = mountNavigator.stack.lastOrNull()?.let(LibraryPageKeys::parse)
-                    if (current is LibraryPage.Browse && current.ref.locationId == locationId) {
-                        if (!mountNavigator.back()) mountNavigator.openRoot(LibraryPageKeys.OVERVIEW)
+    if (sftpAddOpen || editingSftpMountId != null) {
+        val externalFolderManager = remember(externalFolderManagerProvider) { externalFolderManagerProvider() }
+        val sshHostStore = remember(sshHostStoreProvider) { sshHostStoreProvider() }
+        val libraryMounts by remember(externalFolderManager) {
+            externalFolderManager.observeMounts(ExternalMountPaths.LIBRARY_SCOPE)
+        }.collectAsStateWithLifecycle(initialValue = emptyList())
+        val editingMount = editingSftpMountId?.let { id -> libraryMounts.firstOrNull { it.id == id } }
+        if (sftpAddOpen || editingMount != null) {
+            val twoPane = layout is LibraryLayout.TwoPane
+            val mountNavigator = remember(state, twoPane) { LibraryNavigator(state, twoPane) }
+            val removeAction: (() -> Unit)? = if (editingMount != null) {
+                {
+                    val locationId = "external:${editingMount.id}"
+                    viewModel.removeExternalMount(editingMount.id) {
+                        val current = mountNavigator.stack.lastOrNull()?.let(LibraryPageKeys::parse)
+                        if (current is LibraryPage.Browse && current.ref.locationId == locationId) {
+                            if (!mountNavigator.back()) mountNavigator.openRoot(LibraryPageKeys.OVERVIEW)
+                        }
                     }
                 }
+            } else {
+                null
             }
-        } else {
-            null
+            SftpMountSheet(
+                sshHostStore = sshHostStore,
+                externalFolderManager = externalFolderManager,
+                editingMount = editingMount,
+                existingAliases = libraryMounts.map { it.alias },
+                onOpenSshSettings = { onNavigateToSecondary(NavDestinations.SSH_CONFIG) },
+                onRemove = removeAction,
+                onDismiss = {
+                    sftpAddOpen = false
+                    editingSftpMountId = null
+                },
+            )
         }
-        SftpMountSheet(
-            sshHostStore = sshHostStore,
-            externalFolderManager = externalFolderManager,
-            editingMount = editingMount,
-            existingAliases = libraryMounts.map { it.alias },
-            onOpenSshSettings = { onNavigateToSecondary(NavDestinations.SSH_CONFIG) },
-            onRemove = removeAction,
-            onDismiss = {
-                sftpAddOpen = false
-                editingSftpMountId = null
-            },
-        )
     }
 }
 
@@ -344,13 +417,18 @@ internal fun LibraryScreenContent(
     onEditSftpMount: (String) -> Unit = {},
     remoteTransfers: RemoteTransferController? = null,
     remoteCacheStats: StateFlow<RemotePreviewCacheStats>? = null,
+    remoteCacheStatsProvider: (() -> StateFlow<RemotePreviewCacheStats>?)? = null,
     fileManagerServices: FileManagerServices? = null,
+    fileManagerServicesProvider: (() -> FileManagerServices?)? = null,
     kgHost: LibraryKgActionsHost? = null,
+    kgHostProvider: (() -> LibraryKgActionsHost?)? = null,
     onOpenRecording: ((String?) -> Unit)? = null,
     onClearRemotePreviewCache: (suspend () -> Unit)? = null,
     onStartChatInWorkspace: (suspend (workspaceId: String, title: String) -> String?)? = null,
     memoryViewModelFactory: ViewModelProvider.Factory? = null,
+    memoryViewModelFactoryProvider: (() -> ViewModelProvider.Factory?)? = null,
     knowledgeGraphViewModelFactory: ViewModelProvider.Factory? = null,
+    knowledgeGraphViewModelFactoryProvider: (() -> ViewModelProvider.Factory?)? = null,
     linuxFilesSlot: (@Composable () -> Unit)? = null,
 ) {
     val twoPane = layout is LibraryLayout.TwoPane
@@ -447,23 +525,35 @@ internal fun LibraryScreenContent(
         onEditSftpMount = onEditSftpMount,
         remoteTransfers = remoteTransfers,
         remoteCacheStats = remoteCacheStats,
+        remoteCacheStatsProvider = remoteCacheStatsProvider,
         locationActions = locationActions,
         fileManagerServices = fileManagerServices,
+        fileManagerServicesProvider = fileManagerServicesProvider,
         kgHost = kgHost,
+        kgHostProvider = kgHostProvider,
         onOpenRecording = onOpenRecording,
         onClearRemotePreviewCache = onClearRemotePreviewCache,
         onStartChatInWorkspace = onStartChatInWorkspace,
         memoryViewModelFactory = memoryViewModelFactory,
+        memoryViewModelFactoryProvider = memoryViewModelFactoryProvider,
         knowledgeGraphViewModelFactory = knowledgeGraphViewModelFactory,
+        knowledgeGraphViewModelFactoryProvider = knowledgeGraphViewModelFactoryProvider,
         linuxFilesSlot = linuxFilesSlot,
     )
 
-    LibrarySurface(Modifier.testTag(LibraryTags.SCREEN)) {
-        FocusDismissArea(Modifier.fillMaxSize()) { area ->
-            Box(area) {
-                when (layout) {
-                    LibraryLayout.Single -> LibrarySingleLayout(host, addMenu)
-                    is LibraryLayout.TwoPane -> LibraryTwoPaneLayout(host, layout, addMenu)
+    ProvideLibraryNavGroups(
+        viewModel = viewModel,
+        remoteTransfers = remoteTransfers,
+        onManageMounts = onManageMounts,
+        onAddRemoteMount = onAddRemoteMount,
+    ) {
+        LibrarySurface(Modifier.testTag(LibraryTags.SCREEN)) {
+            FocusDismissArea(Modifier.fillMaxSize()) { area ->
+                Box(area) {
+                    when (layout) {
+                        LibraryLayout.Single -> LibrarySingleLayout(host, addMenu)
+                        is LibraryLayout.TwoPane -> LibraryTwoPaneLayout(host, layout, addMenu)
+                    }
                 }
             }
         }
@@ -534,13 +624,16 @@ internal class LibraryPageHost(
     /** 全局远程传输队列控制器。 */
     val remoteTransfers: RemoteTransferController? = null,
     /** 全局远程预览 LRU 缓存统计流。 */
-    val remoteCacheStats: StateFlow<RemotePreviewCacheStats>? = null,
+    remoteCacheStats: StateFlow<RemotePreviewCacheStats>? = null,
+    private val remoteCacheStatsProvider: (() -> StateFlow<RemotePreviewCacheStats>?)? = null,
     /** 资料页位置与快捷固定管理动作（长按菜单与目录页右上角共用）。 */
     val locationActions: LibraryLocationActions? = null,
     /** 跨端资源管理器文件服务（未传时由平台默认桥接兜底）。 */
-    val fileManagerServices: FileManagerServices? = null,
+    fileManagerServices: FileManagerServices? = null,
+    private val fileManagerServicesProvider: (() -> FileManagerServices?)? = null,
     /** 跨端图谱批量抽取与合集设置宿主（未传时由平台默认桥接兜底）。 */
-    val kgHost: LibraryKgActionsHost? = null,
+    kgHost: LibraryKgActionsHost? = null,
+    private val kgHostProvider: (() -> LibraryKgActionsHost?)? = null,
     /** 录音入口槽位回调：sessionId 为 null 时打开录音页，非 null 时回放对应录音文档。 */
     val onOpenRecording: ((String?) -> Unit)? = null,
     /** 清理远程预览缓存的挂起动作（未传时由平台默认桥接兜底）。 */
@@ -548,12 +641,31 @@ internal class LibraryPageHost(
     /** 在当前工作区发起新对话并返回新会话 ID（未传时由平台默认桥接兜底）。 */
     val onStartChatInWorkspace: (suspend (workspaceId: String, title: String) -> String?)? = null,
     /** 资料库内嵌长期记忆页的 ViewModel 工厂。 */
-    val memoryViewModelFactory: ViewModelProvider.Factory? = null,
+    memoryViewModelFactory: ViewModelProvider.Factory? = null,
+    private val memoryViewModelFactoryProvider: (() -> ViewModelProvider.Factory?)? = null,
     /** 资料库内嵌知识图谱页的 ViewModel 工厂。 */
-    val knowledgeGraphViewModelFactory: ViewModelProvider.Factory? = null,
+    knowledgeGraphViewModelFactory: ViewModelProvider.Factory? = null,
+    private val knowledgeGraphViewModelFactoryProvider: (() -> ViewModelProvider.Factory?)? = null,
     /** 可选 Linux 文件视图槽位（仅在 `supportsLocalLinuxRuntime` 为真时生效）。 */
     val linuxFilesSlot: (@Composable () -> Unit)? = null,
-)
+) {
+    private val _remoteCacheStats = remoteCacheStats
+    private val _fileManagerServices = fileManagerServices
+    private val _kgHost = kgHost
+    private val _memoryViewModelFactory = memoryViewModelFactory
+    private val _knowledgeGraphViewModelFactory = knowledgeGraphViewModelFactory
+
+    val remoteCacheStats: StateFlow<RemotePreviewCacheStats>?
+        get() = _remoteCacheStats ?: remoteCacheStatsProvider?.invoke()
+    val fileManagerServices: FileManagerServices?
+        get() = _fileManagerServices ?: fileManagerServicesProvider?.invoke()
+    val kgHost: LibraryKgActionsHost?
+        get() = _kgHost ?: kgHostProvider?.invoke()
+    val memoryViewModelFactory: ViewModelProvider.Factory?
+        get() = _memoryViewModelFactory ?: memoryViewModelFactoryProvider?.invoke()
+    val knowledgeGraphViewModelFactory: ViewModelProvider.Factory?
+        get() = _knowledgeGraphViewModelFactory ?: knowledgeGraphViewModelFactoryProvider?.invoke()
+}
 
 @Composable
 private fun LibrarySingleLayout(host: LibraryPageHost, addMenu: @Composable () -> Unit) {
@@ -583,76 +695,146 @@ private fun LibrarySingleLayout(host: LibraryPageHost, addMenu: @Composable () -
 private fun LibraryTwoPaneLayout(host: LibraryPageHost, layout: LibraryLayout.TwoPane, addMenu: @Composable () -> Unit) {
     val navigator = host.navigator
     val expansion = layout.expansion
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val windowWidth = maxWidth
-        val listStart = layout.railWidth
-        val twoPaneContentStart = layout.railWidth + HubListPaneWidth
-        val stripWidth = libraryExpandedInset(desktop = !navigator.combinedRail, railWidth = layout.railWidth)
-        val shift = twoPaneContentStart - stripWidth
+    val density = LocalDensity.current
+    val listStart = layout.railWidth
+    val twoPaneContentStart = layout.railWidth + HubListPaneWidth
+    val stripWidth = libraryExpandedInset(desktop = !navigator.combinedRail, railWidth = layout.railWidth)
+    val shift = twoPaneContentStart - stripWidth
+    val listStartPx = with(density) { listStart.toPx() }
+    val twoPaneContentStartPx = with(density) { twoPaneContentStart.toPx() }
+    val stripWidthPx = with(density) { stripWidth.toPx() }
+    val shiftPx = with(density) { shift.toPx() }
 
-        // 左列：随导航轨一起左移推出，展开后不再参与布局与无障碍。
-        if (expansion.value < 1f) {
+    val targetExpansion = if (navigator.expanded) 1f else 0f
+    // 组合期仅订阅离散边界状态，动画中间帧零重组；所有插值下沉至 graphicsLayer 与 layout 阶段。
+    val isTransitioning by remember(expansion, targetExpansion) {
+        derivedStateOf {
+            expansion.isRunning || abs(expansion.value - targetExpansion) > 0.001f
+        }
+    }
+    val navVisible by remember(expansion, targetExpansion) {
+        derivedStateOf {
+            expansion.isRunning || expansion.value < 1f || targetExpansion < 1f
+        }
+    }
+    val stripVisible by remember(expansion, targetExpansion) {
+        derivedStateOf {
+            expansion.isRunning || expansion.value > 0f || targetExpansion > 0f
+        }
+    }
+    var navMounted by remember { mutableStateOf(false) }
+    if (navVisible && !navMounted) navMounted = true
+    var stripMounted by remember { mutableStateOf(false) }
+    if (stripVisible && !stripMounted) stripMounted = true
+
+    val parentMotionPaused = LocalMotionPaused.current
+    // 仅上报离散目标避让值，避免展开/收起过渡期间逐帧触发根级通知宿主重组。
+    ReportInfinityNoticeHorizontalClearance(
+        startOffset = if (navigator.expanded) stripWidth else twoPaneContentStart,
+        enabled = true,
+    )
+    val divider = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+
+    CompositionLocalProvider(LocalPaneTransitioning provides isTransitioning) {
+        Box(Modifier.fillMaxSize()) {
+            // 左列：首次访问后保活；仅在过渡彻底结束且隐藏时零尺寸静音，避免展开/收起销毁重建整棵目录树。
+            if (navMounted) {
+                CompositionLocalProvider(LocalMotionPaused provides (parentMotionPaused || !navVisible)) {
+                    Box(
+                        Modifier
+                            .focusGroup()
+                            .focusProperties { canFocus = navVisible }
+                            .then(
+                                if (navVisible) {
+                                    Modifier
+                                        .width(HubListPaneWidth)
+                                        .fillMaxHeight()
+                                        .graphicsLayer {
+                                            val p = expansion.value
+                                            translationX = listStartPx - shiftPx * p
+                                            alpha = 1f - p
+                                        }
+                                } else {
+                                    Modifier
+                                        .clearAndSetSemantics { hideFromAccessibility() }
+                                        .layout { _, _ -> layout(0, 0) {} }
+                                },
+                            ),
+                    ) {
+                        LibraryNavColumn(host, addMenu)
+                    }
+                }
+            }
+            // 展开后的合并栏 / 图标条：首次展开挂载后保活；过渡结束且完全收起时零尺寸静音。
+            if (stripMounted) {
+                CompositionLocalProvider(LocalMotionPaused provides (parentMotionPaused || !stripVisible)) {
+                    Box(
+                        Modifier
+                            .focusGroup()
+                            .focusProperties { canFocus = stripVisible }
+                            .then(
+                                if (stripVisible) {
+                                    Modifier
+                                        .width(stripWidth)
+                                        .fillMaxHeight()
+                                        .graphicsLayer { alpha = expansion.value }
+                                } else {
+                                    Modifier
+                                        .clearAndSetSemantics { hideFromAccessibility() }
+                                        .layout { _, _ -> layout(0, 0) {} }
+                                },
+                            ),
+                    ) {
+                        if (navigator.combinedRail) LibraryMergedStrip(host) else LibraryStrip(host)
+                    }
+                }
+            }
             Box(
                 Modifier
-                    .width(HubListPaneWidth)
-                    .fillMaxHeight()
-                    .offset { IntOffset((listStart - shift * expansion.value).roundToPx(), 0) }
-                    .graphicsLayer { alpha = 1f - expansion.value },
-            ) {
-                LibraryNavColumn(host, addMenu)
-            }
-        }
-        // 展开后的图标条：直接切换分区并保持展开。
-        if (expansion.value > 0f) {
-            Box(
-                Modifier
-                    .width(stripWidth)
-                    .fillMaxHeight()
-                    .graphicsLayer { alpha = expansion.value },
-            ) {
-                if (navigator.combinedRail) LibraryMergedStrip(host) else LibraryStrip(host)
-            }
-        }
-        val contentStart = lerp(twoPaneContentStart.value, stripWidth.value, expansion.value).dp
-        ReportInfinityNoticeHorizontalClearance(startOffset = contentStart, enabled = true)
-        val divider = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-        Box(
-            Modifier
-                .offset { IntOffset(contentStart.roundToPx(), 0) }
-                .width((windowWidth - contentStart).coerceAtLeast(0.dp))
-                .fillMaxHeight()
-                .background(MaterialTheme.colorScheme.background)
-                .drawWithContent {
-                    drawContent()
-                    drawLine(divider, Offset(0f, 0f), Offset(0f, size.height), strokeWidth = 1.dp.toPx())
-                },
-        ) {
-            val stack = navigator.stack
-            // 右列内前进、后退用视差推入，左列切换分区时同级叠化，与设置页两列一致。
-            InfinityPageStack(
-                pages = stack,
-                popped = stack.takeIf { it.size > 1 }?.dropLast(1),
-                onPop = { navigator.back() },
-                modifier = Modifier.fillMaxSize(),
-            ) { pages ->
-                if (pages.isEmpty()) return@InfinityPageStack
-                LibraryPageContent(
-                    page = LibraryPageKeys.parse(pages.last()),
-                    host = host,
-                    leading = LibraryLeading.Expand(expanded = navigator.expanded, onToggle = navigator::toggleExpanded),
-                    trail = pages.takeIf { it.size > 1 }?.let { keys -> LibraryTrail(keys, onGo = navigator::backTo) },
-                    actions = {
-                        if (expansion.value > 0f && pages.last() == LibraryPageKeys.OVERVIEW) {
-                            Row(
-                                Modifier.graphicsLayer { alpha = expansion.value },
-                                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                            ) {
-                                LibraryDashboardTools(host, phone = false)
-                                addMenu()
-                            }
+                    .layout { measurable, constraints ->
+                        val left = lerp(twoPaneContentStartPx, stripWidthPx, expansion.value.coerceIn(0f, 1f))
+                            .roundToInt()
+                            .coerceIn(0, constraints.maxWidth)
+                        val width = (constraints.maxWidth - left).coerceAtLeast(0)
+                        val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
+                        layout(constraints.maxWidth, placeable.height) {
+                            placeable.placeRelative(left, 0)
                         }
+                    }
+                    .fillMaxHeight()
+                    .background(MaterialTheme.colorScheme.background)
+                    .drawWithContent {
+                        drawContent()
+                        drawLine(divider, Offset(0f, 0f), Offset(0f, size.height), strokeWidth = 1.dp.toPx())
                     },
-                )
+            ) {
+                val stack = navigator.stack
+                // 右列内前进、后退用视差推入，左列切换分区时同级叠化，与设置页两列一致。
+                InfinityPageStack(
+                    pages = stack,
+                    popped = stack.takeIf { it.size > 1 }?.dropLast(1),
+                    onPop = { navigator.back() },
+                    modifier = Modifier.fillMaxSize(),
+                ) { pages ->
+                    if (pages.isEmpty()) return@InfinityPageStack
+                    LibraryPageContent(
+                        page = LibraryPageKeys.parse(pages.last()),
+                        host = host,
+                        leading = LibraryLeading.Expand(expanded = navigator.expanded, onToggle = navigator::toggleExpanded),
+                        trail = pages.takeIf { it.size > 1 }?.let { keys -> LibraryTrail(keys, onGo = navigator::backTo) },
+                        actions = {
+                            if (stripVisible && pages.last() == LibraryPageKeys.OVERVIEW) {
+                                Row(
+                                    Modifier.graphicsLayer { alpha = expansion.value },
+                                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                                ) {
+                                    LibraryDashboardTools(host, phone = false)
+                                    addMenu()
+                                }
+                            }
+                        },
+                    )
+                }
             }
         }
     }

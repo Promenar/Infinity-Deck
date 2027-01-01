@@ -64,6 +64,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -183,6 +184,8 @@ import com.promenar.infinity.ui.common.InfinityStatusKind
 import com.promenar.infinity.ui.common.InfinityStatusStrip
 import com.promenar.infinity.ui.common.infinityMenuHost
 import com.promenar.infinity.ui.common.infinityPointerHand
+import com.promenar.infinity.ui.common.motion.LocalMotionPaused
+import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import com.promenar.infinity.ui.theme.InfinityMonospace
 import com.promenar.infinity.ui.theme.InfinityPureWhite
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
@@ -1303,9 +1306,15 @@ internal fun RealtimeStatusDot(
     modifier: Modifier = Modifier,
 ) {
     val reduce = LocalDesktopReduceMotion.current
-    val alpha = if (pulsing && !reduce) {
+    val animate = pulsing &&
+        !reduce &&
+        !LocalInspectionMode.current &&
+        rememberAnimationsEnabled() &&
+        LocalWorkspaceVisible.current &&
+        !LocalMotionPaused.current
+    val alphaState = if (animate) {
         val transition = rememberInfiniteTransition(label = "realtime_sync_dot_pulse")
-        val value by transition.animateFloat(
+        transition.animateFloat(
             initialValue = 1f,
             targetValue = 0.42f,
             animationSpec = infiniteRepeatable(
@@ -1314,14 +1323,13 @@ internal fun RealtimeStatusDot(
             ),
             label = "realtime_sync_dot_alpha",
         )
-        value
     } else {
-        1f
+        null
     }
     Box(
         modifier = modifier
             .size(8.dp)
-            .graphicsLayer { this.alpha = alpha }
+            .graphicsLayer { alpha = alphaState?.value ?: 1f }
             .clip(CircleShape)
             .background(color),
     )

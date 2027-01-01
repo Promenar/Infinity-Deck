@@ -78,30 +78,139 @@ internal class DocSourceLines(text: String) {
 
 private val markup = Regex("""(?m)^#{1,6} .+$|^>.*$|`[^`\r\n]+`|\*\*[^*\r\n]+\*\*|!\[[^\]\r\n]*]\([^\)\r\n]*\)|^[ \t]*[-+] """)
 
-private fun sourceFilter(primary: Color, muted: Color, query: String) = VisualTransformation { input ->
-    val text = input.text
-    val styled = buildAnnotatedString {
-        append(input)
-        markup.findAll(text).forEach {
-            val lead = text[it.range.first]
-            addStyle(
-                SpanStyle(
-                    color = if (lead == '>') muted else primary,
-                    fontWeight = if (lead == '#' || lead == '*') FontWeight.SemiBold else FontWeight.Normal,
-                ),
-                it.range.first, it.range.last + 1,
-            )
+private fun isLineStart(text: String, index: Int): Boolean {
+    if (index <= 0) return true
+    val prev = text[index - 1]
+    if (prev == '\n') return true
+    return prev == '\r' && (index >= text.length || text[index] != '\n')
+}
+
+/**
+ * 源码语法高亮转换：所有正则分支均严格单行匹配，按未变更前后缀整行增量复用 [SpanStyle]，
+ * 仅对中间发生修改的少数行重跑正则，消除大文档逐键全文扫描与重复样式分配。
+ */
+private class IncrementalSourceVisualTransformation(
+    primary: Color,
+    muted: Color,
+    private val query: String,
+) : VisualTransformation {
+    private val quoteStyle = SpanStyle(color = muted, fontWeight = FontWeight.Normal)
+    private val accentStyle = SpanStyle(color = primary, fontWeight = FontWeight.Normal)
+    private val strongAccentStyle = SpanStyle(color = primary, fontWeight = FontWeight.SemiBold)
+    private val queryStyle = SpanStyle(background = primary.copy(alpha = .17f))
+
+    private var lastInput: AnnotatedString? = null
+    private var lastTransformed: TransformedText? = null
+    private var lastText: String = ""
+    private var lastMarkupSpans: List<AnnotatedString.Range<SpanStyle>> = emptyList()
+
+    override fun filter(text: AnnotatedString): TransformedText {
+        val cached = lastTransformed
+        if (cached != null && lastInput == text) return cached
+        val raw = text.text
+        val spans = if (raw == lastText && lastInput != null) {
+            lastMarkupSpans
+        } else {
+            updateMarkupSpans(raw).also {
+                lastText = raw
+                lastMarkupSpans = it
+            }
         }
-        if (query.isNotBlank()) {
-            var hit = text.indexOf(query, ignoreCase = true)
-            while (hit >= 0) {
-                addStyle(SpanStyle(background = primary.copy(alpha = .17f)), hit, hit + query.length)
-                hit = text.indexOf(query, hit + query.length, ignoreCase = true)
+        val styled = buildAnnotatedString {
+            append(text)
+            for (i in spans.indices) {
+                val range = spans[i]
+                addStyle(range.item, range.start, range.end)
+            }
+            if (query.isNotBlank()) {
+                var hit = raw.indexOf(query, ignoreCase = true)
+                while (hit >= 0) {
+                    addStyle(queryStyle, hit, hit + query.length)
+                    hit = raw.indexOf(query, hit + query.length, ignoreCase = true)
+                }
+            }
+        }
+        return TransformedText(styled, OffsetMapping.Identity).also {
+            lastInput = text
+            lastTransformed = it
+        }
+    }
+
+    private fun styleForLead(lead: Char): SpanStyle = when (lead) {
+        '>' -> quoteStyle
+        '#', '*' -> strongAccentStyle
+        else -> accentStyle
+    }
+
+    private fun scanRange(raw: String, start: Int, end: Int, out: MutableList<AnnotatedString.Range<SpanStyle>>) {
+        if (start >= end) return
+        val slice = if (start == 0 && end == raw.length) raw else raw.substring(start, end)
+        markup.findAll(slice).forEach { match ->
+            val matchStart = start + match.range.first
+            val matchEnd = start + match.range.last + 1
+            out.add(AnnotatedString.Range(styleForLead(raw[matchStart]), matchStart, matchEnd))
+        }
+    }
+
+    private fun updateMarkupSpans(raw: String): List<AnnotatedString.Range<SpanStyle>> {
+        if (lastInput == null || lastText.isEmpty() || raw.isEmpty()) {
+            return buildList { scanRange(raw, 0, raw.length, this) }
+        }
+        val prev = lastText
+        val minLen = minOf(prev.length, raw.length)
+        var commonPrefix = 0
+        while (commonPrefix < minLen && prev[commonPrefix] == raw[commonPrefix]) commonPrefix++
+        var prefixEnd = commonPrefix
+        while (prefixEnd > 0 && !(isLineStart(raw, prefixEnd) && isLineStart(prev, prefixEnd))) {
+            prefixEnd--
+        }
+
+        val maxSuffix = minOf(prev.length - prefixEnd, raw.length - prefixEnd)
+        var commonSuffix = 0
+        while (commonSuffix < maxSuffix && prev[prev.length - 1 - commonSuffix] == raw[raw.length - 1 - commonSuffix]) {
+            commonSuffix++
+        }
+        var oldSuffixStart = prev.length - commonSuffix
+        var newSuffixStart = raw.length - commonSuffix
+        if (oldSuffixStart < prev.length) {
+            while (oldSuffixStart < prev.length && !(isLineStart(prev, oldSuffixStart) && isLineStart(raw, newSuffixStart))) {
+                oldSuffixStart++
+                newSuffixStart++
+            }
+        }
+        if (prefixEnd == 0 && newSuffixStart >= raw.length) {
+            return buildList { scanRange(raw, 0, raw.length, this) }
+        }
+
+        val delta = raw.length - prev.length
+        val oldSpans = lastMarkupSpans
+        return buildList(oldSpans.size + 8) {
+            // 复用未变更前缀行样式
+            for (i in oldSpans.indices) {
+                val span = oldSpans[i]
+                if (span.end <= prefixEnd) add(span) else break
+            }
+            // 仅重扫变更的中间行区间
+            scanRange(raw, prefixEnd, newSuffixStart, this)
+            // 复用并平移未变更后缀行样式
+            if (oldSuffixStart < prev.length && oldSpans.isNotEmpty()) {
+                var lo = 0
+                var hi = oldSpans.size
+                while (lo < hi) {
+                    val mid = (lo + hi) ushr 1
+                    if (oldSpans[mid].start < oldSuffixStart) lo = mid + 1 else hi = mid
+                }
+                for (i in lo until oldSpans.size) {
+                    val span = oldSpans[i]
+                    add(AnnotatedString.Range(span.item, span.start + delta, span.end + delta))
+                }
             }
         }
     }
-    TransformedText(styled, OffsetMapping.Identity)
 }
+
+private fun sourceFilter(primary: Color, muted: Color, query: String): VisualTransformation =
+    IncrementalSourceVisualTransformation(primary, muted, query)
 
 @Composable
 private fun EditorBar(d: DocFlowState, row: Int) {
@@ -155,10 +264,12 @@ internal fun Editor(d: DocFlowState, split: Boolean) {
         fontSize = 11.sp, fontFamily = InfinityMonospace, fontWeight = FontWeight.Medium, letterSpacing = 0.sp,
     )
     val density = LocalDensity.current
-    val measurer = rememberTextMeasurer(cacheSize = 64)
+    val measurer = rememberTextMeasurer(cacheSize = 256)
     val digits = maxOf(2, lines.starts.size.toString().length)
-    val gutter = if (!d.numbers) 0.dp else with(density) {
-        measurer.measure("0".repeat(digits), style = ruler).size.width.toDp() + 21.dp
+    val gutter = remember(d.numbers, digits, ruler, density, measurer) {
+        if (!d.numbers) 0.dp else with(density) {
+            measurer.measure("0".repeat(digits), style = ruler).size.width.toDp() + 21.dp
+        }
     }
     val cursor = lines.lineAt(d.value.selection.end)
     val inputDescription = stringResource(Res.string.doc_editor_content_input_description)

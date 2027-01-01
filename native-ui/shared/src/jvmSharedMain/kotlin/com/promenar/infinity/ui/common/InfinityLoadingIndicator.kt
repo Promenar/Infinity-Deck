@@ -15,12 +15,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.promenar.infinity.ui.common.motion.LocalMotionPaused
+import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
+import com.promenar.infinity.ui.sync.LocalWorkspaceVisible
 
 enum class LoadingSize(val dotSize: Dp, val spacing: Dp) {
     SMALL(6.dp, 4.dp),
@@ -33,9 +35,25 @@ fun InfinityLoadingIndicator(
     size: LoadingSize = LoadingSize.MEDIUM,
     modifier: Modifier = Modifier,
 ) {
+    val animate = rememberAnimationsEnabled() &&
+        !LocalInspectionMode.current &&
+        LocalWorkspaceVisible.current &&
+        !LocalMotionPaused.current
+
+    if (!animate) {
+        Row(modifier = modifier) {
+            Dot(size.dotSize, { 1f }, { 0.55f })
+            Spacer(modifier = Modifier.width(size.spacing))
+            Dot(size.dotSize, { 1f }, { 0.8f })
+            Spacer(modifier = Modifier.width(size.spacing))
+            Dot(size.dotSize, { 1f }, { 1f })
+        }
+        return
+    }
+
     val transition = rememberInfiniteTransition(label = "dots")
 
-    val scale1 by transition.animateFloat(
+    val scale1 = transition.animateFloat(
         initialValue = 0.8f,
         targetValue = 1.2f,
         animationSpec = infiniteRepeatable(
@@ -44,7 +62,7 @@ fun InfinityLoadingIndicator(
         ),
         label = "scale1",
     )
-    val alpha1 by transition.animateFloat(
+    val alpha1 = transition.animateFloat(
         initialValue = 0.3f,
         targetValue = 1.0f,
         animationSpec = infiniteRepeatable(
@@ -54,7 +72,7 @@ fun InfinityLoadingIndicator(
         label = "alpha1",
     )
 
-    val scale2 by transition.animateFloat(
+    val scale2 = transition.animateFloat(
         initialValue = 0.8f,
         targetValue = 1.2f,
         animationSpec = infiniteRepeatable(
@@ -63,7 +81,7 @@ fun InfinityLoadingIndicator(
         ),
         label = "scale2",
     )
-    val alpha2 by transition.animateFloat(
+    val alpha2 = transition.animateFloat(
         initialValue = 0.3f,
         targetValue = 1.0f,
         animationSpec = infiniteRepeatable(
@@ -73,7 +91,7 @@ fun InfinityLoadingIndicator(
         label = "alpha2",
     )
 
-    val scale3 by transition.animateFloat(
+    val scale3 = transition.animateFloat(
         initialValue = 0.8f,
         targetValue = 1.2f,
         animationSpec = infiniteRepeatable(
@@ -82,7 +100,7 @@ fun InfinityLoadingIndicator(
         ),
         label = "scale3",
     )
-    val alpha3 by transition.animateFloat(
+    val alpha3 = transition.animateFloat(
         initialValue = 0.3f,
         targetValue = 1.0f,
         animationSpec = infiniteRepeatable(
@@ -93,21 +111,25 @@ fun InfinityLoadingIndicator(
     )
 
     Row(modifier = modifier) {
-        Dot(size.dotSize, scale1, alpha1)
+        Dot(size.dotSize, { scale1.value }, { alpha1.value })
         Spacer(modifier = Modifier.width(size.spacing))
-        Dot(size.dotSize, scale2, alpha2)
+        Dot(size.dotSize, { scale2.value }, { alpha2.value })
         Spacer(modifier = Modifier.width(size.spacing))
-        Dot(size.dotSize, scale3, alpha3)
+        Dot(size.dotSize, { scale3.value }, { alpha3.value })
     }
 }
 
 @Composable
-private fun Dot(dotSize: Dp, scale: Float, alpha: Float) {
+private fun Dot(dotSize: Dp, scale: () -> Float, alpha: () -> Float) {
     Box(
         modifier = Modifier
             .size(dotSize)
-            .scale(scale)
-            .graphicsLayer { this.alpha = alpha }
+            .graphicsLayer {
+                val s = scale()
+                scaleX = s
+                scaleY = s
+                this.alpha = alpha()
+            }
             .background(MaterialTheme.colorScheme.primary, CircleShape),
     )
 }

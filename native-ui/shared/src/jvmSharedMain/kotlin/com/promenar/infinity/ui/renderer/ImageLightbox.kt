@@ -79,8 +79,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -109,6 +111,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import coil3.compose.LocalPlatformContext
+import coil3.request.ImageRequest
+import coil3.size.Precision
+import coil3.size.Size as CoilSize
 import com.promenar.infinity.data.wallpaper.WallpaperAssetStore
 import com.promenar.infinity.platform.LocalPlatformCapabilities
 import com.promenar.infinity.resources.Res
@@ -345,15 +351,15 @@ private fun ImageLightboxContent(
         }
     }
 
-    var currentScale by remember { mutableFloatStateOf(ImageLightboxGestureMath.MIN_SCALE) }
-    var currentOffset by remember { mutableStateOf(Offset.Zero) }
+    var isZoomed by remember { mutableStateOf(false) }
+    var transformSummary by remember { mutableStateOf<String?>(null) }
     var quarterTurns by remember { mutableIntStateOf(0) }
     var showChrome by remember { mutableStateOf(true) }
     var resetSignal by remember { mutableIntStateOf(0) }
 
     val resetTransform: () -> Unit = {
-        currentScale = ImageLightboxGestureMath.MIN_SCALE
-        currentOffset = Offset.Zero
+        isZoomed = false
+        transformSummary = null
         quarterTurns = 0
         resetSignal++
     }
@@ -363,9 +369,7 @@ private fun ImageLightboxContent(
     }
 
     val currentActions = actionsForPage?.invoke(currentIndex)
-    val isZoomed = ImageLightboxGestureMath.isZoomed(currentScale)
-    val transformSummary = ImageLightboxGestureMath.formatTransformSummary(currentScale, quarterTurns)
-    val resetEnabled = ImageLightboxGestureMath.isTransformed(currentScale, quarterTurns)
+    val resetEnabled = isZoomed || ImageLightboxGestureMath.displayDegrees(quarterTurns) != 0
     val zoom = { zoomSignal++; Unit }
     val keyboard = remember { FocusRequester() }
 
@@ -378,11 +382,16 @@ private fun ImageLightboxContent(
     val scheme = MaterialTheme.colorScheme
     val overlayTint = MaterialTheme.infinityDomainColors.overlayContent
     val pillSurface = scheme.scrim.copy(alpha = 0.6f)
+    // 完全不透明稳态才触发全屏遮挡停绘，入退场及跟手下拉透视期间保持底层动画流动。
+    val fullyOpaque by remember {
+        derivedStateOf { !closing && reveal.value >= 0.999f && drag.value <= 0f }
+    }
 
     InfinityFullscreenDialog(
         onDismissRequest = close,
         systemBarColor = scheme.background,
         contentTransition = true,
+        opaqueFullscreen = fullyOpaque,
     ) {
         ReportInfinityNoticeTopOffset(12.dp)
         LaunchedEffect(Unit) { keyboard.requestFocus() }
@@ -431,6 +440,7 @@ private fun ImageLightboxContent(
                 LightboxZoomablePage(
                     page = pageItem,
                     isActive = isActive,
+                    quarterTurns = if (isActive) quarterTurns else 0,
                     rotationDegrees = if (isActive) animatedRotation else 0f,
                     resetSignal = resetSignal,
                     zoomSignal = zoomSignal,
@@ -438,11 +448,11 @@ private fun ImageLightboxContent(
                     onDismiss = close,
                     reduceMotion = reduceMotion,
                     onTap = { showChrome = !showChrome },
-                    onTransformChanged = { nextScale, nextOffset ->
-                        if (isActive) {
-                            currentScale = nextScale
-                            currentOffset = nextOffset
-                        }
+                    onZoomedChanged = { nextZoomed ->
+                        if (isActive && isZoomed != nextZoomed) isZoomed = nextZoomed
+                    },
+                    onTransformSummaryChanged = { nextSummary ->
+                        if (isActive && transformSummary != nextSummary) transformSummary = nextSummary
                     },
                 )
             }
@@ -618,6 +628,7 @@ private fun ImageLightboxContent(
 private fun LightboxZoomablePage(
     page: ImageLightboxPage,
     isActive: Boolean,
+    quarterTurns: Int,
     rotationDegrees: Float,
     resetSignal: Int,
     zoomSignal: Int,
@@ -625,13 +636,33 @@ private fun LightboxZoomablePage(
     onDismiss: () -> Unit,
     reduceMotion: Boolean,
     onTap: () -> Unit,
-    onTransformChanged: (Float, Offset) -> Unit,
+    onZoomedChanged: (Boolean) -> Unit,
+    onTransformSummaryChanged: (String?) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val viewConfig = LocalViewConfiguration.current
     var viewportSize by remember { mutableStateOf(IntSize.Zero) }
     var scale by remember(page.model ?: page.imageUrl) { mutableFloatStateOf(ImageLightboxGestureMath.MIN_SCALE) }
     var offset by remember(page.model ?: page.imageUrl) { mutableStateOf(Offset.Zero) }
+    val latestQuarterTurns by rememberUpdatedState(quarterTurns)
+    val latestOnZoomedChanged by rememberUpdatedState(onZoomedChanged)
+    val latestOnSummaryChanged by rememberUpdatedState(onTransformSummaryChanged)
+    var reportedZoomed by remember(page.model ?: page.imageUrl) { mutableStateOf(false) }
+    var reportedSummary by remember(page.model ?: page.imageUrl) { mutableStateOf<String?>(null) }
+
+    fun publishTransform(currentScale: Float = scale, turns: Int = latestQuarterTurns) {
+        if (!isActive) return
+        val nextZoomed = ImageLightboxGestureMath.isZoomed(currentScale)
+        if (nextZoomed != reportedZoomed) {
+            reportedZoomed = nextZoomed
+            latestOnZoomedChanged(nextZoomed)
+        }
+        val nextSummary = ImageLightboxGestureMath.formatTransformSummary(currentScale, turns)
+        if (nextSummary != reportedSummary) {
+            reportedSummary = nextSummary
+            latestOnSummaryChanged(nextSummary)
+        }
+    }
 
     var imageRatio by remember(page.imageUrl) { mutableFloatStateOf(0f) }
     var lastZoom by remember { mutableIntStateOf(zoomSignal) }
@@ -639,7 +670,12 @@ private fun LightboxZoomablePage(
         if (!isActive || resetSignal > 0) {
             scale = ImageLightboxGestureMath.MIN_SCALE
             offset = Offset.Zero
+            reportedZoomed = false
+            reportedSummary = null
         }
+    }
+    LaunchedEffect(isActive, quarterTurns) {
+        if (isActive) publishTransform(scale, quarterTurns)
     }
 
     fun magnify(tap: Offset) {
@@ -658,7 +694,7 @@ private fun LightboxZoomablePage(
         if (reduceMotion) {
             scale = targetScale
             offset = targetOffset
-            onTransformChanged(scale, offset)
+            publishTransform(scale)
         } else {
             val startScale = scale
             val startOffset = offset
@@ -671,7 +707,7 @@ private fun LightboxZoomablePage(
                         startOffset.x + (targetOffset.x - startOffset.x) * t,
                         startOffset.y + (targetOffset.y - startOffset.y) * t,
                     )
-                    onTransformChanged(scale, offset)
+                    publishTransform(scale)
                 }
             }
         }
@@ -707,7 +743,7 @@ private fun LightboxZoomablePage(
                             val relative = change.position - Offset(size.width / 2f, size.height / 2f)
                             offset = ImageLightboxGestureMath.clampOffset(relative + (offset - relative) * (scale / old), viewportSize, scale)
                         }
-                        onTransformChanged(scale, offset)
+                        publishTransform(scale)
                         change.consume()
                     }
                 }
@@ -740,7 +776,7 @@ private fun LightboxZoomablePage(
                             // 双指捏合只响应缩放与跟随平移，绝不响应旋转。
                             scale = ImageLightboxGestureMath.clampScale(scale * zoomChange)
                             offset = ImageLightboxGestureMath.clampOffset(offset + panChange, viewportSize, scale)
-                            onTransformChanged(scale, offset)
+                            publishTransform(scale)
                             event.changes.forEach { if (it.positionChanged()) it.consume() }
                             passedSlop = true
                         } else if (ImageLightboxGestureMath.isZoomed(scale)) {
@@ -752,7 +788,6 @@ private fun LightboxZoomablePage(
                             }
                             if (passedSlop && panChange != Offset.Zero) {
                                 offset = ImageLightboxGestureMath.clampOffset(offset + panChange, viewportSize, scale)
-                                onTransformChanged(scale, offset)
                                 event.changes.forEach { if (it.positionChanged()) it.consume() }
                             }
                         }
@@ -858,6 +893,8 @@ private fun LightboxTopBar(
     }
 }
 
+private val LightboxThumbDecodeSize = CoilSize(256, 256)
+
 @Composable
 private fun LightboxBottomBar(
     pages: List<ImageLightboxPage>,
@@ -866,6 +903,7 @@ private fun LightboxBottomBar(
     navigate: (Int) -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val platformContext = LocalPlatformContext.current
     val cells = rememberLazyListState(initialFirstVisibleItemIndex = currentIndex)
     val desktop = LocalPlatformCapabilities.current.isDesktop
     BoxWithConstraints(
@@ -892,6 +930,14 @@ private fun LightboxBottomBar(
                 val amount by animateFloatAsState(if (selected) 1f else 0f,
                     if (reduceMotion) snap() else tween(210), label = "film_selection")
                 val shape = InfinityShapeTokens.XSmall
+                val data = page.model ?: page.imageUrl
+                val thumbRequest = remember(platformContext, data) {
+                    ImageRequest.Builder(platformContext)
+                        .data(data)
+                        .size(LightboxThumbDecodeSize)
+                        .precision(Precision.INEXACT)
+                        .build()
+                }
                 Box(
                     Modifier.width((49 + 28 * amount).dp).height(68.dp)
                         .clickable { navigate(i) },
@@ -909,14 +955,26 @@ private fun LightboxBottomBar(
                                 )
                             }
                     }
-                    AsyncImage(
-                        model = page.model ?: page.imageUrl,
-                        contentDescription = stringResource(Res.string.media_carousel_page, i + 1, pages.size),
-                        contentScale = ContentScale.Crop,
+                    // 缩略图固定解码像素与内部尺寸，选中展开仅靠外层裁切与 graphicsLayer 呈现，零重解码。
+                    Box(
                         modifier = Modifier.fillMaxWidth().height((43 + 4 * amount).dp)
                             .clip(shape).background(scheme.surfaceVariant)
                             .border(1.5.dp, scheme.primary.copy(alpha = .95f * amount), shape),
-                    )
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        AsyncImage(
+                            model = thumbRequest,
+                            contentDescription = stringResource(Res.string.media_carousel_page, i + 1, pages.size),
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .requiredSize(77.dp, 47.dp)
+                                .graphicsLayer {
+                                    val s = 1f + 0.03f * amount
+                                    scaleX = s
+                                    scaleY = s
+                                },
+                        )
+                    }
                 }
             }
         }

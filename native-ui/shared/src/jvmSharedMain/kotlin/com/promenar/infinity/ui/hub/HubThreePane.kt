@@ -2,6 +2,8 @@ package com.promenar.infinity.ui.hub
 
 import com.promenar.infinity.ui.runtime.LocalRuntimeEntry
 import com.promenar.infinity.ui.runtime.RuntimeEntry
+import com.promenar.infinity.ui.common.motion.ProvideIsolatedOcclusionScope
+import com.promenar.infinity.ui.common.motion.trackOpaqueOcclusion
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.material3.HorizontalDivider
 import com.promenar.infinity.platform.LocalPlatformCapabilities
@@ -15,6 +17,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -60,6 +63,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.draw.drawWithContent
@@ -76,7 +80,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -121,9 +127,11 @@ import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityIconButtonSize
 import com.promenar.infinity.ui.common.InfinityIconButtonVariant
 import com.promenar.infinity.ui.common.LocalFrostedChromeMaterial
+import com.promenar.infinity.ui.common.LocalPaneTransitioning
 import com.promenar.infinity.ui.common.ReportInfinityNoticeHorizontalClearance
 import com.promenar.infinity.ui.common.ambientGlassInfiltration
 import com.promenar.infinity.ui.common.backdropSource
+import com.promenar.infinity.ui.common.motion.LocalMotionPaused
 import com.promenar.infinity.ui.common.motion.MotionPalette
 import com.promenar.infinity.ui.common.motion.rememberMotionClock
 import com.promenar.infinity.ui.common.motion.rememberMotionPalette
@@ -362,6 +370,12 @@ internal fun HubThreePane(
     // 收起动画全程仍按展开形态布局，会话列向右滑出屏幕边缘，到 0 才换回三列宽度；否则右侧会先露出空白。
     val expansionVisible by remember(expansion) { derivedStateOf { expansion.value > 0f } }
     val wideLayout = state.hubExpanded || expansionVisible
+    val targetExpansion = if (state.hubExpanded) 1f else 0f
+    val paneTransitioning by remember(expansion, targetExpansion) {
+        derivedStateOf {
+            expansion.isRunning || kotlin.math.abs(expansion.value - targetExpansion) > 0.001f
+        }
+    }
 
     // 展开状态的系统返回先还原三列；会话列内部（检视器、子代理页）的返回在其后注册，优先处理。
     BackHandler(enabled = state.hubExpanded) { state.handleHubBack() }
@@ -378,7 +392,11 @@ internal fun HubThreePane(
         drawerShown = drawerShown,
         drawerProgress = { drawer.value },
         onDismissDrawer = { state.hubDrawerOpen = false },
-        list = { list(openSession, closeSessions) },
+        list = {
+            CompositionLocalProvider(LocalPaneTransitioning provides paneTransitioning) {
+                list(openSession, closeSessions)
+            }
+        },
         strip = {
             HubSessionStrip(
                 entries = strip,
@@ -398,7 +416,10 @@ internal fun HubThreePane(
     ) {
         val expanded = state.hubExpanded
         val navigationIcon: @Composable () -> Unit = { HubExpandButton(expanded = expanded, onClick = state::toggleHubExpanded) }
-        CompositionLocalProvider(LocalChatNavigationIcon provides navigationIcon) {
+        CompositionLocalProvider(
+            LocalChatNavigationIcon provides navigationIcon,
+            LocalPaneTransitioning provides paneTransitioning,
+        ) {
             // 会话之上的子代理页用视差推入（以会话列宽度为准并裁剪在列内）；换会话时新会话盖在旧会话上叠化；
             // 迁移进来的初始层级直接出现，开合屏不触发换页动画。
             InfinityPageNavHost(
@@ -449,6 +470,12 @@ internal fun HubThreePaneLayout(
         )
 
         // 列表：三列时在导航栏右侧；展开时随整排左移淡出；窄列表打开时同一份列表移到左缘浮在会话之上并启用熏黑毛玻璃（或环境光实底）。
+        val drawerOcclusionKey = remember { Any() }
+        val drawerOpaqueActive by remember(drawerShown, drawerChrome.isFrosted, drawerProgress) {
+            androidx.compose.runtime.derivedStateOf {
+                drawerShown && !drawerChrome.isFrosted && drawerProgress() >= 0.999f
+            }
+        }
         Box(
             Modifier
                 .offset(x = if (drawerShown) 0.dp else geometry.listStart)
@@ -469,6 +496,7 @@ internal fun HubThreePaneLayout(
                     }
                 }
                 .then(if (drawerShown) Modifier else Modifier.background(background))
+                .trackOpaqueOcclusion(key = drawerOcclusionKey, active = drawerOpaqueActive)
                 .testTag(HubThreePaneTags.LIST),
         ) {
             if (drawerShown) {
@@ -481,20 +509,39 @@ internal fun HubThreePaneLayout(
                 )
             }
             CompositionLocalProvider(LocalFrostedChromeMaterial provides drawerChrome.takeIf { drawerShown }) {
-                list()
+                if (drawerShown) ProvideIsolatedOcclusionScope { list() } else list()
             }
         }
 
+        var stripMounted by remember { mutableStateOf(false) }
+        if (stripShown && !stripMounted) {
+            stripMounted = true
+        }
+        val parentMotionPaused = LocalMotionPaused.current
+
         Box(Modifier.fillMaxSize().zIndex(1f).backdropSource(drawerBackdrop)) {
-            if (stripShown) {
-                Box(
-                    Modifier
-                        .width(HubSessionStripWidth)
-                        .fillMaxHeight()
-                        .zIndex(1f)
-                        .graphicsLayer { alpha = expansion() }
-                        .testTag(HubThreePaneTags.STRIP),
-                ) { strip() }
+            if (stripMounted) {
+                CompositionLocalProvider(LocalMotionPaused provides (parentMotionPaused || !stripShown)) {
+                    Box(
+                        Modifier
+                            .zIndex(1f)
+                            .focusGroup()
+                            .focusProperties { canFocus = stripShown }
+                            .then(
+                                if (stripShown) {
+                                    Modifier
+                                        .width(HubSessionStripWidth)
+                                        .fillMaxHeight()
+                                        .graphicsLayer { alpha = expansion() }
+                                        .testTag(HubThreePaneTags.STRIP)
+                                } else {
+                                    Modifier
+                                        .clearAndSetSemantics { hideFromAccessibility() }
+                                        .layout { _, _ -> layout(0, 0) {} }
+                                },
+                            ),
+                    ) { strip() }
+                }
             }
 
             Box(

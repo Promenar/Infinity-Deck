@@ -143,6 +143,62 @@ internal fun roundedBoxSdf(px: Float, py: Float, halfW: Float, halfH: Float, r: 
 
 internal class GaussianSprite(val image: ImageBitmap, val halfW: Float, val halfH: Float)
 
+/** 计算方形高斯卷积精灵的精确像素尺寸（宽高打包入 IntSize）。 */
+internal fun computeBoxGaussianSize(gw: Float, gh: Float, blur: Float): IntSize {
+    val sigma = skiaSigma(blur).coerceAtLeast(0.5f)
+    val pad = ceil(3f * sigma).toInt().coerceAtLeast(2)
+    val bmpW = (ceil(gw).toInt() + pad * 2).coerceAtLeast(4)
+    val bmpH = (ceil(gh).toInt() + pad * 2).coerceAtLeast(4)
+    return IntSize(bmpW, bmpH)
+}
+
+/**
+ * 方形高斯卷积单一事实源内核（可分离 erf 精确积分）：
+ * 供独立精灵缓存 [GaussianBoxSpriteCache] 与统一白精灵图集 [MotionSpriteAtlas] 共用，确保逐像素覆盖度完全一致。
+ */
+internal fun fillBoxGaussianPixels(
+    gw: Float,
+    gh: Float,
+    blur: Float,
+    bmpW: Int,
+    bmpH: Int,
+    colorOpaque: Int,
+    dst: IntArray,
+    dstX: Int = 0,
+    dstY: Int = 0,
+    dstStride: Int = bmpW,
+) {
+    val sigma = skiaSigma(blur).coerceAtLeast(0.5f)
+    val centerX = (bmpW - 1) / 2f
+    val centerY = (bmpH - 1) / 2f
+    val halfGw = gw / 2f
+    val halfGh = gh / 2f
+    val invS2 = 1f / (SQRT_2 * sigma)
+
+    val ix = FloatArray(bmpW) { px ->
+        val x = px - centerX
+        0.5f * (erfApprox((x + halfGw) * invS2) - erfApprox((x - halfGw) * invS2))
+    }
+    val iy = FloatArray(bmpH) { py ->
+        val y = py - centerY
+        0.5f * (erfApprox((y + halfGh) * invS2) - erfApprox((y - halfGh) * invS2))
+    }
+
+    val r = (colorOpaque ushr 16) and 0xFF
+    val g = (colorOpaque ushr 8) and 0xFF
+    val b = colorOpaque and 0xFF
+    val rgb = (r shl 16) or (g shl 8) or b
+    for (py in 0 until bmpH) {
+        val rowVal = iy[py]
+        val offset = (dstY + py) * dstStride + dstX
+        for (px in 0 until bmpW) {
+            val cov = (ix[px] * rowVal).coerceIn(0f, 1f)
+            val a = (cov * 255f).roundToInt().coerceIn(0, 255)
+            dst[offset + px] = if (a == 0) 0 else (a shl 24) or rgb
+        }
+    }
+}
+
 internal object GaussianBoxSpriteCache {
     private val lock = Any()
     private val cache = BoundedLruCache<Long, GaussianSprite>(BOX_SPRITE_CACHE_LIMIT)
@@ -177,39 +233,10 @@ internal object GaussianBoxSpriteCache {
     }
 
     private fun buildBoxSprite(colorOpaque: Int, gw: Float, gh: Float, blur: Float): GaussianSprite {
-        val sigma = skiaSigma(blur).coerceAtLeast(0.5f)
-        val pad = ceil(3f * sigma).toInt().coerceAtLeast(2)
-        val bmpW = (ceil(gw).toInt() + pad * 2).coerceAtLeast(4)
-        val bmpH = (ceil(gh).toInt() + pad * 2).coerceAtLeast(4)
-        val centerX = (bmpW - 1) / 2f
-        val centerY = (bmpH - 1) / 2f
-        val halfGw = gw / 2f
-        val halfGh = gh / 2f
-        val invS2 = 1f / (SQRT_2 * sigma)
-
-        val ix = FloatArray(bmpW) { px ->
-            val x = px - centerX
-            0.5f * (erfApprox((x + halfGw) * invS2) - erfApprox((x - halfGw) * invS2))
-        }
-        val iy = FloatArray(bmpH) { py ->
-            val y = py - centerY
-            0.5f * (erfApprox((y + halfGh) * invS2) - erfApprox((y - halfGh) * invS2))
-        }
-
-        val r = (colorOpaque ushr 16) and 0xFF
-        val g = (colorOpaque ushr 8) and 0xFF
-        val b = colorOpaque and 0xFF
-        val pixels = IntArray(bmpW * bmpH)
-        for (py in 0 until bmpH) {
-            val rowVal = iy[py]
-            val offset = py * bmpW
-            for (px in 0 until bmpW) {
-                val cov = (ix[px] * rowVal).coerceIn(0f, 1f)
-                val a = (cov * 255f).roundToInt().coerceIn(0, 255)
-                pixels[offset + px] = (a shl 24) or (r shl 16) or (g shl 8) or b
-            }
-        }
-        return GaussianSprite(createArgbImageBitmap(bmpW, bmpH, pixels), bmpW / 2f, bmpH / 2f)
+        val size = computeBoxGaussianSize(gw, gh, blur)
+        val pixels = IntArray(size.width * size.height)
+        fillBoxGaussianPixels(gw, gh, blur, size.width, size.height, colorOpaque, pixels)
+        return GaussianSprite(createArgbImageBitmap(size.width, size.height, pixels), size.width / 2f, size.height / 2f)
     }
 }
 

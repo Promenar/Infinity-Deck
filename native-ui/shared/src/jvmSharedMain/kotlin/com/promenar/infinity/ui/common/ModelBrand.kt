@@ -10,6 +10,7 @@ import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -120,22 +121,47 @@ object ModelBrandResolver {
 
     val knownBrands: Set<String> = rules.map { it.second }.toSet()
 
+    private const val BRAND_CACHE_MAX_ENTRIES = 512
+    private const val BRAND_CACHE_MISS = ""
+    private val singleSourceCache = object : LinkedHashMap<String, String>(128, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?): Boolean =
+            size > BRAND_CACHE_MAX_ENTRIES
+    }
+
+    private fun resolveSingle(trimmed: String): String? {
+        synchronized(singleSourceCache) {
+            singleSourceCache[trimmed]?.let { cached ->
+                return cached.takeIf { it.isNotEmpty() }
+            }
+        }
+        val resolved = resolveSingleUncached(trimmed)
+        synchronized(singleSourceCache) {
+            singleSourceCache[trimmed] = resolved ?: BRAND_CACHE_MISS
+        }
+        return resolved
+    }
+
+    private fun resolveSingleUncached(trimmed: String): String? {
+        if ("://" in trimmed) {
+            val host = runCatching { URI(trimmed).host }.getOrNull()?.lowercase()
+            if (!host.isNullOrBlank()) {
+                for ((needle, brand) in rules) {
+                    if (needle in host) return brand
+                }
+            }
+        }
+        val source = trimmed.lowercase()
+        for ((needle, brand) in rules) {
+            if (needle in source) return brand
+        }
+        return null
+    }
+
     /** 依次在给定的来源字符串（模型 ID、family、提供商名称、地址等）中查找品牌键；URL 先按主机名匹配再退回完整串，避免路径中的 `/anthropic` 劫持 MiniMax/智谱/百炼。 */
     fun brandKey(vararg sources: String?): String? {
         for (raw in sources) {
             val trimmed = raw?.trim()?.takeIf { it.isNotEmpty() } ?: continue
-            if ("://" in trimmed) {
-                val host = runCatching { URI(trimmed).host }.getOrNull()?.lowercase()
-                if (!host.isNullOrBlank()) {
-                    for ((needle, brand) in rules) {
-                        if (needle in host) return brand
-                    }
-                }
-            }
-            val source = trimmed.lowercase()
-            for ((needle, brand) in rules) {
-                if (needle in source) return brand
-            }
+            resolveSingle(trimmed)?.let { return it }
         }
         return null
     }
@@ -203,8 +229,12 @@ fun ModelBrandIcon(
     fallbackIcon: ImageVector = Icons.Rounded.Memory,
     secondarySource: String? = null,
 ) {
-    val brand = brandOverride ?: ModelBrandResolver.brandKey(modelId, secondarySource)
-    val localRes = brand?.let { localBrandDrawable(it, modelId, secondarySource) }
+    val brand = remember(brandOverride, modelId, secondarySource) {
+        brandOverride ?: ModelBrandResolver.brandKey(modelId, secondarySource)
+    }
+    val localRes = remember(brand, modelId, secondarySource) {
+        brand?.let { localBrandDrawable(it, modelId, secondarySource) }
+    }
     if (localRes != null) {
         val tint = when {
             tintOverride != null -> tintOverride
@@ -259,7 +289,9 @@ fun ModelBrandTile(
     secondarySource: String? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val brand = brandOverride ?: ModelBrandResolver.brandKey(modelId, secondarySource)
+    val brand = remember(brandOverride, modelId, secondarySource) {
+        brandOverride ?: ModelBrandResolver.brandKey(modelId, secondarySource)
+    }
     val accent = brandAccentColor(brand)
     val container = accent?.copy(alpha = if (withHairlineBorder) 0.12f else 0.14f)
         ?: scheme.surfaceContainerHighest.copy(alpha = if (withHairlineBorder) 0.85f else 0.65f)

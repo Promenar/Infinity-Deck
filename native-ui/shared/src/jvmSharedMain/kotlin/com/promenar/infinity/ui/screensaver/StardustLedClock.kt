@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -44,7 +45,8 @@ private class StardustClockLayout(
     val count: Int,
     val xPx: FloatArray,
     val yPx: FloatArray,
-    val xDp: FloatArray,
+    val sinWordBand: FloatArray,
+    val cosWordBand: FloatArray,
     val rank: FloatArray,
     val dw: FloatArray,
     val sinAngle: FloatArray,
@@ -107,11 +109,16 @@ private fun buildClockLayout(
     val dw = FloatArray(count) { motionHash(it.toFloat(), 5.3f) }
     val sinAngle = FloatArray(count)
     val cosAngle = FloatArray(count)
+    val sinWordBand = FloatArray(count)
+    val cosWordBand = FloatArray(count)
     val amber = BooleanArray(count) { motionHash(it.toFloat(), 4.4f) < 0.05f }
     for (i in 0 until count) {
         val a = motionHash(i.toFloat(), 7.1f) * Tau
         sinAngle[i] = sin(a)
         cosAngle[i] = cos(a)
+        val bandPhase = dust.x[i] * 0.042f
+        sinWordBand[i] = sin(bandPhase)
+        cosWordBand[i] = cos(bandPhase)
     }
     return StardustClockLayout(
         text = text,
@@ -119,7 +126,8 @@ private fun buildClockLayout(
         count = count,
         xPx = xPx,
         yPx = yPx,
-        xDp = dust.x,
+        sinWordBand = sinWordBand,
+        cosWordBand = cosWordBand,
         rank = rank,
         dw = dw,
         sinAngle = sinAngle,
@@ -177,7 +185,7 @@ internal fun StardustLedClock(
             scene.transitionTo(built, animate = animate)
         }
 
-        Canvas(Modifier.fillMaxSize().clearAndSetSemantics {}) {
+        Canvas(Modifier.fillMaxSize().graphicsLayer().clearAndSetSemantics {}) {
             val target = scene.current ?: layoutState ?: return@Canvas
             val k = this.density
             val t = if (animate) clock.time else staticPhase
@@ -194,6 +202,8 @@ internal fun StardustLedClock(
             val morphing = prev != null && pairs != null && scene.morphElapsed < ClockMorphSeconds
             val overallProgress = if (morphing) (scene.morphElapsed / ClockMorphSeconds).coerceIn(0f, 1f) else 1f
             val bandPhase = if (animate) t * 1.15f else staticPhase
+            val cosBand = cos(bandPhase)
+            val sinBand = sin(bandPhase)
             val swirlPhase = t * 0.9f
             val cosSwirl = cos(swirlPhase)
             val sinSwirl = sin(swirlPhase)
@@ -220,7 +230,7 @@ internal fun StardustLedClock(
                     }
                 }
                 val dw = target.dw[i]
-                val bandWave = sin(target.xDp[i] * 0.042f - bandPhase)
+                val bandWave = target.sinWordBand[i] * cosBand - target.cosWordBand[i] * sinBand
                 val band = pow6(0.5f + 0.5f * bandWave) * 0.62f
                 var level = beadLevel(i, t, band, 0.42f) * (0.78f + 0.22f * dw)
                 if (fly > 0.05f && motionHash(i.toFloat(), flashSlot) > 0.80f) {
@@ -230,6 +240,7 @@ internal fun StardustLedClock(
                 val isAmber = level > 0.62f && target.amber[i]
                 scene.beads.dot(if (isAmber) 1 else 0, level, x, y, bead, bead * 1.7f)
             }
+            scene.beads.useGpuBatch = !inspection
             flushLedBeads(scene.beads, palette)
         }
     }

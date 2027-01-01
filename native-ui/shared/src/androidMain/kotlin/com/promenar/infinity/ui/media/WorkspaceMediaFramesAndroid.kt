@@ -1,26 +1,51 @@
 package com.promenar.infinity.ui.media
 
 import android.media.MediaMetadataRetriever
+import android.util.LruCache
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import com.promenar.infinity.domain.media.MediaResolution
+import com.promenar.infinity.domain.media.MediaSource
 import com.promenar.infinity.ui.sync.LocalWorkspaceVisible
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.withPermit
 
-/** 等分抽样，解码失败不补帧。滚动掠过时跳过解码，退出组合即释放。 */
+private const val FILM_FRAMES_LRU_CAPACITY = 16
+
+private data class FilmFramesCacheKey(
+    val source: MediaSource,
+    val sizeBytes: Long,
+    val sha256: String?,
+    val durationMs: Long?,
+)
+
+private val filmFramesLruCache = LruCache<FilmFramesCacheKey, List<ImageBitmap>>(FILM_FRAMES_LRU_CAPACITY)
+
+/** 等分关键帧抽样，解码失败不补帧；进程级 16 条 LRU 缓存复用已解码抽帧，滚动掠过时跳过解码。 */
 @Composable
 internal actual fun rememberFilmFrames(available: MediaResolution.Available): List<ImageBitmap> {
     val context = LocalContext.current.applicationContext
     val visible = LocalWorkspaceVisible.current && !LocalInspectionMode.current
-    var frames by remember(available) { mutableStateOf<List<ImageBitmap>?>(null) }
-    LaunchedEffect(available, visible) {
+    val cacheKey = remember(available) {
+        FilmFramesCacheKey(
+            source = available.source,
+            sizeBytes = available.ref.sizeBytes,
+            sha256 = available.ref.sha256,
+            durationMs = available.ref.durationMs,
+        )
+    }
+    var frames by remember(cacheKey) { mutableStateOf(filmFramesLruCache.get(cacheKey)) }
+    LaunchedEffect(cacheKey, visible) {
         if (!visible || frames != null) return@LaunchedEffect
+        filmFramesLruCache.get(cacheKey)?.let { cached ->
+            frames = cached
+            return@LaunchedEffect
+        }
         delay(220)
-        frames = try {
+        val decoded = try {
             filmDecodeGate.withPermit {
                 withContext(Dispatchers.IO) {
                     val retriever = MediaMetadataRetriever()
@@ -34,7 +59,7 @@ internal actual fun rememberFilmFrames(available: MediaResolution.Available): Li
                             ensureActive()
                             val time = (duration * 1000L / (count * 2)) * (index * 2 + 1)
                             requireNotNull(retriever.getScaledFrameAtTime(
-                                time, MediaMetadataRetriever.OPTION_CLOSEST, 160, 120,
+                                time, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 160, 120,
                             )).asImageBitmap()
                         }
                     } finally {
@@ -45,6 +70,10 @@ internal actual fun rememberFilmFrames(available: MediaResolution.Available): Li
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) { emptyList() }
+        if (decoded.isNotEmpty()) {
+            filmFramesLruCache.put(cacheKey, decoded)
+        }
+        frames = decoded
     }
     return frames.orEmpty()
 }

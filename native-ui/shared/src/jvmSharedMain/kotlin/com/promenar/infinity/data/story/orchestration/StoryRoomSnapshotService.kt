@@ -28,9 +28,17 @@ import com.promenar.infinity.data.story.lore.LorebookFormat
 import com.promenar.infinity.data.story.lore.StoryJson
 import com.promenar.infinity.data.story.state.*
 import com.promenar.infinity.data.story.storage.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.*
+import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 data class StoryRoomOverviewItem(
     val sessionId: String,
@@ -164,6 +172,7 @@ data class StoryRoomSnapshot(
     val effectiveSceneScrimLevel: StorySceneScrimLevel = roomConfig.sceneScrimLevelOverride ?: StorySceneScrimLevel.BALANCED,
     val effectiveOpaquePortraitScenePolicy: StoryOpaquePortraitScenePolicy =
         roomConfig.opaquePortraitScenePolicyOverride ?: StoryOpaquePortraitScenePolicy.SCENE_FIRST,
+    val activeSceneImageExists: Boolean = false,
 )
 
 internal data class StoryRoomSnapshotWindow(val limit: Int, val snapshot: StoryRoomSnapshot?)
@@ -192,12 +201,42 @@ class StoryRoomSnapshotService(
     private val fingerprint = StoryRoomSnapshotFingerprint(db)
     private val indexStatus = loreIndex?.status ?: flowOf(emptyMap())
     private val emptyGraph = StoryGraphProjection(emptyList(), emptyList(), emptyList())
+    private val maintenanceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val portraitBackfillScheduled = AtomicBoolean(false)
+    private val activePortraitBackfill = AtomicReference<Job?>(null)
     private data class WindowKey(val sessionId: String, val viewer: StoryReader, val limit: Int)
     private val snapshotCache = LinkedHashMap<WindowKey, CachedSnapshot>(6, 0.75f, true)
     private fun cachedWindow(key: WindowKey): CachedSnapshot? = synchronized(snapshotCache) { snapshotCache[key] }
     private fun cacheWindow(key: WindowKey, value: CachedSnapshot?): Unit = synchronized(snapshotCache) {
         if (value == null) snapshotCache.remove(key) else snapshotCache[key] = value
         if (snapshotCache.size > 6) snapshotCache.remove(snapshotCache.keys.first())
+    }
+
+    private fun schedulePortraitBackfill() {
+        val repo = catalog ?: return
+        if (!portraitBackfillScheduled.compareAndSet(false, true)) return
+        val job = maintenanceScope.launch {
+            try {
+                repo.ensureRoomPortraitsBackfilled()
+            } catch (cancelled: CancellationException) {
+                portraitBackfillScheduled.set(false)
+                throw cancelled
+            } catch (_: Exception) {
+                portraitBackfillScheduled.set(false)
+            }
+        }
+        activePortraitBackfill.set(job)
+    }
+
+    private fun scheduleLoreIndex(sessionId: String) {
+        val index = loreIndex ?: return
+        maintenanceScope.launch {
+            runCatching { index.ensureIndexed(sessionId) }
+        }
+    }
+
+    internal suspend fun awaitPortraitBackfillForTesting() {
+        activePortraitBackfill.get()?.join()
     }
 
     fun observeRoomsOverview(): Flow<List<StoryRoomOverviewItem>> =
@@ -267,7 +306,7 @@ class StoryRoomSnapshotService(
                         activeRetryMaxAttempts = if (active) activity.retryMaxAttempts else 0,
                     )
                 }
-            }.onStart { catalog?.ensureRoomPortraitsBackfilled() }.distinctUntilChanged().flowOn(Dispatchers.IO)
+            }.onStart { schedulePortraitBackfill() }.distinctUntilChanged().flowOn(Dispatchers.IO)
 
     fun observeRoomSnapshot(sessionId: String, viewer: StoryReader): Flow<StoryRoomSnapshot?> =
         observeRoomSnapshot(sessionId, viewer, flowOf(Int.MAX_VALUE))
@@ -275,33 +314,39 @@ class StoryRoomSnapshotService(
     fun observeRoomSnapshot(
         sessionId: String, viewer: StoryReader, timelineWindowLimit: Flow<Int>,
     ): Flow<StoryRoomSnapshot?> =
-        observeRoomSnapshotWindow(sessionId, viewer, timelineWindowLimit).map { it.snapshot }.distinctUntilChanged()
+        observeRoomSnapshotWindow(sessionId, viewer, timelineWindowLimit, progressive = false)
+            .map { it.snapshot }.distinctUntilChanged()
 
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     internal fun observeRoomSnapshotWindow(
-        sessionId: String, viewer: StoryReader, timelineLimit: Flow<Int>,
+        sessionId: String,
+        viewer: StoryReader,
+        timelineLimit: Flow<Int>,
+        progressive: Boolean = false,
     ): Flow<StoryRoomSnapshotWindow> = flow {
         // 当前订阅可复用不同窗口的上下文估算；跨订阅按房间、视角和窗口严格隔离。
-        var previous: CachedSnapshot? = null
+        val previousRef = AtomicReference<CachedSnapshot?>(null)
         val signals = db.invalidationTracker.createFlow(
             "story_rooms", "sessions", "session_participants", "session_lorebooks", "lorebooks", "messages",
             "session_scene_assets", "story_turn_commits", "story_dice_rolls", "story_state_board_versions", "story_artifacts", "story_artifact_sources",
             "workspace_files", "kg_collections", "kg_collection_members", "kg_folder_settings",
             "vectors", "kg_evidence", "kg_edge_mentions", "kg_nodes", "kg_edges",
         )
-        combine(
+        val inputsFlow = combine(
             signals.combine(liveState.map { it.branchPreview?.takeIf { p -> p.sessionId == sessionId } }
                 .distinctUntilChanged()) { _, preview -> preview },
             defaultModels.distinctUntilChanged(),
-            modelChanges.onEach { loreIndex?.ensureIndexed(sessionId) },
+            modelChanges.onEach { scheduleLoreIndex(sessionId) },
             indexStatus.map { it[sessionId].orEmpty() }.distinctUntilChanged(),
             timelineLimit.map { it.coerceAtLeast(0) }.distinctUntilChanged(),
         ) { preview, defaults, modelRevision, indexes, limit ->
             SnapshotInputs(defaults, indexes, limit, modelRevision, preview)
         }
-            .collect { inputs ->
+        if (!progressive) {
+            inputsFlow.collect { inputs ->
                 val windowKey = WindowKey(sessionId, viewer, inputs.limit)
-                val cachedCandidate = cachedWindow(windowKey) ?: previous
-                previous = db.runInDatabaseTransaction {
+                val cachedCandidate = cachedWindow(windowKey) ?: previousRef.get()
+                val next = db.runInDatabaseTransaction {
                     val room = rooms.getRoom(sessionId) ?: return@runInDatabaseTransaction null
                     val session = rooms.getSession(sessionId) ?: return@runInDatabaseTransaction null
                     val cast = rooms.getParticipants(sessionId)
@@ -329,17 +374,143 @@ class StoryRoomSnapshotService(
                         cached.key.copy(inputs = cached.key.inputs.copy(limit = inputs.limit)) == candidateKey
                     }
                     val (snapshot, anchors) = projectSnapshot(effectiveScope, baseScope, session, currentInputs,
-                        contextLength, mounts, cachedUsage)
+                        contextLength, mounts, cachedUsage, includeL1 = true)
                     CachedSnapshot(key(roomFingerprint ?: fingerprint.roomRows(sessionId, rawExternal.takeIf { it.enabled })),
                         fingerprint.windowRows(sessionId, anchors), anchors, snapshot)
                 }
-                cacheWindow(windowKey, previous)
-                emit(StoryRoomSnapshotWindow(inputs.limit, previous?.snapshot))
+                previousRef.set(next)
+                cacheWindow(windowKey, next)
+                emit(StoryRoomSnapshotWindow(inputs.limit, next?.snapshot))
             }
+        } else {
+            emitAll(inputsFlow.transformLatest { inputs ->
+                val windowKey = WindowKey(sessionId, viewer, inputs.limit)
+                val cachedCandidate = cachedWindow(windowKey) ?: previousRef.get()
+                val l0Outcome = db.runInDatabaseTransaction {
+                    val room = rooms.getRoom(sessionId) ?: return@runInDatabaseTransaction L0Outcome.Gone
+                    val session = rooms.getSession(sessionId) ?: return@runInDatabaseTransaction L0Outcome.Gone
+                    val cast = rooms.getParticipants(sessionId)
+                    if (!canView(room, cast, viewer)) return@runInDatabaseTransaction L0Outcome.Gone
+
+                    val preview = inputs.branchPreview?.takeIf { it.baseHeadRevision == room.headRevision }
+                    val currentInputs = inputs.copy(branchPreview = preview)
+                    val contextLength = gateway?.let { it.modelContextLength(it.resolveModelId(session.modelId)) }
+                    val rawExternal = room.playerSnapshot().roomConfig.externalKnowledge
+                    val mounts = rawExternal.takeIf { it.enabled && (viewer == StoryReader.Director || !room.spoilerLocked) }
+                    val cached = cachedCandidate
+                    val roomFingerprint = if (cached != null) fingerprint.roomRows(sessionId, rawExternal.takeIf { it.enabled }) else null
+                    fun key(rows: String) = SnapshotKey(room, session, cast, viewer, currentInputs, contextLength, rows)
+                    val candidateKey = roomFingerprint?.let(::key)
+                    if (cached != null && cached.key == candidateKey &&
+                        cached.windowFingerprint == fingerprint.windowRows(sessionId, cached.anchors)
+                    ) return@runInDatabaseTransaction L0Outcome.CacheHit(cached)
+
+                    val baseScope = access.openScope(sessionId, viewer, StoryReader.Player)
+                    val effectiveScope = if (preview != null &&
+                        (preview.baseMessageId == null || preview.baseMessageId in baseScope.activeAncestorIds)
+                    ) store.scopeFromParent(baseScope, preview.baseMessageId) else baseScope
+                    val cachedUsage = cached?.snapshot?.contextUsage?.takeIf {
+                        cached.key.copy(inputs = cached.key.inputs.copy(limit = inputs.limit)) == candidateKey
+                    }
+                    // L0 优先投影核心舞台（当前场景/立绘/窗口消息/状态板），跳过重型 10 表指纹、图谱、外部挂载与上下文用量估算。
+                    val (l0Snapshot, anchors) = projectSnapshot(effectiveScope, baseScope, session, currentInputs,
+                        contextLength, mounts, cachedUsage, includeL1 = false)
+                    L0Outcome.CoreReady(
+                        room = room,
+                        session = session,
+                        cast = cast,
+                        effectiveScope = effectiveScope,
+                        currentInputs = currentInputs,
+                        contextLength = contextLength,
+                        rawExternal = rawExternal,
+                        mounts = mounts,
+                        snapshot = l0Snapshot,
+                        anchors = anchors,
+                        cachedUsage = cachedUsage,
+                        roomFingerprint = roomFingerprint,
+                    )
+                }
+                when (l0Outcome) {
+                    L0Outcome.Gone -> {
+                        previousRef.set(null)
+                        cacheWindow(windowKey, null)
+                        emit(StoryRoomSnapshotWindow(inputs.limit, null))
+                    }
+                    is L0Outcome.CacheHit -> {
+                        previousRef.set(l0Outcome.cached)
+                        cacheWindow(windowKey, l0Outcome.cached)
+                        emit(StoryRoomSnapshotWindow(inputs.limit, l0Outcome.cached.snapshot))
+                    }
+                    is L0Outcome.CoreReady -> {
+                        emit(StoryRoomSnapshotWindow(inputs.limit, l0Outcome.snapshot))
+                        // L1 异步补齐重型上下文用量、10 表指纹、图谱与外部挂载诊断；若期间房间变更由 transformLatest 自动取消。
+                        val director = viewer == StoryReader.Director
+                        val enriched = db.runInDatabaseTransaction {
+                            val liveRoom = rooms.getRoom(sessionId) ?: return@runInDatabaseTransaction null
+                            if (liveRoom.headRevision != l0Outcome.room.headRevision ||
+                                liveRoom.policyRevision != l0Outcome.room.policyRevision
+                            ) return@runInDatabaseTransaction null
+                            val l1Graph = if (l0Outcome.snapshot.roomConfig.graphEnabled) {
+                                projectGraph(l0Outcome.effectiveScope)
+                            } else emptyGraph
+                            val l1Mounts = l0Outcome.mounts?.let {
+                                externalKnowledgeService.inspectRoomMounts(it, director, l0Outcome.effectiveScope.room.spoilerLocked)
+                            }.orEmpty()
+                            val l1Usage = l0Outcome.cachedUsage ?: contextUsage.estimate(
+                                access.withSpeaker(l0Outcome.effectiveScope, StoryReader.Player, null),
+                                l0Outcome.session.modelId,
+                                gateway,
+                            )
+                            val fullSnapshot = l0Outcome.snapshot.copy(
+                                graph = l1Graph,
+                                externalMountDiagnostics = l1Mounts,
+                                contextUsage = l1Usage,
+                            )
+                            val rowsFingerprint = l0Outcome.roomFingerprint
+                                ?: fingerprint.roomRows(sessionId, l0Outcome.rawExternal.takeIf { it.enabled })
+                            val fullKey = SnapshotKey(
+                                l0Outcome.room, l0Outcome.session, l0Outcome.cast, viewer,
+                                l0Outcome.currentInputs, l0Outcome.contextLength, rowsFingerprint,
+                            )
+                            CachedSnapshot(
+                                fullKey,
+                                fingerprint.windowRows(sessionId, l0Outcome.anchors),
+                                l0Outcome.anchors,
+                                fullSnapshot,
+                            )
+                        }
+                        if (enriched != null) {
+                            previousRef.set(enriched)
+                            cacheWindow(windowKey, enriched)
+                            emit(StoryRoomSnapshotWindow(inputs.limit, enriched.snapshot))
+                        }
+                    }
+                }
+            })
+        }
     }.onStart {
-        catalog?.ensureRoomPortraitsBackfilled()
-        loreIndex?.ensureIndexed(sessionId)
+        schedulePortraitBackfill()
+        scheduleLoreIndex(sessionId)
     }.distinctUntilChanged().flowOn(Dispatchers.IO)
+
+    private sealed interface L0Outcome {
+        data object Gone : L0Outcome
+        data class CacheHit(val cached: CachedSnapshot) : L0Outcome
+        data class CoreReady(
+            val room: StoryRoomEntity,
+            val session: SessionEntity,
+            val cast: List<SessionParticipantEntity>,
+            val effectiveScope: StoryScope,
+            val currentInputs: SnapshotInputs,
+            val contextLength: Int?,
+            val rawExternal: StoryExternalKnowledgeConfig,
+            val mounts: StoryExternalKnowledgeConfig?,
+            val snapshot: StoryRoomSnapshot,
+            val anchors: StoryRoomWindowAnchors,
+            val cachedUsage: StoryContextUsageSummary?,
+            val roomFingerprint: String?,
+        ) : L0Outcome
+    }
 
     private suspend fun projectSnapshot(
         scope: StoryScope,
@@ -349,6 +520,7 @@ class StoryRoomSnapshotService(
         contextLength: Int?,
         mounts: StoryExternalKnowledgeConfig?,
         cachedUsage: StoryContextUsageSummary?,
+        includeL1: Boolean = true,
     ): Pair<StoryRoomSnapshot, StoryRoomWindowAnchors> {
         val sessionId = scope.sessionId
         val viewer = scope.viewer
@@ -600,9 +772,14 @@ class StoryRoomSnapshotService(
             cast.map { archiveHistory.projectSeat(it, scope.activeChain.lastOrNull()?.id) }
         } else cast.toList()
         val activeScene = db.resolveStoryScene(scope, scenes)
+        val activeSceneImagePath = scenes.firstOrNull { it.id == activeScene.sceneBindingId }
+            ?.manifest()?.resolveImagePath(activeScene.viewId)?.takeIf(String::isNotBlank)
+        val activeSceneImageExists = activeSceneImagePath?.let { File(it).isFile } == true
+        val resolvedContextBudget = StoryContextBudgetResolver.resolve(contextLength,
+            config.contextBudgetPreset, config.ragEnabled && config.ragTopK > 0, rawExternal.enabled && config.ragTopK > 0)
         val snapshot = StoryRoomSnapshot(presentedRoom, session.copy(lastMessage = visiblePreview(scope)),
             projectedCast.map { it.forViewer(viewer) }, bindings,
-            timeline, projectBoard(scope), if (config.graphEnabled) projectGraph(scope) else emptyGraph,
+            timeline, projectBoard(scope), if (includeL1 && config.graphEnabled) projectGraph(scope) else emptyGraph,
             hasStoryTurns = hasStartedStoryTurns(all.filter { row ->
                 if (groups[row] != null || StorySyncTurnCodec.isReply(row.turnContext)) representative(row) != null else true
             }),
@@ -613,13 +790,14 @@ class StoryRoomSnapshotService(
             effectivePortraitDisplayMode = scope.room.portraitDisplayModeOverride() ?: inputs.defaults.portraitDisplayMode,
             roomConfig = config,
             scenario = scenario,
-            contextBudget = StoryContextBudgetResolver.resolve(contextLength,
-                config.contextBudgetPreset, config.ragEnabled && config.ragTopK > 0, rawExternal.enabled && config.ragTopK > 0),
+            contextBudget = resolvedContextBudget,
             quickChoiceItems = choices,
             activeSummary = activeSummary,
-            externalMountDiagnostics = mounts?.let {
-                externalKnowledgeService.inspectRoomMounts(it, director, scope.room.spoilerLocked)
-            }.orEmpty(),
+            externalMountDiagnostics = if (includeL1) {
+                mounts?.let {
+                    externalKnowledgeService.inspectRoomMounts(it, director, scope.room.spoilerLocked)
+                }.orEmpty()
+            } else emptyList(),
             totalTimelineCount = candidates.size,
             hasOlderTimeline = candidates.size > window.size,
             diceLog = diceLog.items,
@@ -636,13 +814,21 @@ class StoryRoomSnapshotService(
             effectiveSceneBackdropMode = config.sceneBackdropModeOverride ?: inputs.defaults.sceneBackdropMode,
             effectiveSceneScrimLevel = config.sceneScrimLevelOverride ?: inputs.defaults.sceneScrimLevel,
             effectiveOpaquePortraitScenePolicy = config.opaquePortraitScenePolicyOverride ?: inputs.defaults.opaquePortraitScenePolicy,
+            activeSceneImageExists = activeSceneImageExists,
             stageMediaByAnchor = stageMedia.groupBy({ it.first }, { it.second }),
             allStageMedia = stageMedia.map { it.second },
             mediaSuggestionsByAnchor = suggestions,
             castProposalsByAnchor = castProposals,
-            contextUsage = cachedUsage ?: contextUsage.estimate(
-                access.withSpeaker(scope, StoryReader.Player, null), session.modelId, gateway,
-            ),
+            contextUsage = if (includeL1) {
+                cachedUsage ?: contextUsage.estimate(
+                    access.withSpeaker(scope, StoryReader.Player, null), session.modelId, gateway,
+                )
+            } else {
+                cachedUsage ?: StoryContextUsageSummary(
+                    0, resolvedContextBudget.modelContextLength, config.autoCompactionThreshold,
+                    config.keepRecentMessages, config.ragTopK, false, emptyList(),
+                )
+            },
         )
         return snapshot to anchors
     }

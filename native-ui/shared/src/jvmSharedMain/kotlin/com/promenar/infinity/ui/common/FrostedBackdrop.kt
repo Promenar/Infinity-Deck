@@ -38,6 +38,7 @@ import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Dp
@@ -187,6 +188,16 @@ fun FrostedBackdrop(source: BackdropSource?, tint: Color, modifier: Modifier = M
         }
     }
     val blurCache = remember(source, blurLayer) { FrostedBlurRecordCache() }
+    val density = LocalDensity.current
+    val radiusPx = with(density) { FrostedBlurRadius.toPx() }
+    val margin = radiusPx.roundToInt()
+    // RenderEffect 仅依赖模糊半径与饱和度，移出 drawWithCache 并按 (roundToInt(radiusPx), saturation) 共享缓存，
+    // 消除分栏展开/窗口缩放时 drawWithCache 尺寸失效引发的每帧 JNI/Skia 滤镜分配。
+    val effect = if (source != null) {
+        remember(margin) { frostedRenderEffect(radiusPx) }
+    } else {
+        null
+    }
     Spacer(
         modifier
             .clearAndSetSemantics {}
@@ -196,9 +207,6 @@ fun FrostedBackdrop(source: BackdropSource?, tint: Color, modifier: Modifier = M
                 selfOrigin.value = coordinates.positionInRoot()
             }
             .drawWithCache {
-                val radiusPx = FrostedBlurRadius.toPx()
-                val margin = radiusPx.roundToInt()
-                val effect = frostedRenderEffect(radiusPx)
                 blurLayer?.renderEffect = effect
                 blurLayer?.topLeft = IntOffset(-margin, -margin)
                 onDrawBehind {
@@ -250,9 +258,46 @@ fun FrostedBackdrop(source: BackdropSource?, tint: Color, modifier: Modifier = M
     )
 }
 
-/** 背景模糊加轻度提饱和；跨平台委托 [createFrostedRenderEffect]（Android RenderEffect / Desktop Skia ImageFilter）。 */
+private data class FrostedRenderEffectKey(
+    val radiusPx: Int,
+    val saturation: Float,
+)
+
+/**
+ * 轻量有界 [RenderEffect] 缓存：按 `(radiusPx.roundToInt(), saturation)` 复用不可变模糊着色效果，
+ * 避免展开/缩放导致 `drawWithCache` 重建时逐帧分配 Android JNI / Skia 滤镜对象。
+ */
+internal class FrostedRenderEffectCache(
+    private val maxEntries: Int = MAX_ENTRIES,
+    private val factory: (radiusPx: Float, saturation: Float) -> RenderEffect = ::createFrostedRenderEffect,
+) {
+    private val entries = object : LinkedHashMap<FrostedRenderEffectKey, RenderEffect>(8, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<FrostedRenderEffectKey, RenderEffect>?): Boolean =
+            size > maxEntries
+    }
+
+    @Synchronized
+    fun getOrCreate(radiusPx: Float, saturation: Float): RenderEffect {
+        val roundedRadius = radiusPx.roundToInt().coerceAtLeast(1)
+        val key = FrostedRenderEffectKey(roundedRadius, saturation)
+        entries[key]?.let { return it }
+        return factory(radiusPx.coerceAtLeast(1f), saturation).also { created ->
+            entries[key] = created
+        }
+    }
+
+    @Synchronized
+    internal fun size(): Int = entries.size
+
+    companion object {
+        private const val MAX_ENTRIES = 16
+        internal val shared = FrostedRenderEffectCache()
+    }
+}
+
+/** 背景模糊加轻度提饱和；跨平台委托 [createFrostedRenderEffect]（Android RenderEffect / Desktop Skia ImageFilter）并复用缓存。 */
 private fun frostedRenderEffect(radiusPx: Float): RenderEffect =
-    createFrostedRenderEffect(radiusPx = radiusPx, saturation = FrostedSaturation)
+    FrostedRenderEffectCache.shared.getOrCreate(radiusPx = radiusPx, saturation = FrostedSaturation)
 
 /** 使用统一熏黑毛玻璃 / 环境光材质体系的界面角色。 */
 enum class FrostedChromeRole {

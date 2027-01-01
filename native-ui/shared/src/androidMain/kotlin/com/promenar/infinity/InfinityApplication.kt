@@ -3238,6 +3238,18 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
 
     override fun newImageLoader(context: Context): ImageLoader {
         return ImageLoader.Builder(context)
+            .memoryCache {
+                coil3.memory.MemoryCache.Builder()
+                    .maxSizePercent(context, 0.20)
+                    .build()
+            }
+            .diskCache {
+                val cacheDir = File(context.cacheDir, "coil_image_cache").apply { mkdirs() }
+                coil3.disk.DiskCache.Builder()
+                    .directory(with(okio.Path.Companion) { cacheDir.toOkioPath() })
+                    .maxSizeBytes(128L * 1024L * 1024L)
+                    .build()
+            }
             .components {
                 // 工作区媒体：字符串地址映射、带内容身份的缓存键与经解析器读取的取数器。
                 add(com.promenar.infinity.ui.media.WorkspaceMediaUriMapper())

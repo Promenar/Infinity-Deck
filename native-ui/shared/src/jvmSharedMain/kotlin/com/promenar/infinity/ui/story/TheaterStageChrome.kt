@@ -201,7 +201,9 @@ import com.promenar.infinity.ui.common.LocalInfinityPanePresentation
 import com.promenar.infinity.ui.common.dimOnPress
 import com.promenar.infinity.ui.common.horizontalFadingEdges
 import com.promenar.infinity.ui.common.infinityPopoverAnchor
+import com.promenar.infinity.ui.common.motion.LocalMotionPaused
 import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
+import com.promenar.infinity.ui.sync.LocalWorkspaceVisible
 import com.promenar.infinity.ui.common.pressFeedback
 import com.promenar.infinity.ui.common.rememberFrostedChromeMaterial
 import com.promenar.infinity.ui.common.rememberInfinityPopoverAnchor
@@ -1620,6 +1622,7 @@ private fun TheaterStageRunStatusStrip(
     val scheme = MaterialTheme.colorScheme
     val domain = MaterialTheme.infinityDomainColors
     val inspection = LocalInspectionMode.current
+    val motionVisible = LocalWorkspaceVisible.current && !LocalMotionPaused.current
     var elapsedSec by remember(startedAtMs) {
         mutableIntStateOf(
             if (startedAtMs != null) {
@@ -1627,14 +1630,14 @@ private fun TheaterStageRunStatusStrip(
             } else 0,
         )
     }
-    LaunchedEffect(startedAtMs) {
-        if (startedAtMs == null) return@LaunchedEffect
+    LaunchedEffect(startedAtMs, motionVisible) {
+        if (startedAtMs == null || !motionVisible) return@LaunchedEffect
         while (true) {
             elapsedSec = ((System.currentTimeMillis() - startedAtMs).coerceAtLeast(0L) / 1000L).toInt()
             delay(1000L)
         }
     }
-    val dotAlpha = if (animationsEnabled && !inspection) {
+    val dotAlphaState = if (animationsEnabled && !inspection && motionVisible) {
         val transition = rememberInfiniteTransition(label = "theater_run_dot")
         transition.animateFloat(
             initialValue = 0.45f,
@@ -1644,9 +1647,9 @@ private fun TheaterStageRunStatusStrip(
                 repeatMode = RepeatMode.Reverse,
             ),
             label = "theater_run_dot_alpha",
-        ).value
+        )
     } else {
-        1f
+        null
     }
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
@@ -1662,7 +1665,7 @@ private fun TheaterStageRunStatusStrip(
             Box(
                 modifier = Modifier
                     .size(7.dp)
-                    .alpha(dotAlpha)
+                    .graphicsLayer { alpha = dotAlphaState?.value ?: 1f }
                     .clip(CircleShape)
                     .background(if (isRetrying) domain.warning else scheme.primary),
             )

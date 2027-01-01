@@ -56,8 +56,14 @@ fun HomeSectionLabel(title: String, count: Int? = null, modifier: Modifier = Mod
 }
 
 // 状态只跟随当前可见分组。列表滚动本身不驱动重组。
-private class LiftCursor(val motion: Boolean) {
+private class LiftCursor(
+    val allowOverlay: Boolean,
+    private val motionState: State<Boolean>,
+) {
+    val motion: Boolean get() = motionState.value
     var base by mutableStateOf(Offset.Zero)
+    var latestBase: Offset = Offset.Zero
+    var hasLatestBase: Boolean = false
     var target by mutableStateOf<Rect?>(null)
     var owner: Any? = null
     var from by mutableStateOf(Rect.Zero)
@@ -72,9 +78,17 @@ internal fun homeMotionEnabled(): Boolean = LocalLift.current?.motion ?: remembe
 // 选中底面在列表的父层绘制，所有条目文字始终位于它上面。
 @Composable
 fun FloatingList(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    val motion =
-        rememberAnimationsEnabled() && !LocalMotionPaused.current && !LocalInspectionMode.current
-    val group = remember(motion) { LiftCursor(motion) }
+    val allowOverlay = rememberAnimationsEnabled() && !LocalInspectionMode.current
+    val paused = LocalMotionPaused.current
+    val motionState = rememberUpdatedState(allowOverlay && !paused)
+    val paneTransitioning = LocalPaneTransitioning.current
+    val transitioningState = rememberUpdatedState(paneTransitioning)
+    val group = remember(allowOverlay) { LiftCursor(allowOverlay = allowOverlay, motionState = motionState) }
+    LaunchedEffect(paneTransitioning, paused, group) {
+        if (!paneTransitioning && !paused && group.hasLatestBase && group.base != group.latestBase) {
+            group.base = group.latestBase
+        }
+    }
     val c = MaterialTheme.colorScheme
     val ac = c.primary
     val plate =
@@ -83,7 +97,14 @@ fun FloatingList(modifier: Modifier = Modifier, content: @Composable () -> Unit)
         Box(
             modifier
                 .clipToBounds()
-                .onGloballyPositioned { group.base = it.positionInRoot() }
+                .onGloballyPositioned { coords ->
+                    val pos = coords.positionInRoot()
+                    group.latestBase = pos
+                    group.hasLatestBase = true
+                    if (!transitioningState.value) {
+                        group.base = pos
+                    }
+                }
                 .drawWithContent {
                     val rect = group.target ?: return@drawWithContent drawContent()
                     val t = group.slide.value
@@ -142,13 +163,15 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawSelection(
 
 private class LiftPoint {
     var box: Rect? = null
+    var latestBox: Rect? = null
+    var hasLatestBox: Boolean = false
 }
 
 @Composable
 fun Modifier.floatingSelection(selected: Boolean): Modifier {
     val group = LocalLift.current ?: return this
     // 静止画面直接在行内绘制，首帧无需等待坐标回调或动画时钟。
-    if (!group.motion) {
+    if (!group.allowOverlay) {
         if (!selected) return this
         val c = MaterialTheme.colorScheme
         val plate =
@@ -160,11 +183,23 @@ fun Modifier.floatingSelection(selected: Boolean): Modifier {
     }
     val here = remember { LiftPoint() }
     val enabled by rememberUpdatedState(selected)
+    val paused = LocalMotionPaused.current
+    val paneTransitioning = LocalPaneTransitioning.current
+    val transitioningState = rememberUpdatedState(paneTransitioning)
     DisposableEffect(here, group) {
         onDispose {
             if (group.owner === here) {
                 group.target = null
                 group.owner = null
+            }
+        }
+    }
+    LaunchedEffect(paneTransitioning, paused, selected, group) {
+        if (!paneTransitioning && !paused && here.hasLatestBox) {
+            here.box = here.latestBox
+            if (enabled && (group.owner == null || group.owner === here)) {
+                group.owner = here
+                group.target = here.latestBox
             }
         }
     }
@@ -197,10 +232,15 @@ fun Modifier.floatingSelection(selected: Boolean): Modifier {
         }
     }
     return onGloballyPositioned { pt ->
-        here.box = Rect(pt.positionInRoot(), pt.size.toSize()).takeUnless { it.isEmpty }
-        if (enabled && (group.owner == null || group.owner === here)) {
-            group.owner = here
-            group.target = here.box
+        val rect = Rect(pt.positionInRoot(), pt.size.toSize()).takeUnless { it.isEmpty }
+        here.latestBox = rect
+        here.hasLatestBox = true
+        if (!transitioningState.value) {
+            here.box = rect
+            if (enabled && (group.owner == null || group.owner === here)) {
+                group.owner = here
+                group.target = rect
+            }
         }
     }
 }

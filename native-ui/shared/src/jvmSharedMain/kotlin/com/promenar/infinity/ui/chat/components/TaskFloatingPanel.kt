@@ -13,13 +13,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.promenar.infinity.ui.common.motion.LocalMotionPaused
+import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
+import com.promenar.infinity.ui.sync.LocalWorkspaceVisible
 
 /** 计划区出现、消失、展开与折叠共用的尺寸动画：无回弹、偏柔和。 */
 internal val TaskPanelSizeSpring = spring<IntSize>(
@@ -33,9 +36,15 @@ fun TaskStatusDot(
     color: Color,
     modifier: Modifier = Modifier,
 ) {
-    val scale = if (pulsing) {
+    val inspecting = LocalInspectionMode.current
+    val pulseActive = pulsing &&
+        rememberAnimationsEnabled() &&
+        !inspecting &&
+        LocalWorkspaceVisible.current &&
+        !LocalMotionPaused.current
+    val scaleState = if (pulseActive) {
         val transition = rememberInfiniteTransition(label = "task_status_pulse")
-        val animated by transition.animateFloat(
+        transition.animateFloat(
             initialValue = 0.82f,
             targetValue = 1.18f,
             animationSpec = infiniteRepeatable(
@@ -44,15 +53,18 @@ fun TaskStatusDot(
             ),
             label = "task_status_scale",
         )
-        animated
     } else {
-        1f
+        null
     }
 
     Box(
         modifier = modifier
             .size(12.dp)
-            .scale(scale),
+            .graphicsLayer {
+                val s = scaleState?.value ?: if (pulsing && inspecting) 0.82f else 1f
+                scaleX = s
+                scaleY = s
+            },
         contentAlignment = Alignment.Center,
     ) {
         Surface(

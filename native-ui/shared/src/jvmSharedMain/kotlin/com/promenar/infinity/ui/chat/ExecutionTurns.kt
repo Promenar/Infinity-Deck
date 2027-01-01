@@ -36,7 +36,9 @@ internal fun numberTurns(messages: List<Message>): Map<String, Int> = buildMap {
     val density=LocalDensity.current
     val action = inspectorWords("查看本轮执行", "Show executions for this turn")
     val description = inspectorWords("第 ${n} 轮，查看执行记录", "Turn $n, show executions")
-    val markWidth=with(density){measure.measure(label,style,maxLines=1).size.width.toDp()+15.dp}
+    val markWidth = remember(label, style, density, measure) {
+        with(density) { measure.measure(label, style, maxLines = 1).size.width.toDp() + 15.dp }
+    }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         // 正式气泡上限为行宽的 82%。只在标记和气泡即将相碰时收窄本条问题。
         val inset=((markWidth-maxWidth*.18f)/.82f).coerceAtLeast(0.dp)

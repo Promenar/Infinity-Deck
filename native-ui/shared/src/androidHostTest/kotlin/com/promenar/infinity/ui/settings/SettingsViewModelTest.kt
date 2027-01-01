@@ -362,7 +362,9 @@ class SettingsViewModelTest {
         every { mockEditor.putStringSet("enabled_skills", any()) } returns mockEditor
         every { mockEditor.putBoolean("preset_skills_migrated_v3", true) } returns mockEditor
 
-        SettingsViewModel(mockApp, vectorRepo, tokenStatsRepo)
+        val vm = SettingsViewModel(mockApp, vectorRepo, tokenStatsRepo)
+        // 技能迁移改为首次访问 skills 时惰性触发，此处显式访问以校验迁移写入。
+        vm.skills
 
         verify {
             mockEditor.putStringSet("enabled_skills", any())

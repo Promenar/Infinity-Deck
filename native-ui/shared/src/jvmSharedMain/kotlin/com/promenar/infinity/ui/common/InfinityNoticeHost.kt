@@ -448,6 +448,8 @@ fun InfinityNoticeHost(
         controller.dismiss(active.id)
     }
 
+    if (!overlayActive) return
+
     val animationsEnabled = rememberAnimationsEnabled() && !LocalInspectionMode.current
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {

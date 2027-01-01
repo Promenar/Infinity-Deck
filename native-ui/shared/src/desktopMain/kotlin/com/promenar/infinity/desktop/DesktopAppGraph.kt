@@ -21,6 +21,7 @@ import com.promenar.infinity.data.git.DesktopGitInspection
 import com.promenar.infinity.data.git.GitChangesService
 import com.promenar.infinity.data.git.GitInspector
 import com.promenar.infinity.data.git.SessionGitWorkspaceLocator
+import com.promenar.infinity.data.git.remote.LazyGitCredentialStore
 import com.promenar.infinity.data.git.remote.SecretGitCredentialStore
 import com.promenar.infinity.data.keychain.DefaultKeychainRepository
 import com.promenar.infinity.data.keychain.KeychainProvider
@@ -112,6 +113,8 @@ import com.promenar.infinity.data.workspace.LegacyForeignWorkspaceCleanup
 import com.promenar.infinity.data.workspace.SessionWorkspace
 import com.promenar.infinity.data.workspace.SessionWorkspaceResolver
 import com.promenar.infinity.data.workspace.WorkspaceDirectoryBrowser
+import com.promenar.infinity.desktop.nativebridge.MacPtyBridge
+import com.promenar.infinity.desktop.nativebridge.WkBridgeNative
 import com.promenar.infinity.desktop.service.*
 import com.promenar.infinity.distribution.AppBuildInfo
 import com.promenar.infinity.domain.media.MediaFetchUrlPolicy
@@ -164,6 +167,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -172,6 +176,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -213,8 +218,15 @@ class DesktopAppGraph private constructor(
     private val agentBrowserHostFactory: (DesktopPlatformAssets) -> AgentBrowserHost = { createDesktopAgentBrowserHost(it) },
     private val enableBrowserTools: Boolean = defaultPlatformCapabilities().supportsWkWebViewBrowser,
     private val systemTurnNotifier: DesktopSystemTurnNotifier = MacDesktopSystemTurnNotifier,
+    private val loadNativeBridgesInStage2: Boolean = false,
 ) : AutoCloseable {
     val realtimeSyncCoordinator get() = wave4SysSync.realtimeSyncCoordinator
+    /** 窗后重型初始化（原生桥/磁盘恢复/清理/同步/排期）完成门闩；`beforeRestore()` 必须先 `await()`。 */
+    val stage2Ready: CompletableDeferred<Unit> = CompletableDeferred()
+    private val stage2StartGate = CompletableDeferred<Unit>()
+    private val stage2Started = AtomicBoolean(false)
+    private val nativeBridgesLoaded = AtomicBoolean(false)
+    val isNativeBridgesLoaded: Boolean get() = nativeBridgesLoaded.get()
     private val closed = AtomicBoolean(false)
     private val resumeRestoredIndex = AtomicBoolean(false)
     private val backupRestoreLease = AtomicReference<RecordingMaintenanceLease?>(null)
@@ -234,7 +246,7 @@ class DesktopAppGraph private constructor(
             database.sshHostDao(),
             sshHostStore,
             secretStore,
-            SecretGitCredentialStore(secretStore),
+            LazyGitCredentialStore { SecretGitCredentialStore(secretStore) },
             providerFlow,
         )
     }
@@ -697,6 +709,8 @@ class DesktopAppGraph private constructor(
         storyRunStore, storyLlmGateway ?: DesktopStoryLlmGateway(llmRouter, settingsStore), settingsStore)
     val syncService = DesktopSyncService(paths, database, secretStore, settingsStore, providerStore, syncLanProvider,
         beforeRestore = {
+            startStage2()
+            stage2Ready.await()
             checkTheaterIdleForRestore()
             checkSubagentsIdleForRestore()
             check(chatService.sessions.value.none { it.isGenerating } &&
@@ -711,16 +725,11 @@ class DesktopAppGraph private constructor(
 
     private fun currentEmbeddingSpaceKey() = if (::ragRuntime.isInitialized) wave3.embeddingSpaceKey() else null
 
-    private suspend fun assemble(embeddingHttp: HttpClient?) {
-        if (backupRuntime.state.value == BackupStartupState.Ready) LegacyForeignWorkspaceCleanup(database, isDesktop = true).recover()
-        try {
-            upgradePresetAgentAvatars(database.agentDao())
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (failure: Exception) {
-            InfinityLogger.logError("桌面出厂助手头像升级失败", failure)
-        }
-        storyRunStore.recover()
+    /**
+     * Stage 1（窗前同步最小必要装配）：确保 `platformRuntime`、`ragRuntime`、`storyRecordingRuntime` 与 `generationRuntime`
+     * 轻量外壳全部同步就绪（严禁 `UninitializedPropertyAccessException`）；重型磁盘恢复、原生桥与网络发现下沉至 [startStage2]。
+     */
+    private suspend fun assembleStage1(embeddingHttp: HttpClient?, deferStage2: Boolean) {
         if (installGlobalTimeouts) {
             LocalSessionModelBridge.bindRuntimeWithOwner(
                 this,
@@ -736,13 +745,8 @@ class DesktopAppGraph private constructor(
             localRuntimeEnabled = ::isLocalModelsEnabled,
             localRuntimeStoredModels = localModelStorage::listModelsSnapshot,
             localRuntimeOverrides = { localModelOverrideStore.overrides.value },
+            deferStartupWork = deferStage2,
         )
-        runCatching {
-            DesktopChromeMcpPreset.ensureSeeded(
-                preferences = preferences.open(com.promenar.infinity.util.LocaleStore.PREFERENCES_NAME),
-                skillRepository = skillRepository,
-            )
-        }
         settleDesktopRealtimeOnboarding(onboardingStateStore, database, providerManager)
         runCatching { settleStaleOnboardingFirstChat(onboardingStateStore, database) }
         ragRuntime = DesktopWave3RagLibraryRuntime.create(
@@ -823,35 +827,10 @@ class DesktopAppGraph private constructor(
                             runCatching { realtimeSyncCoordinator.publishLocalRecording(sessionId, deleted) }
                         }
                     },
+                    restoreGate = if (deferStage2) ({ stage2StartGate.await() }) else null,
                 )
             },
         )
-        if (installGlobalTimeouts && isLocalModelsEnabled() && localModelSlotStore.readAutoLoadOnStartup()) {
-            workspaceServicesScope.launch {
-                val slots = try {
-                    localModelSlotStore.readRestorableSlotPaths(
-                        localModelsEnabled = isLocalModelsEnabled(),
-                        fileExists = { File(it).isFile },
-                    )
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (failure: Exception) {
-                    InfinityLogger.logError("桌面本地模型槽位读取失败", failure)
-                    return@launch
-                }
-                slots.forEach { (slot, path) ->
-                    try {
-                        if (isLocalModelsEnabled()) localInferenceEngine.loadModel(slot, path).getOrThrow()
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (failure: Exception) {
-                        InfinityLogger.logError("桌面本地模型槽位恢复失败：$slot", failure)
-                    } catch (failure: LinkageError) {
-                        InfinityLogger.logError("桌面本地模型原生库加载失败：$slot", failure)
-                    }
-                }
-            }
-        }
         generationRuntime = DesktopWave2S2Runtime(
             this,
             sessionExecutionGate,
@@ -861,67 +840,187 @@ class DesktopAppGraph private constructor(
             systemTurnNotifier = systemTurnNotifier,
         )
         generationRuntime.recoverAfterOpening()
-        sessionDeletion.resumeAfterStartup()
-        if (productionReviewStrings == null) {
-            productionReviewStrings = runCatching { loadReviewMessageStrings() }.getOrNull()
+    }
+
+    /** 触发窗后 Stage 2 后台并行初始化（幂等，多次调用安全）。 */
+    fun startStage2() {
+        stage2StartGate.complete(Unit)
+        if (!stage2Started.compareAndSet(false, true)) return
+        if (closed.get()) {
+            stage2Ready.complete(Unit)
+            return
         }
-        productionReviewDispatcher.reconcileAll()
-        generationRuntime.recoverSubagents()
-        branchSessionService.recover()
-        wave4SysSync.startSchedules()
-        realtimeSyncCoordinator.registry.attachSettingsRemoteSyncBridge(settingsRemoteSyncBridge)
-        realtimeSyncCoordinator.attachRecordingSync(
-            store = recordingRuntime.recordingStore,
-            onProjected = { states ->
-                recordingRuntime.controller.reloadFromDisk()
-                recordingRuntime.controller.updateAudioSyncStates(states)
-            },
-            ensureM4aForSync = { session ->
-                runCatching {
-                    recordingRuntime.archiveCoordinator.archiveSession(
-                        session,
-                        com.promenar.infinity.recording.contracts.RecordingArchivePolicy.KEEP_PCM,
-                    )
+        workspaceServicesScope.launch(Dispatchers.IO) {
+            runStage2Internal()
+        }
+    }
+
+    private suspend fun runStage2Internal() {
+        suspend fun runStage2Branch(name: String, block: suspend () -> Unit) {
+            try {
+                block()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Throwable) {
+                InfinityLogger.logError("桌面 Stage2 子任务失败：$name", failure)
+            }
+        }
+        try {
+            kotlinx.coroutines.supervisorScope {
+                if (loadNativeBridgesInStage2) {
+                    launch(Dispatchers.IO) {
+                        runStage2Branch("nativeBridges") {
+                            runCatching { WkBridgeNative.load() }
+                                .onFailure { InfinityLogger.logError("WkBridgeNative 后台加载失败", it) }
+                            runCatching { MacPtyBridge.load() }
+                                .onFailure { InfinityLogger.logError("MacPtyBridge 后台加载失败", it) }
+                            nativeBridgesLoaded.set(true)
+                        }
+                    }
                 }
-                recordingRuntime.recordingStore.archiveAudio(session.id).takeIf { it.isFile && it.length() > 0L }
-            },
-            onSyncModeChanged = { mode ->
-                recordingRuntime.controller.setSyncMode(mode)
-            },
-        )
-        workspaceServicesScope.launch {
-            launch {
-                settingsRemoteSyncBridge.changes("settings/language").collect {
-                    platformServices.localeController.reload()
+                launch(Dispatchers.IO) {
+                    runStage2Branch("platformDeferredWork") {
+                        platformRuntime.startDeferredWork()
+                    }
+                }
+                launch(Dispatchers.IO) {
+                    runStage2Branch("legacyForeignWorkspaceCleanup") {
+                        if (backupRuntime.state.value == BackupStartupState.Ready) {
+                            LegacyForeignWorkspaceCleanup(database, isDesktop = true).recover()
+                        }
+                    }
+                }
+                launch(Dispatchers.IO) {
+                    runStage2Branch("upgradePresetAgentAvatars") {
+                        upgradePresetAgentAvatars(database.agentDao())
+                    }
+                }
+                launch(Dispatchers.IO) {
+                    runStage2Branch("storyRunRecover") {
+                        storyRunStore.recover()
+                    }
+                }
+                launch(Dispatchers.IO) {
+                    runStage2Branch("chromeMcpPreset") {
+                        DesktopChromeMcpPreset.ensureSeeded(
+                            preferences = preferences.open(com.promenar.infinity.util.LocaleStore.PREFERENCES_NAME),
+                            skillRepository = skillRepository,
+                        )
+                    }
+                }
+                launch(Dispatchers.IO) {
+                    runStage2Branch("sessionDeletion") {
+                        sessionDeletion.recoverPhysical()
+                        sessionDeletion.resumeAfterStartup()
+                    }
+                }
+                launch(Dispatchers.IO) {
+                    runStage2Branch("productionReview") {
+                        if (productionReviewStrings == null) {
+                            productionReviewStrings = runCatching { loadReviewMessageStrings() }.getOrNull()
+                        }
+                        productionReviewDispatcher.reconcileAll()
+                    }
+                }
+                launch(Dispatchers.IO) {
+                    runStage2Branch("subagentAndBranchRecover") {
+                        generationRuntime.recoverSubagents()
+                        branchSessionService.recover()
+                    }
+                }
+                launch(Dispatchers.IO) {
+                    runStage2Branch("schedulesAndSkills") {
+                        wave4SysSync.startSchedules()
+                        wave4SysSync.startSkillStoreWork()
+                    }
+                }
+                launch(Dispatchers.IO) {
+                    runStage2Branch("realtimeSync") {
+                        realtimeSyncCoordinator.registry.attachSettingsRemoteSyncBridge(settingsRemoteSyncBridge)
+                        realtimeSyncCoordinator.attachRecordingSync(
+                            store = recordingRuntime.recordingStore,
+                            onProjected = { states ->
+                                recordingRuntime.controller.reloadFromDisk()
+                                recordingRuntime.controller.updateAudioSyncStates(states)
+                            },
+                            ensureM4aForSync = { session ->
+                                runCatching {
+                                    recordingRuntime.archiveCoordinator.archiveSession(
+                                        session,
+                                        com.promenar.infinity.recording.contracts.RecordingArchivePolicy.KEEP_PCM,
+                                    )
+                                }
+                                recordingRuntime.recordingStore.archiveAudio(session.id).takeIf { it.isFile && it.length() > 0L }
+                            },
+                            onSyncModeChanged = { mode ->
+                                recordingRuntime.controller.setSyncMode(mode)
+                            },
+                        )
+                        workspaceServicesScope.launch {
+                            launch {
+                                settingsRemoteSyncBridge.changes("settings/language").collect {
+                                    platformServices.localeController.reload()
+                                }
+                            }
+                            settingsRemoteSyncBridge.changes("settings/skills").collect { revision ->
+                                if (revision > 0L) wave4SysSync.skillStoreRepository.reloadSyncedPreferences()
+                            }
+                        }
+                        workspaceServicesScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                            collectDesktopOnboardingRealtimeSync(
+                                realtimeSyncCoordinator.remoteAppliedDomains, onboardingStateStore, database, providerManager,
+                            )
+                        }
+                        wave4SysSync.startRealtimeWork()
+                        workspaceServicesScope.launch {
+                            if (onboardingStateStore.state.value.step != OnboardingStep.COMPLETED) {
+                                // 协调器完成启动投影后发布已配对对端，补查此次投影落盘的数据。
+                                realtimeSyncCoordinator.status.first { it.pairedPeers.isNotEmpty() }
+                                settleDesktopRealtimeOnboarding(onboardingStateStore, database, providerManager)
+                            }
+                        }
+                        com.promenar.infinity.data.sync.realtime.ChatStoreRemoteSyncBridge(
+                            database = database,
+                            sessionRepository = sessionRepository,
+                            chatStore = wave2S2.store,
+                            isSessionBusy = { sessionId ->
+                                generationCoordinator.isSessionBusy(sessionId) ||
+                                    chatService.sessions.value.any { it.id == sessionId && it.isGenerating }
+                            },
+                            remoteTriggers = realtimeSyncCoordinator.remoteAppliedDomains,
+                        ).start(workspaceServicesScope)
+                    }
                 }
             }
-            settingsRemoteSyncBridge.changes("settings/skills").collect { revision ->
-                if (revision > 0L) wave4SysSync.skillStoreRepository.reloadSyncedPreferences()
+            if (installGlobalTimeouts && isLocalModelsEnabled() && localModelSlotStore.readAutoLoadOnStartup()) {
+                workspaceServicesScope.launch {
+                    val slots = try {
+                        localModelSlotStore.readRestorableSlotPaths(
+                            localModelsEnabled = isLocalModelsEnabled(),
+                            fileExists = { File(it).isFile },
+                        )
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (failure: Exception) {
+                        InfinityLogger.logError("桌面本地模型槽位读取失败", failure)
+                        return@launch
+                    }
+                    slots.forEach { (slot, path) ->
+                        try {
+                            if (isLocalModelsEnabled()) localInferenceEngine.loadModel(slot, path).getOrThrow()
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (failure: Exception) {
+                            InfinityLogger.logError("桌面本地模型槽位恢复失败：$slot", failure)
+                        } catch (failure: LinkageError) {
+                            InfinityLogger.logError("桌面本地模型原生库加载失败：$slot", failure)
+                        }
+                    }
+                }
             }
+        } finally {
+            stage2Ready.complete(Unit)
         }
-        workspaceServicesScope.launch(start = CoroutineStart.UNDISPATCHED) {
-            collectDesktopOnboardingRealtimeSync(
-                realtimeSyncCoordinator.remoteAppliedDomains, onboardingStateStore, database, providerManager,
-            )
-        }
-        wave4SysSync.startRealtimeWork()
-        workspaceServicesScope.launch {
-            if (onboardingStateStore.state.value.step != OnboardingStep.COMPLETED) {
-                // 协调器完成启动投影后发布已配对对端，补查此次投影落盘的数据。
-                realtimeSyncCoordinator.status.first { it.pairedPeers.isNotEmpty() }
-                settleDesktopRealtimeOnboarding(onboardingStateStore, database, providerManager)
-            }
-        }
-        com.promenar.infinity.data.sync.realtime.ChatStoreRemoteSyncBridge(
-            database = database,
-            sessionRepository = sessionRepository,
-            chatStore = wave2S2.store,
-            isSessionBusy = { sessionId ->
-                generationCoordinator.isSessionBusy(sessionId) ||
-                    chatService.sessions.value.any { it.id == sessionId && it.isGenerating }
-            },
-            remoteTriggers = realtimeSyncCoordinator.remoteAppliedDomains,
-        ).start(workspaceServicesScope)
     }
 
     internal suspend fun ensureLibraryRoot(): FileEntry = libraryRootLock.withLock {
@@ -1184,8 +1283,10 @@ class DesktopAppGraph private constructor(
         }.getOrElse { "$template (${args.joinToString(", ")})" }
     }
 
-    private suspend fun beforeRestore() {
+    internal suspend fun beforeRestore() {
         check(!closed.get()) { "桌面应用图已关闭" }
+        startStage2()
+        stage2Ready.await()
         checkTheaterIdleForRestore()
         checkSubagentsIdleForRestore()
         check(chatService.sessions.value.none { it.isGenerating } &&
@@ -1233,6 +1334,8 @@ class DesktopAppGraph private constructor(
         }
         providerStore.reload()
         wave2S2.reloadAfterRestore()
+        (wave3.libraryKnowledgeSource as? com.promenar.infinity.data.library.DefaultLibraryKnowledgeSource)
+            ?.invalidateCachedRoot()
         backupRestoreLease.getAndSet(null)?.release() ?: wave4StoryRecording.reloadRecordingIfPaused()
         resumeRestoredIndex.set(true)
     }
@@ -1279,6 +1382,8 @@ class DesktopAppGraph private constructor(
     @Synchronized
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
+        stage2StartGate.cancel()
+        stage2Ready.complete(Unit)
         val initializedBrowser = synchronized(agentBrowserLock) {
             agentBrowserClosed = true
             agentBrowserInstance.also { agentBrowserInstance = null }
@@ -1348,12 +1453,26 @@ class DesktopAppGraph private constructor(
     companion object {
         fun create(
             paths: DesktopAppPaths = DesktopAppPaths.default(),
-        ): DesktopAppGraph = create(paths, MacKeychainSecretStore(indexFile = paths.dataDir.resolve("secret-index.json")))
+            deferStage2: Boolean = false,
+            loadNativeBridges: Boolean = false,
+        ): DesktopAppGraph = open(
+            paths = paths,
+            secretStore = MacKeychainSecretStore(indexFile = paths.dataDir.resolve("secret-index.json")),
+            deferStage2 = deferStage2,
+            loadNativeBridgesInStage2 = loadNativeBridges,
+        )
 
         /** 仅供无头验收与临时沙箱使用：使用内存 SecretStore，避免污染本机系统钥匙串。 */
         fun createEphemeral(
             paths: DesktopAppPaths,
-        ): DesktopAppGraph = createEphemeral(paths, router = null)
+            deferStage2: Boolean = false,
+            loadNativeBridges: Boolean = false,
+        ): DesktopAppGraph = createEphemeral(
+            paths = paths,
+            router = null,
+            deferStage2 = deferStage2,
+            loadNativeBridges = loadNativeBridges,
+        )
 
         internal fun create(
             paths: DesktopAppPaths = DesktopAppPaths.default(),
@@ -1362,7 +1481,12 @@ class DesktopAppGraph private constructor(
             protocolFactory: ((DesktopProviderDraft, DesktopModelEntry, String) -> LlmProtocol)? = null,
             storyLlmGateway: StoryLlmGateway? = null,
             s2Router: ProviderRequestRouter? = null,
-        ): DesktopAppGraph = open(paths, secretStore, queryDispatcher, protocolFactory, storyLlmGateway, s2Router)
+            deferStage2: Boolean = false,
+            loadNativeBridges: Boolean = false,
+        ): DesktopAppGraph = open(
+            paths, secretStore, queryDispatcher, protocolFactory, storyLlmGateway, s2Router,
+            deferStage2 = deferStage2, loadNativeBridgesInStage2 = loadNativeBridges,
+        )
 
         internal fun createEphemeral(
             paths: DesktopAppPaths,
@@ -1372,12 +1496,16 @@ class DesktopAppGraph private constructor(
             agentBrowserHostFactory: (DesktopPlatformAssets) -> AgentBrowserHost = { createDesktopAgentBrowserHost(it) },
             enableBrowserTools: Boolean = defaultPlatformCapabilities().supportsWkWebViewBrowser,
             systemTurnNotifier: DesktopSystemTurnNotifier = MacDesktopSystemTurnNotifier,
+            deferStage2: Boolean = false,
+            loadNativeBridges: Boolean = false,
         ): DesktopAppGraph = open(
             paths, InMemoryEphemeralSecretStore(), s2Router = router, embeddingHttp = embeddingHttp,
             clock = clock, ephemeral = true,
             agentBrowserHostFactory = agentBrowserHostFactory,
             enableBrowserTools = enableBrowserTools,
             systemTurnNotifier = systemTurnNotifier,
+            deferStage2 = deferStage2,
+            loadNativeBridgesInStage2 = loadNativeBridges,
         )
 
         private const val LIBRARY_SESSION = "__infinity_rag_workspace__"
@@ -1396,6 +1524,8 @@ class DesktopAppGraph private constructor(
             agentBrowserHostFactory: (DesktopPlatformAssets) -> AgentBrowserHost = { createDesktopAgentBrowserHost(it) },
             enableBrowserTools: Boolean = defaultPlatformCapabilities().supportsWkWebViewBrowser,
             systemTurnNotifier: DesktopSystemTurnNotifier = MacDesktopSystemTurnNotifier,
+            deferStage2: Boolean = false,
+            loadNativeBridgesInStage2: Boolean = false,
         ): DesktopAppGraph {
             paths.ensureCreated()
             val handle = DesktopDatabaseFactory.open(paths.databaseFile, queryDispatcher)
@@ -1418,7 +1548,7 @@ class DesktopAppGraph private constructor(
                         embeddingSpaceKey = { graph?.currentEmbeddingSpaceKey() },
                         avatarRoot = DesktopPlatformServices.avatarDirectory(platformPaths), includePetAuthoring = false,
                         portraitRoot = paths.portraitsDir,
-                        startSchedules = false, startRealtime = false,
+                        startSchedules = false, startRealtime = false, startSkillStore = false,
                         onRemoteSessionDeleted = { checkNotNull(graph).sessionDeletion.finishRemote(it) },
                         beforeRestore = { checkNotNull(graph).beforeRestore() },
                         afterRestore = { checkNotNull(graph).afterRestore() },
@@ -1431,11 +1561,16 @@ class DesktopAppGraph private constructor(
                         agentBrowserHostFactory = agentBrowserHostFactory,
                         enableBrowserTools = enableBrowserTools,
                         systemTurnNotifier = systemTurnNotifier,
+                        loadNativeBridgesInStage2 = loadNativeBridgesInStage2,
                     ).also {
                         graph = it
-                        DesktopImageLoader.bindWorkspaceMediaResolver(it, it.s2WorkspaceFiles)
-                        it.sessionDeletion.recoverPhysical()
-                        it.assemble(embeddingHttp)
+                        DesktopImageLoader.bindWorkspaceMediaResolver(it, it.s2WorkspaceFiles, paths.cachesDir)
+                        it.assembleStage1(embeddingHttp, deferStage2)
+                        if (!deferStage2) {
+                            it.stage2StartGate.complete(Unit)
+                            it.stage2Started.set(true)
+                            it.runStage2Internal()
+                        }
                     }
                 }
             } catch (failure: Throwable) {

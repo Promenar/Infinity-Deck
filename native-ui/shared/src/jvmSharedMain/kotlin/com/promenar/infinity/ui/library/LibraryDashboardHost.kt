@@ -114,34 +114,49 @@ internal fun LibraryOverviewContent(host: LibraryPageHost, padding: PaddingValue
     }.collectAsStateWithLifecycle(initialValue = emptyList())
     val nav = host.navigator
     val phone = !nav.twoPane
-    val showPlaces = phone || nav.expanded
+    val paneTransitioning = LocalPaneTransitioning.current
+    // 两栏展开期间延后呈现“快捷固定与位置”纵向展开，避免与横向宽度重排同帧碰撞。
+    val showPlaces = phone || (nav.expanded && !paneTransitioning)
     val locations by vm.locations.collectAsStateWithLifecycle()
-    val hasRemote = locations.locations.any { it.storageKind == FileLocationStorageKind.SFTP_REMOTE } ||
-        tasks.any { it.state.isActiveTransfer() || it.state == RemoteTransferState.PAUSED }
+    val hasRemote = remember(locations.locations, tasks) {
+        locations.locations.any { it.storageKind == FileLocationStorageKind.SFTP_REMOTE } ||
+            tasks.any { it.state.isActiveTransfer() || it.state == RemoteTransferState.PAUSED }
+    }
     val selected = host.selectedLibraryDay.value
     val day = week?.firstOrNull { it.date.toEpochDay() == selected }?.date
     // 返回首帧直接读取已有快照。切换日期时，标题与文档随同一份结果更新。
     val filtered = if (day != null) host.selectedTimeline?.collectAsStateWithLifecycle()?.value else null
     val timeline = filtered ?: latest?.let { LibraryTimeline(null, it) }
     val groups = rememberLibraryNavGroups(host)
-    val pins = groups.firstOrNull { it.kind == LibraryNavGroupKind.QUICK_ACCESS }?.entries.orEmpty().filter { it.pinRef != null }
-    LibraryDashboard(
-        padding = padding, phone = phone, now = now, overview = overview, latest = latest, week = week.orEmpty(),
-        desktop = LocalPlatformCapabilities.current.isDesktop, showLocations = showPlaces,
-        timeline = timeline, pending = pending, busy = busy, cited = cited,
-        preview = { id ->
+    val pins = remember(groups) {
+        groups.firstOrNull { it.kind == LibraryNavGroupKind.QUICK_ACCESS }?.entries.orEmpty().filter { it.pinRef != null }
+    }
+    val previewProvider: @Composable (String) -> String? = remember(vm) {
+        { id ->
             val snippet by remember(vm, id) { vm.preview(id) }.collectAsStateWithLifecycle(null)
             snippet
-        },
-        open = { key ->
+        }
+    }
+    val openEntry: (String) -> Unit = remember(nav, host.ask) {
+        { key ->
             when (key) {
                 LibraryPageKeys.ASK -> host.ask.onOpen()
                 LibraryPageKeys.FILES -> nav.push(LibraryPageKeys.RECENT)
                 LibraryPageKeys.MEMORY, LibraryPageKeys.GRAPH, LibraryPageKeys.FRAGMENTS -> nav.openSection(key)
                 else -> nav.push(key)
             }
-        },
-        selectDay = { host.selectedLibraryDay.value = it?.toEpochDay() },
+        }
+    }
+    val selectDay: (LocalDate?) -> Unit = remember(host.selectedLibraryDay) {
+        { host.selectedLibraryDay.value = it?.toEpochDay() }
+    }
+    LibraryDashboard(
+        padding = padding, phone = phone, now = now, overview = overview, latest = latest, week = week.orEmpty(),
+        desktop = LocalPlatformCapabilities.current.isDesktop, showLocations = showPlaces,
+        timeline = timeline, pending = pending, busy = busy, cited = cited,
+        preview = previewProvider,
+        open = openEntry,
+        selectDay = selectDay,
         resolve = vm::resolve,
         pins = if (pins.isEmpty()) null else ({ LibraryQuickPins(pins, nav::push, host.locationActions) }),
         locations = { LibraryLocationRows(host, dashboard = true) },

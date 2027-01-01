@@ -3,10 +3,14 @@ package com.promenar.infinity.ui.settings
 import com.promenar.infinity.ui.common.InfinityNoticeSource
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.rememberTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -60,12 +64,17 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.layout.layout
 import com.promenar.infinity.platform.LocalPlatformCapabilities
 import com.promenar.infinity.ui.common.LocalSettingsObjectColumns
 import com.promenar.infinity.ui.common.LocalSettingsObjectSplit
@@ -93,7 +102,9 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
@@ -192,6 +203,7 @@ import com.promenar.infinity.ui.common.LocalInfinityNoticeController
 import com.promenar.infinity.ui.common.ModelBrandIcon
 import com.promenar.infinity.ui.common.ModelBrandResolver
 import com.promenar.infinity.ui.common.ModelBrandTile
+import com.promenar.infinity.ui.common.ModelCapabilityBadge
 import com.promenar.infinity.ui.common.ModelCapabilityBadges
 import com.promenar.infinity.ui.common.ProvideGroupedPress
 import com.promenar.infinity.ui.common.SnackbarType
@@ -199,6 +211,7 @@ import com.promenar.infinity.ui.common.bettboxListGroupItem
 import com.promenar.infinity.ui.common.brandAccentColor
 import com.promenar.infinity.ui.common.horizontalFadingEdges
 import com.promenar.infinity.ui.common.infinityHorizontalWheelScroll
+import com.promenar.infinity.ui.common.motion.LocalMotionPaused
 import com.promenar.infinity.ui.common.providerDisplayName
 import com.promenar.infinity.ui.common.status.NoticeSeverity
 import com.promenar.infinity.ui.common.status.UiStatusNotice
@@ -209,6 +222,7 @@ import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.infinityDomainColors
+import com.promenar.infinity.ui.theme.rememberLastNonNull
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
@@ -233,6 +247,7 @@ internal class ProviderSyncRequests(val scope: CoroutineScope? = null) {
 
 internal val LocalProviderSyncRequests = compositionLocalOf<ProviderSyncRequests?> { null }
 
+@Immutable
 internal data class ProviderModelsScreenState(
     val providerName: String,
     val providerId: String,
@@ -249,6 +264,7 @@ internal data class ProviderModelsScreenState(
     val isTailnetProvider: Boolean = false,
 )
 
+@Immutable
 internal data class ProviderModelsScreenActions(
     val onRefresh: () -> Unit,
     val onAdd: (id: String, name: String) -> Boolean,
@@ -288,9 +304,8 @@ fun ProviderModelsScreen(
     val requests = LocalProviderSyncRequests.current
     val scope = requests?.scope ?: rememberCoroutineScope()
     val request = remember(requests, providerId) { requests?.forProvider(providerId) ?: ProviderSyncRequest() }
-    val syncGate = request.gate
-    var isFetching by request.running
-    var syncNotice by request.notice
+    val isFetching by request.running
+    val syncNotice by request.notice
 
     val provider = remember(providers, providerId) {
         providers.find { it.id == providerId }
@@ -309,73 +324,95 @@ fun ProviderModelsScreen(
         models.filter { it.providerId == providerId }
     }
 
-    val state = ProviderModelsScreenState(
-        providerName = effectiveTitle,
-        providerId = providerId,
-        isFetching = isFetching,
-        syncNotice = syncNotice,
-        models = scopedModels,
-        modelTestStates = modelTestStates,
-        catalogStatus = catalogStatus,
-        lastSyncAtMillis = providerStatuses[providerId]?.lastModelSyncAtMillis,
-        providerBaseUrl = provider?.baseUrl,
-        providerProtocolType = provider?.protocolType ?: ProtocolType.Generic_OpenAI_Compat,
-        isTailnetProvider = isTailnetProvider,
-    )
+    val lastSyncAtMillis = providerStatuses[providerId]?.lastModelSyncAtMillis
+    val providerBaseUrl = provider?.baseUrl
+    val providerProtocolType = provider?.protocolType ?: ProtocolType.Generic_OpenAI_Compat
+    val state = remember(
+        effectiveTitle,
+        providerId,
+        isFetching,
+        syncNotice,
+        scopedModels,
+        modelTestStates,
+        catalogStatus,
+        lastSyncAtMillis,
+        providerBaseUrl,
+        providerProtocolType,
+        isTailnetProvider,
+    ) {
+        ProviderModelsScreenState(
+            providerName = effectiveTitle,
+            providerId = providerId,
+            isFetching = isFetching,
+            syncNotice = syncNotice,
+            models = scopedModels,
+            modelTestStates = modelTestStates,
+            catalogStatus = catalogStatus,
+            lastSyncAtMillis = lastSyncAtMillis,
+            providerBaseUrl = providerBaseUrl,
+            providerProtocolType = providerProtocolType,
+            isTailnetProvider = isTailnetProvider,
+        )
+    }
 
-    val actions = ProviderModelsScreenActions(
-        onRefresh = {
-            if (syncGate.tryAcquire()) {
-                isFetching = true
-                syncNotice = ModelSyncNotice.loading()
-                request.job = scope.launch {
-                    try {
-                        syncNotice = when (val result = viewModel.syncProviderModels(providerId)) {
-                            ProviderModelSyncOutcome.ProviderNotFound -> ModelSyncNotice.providerNotFound()
-                            ProviderModelSyncOutcome.NoModels -> ModelSyncNotice.noModelsFound()
-                            is ProviderModelSyncOutcome.Synced -> {
-                                val base = if (result.added > 0 || result.updated > 0) {
-                                    ModelSyncNotice.synced(result.added, result.updated)
-                                } else {
-                                    ModelSyncNotice.upToDate()
-                                }
-                                if (result.usedFallback) {
-                                    base.copy(
-                                        severity = NoticeSeverity.Warning,
-                                        technical = "built_in_model_fallback_used",
-                                    )
-                                } else {
-                                    base
+    val currentOnEditProvider by rememberUpdatedState(onEditProvider)
+    val currentOnOpenMediaModel by rememberUpdatedState(onOpenMediaModel)
+    val hasOpenMediaModel = onOpenMediaModel != null
+    val actions = remember(viewModel, providerId, request, scope, hasOpenMediaModel) {
+        ProviderModelsScreenActions(
+            onRefresh = {
+                if (request.gate.tryAcquire()) {
+                    request.running.value = true
+                    request.notice.value = ModelSyncNotice.loading()
+                    request.job = scope.launch {
+                        try {
+                            request.notice.value = when (val result = viewModel.syncProviderModels(providerId)) {
+                                ProviderModelSyncOutcome.ProviderNotFound -> ModelSyncNotice.providerNotFound()
+                                ProviderModelSyncOutcome.NoModels -> ModelSyncNotice.noModelsFound()
+                                is ProviderModelSyncOutcome.Synced -> {
+                                    val base = if (result.added > 0 || result.updated > 0) {
+                                        ModelSyncNotice.synced(result.added, result.updated)
+                                    } else {
+                                        ModelSyncNotice.upToDate()
+                                    }
+                                    if (result.usedFallback) {
+                                        base.copy(
+                                            severity = NoticeSeverity.Warning,
+                                            technical = "built_in_model_fallback_used",
+                                        )
+                                    } else {
+                                        base
+                                    }
                                 }
                             }
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (error: Exception) {
+                            request.notice.value = ModelSyncNotice.syncFailed(error.message)
+                        } finally {
+                            request.running.value = false
+                            request.gate.release()
                         }
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (error: Exception) {
-                        syncNotice = ModelSyncNotice.syncFailed(error.message)
-                    } finally {
-                        isFetching = false
-                        syncGate.release()
                     }
                 }
-            }
-        },
-        onAdd = { id, name -> viewModel.addCustomModel(providerId, id, name) },
-        onDisableAll = { viewModel.disableAllModels(providerId) },
-        onDeleteAll = { viewModel.deleteAllModels(providerId) },
-        onUpdate = { viewModel.updateUserModel(it) },
-        onToggle = { modelId -> viewModel.toggleModel(modelId) },
-        onTest = { modelId -> viewModel.testModel(modelId) },
-        onCancelTest = { modelId -> viewModel.cancelModelTest(modelId) },
-        onDelete = { modelId -> viewModel.deleteModel(modelId) },
-        onClearNotice = { syncNotice = null },
-        onRefreshCatalog = { viewModel.refreshModelCatalog() },
-        onEditProvider = onEditProvider,
-        onOpenMediaModel = onOpenMediaModel,
-        onSetMediaSettings = { modelId, settings -> viewModel.setMediaModelSettings(modelId, settings) },
-        onSetCustomPricing = { modelId, pricing -> viewModel.setCustomModelPricing(modelId, pricing) },
-        onPreviewCatalogMatch = { remoteId -> viewModel.previewModelCatalogMatch(providerId, remoteId) },
-    )
+            },
+            onAdd = { id, name -> viewModel.addCustomModel(providerId, id, name) },
+            onDisableAll = { viewModel.disableAllModels(providerId) },
+            onDeleteAll = { viewModel.deleteAllModels(providerId) },
+            onUpdate = { viewModel.updateUserModel(it) },
+            onToggle = { modelId -> viewModel.toggleModel(modelId) },
+            onTest = { modelId -> viewModel.testModel(modelId) },
+            onCancelTest = { modelId -> viewModel.cancelModelTest(modelId) },
+            onDelete = { modelId -> viewModel.deleteModel(modelId) },
+            onClearNotice = { request.notice.value = null },
+            onRefreshCatalog = { viewModel.refreshModelCatalog() },
+            onEditProvider = { currentOnEditProvider() },
+            onOpenMediaModel = if (hasOpenMediaModel) { modelId -> currentOnOpenMediaModel?.invoke(modelId) } else null,
+            onSetMediaSettings = { modelId, settings -> viewModel.setMediaModelSettings(modelId, settings) },
+            onSetCustomPricing = { modelId, pricing -> viewModel.setCustomModelPricing(modelId, pricing) },
+            onPreviewCatalogMatch = { remoteId -> viewModel.previewModelCatalogMatch(providerId, remoteId) },
+        )
+    }
 
     ProviderModelsScreenContent(
         state = state,
@@ -434,8 +471,9 @@ internal fun ProviderModelsScreenContent(
             selectedModelId = reconcileEditingModelId(selectedModelId, state.models)
         }
         if (selectedModelId == null) {
-            backProgress = 0f
             autoEnableEditingModelId = null
+        } else {
+            backProgress = 0f
         }
     }
     PredictiveBackHandler(enabled = selectedModel != null) { progress ->
@@ -466,46 +504,73 @@ internal fun ProviderModelsScreenContent(
         applyProviderModelFilter(bySearch, activeFilter)
     }
 
-    Box(Modifier.fillMaxSize()) {
-        AnimatedContent(
-            targetState = selectedModelId,
-            transitionSpec = { InfinityMotion.sharedAxisX(forward = targetState != null) },
-            contentAlignment = Alignment.TopStart,
-            label = "provider_models_editor_switch",
-        ) { editingId ->
-            val editing = editingId?.let { id -> state.models.firstOrNull { it.id == id } }
-            if (editing != null) {
-                val density = LocalDensity.current
-                ModelEditorScreen(
-                    model = editing,
-                    testState = state.modelTestStates[editing.id] ?: ModelTestState.Idle,
-                    onClose = { selectedModelId = null },
-                    onToggle = { actions.onToggle(editing.id) },
-                    autoEnableOnClassify = autoEnableEditingModelId == editing.id,
-                    onAutoEnableConsumed = { autoEnableEditingModelId = null },
-                    onOpenMediaSettings = actions.onOpenMediaModel?.let { open -> { open(editing.id) } },
-                    onSetMediaSettings = actions.onSetMediaSettings?.let { set -> { settings -> set(editing.id, settings) } },
-                    onSetCustomPricing = actions.onSetCustomPricing?.let { set -> { pricing -> set(editing.id, pricing) } },
-                    providerProtocolType = state.providerProtocolType,
-                    providerBaseUrl = state.providerBaseUrl,
-                    onUpdate = actions.onUpdate,
-                    onTest = { actions.onTest(editing.id) },
-                    onCancel = { actions.onCancelTest(editing.id) },
-                    onDelete = {
-                        actions.onDelete(editing.id)
-                        selectedModelId = null
-                    },
-                    // 预测性返回：随手势右移并略微缩小，松手后由切换动效退回列表。
-                    modifier = Modifier.graphicsLayer {
-                        val p = backProgress
-                        translationX = with(density) { 32.dp.toPx() } * p
-                        scaleX = 1f - 0.06f * p
-                        scaleY = 1f - 0.06f * p
-                    },
-                )
+    // 底层列表在进出模型编辑页期间保持挂载，消除百条模型列表的销毁与重建开销；
+    // 仅当编辑页转场彻底结束且无预测性返回拖动手势时切入零尺寸静音保活，保证 sharedAxisX 与跟手缩放出底零闪白。
+    val editorOpen = selectedModel != null
+    val lastEditingModel = rememberLastNonNull(selectedModel, state.providerId)
+    val editorVis = remember(state.providerId) { MutableTransitionState(editorOpen) }
+    editorVis.targetState = editorOpen
+    val editorTransition = rememberTransition(editorVis, label = "provider_models_editor_switch")
+    val listShiftFraction = editorTransition.animateFloat(
+        transitionSpec = { tween(InfinityMotion.effectiveDurationMedium, easing = InfinityMotion.EmphasizedDecelerate) },
+        label = "provider_models_list_shift",
+    ) { editing -> if (editing) -1f else 0f }
+    val listAlpha = editorTransition.animateFloat(
+        transitionSpec = {
+            if (targetState) {
+                tween(if (InfinityMotion.desktopProfile) 60 else InfinityMotion.DurationFadeOut, easing = FastOutLinearInEasing)
             } else {
+                val fadeOut = InfinityMotion.effectiveDurationFadeOut
+                val dur = (InfinityMotion.effectiveDurationMedium - fadeOut).coerceAtLeast(60)
+                tween(dur, delayMillis = fadeOut, easing = LinearOutSlowInEasing)
+            }
+        },
+        label = "provider_models_list_alpha",
+    ) { editing -> if (editing) 0f else 1f }
+    val listHidden by remember(editorVis) {
+        androidx.compose.runtime.derivedStateOf {
+            editorVis.isIdle && editorVis.currentState && backProgress <= 0f
+        }
+    }
+    LaunchedEffect(editorVis.isIdle, editorVis.currentState) {
+        // 预测性返回松手确认后保持手势进度至退场动画收尾，避免瞬间清零引起列表闪黑跳顿。
+        if (editorVis.isIdle && !editorVis.currentState && backProgress != 0f) {
+            backProgress = 0f
+        }
+    }
+    val parentMotionPaused = LocalMotionPaused.current
+
+    Box(Modifier.fillMaxSize()) {
+        CompositionLocalProvider(LocalMotionPaused provides (parentMotionPaused || listHidden)) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .focusProperties { canFocus = !listHidden && !editorOpen }
+                    .then(
+                        if (listHidden) {
+                            Modifier.clearAndSetSemantics { hideFromAccessibility() }
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .layout { measurable, constraints ->
+                        if (listHidden) return@layout layout(0, 0) {}
+                        val placeable = measurable.measure(constraints)
+                        layout(placeable.width, placeable.height) {
+                            placeable.place(0, 0)
+                        }
+                    }
+                    .graphicsLayer {
+                        val p = backProgress.coerceIn(0f, 1f)
+                        val divisor = if (InfinityMotion.desktopProfile) 16f else 10f
+                        val shift = if (p > 0f) listShiftFraction.value * (1f - p) else listShiftFraction.value
+                        translationX = size.width / divisor * shift
+                        alpha = if (p > 0f) maxOf(listAlpha.value, p) else listAlpha.value
+                    },
+            ) {
                 ProviderModelsListPage(
                     state = state,
+                    selectedModelId = selectedModelId,
                     initialFocus = lastFocus,
                     onFocus = { lastFocus = it },
                     actions = actions,
@@ -534,6 +599,43 @@ internal fun ProviderModelsScreenContent(
                         selectedModelId = model.id
                     },
                     specLibrary = specLibrary,
+                )
+            }
+        }
+        editorTransition.AnimatedVisibility(
+            visible = { it },
+            enter = InfinityMotion.sharedAxisXEnter(forward = true),
+            exit = InfinityMotion.sharedAxisXExit(forward = false),
+        ) {
+            val editing = selectedModel ?: lastEditingModel
+            if (editing != null) {
+                val density = LocalDensity.current
+                ModelEditorScreen(
+                    model = editing,
+                    testState = state.modelTestStates[editing.id] ?: ModelTestState.Idle,
+                    onClose = { selectedModelId = null },
+                    onToggle = { actions.onToggle(editing.id) },
+                    autoEnableOnClassify = autoEnableEditingModelId == editing.id,
+                    onAutoEnableConsumed = { autoEnableEditingModelId = null },
+                    onOpenMediaSettings = actions.onOpenMediaModel?.let { open -> { open(editing.id) } },
+                    onSetMediaSettings = actions.onSetMediaSettings?.let { set -> { settings -> set(editing.id, settings) } },
+                    onSetCustomPricing = actions.onSetCustomPricing?.let { set -> { pricing -> set(editing.id, pricing) } },
+                    providerProtocolType = state.providerProtocolType,
+                    providerBaseUrl = state.providerBaseUrl,
+                    onUpdate = actions.onUpdate,
+                    onTest = { actions.onTest(editing.id) },
+                    onCancel = { actions.onCancelTest(editing.id) },
+                    onDelete = {
+                        actions.onDelete(editing.id)
+                        selectedModelId = null
+                    },
+                    // 预测性返回：随手势右移并略微缩小，松手后由切换动效退回列表。
+                    modifier = Modifier.graphicsLayer {
+                        val p = backProgress
+                        translationX = with(density) { 32.dp.toPx() } * p
+                        scaleX = 1f - 0.06f * p
+                        scaleY = 1f - 0.06f * p
+                    },
                 )
             }
         }
@@ -590,6 +692,7 @@ internal fun ProviderModelsScreenContent(
 
 @Composable
 private fun ProviderModelsListPage(
+    selectedModelId: String?,
     initialFocus: String?,
     onFocus: (String) -> Unit,
     state: ProviderModelsScreenState,
@@ -608,21 +711,39 @@ private fun ProviderModelsListPage(
     onAdjustUnknown: (ModelInfo) -> Unit,
     specLibrary: SpecLibraryUi?,
 ) {
-    // 只在重返当前对象时恢复焦点。列表滚动后新进入视口的行不能再抢焦点。
+    // 列表保活期间只在首次重返或从编辑态关闭时恢复焦点，滚动后新进入视口的行不再抢焦点。
     val desktop = LocalPlatformCapabilities.current.isDesktop
-    val restore = remember { initialFocus.takeIf { desktop } }
+    val latestInitialFocus by rememberUpdatedState(initialFocus)
+    var restoreTarget by remember(state.providerId) {
+        mutableStateOf(if (desktop && selectedModelId == null) initialFocus else null)
+    }
+    var wasEditing by remember(state.providerId) { mutableStateOf(selectedModelId != null) }
     val requester = remember { FocusRequester() }
     fun control(id: String) = if (!desktop) Modifier else Modifier
-        .then(if (id == restore) Modifier.focusRequester(requester) else Modifier)
+        .then(if (id == restoreTarget) Modifier.focusRequester(requester) else Modifier)
         .onFocusChanged { if (it.isFocused) onFocus(id) }
-    LaunchedEffect(Unit) {
-        if (restore != null) {
+    LaunchedEffect(selectedModelId) {
+        val editing = selectedModelId != null
+        val returnedFromEditor = wasEditing && !editing
+        wasEditing = editing
+        val target = when {
+            !desktop || editing -> null
+            returnedFromEditor -> latestInitialFocus
+            else -> restoreTarget
+        }
+        if (target != null) {
+            restoreTarget = target
             withFrameNanos { }
-            if (restore == "@search" || listState.layoutInfo.visibleItemsInfo.any { it.key == restore }) {
-                requester.requestFocus()
+            withFrameNanos { }
+            if (target == "@search" || listState.layoutInfo.visibleItemsInfo.any { it.key == target }) {
+                runCatching { requester.requestFocus() }
             }
+            restoreTarget = null
+        } else if (editing) {
+            restoreTarget = null
         }
     }
+    val enabledCount = remember(state.models) { state.models.count { it.enabled } }
     InfinitySettingsPageLayout(
         title = state.providerName,
         onBack = if (LocalSettingsObjectSplit.current) null else onNavigateBack,
@@ -666,7 +787,7 @@ private fun ProviderModelsListPage(
                 modifier = Modifier.testTag(UiTags.PROVIDER_MODELS_SEARCH_FIELD),
             )
             ProviderModelsSyncBar(
-                enabledCount = state.models.count { it.enabled },
+                enabledCount = enabledCount,
                 totalCount = state.models.size,
                 isFetching = state.isFetching,
                 lastSyncAtMillis = state.lastSyncAtMillis,
@@ -1317,19 +1438,34 @@ internal fun ProviderModelsModelRow(
     val remoteModelId = remember(model.id, model.remoteModelId) {
         model.remoteModelId.ifBlank { model.id.substringAfter("::", model.id) }
     }
+    val brandKey = remember(remoteModelId) { ModelBrandResolver.brandKey(remoteModelId) }
     val showRemoteId = remember(model.name, remoteModelId) {
         shouldShowModelRemoteId(model.name, remoteModelId)
     }
-    val badges = modelCapabilityBadges(model)
-    val capabilitiesDescription = if (badges.isEmpty() || isUnknown) {
+    val capabilitySpecs = remember(model.capabilities, isUnknown) {
+        if (isUnknown || model.capabilities.isEmpty()) {
+            emptyList()
+        } else {
+            val keys = model.capabilities.mapTo(mutableSetOf()) { it.lowercase() }
+            ModelCapabilitySpecs.filter { it.key in keys }
+        }
+    }
+    val badgeLabels = capabilitySpecs.map { stringResource(it.labelRes) }
+    val badges = remember(capabilitySpecs, badgeLabels) {
+        capabilitySpecs.indices.map { index ->
+            ModelCapabilityBadge(icon = capabilitySpecs[index].icon, label = badgeLabels[index])
+        }
+    }
+    val listSeparator = stringResource(Res.string.model_editor_list_separator)
+    val joinedCapabilities = remember(badges, listSeparator, isUnknown) {
+        if (badges.isEmpty() || isUnknown) "" else badges.joinToString(listSeparator) { it.label }
+    }
+    val capabilitiesDescription = if (joinedCapabilities.isEmpty()) {
         ""
     } else {
-        stringResource(
-            Res.string.provider_models_capabilities_description,
-            badges.joinToString(stringResource(Res.string.model_editor_list_separator)) { it.label },
-        )
+        stringResource(Res.string.provider_models_capabilities_description, joinedCapabilities)
     }
-    val contextShort = formatTokenShort(model.contextLength)
+    val contextShort = remember(model.contextLength) { formatTokenShort(model.contextLength) }
     val (typeBg, typeFg) = when (normalizedType) {
         "reasoning" -> scheme.primaryContainer.copy(alpha = 0.65f) to scheme.onPrimaryContainer
         "speech", "realtime" -> scheme.tertiaryContainer.copy(alpha = 0.72f) to scheme.onTertiaryContainer
@@ -1374,6 +1510,7 @@ internal fun ProviderModelsModelRow(
                     modelId = remoteModelId,
                     size = ModelTileSize,
                     shape = RoundedCornerShape(11.dp),
+                    brandOverride = brandKey,
                     fallbackIcon = modelTypeIcon(model.type),
                     withHairlineBorder = true,
                 )

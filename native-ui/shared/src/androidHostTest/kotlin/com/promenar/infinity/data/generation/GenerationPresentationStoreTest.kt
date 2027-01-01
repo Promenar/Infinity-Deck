@@ -8,6 +8,8 @@ import com.promenar.infinity.domain.generation.GenerationSnapshot
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
 
@@ -227,5 +229,65 @@ class GenerationPresentationStoreTest {
         assertThat(store.observe("A")).isSameInstanceAs(observed)
         assertThat(observed.value?.taskId).isEqualTo("new-task")
         assertThat(observed.value?.streamingContent).isEqualTo("visible")
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `高频流式快照按24ms合批且首包错误与阶段终态立即透传`() = runTest {
+        var nowNanos = 1_000_000_000L
+        val store = GenerationPresentationStore(
+            streamingBatchIntervalMs = 24L,
+            monotonicClockNanos = { nowNanos },
+            batchScope = backgroundScope,
+        )
+        store.begin("A", "task-A", "a1")
+        val published = mutableListOf<String>()
+        val job = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            store.observe("A").collect { state ->
+                if (state != null && state.streamingContent.isNotEmpty()) {
+                    published += state.streamingContent
+                }
+            }
+        }
+        try {
+            // 首个分片立即透传
+            store.accept("A", "task-A", GenerationEvent.SnapshotChanged(GenerationSnapshot(content = "a")))
+            assertThat(store.observe("A").value?.streamingContent).isEqualTo("a")
+
+            // 窗口内连续分片被合批，不逐片推送
+            nowNanos += 4_000_000L
+            store.accept("A", "task-A", GenerationEvent.SnapshotChanged(GenerationSnapshot(content = "ab")))
+            nowNanos += 4_000_000L
+            store.accept("A", "task-A", GenerationEvent.SnapshotChanged(GenerationSnapshot(content = "abc")))
+            nowNanos += 4_000_000L
+            store.accept("A", "task-A", GenerationEvent.SnapshotChanged(GenerationSnapshot(content = "abcd")))
+            assertThat(store.observe("A").value?.streamingContent).isEqualTo("a")
+
+            // 到达 24ms 窗口尾部一次性冲刷最新内容
+            nowNanos += 20_000_000L
+            advanceTimeBy(24)
+            runCurrent()
+            assertThat(store.observe("A").value?.streamingContent).isEqualTo("abcd")
+            assertThat(published).containsExactly("a", "abcd").inOrder()
+
+            // 窗口内出现阶段终态事件时必须先刷出挂起正文再落终态
+            nowNanos += 2_000_000L
+            store.accept("A", "task-A", GenerationEvent.SnapshotChanged(GenerationSnapshot(content = "abcde")))
+            assertThat(store.observe("A").value?.streamingContent).isEqualTo("abcd")
+            store.accept("A", "task-A", GenerationEvent.PhaseChanged(com.promenar.infinity.domain.generation.GenerationPhase.COMPLETED))
+            assertThat(store.observe("A").value?.streamingContent).isEqualTo("abcde")
+            assertThat(store.observe("A").value?.generating).isFalse()
+
+            // 带错误快照即使仍在合批窗口内也立即透传
+            store.begin("B", "task-B", "b1")
+            store.accept("B", "task-B", GenerationEvent.SnapshotChanged(GenerationSnapshot(content = "x")))
+            val failure = GenerationFailure(GenerationFailureCode.NETWORK, technical = "io")
+            nowNanos += 1_000_000L
+            store.accept("B", "task-B", GenerationEvent.SnapshotChanged(GenerationSnapshot(content = "xy", failure = failure)))
+            assertThat(store.observe("B").value?.streamingContent).isEqualTo("xy")
+            assertThat(store.observe("B").value?.error).isSameInstanceAs(failure)
+        } finally {
+            job.cancel()
+        }
     }
 }

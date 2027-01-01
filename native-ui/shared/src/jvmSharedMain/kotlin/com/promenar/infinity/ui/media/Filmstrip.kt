@@ -73,7 +73,18 @@ internal fun Filmstrip(
             if (total > maxWidth) break
         }
         val loop = count > 1 && total > maxWidth
-        val row = remember(state, loop) { LazyListState(if (loop) filmStart(count) else 0) }
+        // 复用同一 LazyListState，避免比例解析后 loop 切换导致整条画带销毁重建。
+        val row = remember(state) { LazyListState(if (loop) filmStart(count) else 0) }
+        var previousLoop by remember(state) { mutableStateOf(loop) }
+        LaunchedEffect(state, loop, count) {
+            if (loop != previousLoop) {
+                val itemIndex = row.firstVisibleItemIndex % count
+                val itemOffset = row.firstVisibleItemScrollOffset
+                previousLoop = loop
+                val target = if (loop) filmStart(count) + itemIndex else itemIndex.coerceIn(0, count - 1)
+                row.scrollToItem(target, itemOffset)
+            }
+        }
         DisposableEffect(state, row) {
             state.list = row
             onDispose { if (state.list === row) state.list = null }
@@ -82,7 +93,11 @@ internal fun Filmstrip(
             Modifier.fillMaxWidth().height(height).railWheel(loop && desktop, row),
             state = row, horizontalArrangement = Arrangement.spacedBy(gap),
         ) {
-            items(if (loop) Int.MAX_VALUE else count) { slot ->
+            items(
+                count = if (loop) Int.MAX_VALUE else count,
+                key = { slot -> slot },
+                contentType = { "filmstrip_cell" },
+            ) { slot ->
                 val i = slot % count
                 val width = (height * filmWidthFactor(aspectRatio(i))).coerceAtMost(maxWidth)
                 DisposableEffect(state, slot) { onDispose { state.cells.remove(slot) } }

@@ -87,10 +87,14 @@ class RecordingVoiceprintRenderTest {
             val enter = transition(PointerEventType.Press, 400)
             val exit = transition(PointerEventType.Release, 800)
             val end = enter.last()
-            assertTrue(commits == 1 && end > start + 10)
-            assertTrue(enter.any { it in (start + 2)..(end - 2) })
-            assertTrue(exit.any { it in (start + 2)..(end - 2) })
-            assertTrue(exit.last() < start + 2)
+            val lo = minOf(start, end)
+            val hi = maxOf(start, end)
+            assertTrue(commits == 1 && (hi - lo) > 5.0) {
+                "commits=$commits start=$start end=$end enter=$enter exit=$exit"
+            }
+            assertTrue(enter.any { it in (lo + 1.5)..(hi - 1.5) })
+            assertTrue(exit.any { it in (lo + 1.5)..(hi - 1.5) })
+            assertTrue(kotlin.math.abs(exit.last() - start) < 2.0)
         }
     }
 

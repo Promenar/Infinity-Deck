@@ -170,7 +170,9 @@ class StoryRoomPortraitSyncTest : StoryTestRoom() {
         )
         dao.saveParticipant(customSeat.copy(characterSnapshotJson = storySnapshotJson.encodeToString(customSnapshot)))
 
-        StoryRoomSnapshotService(db, catalog = catalog).observeRoomsOverview().first()
+        val service = StoryRoomSnapshotService(db, catalog = catalog)
+        service.observeRoomsOverview().first()
+        service.awaitPortraitBackfillForTesting()
         assertThat(seat(roomId).effectivePortraitManifest()).isEqualTo(
             StoryPortraitManifest(image, mapOf("happy" to separate, "nervous" to image)),
         )
@@ -192,9 +194,15 @@ class StoryRoomPortraitSyncTest : StoryTestRoom() {
         val room = linkedRoom(card.id)
         val image = catalog.importPortraitAsset(portraitPng())
         db.characterCardDao().save(card.withPortraitManifest(StoryPortraitManifest(image)))
-        val snapshots = StoryRoomSnapshotService(db, catalog = catalog).observeRoomSnapshot(room, StoryReader.Player)
+        val service = StoryRoomSnapshotService(db, catalog = catalog)
+        val snapshots = service.observeRoomSnapshot(room, StoryReader.Player)
         val first = snapshots.first()
-        assertThat(first?.participants?.single()?.resolvePortrait()).isEqualTo(image)
+        assertThat(first).isNotNull()
+        service.awaitPortraitBackfillForTesting()
+        val hydrated = withTimeout(5000) {
+            snapshots.first { it?.participants?.single()?.resolvePortrait() == image }
+        }
+        assertThat(hydrated?.participants?.single()?.resolvePortrait()).isEqualTo(image)
         val ready = CompletableDeferred<Unit>()
         val cleared = async {
             withTimeout(5000) {
@@ -240,6 +248,24 @@ class StoryRoomPortraitSyncTest : StoryTestRoom() {
         repo.ensureRoomPortraitsBackfilled()
         assertThat(attempts.get()).isEqualTo(3)
         assertThat(repo.syncMissingRoomPortraitsFromLibrary()).isEqualTo(0)
+    }
+
+    @Test fun `历史席位快照缺少portraitManifest字段时仍能从资料库自动回填立绘`() = runBlocking<Unit> {
+        val card = blankCard()
+        val room = linkedRoom(card.id)
+        val originalSeat = seat(room)
+        // 移除快照中的 portraitManifest 键，模拟早期版本遗留的 portraitManifest == null 席位。
+        val strippedJson = JsonObject(
+            storySnapshotJson.parseToJsonElement(originalSeat.characterSnapshotJson).jsonObject - "portraitManifest",
+        ).toString()
+        dao.saveParticipant(originalSeat.copy(characterSnapshotJson = strippedJson))
+        assertThat(seat(room).snapshot().portraitManifest).isNull()
+
+        val image = catalog.importPortraitAsset(portraitPng())
+        db.characterCardDao().save(card.withPortraitManifest(StoryPortraitManifest(image)))
+        val updated = catalog.syncMissingRoomPortraitsFromLibrary()
+        assertThat(updated).isEqualTo(1)
+        assertThat(seat(room).resolvePortrait()).isEqualTo(image)
     }
 
     private suspend fun blankCard() = catalog.saveCharacter(CharacterCardEntity("card", "信使", createdAt = 1, updatedAt = 1))

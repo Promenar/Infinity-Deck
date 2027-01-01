@@ -9,8 +9,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
@@ -23,6 +21,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
@@ -42,6 +41,22 @@ import java.util.Locale
 private val metrics = listOf(
     ExecutionFilter.RUNNING, ExecutionFilter.DONE, ExecutionFilter.ERRORS, ExecutionFilter.SCHEDULED,
 )
+
+/**
+ * 按系统 `fontScale` 查表收敛固定字号，替代高成本的 `BasicText(autoSize = TextAutoSize.StepBased)` 多轮二分测量。
+ * 在常规字号保持 `baseSp`，大字号/超大字号按档平滑下调至不低于 `minSp`。
+ */
+internal fun executionFixedFontSizeSp(fontScale: Float, baseSp: Float, minSp: Float): Float {
+    val span = (baseSp - minSp).coerceAtLeast(0f)
+    val reduction = when {
+        fontScale <= 1.0f -> 0f
+        fontScale <= 1.15f -> span * 0.25f
+        fontScale <= 1.30f -> span * 0.50f
+        fontScale <= 1.50f -> span * 0.75f
+        else -> span
+    }
+    return (baseSp - reduction).coerceIn(minSp, baseSp)
+}
 
 @Composable
 private fun ExecutionFilter.label() = stringResource(
@@ -84,6 +99,8 @@ private fun ExecutionStats(
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
+    val fontScale = LocalDensity.current.fontScale
+    val labelFontSp = executionFixedFontSizeSp(fontScale = fontScale, baseSp = 11f, minSp = 9f)
     val counts = remember(rows) { metrics.associateWith { filter -> rows.count(filter::accepts) } }
     val duration = if (rememberAnimationsEnabled()) 165 else 0
     Row(modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -92,6 +109,12 @@ private fun ExecutionStats(
             val active = selectedFilter == filter
             val label = filter.label()
             val count = counts.getValue(filter)
+            val countBaseSp = when {
+                count >= 100_000 -> 14f
+                count >= 10_000 -> 16f
+                else -> 19f
+            }
+            val countFontSp = executionFixedFontSizeSp(fontScale = fontScale, baseSp = countBaseSp, minSp = 10f)
             val accent = when {
                 filter == ExecutionFilter.ERRORS && count > 0 -> colors.error
                 active || filter == ExecutionFilter.RUNNING -> colors.primary
@@ -108,20 +131,18 @@ private fun ExecutionStats(
                     }.padding(vertical = 5.dp, horizontal = 2.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                BasicText(
+                Text(
                     remember(count) { String.format(Locale.US, "%,d", count) },
                     style = MaterialTheme.typography.titleMedium.copy(
-                        fontSize = 19.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold,
+                        fontSize = countFontSp.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold,
                         color = accent, fontFeatureSettings = "tnum",
                     ),
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    autoSize = TextAutoSize.StepBased(10.sp, 19.sp, .5.sp),
+                    maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
                 )
-                BasicText(
+                Text(
                     label, style = MaterialTheme.typography.labelSmall.copy(
-                        color = if (active) accent else colors.onSurfaceVariant, fontSize = 11.sp, lineHeight = 16.sp,
-                    ), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    autoSize = TextAutoSize.StepBased(9.sp, 11.sp, .5.sp),
+                        color = if (active) accent else colors.onSurfaceVariant, fontSize = labelFontSp.sp, lineHeight = 16.sp,
+                    ), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -145,21 +166,37 @@ internal fun ExecutionPanel(
     loading: Boolean,
     modifier: Modifier = Modifier,
     initialFilter: ExecutionFilter = ExecutionFilter.ALL,
+    sessionId: String? = null,
+    resetToken: Int = 0,
     verifySource: (suspend (String, Int) -> Boolean)? = null,
     onOpenSource: ((String, Int) -> Unit)? = null,
 ) {
-    var filter by remember(initialFilter) { mutableStateOf(initialFilter) }
-    var source by remember { mutableStateOf(ExecutionSource.ALL) }
-    var newest by remember { mutableStateOf(true) }
-    var search by remember { mutableStateOf(false) }
-    var query by remember { mutableStateOf("") }
-    var expanded by remember { mutableStateOf<String?>(null) }
-    var clearing by remember { mutableStateOf<List<ExecutionRecord>?>(null) }
+    val resetKey = sessionId to resetToken
+    // 以 (sessionId, resetToken) 键值记忆重置全部 8 项内部状态（含清空危险弹窗），免去外层 key() 重建与组合期二次赋值。
+    var filter by remember(sessionId, resetToken, initialFilter) { mutableStateOf(initialFilter) }
+    var source by remember(sessionId, resetToken) { mutableStateOf(ExecutionSource.ALL) }
+    var newest by remember(sessionId, resetToken) { mutableStateOf(true) }
+    var search by remember(sessionId, resetToken) { mutableStateOf(false) }
+    var query by remember(sessionId, resetToken) { mutableStateOf("") }
+    var expanded by remember(sessionId, resetToken) { mutableStateOf<String?>(null) }
+    var clearing by remember(sessionId, resetToken) { mutableStateOf<List<ExecutionRecord>?>(null) }
+    var logId by remember(sessionId, resetToken) { mutableStateOf<String?>(null) }
     val list = rememberLazyListState()
+    LaunchedEffect(sessionId, resetToken) {
+        if (list.firstVisibleItemIndex != 0 || list.firstVisibleItemScrollOffset != 0) {
+            list.scrollToItem(0)
+        }
+    }
     val scope = rememberCoroutineScope()
     val motion = rememberAnimationsEnabled()
-    val statuses = ExecutionStatus.entries.associateWith { it.executionLabel() }
-    val bounds = ExecutionScope(turn, source, query, stringResource(Res.string.execution_main), statuses)
+    val statusLabels = ExecutionStatus.entries.map { it.executionLabel() }
+    val statuses = remember(statusLabels) {
+        ExecutionStatus.entries.indices.associate { ExecutionStatus.entries[it] to statusLabels[it] }
+    }
+    val mainLabel = stringResource(Res.string.execution_main)
+    val bounds = remember(turn, source, query, mainLabel, statuses) {
+        ExecutionScope(turn, source, query, mainLabel, statuses)
+    }
     val numbered = remember(rows) { indexExecutions(rows) }
     val scoped = remember(numbered, bounds) { numbered.filter { bounds.matches(it.record) } }
     val stats = remember(scoped) { scoped.map { it.record } }
@@ -184,7 +221,6 @@ internal fun ExecutionPanel(
         newest = true
         resetScope()
     }
-    var logId by remember { mutableStateOf<String?>(null) }
     val detail = logId?.let { id -> rows.firstOrNull { it.id == id && !it.output.isNullOrBlank() } }
     LaunchedEffect(logId, detail?.id) {
         if (detail == null) logId = null
@@ -198,6 +234,7 @@ internal fun ExecutionPanel(
         Column(Modifier.fillMaxSize()) {
             ExecutionStats(stats, filter, { filter = it; top() })
             ExecutionToolbar(
+                resetKey = resetKey,
                 stats = stats, filter = filter, count = visible.size, onFilter = { filter = it; top() },
                 source = source, onSource = { source = it; top() }, turn = turn, resetScope = ::resetScope,
                 search = search, onSearch = { search = it }, query = query, onQuery = { query = it; top() },
@@ -260,6 +297,7 @@ internal fun ExecutionPanel(
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun ExecutionToolbar(
+    resetKey: Any,
     stats: List<ExecutionRecord>, filter: ExecutionFilter, count: Int, onFilter: (ExecutionFilter) -> Unit,
     source: ExecutionSource, onSource: (ExecutionSource) -> Unit, turn: Int?, resetScope: () -> Unit,
     search: Boolean, onSearch: (Boolean) -> Unit, query: String, onQuery: (String) -> Unit,
@@ -291,24 +329,28 @@ private fun ExecutionToolbar(
                 val active = source != ExecutionSource.ALL
                 val range = turn != null || active
                 val order = stringResource(if (newest) Res.string.execution_newest else Res.string.execution_oldest)
-                var categories by remember { mutableStateOf(false) }
-                var sources by remember { mutableStateOf(false) }
-                var more by remember { mutableStateOf(false) }
+                var categories by remember(resetKey) { mutableStateOf(false) }
+                var sources by remember(resetKey) { mutableStateOf(false) }
+                var more by remember(resetKey) { mutableStateOf(false) }
                 val action = Modifier.width(48.dp)
                 val compact = InfinityIconButtonSize.Compact
+                val categoryFontSp = executionFixedFontSizeSp(
+                    fontScale = LocalDensity.current.fontScale,
+                    baseSp = 13f,
+                    minSp = 10f,
+                )
                 Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f, false).infinityMenuHost(categories)) {
                         InfinityButton(
                             onClick = { categories = true }, variant = InfinityButtonVariant.AccentSurface,
                             size = InfinityButtonSize.Compact, contentPadding = PaddingValues(horizontal = 9.dp, vertical = 4.dp),
                         ) {
-                            BasicText(
+                            Text(
                                 "${filter.label()} $count", Modifier.weight(1f, false),
                                 style = MaterialTheme.typography.labelLarge.copy(
-                                    fontSize = 13.sp, color = LocalContentColor.current, fontFeatureSettings = "tnum",
+                                    fontSize = categoryFontSp.sp, color = LocalContentColor.current, fontFeatureSettings = "tnum",
                                 ),
-                                maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                autoSize = TextAutoSize.StepBased(10.sp, 13.sp, .5.sp),
+                                maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
                             )
                             Icon(Icons.Rounded.ExpandMore, null, Modifier.padding(start = 3.dp).size(16.dp))
                         }

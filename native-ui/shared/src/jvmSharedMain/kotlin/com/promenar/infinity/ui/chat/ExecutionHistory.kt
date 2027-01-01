@@ -71,7 +71,11 @@ internal fun rememberExecutionHistory(
             rowsMode = null
             return@LaunchedEffect
         }
-        if (rowsMode != mode) {
+        // SUMMARY -> FULL 升级期间保留已有摘要行，待后台全量投影算完后原地原子替换，避免闪空与抖动。
+        val preservingSummary = rows != null &&
+            rowsMode == ExecutionProjectionMode.SUMMARY &&
+            mode == ExecutionProjectionMode.FULL
+        if (rowsMode != mode && !preservingSummary) {
             rows = null
             rowsMode = null
         }

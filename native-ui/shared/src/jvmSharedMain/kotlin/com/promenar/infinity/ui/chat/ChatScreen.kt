@@ -204,6 +204,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
@@ -211,6 +212,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.layout.onSizeChanged
@@ -221,6 +223,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.ui.platform.testTag
@@ -247,6 +250,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -437,10 +441,17 @@ import com.promenar.infinity.ui.theme.InfinityElevation
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.InfinityTypography
 import com.promenar.infinity.ui.testing.UiTags
+import com.promenar.infinity.ui.common.motion.LocalMotionPaused
 import com.promenar.infinity.ui.theme.forInput
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.promenar.infinity.ui.common.InfinityMenuItem
 import com.promenar.infinity.ui.common.infinityMenuHost
 import com.promenar.infinity.ui.common.LocalInfinityHaptics
@@ -747,12 +758,39 @@ fun ChatScreenContent(
     /** 供三形态检视器大页签 [androidx.compose.foundation.pager.HorizontalPager] 按页签按需渲染的页面槽位。 */
     inspectorPageSlot: (@Composable (ChatPage, (() -> Unit)?) -> Unit)? = null,
 ) {
+    ChatScreenContent(
+        state = state,
+        actions = actions,
+        streamingOverlayFlow = null,
+        snackbarHostState = snackbarHostState,
+        snackbarData = snackbarData,
+        attachmentMenuExpandedState = attachmentMenuExpandedState,
+        inspectorPageContent = inspectorPageContent,
+        inspectorPageSlot = inspectorPageSlot,
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+internal fun ChatScreenContent(
+    state: ChatScreenState,
+    actions: ChatScreenActions,
+    streamingOverlayFlow: StateFlow<ChatStreamingOverlay>?,
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
+    snackbarData: InfinitySnackbarData? = null,
+    attachmentMenuExpandedState: MutableState<Boolean> = remember { mutableStateOf(false) },
+    /** 宽窗口检视器“文件”“Git”页签的内容：由路由层承载资源管理器与 Git 变更的层级。 */
+    inspectorPageContent: @Composable BoxScope.() -> Unit = {},
+    /** 供三形态检视器大页签 [androidx.compose.foundation.pager.HorizontalPager] 按页签按需渲染的页面槽位。 */
+    inspectorPageSlot: (@Composable (ChatPage, (() -> Unit)?) -> Unit)? = null,
+) {
     CompositionLocalProvider(
         com.promenar.infinity.ui.common.LocalInfinitySurfaceMood provides com.promenar.infinity.ui.common.InfinitySurfaceMood.Obsidian,
     ) {
         ChatScreenContentBody(
             state = state,
             actions = actions,
+            streamingOverlayFlow = streamingOverlayFlow,
             snackbarHostState = snackbarHostState,
             snackbarData = snackbarData,
             attachmentMenuExpandedState = attachmentMenuExpandedState,
@@ -762,10 +800,137 @@ fun ChatScreenContent(
     }
 }
 
+private class ChatRootBoundsRef(var value: Rect = Rect.Zero)
+
+private class DirectoryMessageIdTracker(var lastIds: List<String> = emptyList())
+
+@Composable
+private fun ChatStreamingOverlayScope(
+    flow: StateFlow<ChatStreamingOverlay>?,
+    fallbackContent: String,
+    fallbackMessageId: String?,
+    content: @Composable (streamingContent: String, streamingMessageId: String?) -> Unit,
+) {
+    if (flow != null) {
+        val overlay by flow.collectAsState()
+        content(overlay.content, overlay.messageId)
+    } else {
+        content(fallbackContent, fallbackMessageId)
+    }
+}
+
+@Composable
+private fun ChatTurnMeterSlot(
+    lengths: List<Int>,
+    currentIndexProvider: () -> Int,
+    pendingIndices: Set<Int>,
+    onPreview: (Int) -> String,
+    onJump: (Int) -> Unit,
+    onDirectory: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    ChatTurnMeter(
+        lengths = lengths,
+        currentIndex = currentIndexProvider(),
+        pendingIndices = pendingIndices,
+        onPreview = onPreview,
+        onJump = onJump,
+        onDirectory = onDirectory,
+        modifier = modifier,
+    )
+}
+
+@Composable
+private fun ChatPetOverlaySlot(
+    streamingOverlayFlow: StateFlow<ChatStreamingOverlay>?,
+    fallbackContentLength: Int,
+    islandBounds: Rect,
+    phase: com.promenar.infinity.domain.generation.GenerationPhase?,
+    awaitingApproval: Boolean,
+    awaitingAnswer: Boolean,
+    reasoningLength: Int,
+    modelId: String?,
+    toolName: String?,
+    sessionId: String?,
+    emptySession: Boolean,
+    sessionTitle: String?,
+    modelName: String?,
+    startedAt: Long?,
+    question: String?,
+) {
+    val activeLength = if (streamingOverlayFlow != null) {
+        val length by remember(streamingOverlayFlow) {
+            streamingOverlayFlow.map { it.content.length }.distinctUntilChanged()
+        }.collectAsState(initial = streamingOverlayFlow.value.content.length)
+        length
+    } else {
+        fallbackContentLength
+    }
+    PlatformChatPetOverlay(
+        islandBounds = islandBounds,
+        phase = phase,
+        awaitingApproval = awaitingApproval,
+        awaitingAnswer = awaitingAnswer,
+        contentLength = activeLength,
+        reasoningLength = reasoningLength,
+        modelId = modelId,
+        toolName = toolName,
+        sessionId = sessionId,
+        emptySession = emptySession,
+        sessionTitle = sessionTitle,
+        modelName = modelName,
+        outputChars = activeLength,
+        startedAt = startedAt,
+        question = question,
+    )
+}
+
+@Composable
+private fun ChatGenerationMotionProvider(
+    streamingOverlayFlow: StateFlow<ChatStreamingOverlay>?,
+    fallbackStreamingContent: String,
+    phase: GenerationMotionPhase?,
+    retry: com.promenar.infinity.domain.generation.GenerationRetry?,
+    sessionKey: String?,
+    latestAssistantMsg: Message?,
+    sessionModelId: String?,
+    generationStartedAt: Long?,
+    content: @Composable () -> Unit,
+) {
+    val liveStreamingContent = if (streamingOverlayFlow != null) {
+        streamingOverlayFlow.collectAsState().value.content
+    } else {
+        fallbackStreamingContent
+    }
+    val generationMotion = com.promenar.infinity.ui.common.motion.rememberGenerationMotion(
+        phase = phase,
+        retry = retry,
+        sessionKey = sessionKey,
+        tokenInput = com.promenar.infinity.ui.common.motion.TokenMotionInput(
+            content = liveStreamingContent.ifEmpty { latestAssistantMsg?.content.orEmpty() },
+            reasoning = latestAssistantMsg?.reasoning.orEmpty(),
+            messageId = latestAssistantMsg?.id,
+            modelId = latestAssistantMsg?.modelId ?: sessionModelId,
+            runStartedAt = generationStartedAt,
+            requestStartedAt = latestAssistantMsg?.tokens?.timing?.requestStartedAt,
+            firstOutputAt = latestAssistantMsg?.tokens?.timing?.firstOutputAt,
+            endedAt = latestAssistantMsg?.tokens?.timing?.endedAt,
+            actualTokens = latestAssistantMsg?.tokens?.let { (it.output - it.summaryOutput).coerceAtLeast(0) },
+            eligibleUsage = latestAssistantMsg?.tokens?.estimated == false,
+            toolCalls = latestAssistantMsg?.toolCalls.orEmpty(),
+        ),
+    )
+    CompositionLocalProvider(
+        com.promenar.infinity.ui.common.motion.LocalGenerationMotion provides generationMotion,
+        content = content,
+    )
+}
+
 @Composable
 private fun ChatScreenContentBody(
     state: ChatScreenState,
     actions: ChatScreenActions,
+    streamingOverlayFlow: StateFlow<ChatStreamingOverlay>?,
     snackbarHostState: SnackbarHostState,
     snackbarData: InfinitySnackbarData?,
     attachmentMenuExpandedState: MutableState<Boolean>,
@@ -799,7 +964,7 @@ private fun ChatScreenContentBody(
     val attachmentMenuVisibility = remember { MutableTransitionState(attachmentMenuExpanded) }
     val attachmentMenuCoversWindow = attachmentMenuExpanded || attachmentMenuVisibility.currentState ||
         attachmentMenuVisibility.targetState || !attachmentMenuVisibility.isIdle
-    var chatRootBounds by remember { mutableStateOf(Rect.Zero) }
+    val chatRootBoundsRef = remember { ChatRootBoundsRef() }
     // 输入框浮岛在根坐标系中的范围：宠物站在它的上沿。
     var petIslandBounds by remember { mutableStateOf(Rect.Zero) }
     var composerTopInRoot by remember { mutableStateOf(0f) }
@@ -840,16 +1005,51 @@ private fun ChatScreenContentBody(
     val agentName = uiState.agentName
 
     // 计划工具结果不带清单，按完整会话顺序回放出每次调用前后的计划，跨窗口翻阅时同样准确。
+    val activeSessionId = state.sessionId ?: uiState.session?.id
+    val inInspectionMode = androidx.compose.ui.platform.LocalInspectionMode.current
     val fullSessionMessages = uiState.session?.messages?.takeIf { it.isNotEmpty() } ?: uiState.messages
     val pipelineGroups = remember(uiState.messages, fullSessionMessages) {
         val priorRuntime = lastRuntimeSnapshotBefore(fullSessionMessages, uiState.messages.firstOrNull()?.id)
         buildPipelineGroups(uiState.messages, initialRuntimeSnapshot = priorRuntime)
     }
     val pipelineGroupKeys = remember(pipelineGroups) { pipelineGroups.map { it.messages.first().id } }
+    val subsequentUserTurnsByIndex = remember(pipelineGroups) {
+        IntArray(pipelineGroups.size).also { counts ->
+            var trailing = 0
+            for (i in pipelineGroups.lastIndex downTo 0) {
+                counts[i] = trailing
+                val candidate = pipelineGroups[i]
+                if (candidate.isUser &&
+                    candidate.messages.firstOrNull()?.systemTrigger == null &&
+                    candidate.messages.firstOrNull()?.name != com.promenar.infinity.data.branch.BranchPlanLedger.PLAN_MESSAGE_NAME
+                ) {
+                    trailing++
+                }
+            }
+        }
+    }
     val showHistoryHeader = uiState.historyWindow.hasOlder || uiState.historyWindow.loadingOlder
     val leadingItemCount = if (showHistoryHeader) 1 else 0
     val lastGroupListIndex = if (pipelineGroups.isEmpty()) -1 else leadingItemCount + pipelineGroups.lastIndex
-    val planSnapshots = remember(fullSessionMessages) { planCallSnapshots(fullSessionMessages) }
+    val mayHavePlanCalls = remember(fullSessionMessages) { hasPotentialPlanCalls(fullSessionMessages) }
+    var asyncPlanSnapshots by remember(activeSessionId) { mutableStateOf<Map<String, PlanCallSnapshot>>(emptyMap()) }
+    LaunchedEffect(activeSessionId, fullSessionMessages, mayHavePlanCalls, inInspectionMode) {
+        if (inInspectionMode) return@LaunchedEffect
+        if (!mayHavePlanCalls) {
+            if (asyncPlanSnapshots.isNotEmpty()) asyncPlanSnapshots = emptyMap()
+            return@LaunchedEffect
+        }
+        asyncPlanSnapshots = withContext(Dispatchers.Default) {
+            planCallSnapshots(fullSessionMessages)
+        }
+    }
+    val planSnapshots = if (inInspectionMode && mayHavePlanCalls) {
+        remember(fullSessionMessages) { planCallSnapshots(fullSessionMessages) }
+    } else if (mayHavePlanCalls) {
+        asyncPlanSnapshots
+    } else {
+        emptyMap()
+    }
     // 本轮唯一的进行中元素：只在最后一个助手分组上判定，动画与计时挂在它身上（工具行、思考行、正文末尾、等待行或审批与提问卡）。
     val liveToolKeys = LocalToolLiveOutput.current?.activeKeys?.collectAsState()?.value.orEmpty()
     val lastAssistantGroup = pipelineGroups.lastOrNull()?.takeIf { !it.isUser && !it.isNotice }
@@ -871,8 +1071,16 @@ private fun ChatScreenContentBody(
             state.interactiveSubmission.toolCallId == pending.toolCallId
     }
     val blockingPendingSecretInput = visiblePendingSecretInput?.takeUnless { it.isAsync }
+    val hasStreamingOverlayContent by remember(streamingOverlayFlow) {
+        streamingOverlayFlow?.map { it.content.isNotEmpty() }?.distinctUntilChanged() ?: flowOf(false)
+    }.collectAsState(initial = streamingOverlayFlow?.value?.content?.isNotEmpty() == true)
+    val hasStreamingContent = if (streamingOverlayFlow != null) {
+        hasStreamingOverlayContent
+    } else {
+        uiState.streamingContent.isNotEmpty()
+    }
     val liveStep = remember(
-        lastAssistantGroup?.messages, state.generationPhase, uiState.isGenerating, uiState.streamingContent.isNotEmpty(),
+        lastAssistantGroup?.messages, state.generationPhase, uiState.isGenerating, hasStreamingContent,
         visibleApproval, blockingPendingQuestion, liveToolKeys, state.generationStartedAt, liveRetry,
     ) {
         lastAssistantGroup?.let { group ->
@@ -882,7 +1090,7 @@ private fun ChatScreenContentBody(
                 LiveTurnSignals(
                     phase = state.generationPhase,
                     isGenerating = uiState.isGenerating,
-                    hasStreamingContent = uiState.streamingContent.isNotEmpty(),
+                    hasStreamingContent = hasStreamingContent,
                     awaitingApproval = groupHasPendingApproval(group, visibleApproval, isLastGroup = true),
                     approvalMessageId = visibleApproval?.assistantMessageId,
                     awaitingAnswer = blockingPendingQuestion?.assistantMessageId?.let { it in groupIds } == true,
@@ -919,7 +1127,6 @@ private fun ChatScreenContentBody(
     val turnTopAnchorEnabled = state.turnTopAnchorEnabled
     val currentStreamScrollMode by rememberUpdatedState(state.streamScrollMode)
     val animationsEnabled = rememberAnimationsEnabled()
-    val activeSessionId = state.sessionId ?: uiState.session?.id
     val activeInspectorRoot = state.inspectorPages.firstOrNull()
     val taskPanel = state.taskPanel
     var hiddenPlanSignature by rememberSaveable(activeSessionId) { mutableStateOf<String?>(null) }
@@ -959,12 +1166,22 @@ private fun ChatScreenContentBody(
     var executionRequest by remember(activeSessionId) { mutableIntStateOf(0) }
     val directoryMessages = uiState.directoryMessages ?: fullSessionMessages
     val turnNumbers = remember(activeSessionId, directoryMessages) { numberTurns(directoryMessages) }
-    // 清洗旧版工具信封和整理长文在后台执行。新会话或替换中的回答不得复用上一份搜索结果。
-    val directoryState = remember(activeSessionId, directoryMessages) {
+    // 清洗旧版工具信封和整理长文在后台执行：按 activeSessionId 持久持有状态避免 10Hz 卸载重建 ChatTurnMeter；
+    // 流式尾部增长保留旧索引待后台原子替换，ID 集合收缩/变更时同步按剩余有效 ID 裁剪以严守“替换中回答禁复用”。
+    val directoryState = remember(activeSessionId) {
         mutableStateOf(chatDirectoryIndex(emptyList()))
     }
-    LaunchedEffect(directoryState) {
-        directoryState.value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+    val directoryIdTracker = remember(activeSessionId) { DirectoryMessageIdTracker() }
+    val directoryMessageIds = remember(directoryMessages) { directoryMessages.map { it.id } }
+    if (directoryIdTracker.lastIds !== directoryMessageIds) {
+        val previousIds = directoryIdTracker.lastIds
+        if (previousIds.isNotEmpty() && !isDirectoryTailGrowthOnly(previousIds, directoryMessageIds)) {
+            directoryState.value = directoryState.value.pruneToValidMessageIds(directoryMessageIds.toHashSet())
+        }
+        directoryIdTracker.lastIds = directoryMessageIds
+    }
+    LaunchedEffect(activeSessionId, directoryMessages) {
+        directoryState.value = withContext(Dispatchers.Default) {
             chatDirectoryIndex(directoryMessages)
         }
     }
@@ -1127,21 +1344,55 @@ private fun ChatScreenContentBody(
         ).coerceAtLeast(lastGroupListIndex)
 
     // 目录与消息列表共享同一套尾部槽位，待办只记录类型和来源，不复制工具参数或保密值。
-    val directorySlots = buildList<DirectorySlot> {
-        fun addSlot(key: String, label: String, owner: String?, index: Int) {
-            if (index >= 0) add(DirectorySlot(DirectoryPending(key, label, directoryIndex.indexById[owner] ?: -1), index))
-        }
-        if (visiblePendingQuestion != null) addSlot("ask:$visiblePendingQuestionIdentity",
-            inspectorWords("等待回答", "Question"), visiblePendingQuestion.assistantMessageId, questionItemIndex)
-        if (visiblePendingSecretInput != null) addSlot("secret:$visiblePendingSecretIdentity",
-            inspectorWords("保密输入", "Secure input"), visiblePendingSecretInput.assistantMessageId, secretInputItemIndex)
-        if (visiblePendingBranchPlan != null) addSlot("branch:$visiblePendingBranchIdentity",
-            inspectorWords("分支方案", "Branch plan"), visiblePendingBranchPlan.assistantMessageId, branchPlanItemIndex)
-        if (visibleApproval != null) addSlot("approval:$approvalIdentity", inspectorWords("等待审批", "Approval"),
-            visibleApproval.assistantMessageId, approvalItemIndex)
-        subagentApprovalGroups.forEachIndexed { i, group ->
-            addSlot("agent:" + group.first().id, inspectorWords("子智能体 ${group.first().subagentIndex + 1} 审批", "Agent ${group.first().subagentIndex + 1} approval"),
-                null, lastContentListIndex - subagentApprovalGroups.lastIndex + i)
+    val askSlotLabel = inspectorWords("等待回答", "Question")
+    val secretSlotLabel = inspectorWords("保密输入", "Secure input")
+    val branchSlotLabel = inspectorWords("分支方案", "Branch plan")
+    val approvalSlotLabel = inspectorWords("等待审批", "Approval")
+    val agentSlotPrefix = inspectorWords("子智能体 ", "Agent ")
+    val agentSlotSuffix = inspectorWords(" 审批", " approval")
+    val directorySlots = remember(
+        directoryIndex.indexById,
+        visiblePendingQuestion,
+        visiblePendingQuestionIdentity,
+        questionItemIndex,
+        visiblePendingSecretInput,
+        visiblePendingSecretIdentity,
+        secretInputItemIndex,
+        visiblePendingBranchPlan,
+        visiblePendingBranchIdentity,
+        branchPlanItemIndex,
+        visibleApproval,
+        approvalIdentity,
+        approvalItemIndex,
+        subagentApprovalGroups,
+        lastContentListIndex,
+        askSlotLabel,
+        secretSlotLabel,
+        branchSlotLabel,
+        approvalSlotLabel,
+        agentSlotPrefix,
+        agentSlotSuffix,
+    ) {
+        buildList<DirectorySlot> {
+            fun addSlot(key: String, label: String, owner: String?, index: Int) {
+                if (index >= 0) add(DirectorySlot(DirectoryPending(key, label, directoryIndex.indexById[owner] ?: -1), index))
+            }
+            if (visiblePendingQuestion != null) addSlot("ask:$visiblePendingQuestionIdentity",
+                askSlotLabel, visiblePendingQuestion.assistantMessageId, questionItemIndex)
+            if (visiblePendingSecretInput != null) addSlot("secret:$visiblePendingSecretIdentity",
+                secretSlotLabel, visiblePendingSecretInput.assistantMessageId, secretInputItemIndex)
+            if (visiblePendingBranchPlan != null) addSlot("branch:$visiblePendingBranchIdentity",
+                branchSlotLabel, visiblePendingBranchPlan.assistantMessageId, branchPlanItemIndex)
+            if (visibleApproval != null) addSlot("approval:$approvalIdentity", approvalSlotLabel,
+                visibleApproval.assistantMessageId, approvalItemIndex)
+            subagentApprovalGroups.forEachIndexed { i, group ->
+                addSlot(
+                    "agent:" + group.first().id,
+                    "$agentSlotPrefix${group.first().subagentIndex + 1}$agentSlotSuffix",
+                    null,
+                    lastContentListIndex - subagentApprovalGroups.lastIndex + i,
+                )
+            }
         }
     }
     val pendingTurns = remember(directorySlots) { directorySlots.mapNotNull { it.item.turnIndex.takeIf { n -> n >= 0 } }.toSet() }
@@ -1419,7 +1670,7 @@ private fun ChatScreenContentBody(
     val latestAssistantMsg = uiState.messages.lastOrNull { it.role == MessageRole.ASSISTANT }
     val followContentLength = (latestAssistantMsg?.content?.length ?: 0) +
         (latestAssistantMsg?.reasoning?.length ?: 0) +
-        uiState.streamingContent.length
+        if (streamingOverlayFlow == null) uiState.streamingContent.length else 0
 
     // 生成中跟随当前 AI item 的尾部。不能锚定 bottom_spacer：超长思考块生成时
     // spacer 往往不在 LazyColumn 组成窗口内，bringIntoView 会退化成 no-op。
@@ -1435,6 +1686,23 @@ private fun ChatScreenContentBody(
         if (uiState.isGenerating && autoFollowState.enabled && pendingAnchorCommand == null && !listState.isScrollInProgress && focusedInlineTarget == null) {
             scrollToStreamingTail()
         }
+    }
+    val latestAutoFollowEnabled by rememberUpdatedState(autoFollowState.enabled)
+    val latestPendingAnchorCommand by rememberUpdatedState(pendingAnchorCommand)
+    val latestFocusedInlineTarget by rememberUpdatedState(focusedInlineTarget)
+    val latestScrollToStreamingTail by rememberUpdatedState(::scrollToStreamingTail)
+    LaunchedEffect(uiState.isGenerating, streamingOverlayFlow) {
+        val overlayFlow = streamingOverlayFlow ?: return@LaunchedEffect
+        if (!uiState.isGenerating) return@LaunchedEffect
+        overlayFlow
+            .map { it.content.length }
+            .distinctUntilChanged()
+            .conflate()
+            .collect { length ->
+                if (length > 0 && latestAutoFollowEnabled && latestPendingAnchorCommand == null && !listState.isScrollInProgress && latestFocusedInlineTarget == null) {
+                    latestScrollToStreamingTail()
+                }
+            }
     }
 
     // 输入区首次测量、多行输入、卡片展开与 IME 动画都会改变尾部可见范围。
@@ -1452,7 +1720,6 @@ private fun ChatScreenContentBody(
             previousImeBottom = imeBottom
         }
     }
-    val inInspectionMode = androidx.compose.ui.platform.LocalInspectionMode.current
     var initialWindowSettled by remember(activeSessionId) { mutableStateOf(inInspectionMode) }
     val followTargetIndex = resolveChatFollowTargetIndex(
         lastGroupListIndex = lastGroupListIndex,
@@ -1546,60 +1813,34 @@ private fun ChatScreenContentBody(
         onLocate = actions.onLocateWorkspacePath,
     )
     // 浮岛光效与生成状态指示共用的生成阶段：有待批准的调用或待回答的提问时为等待审批；审批已批准执行中立即切回工具执行态。
-    val generationMotion = com.promenar.infinity.ui.common.motion.rememberGenerationMotion(
-        phase = com.promenar.infinity.ui.common.motion.generationMotionPhase(
-            phase = state.generationPhase,
-            awaitingUser = visibleApproval != null || state.subagentApprovals.isNotEmpty() ||
-                blockingPendingQuestion != null || blockingPendingSecretInput != null,
-        ),
-        retry = state.generationRetry,
-        sessionKey = activeSessionId,
-        tokenInput = com.promenar.infinity.ui.common.motion.TokenMotionInput(
-            content = uiState.streamingContent.ifEmpty { latestAssistantMsg?.content.orEmpty() },
-            reasoning = latestAssistantMsg?.reasoning.orEmpty(),
-            messageId = latestAssistantMsg?.id,
-            modelId = latestAssistantMsg?.modelId ?: uiState.session?.modelId,
-            runStartedAt = state.generationStartedAt,
-            requestStartedAt = latestAssistantMsg?.tokens?.timing?.requestStartedAt,
-            firstOutputAt = latestAssistantMsg?.tokens?.timing?.firstOutputAt,
-            endedAt = latestAssistantMsg?.tokens?.timing?.endedAt,
-            actualTokens = latestAssistantMsg?.tokens?.let { (it.output - it.summaryOutput).coerceAtLeast(0) },
-            eligibleUsage = latestAssistantMsg?.tokens?.estimated == false,
-            toolCalls = latestAssistantMsg?.toolCalls.orEmpty(),
-        ),
+    val motionPhase = com.promenar.infinity.ui.common.motion.generationMotionPhase(
+        phase = state.generationPhase,
+        awaitingUser = visibleApproval != null || state.subagentApprovals.isNotEmpty() ||
+            blockingPendingQuestion != null || blockingPendingSecretInput != null,
     )
     CompositionLocalProvider(
         com.promenar.infinity.ui.media.LocalWorkspaceMedia provides workspaceMedia,
         com.promenar.infinity.ui.media.LocalMediaMessenger provides mediaMessenger,
-        com.promenar.infinity.ui.common.motion.LocalGenerationMotion provides generationMotion,
         LocalBackgroundJobLabels provides rememberBackgroundJobLabels(),
+    ) {
+    ChatGenerationMotionProvider(
+        streamingOverlayFlow = streamingOverlayFlow,
+        fallbackStreamingContent = uiState.streamingContent,
+        phase = motionPhase,
+        retry = state.generationRetry,
+        sessionKey = activeSessionId,
+        latestAssistantMsg = latestAssistantMsg,
+        sessionModelId = uiState.session?.modelId,
+        generationStartedAt = state.generationStartedAt,
     ) {
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .onPlaced { chatRootBounds = it.boundsInRoot() }
+            .onPlaced { chatRootBoundsRef.value = it.boundsInRoot() }
             .testTag(UiTags.CHAT_ROOT),
     ) {
-        val rootWidthPx = with(density) { maxWidth.toPx() }
-        val rootHeightPx = with(density) { maxHeight.toPx() }
-        val fallbackAnchorWidth = with(density) { 48.dp.toPx() }
-        val fallbackMargin = with(density) { 16.dp.toPx() }
-        val fallbackAnchorTop = rootHeightPx - with(density) { 100.dp.toPx() }
-        // 状态恢复或静态预览可能先于首轮布局展开菜单；实测坐标到达前先约束在根布局内。
-        val fallbackAnchorLeft = if (LocalLayoutDirection.current == LayoutDirection.Rtl) {
-            fallbackMargin
-        } else {
-            rootWidthPx - fallbackMargin - fallbackAnchorWidth
-        }
-        val fallbackAnchorBounds = Rect(
-            left = fallbackAnchorLeft,
-            top = fallbackAnchorTop,
-            right = fallbackAnchorLeft + fallbackAnchorWidth,
-            bottom = fallbackAnchorTop + fallbackAnchorWidth,
-        )
-        val fallbackComposerReserve = if (density.fontScale >= 1.8f) 176.dp else 136.dp
-        val fallbackMaximumBottom = rootHeightPx - with(density) { fallbackComposerReserve.toPx() }
-
+        val hostMaxWidth = maxWidth
+        val rootIsShortHeight = maxHeight < 785.dp
         // 宽窗口（折叠屏内屏、平板）：固定分栏与扩大抽屉；竖屏：同窗口 93% 全高熏黑毛玻璃上滑抽屉。
         // 三形态共享同一份 state.inspectorPages 层级，折叠开合瞬间无缝衔接且零状态丢失。
         val inspectorMode = com.promenar.infinity.ui.common.LocalInfinityInspectorLayout.current
@@ -1615,7 +1856,6 @@ private fun ChatScreenContentBody(
         }
         SideEffect { activeInspectorRoot?.let { lastInspectorRoot = it.token } }
         var inspectorWidened by rememberSaveable { mutableStateOf(false) }
-        val hostMaxWidth = maxWidth
         val inspectorResize = com.promenar.infinity.ui.common.LocalInfinityInspectorResize.current
             ?: if (inspectorMode && !com.promenar.infinity.platform.LocalPlatformCapabilities.current.isDesktop) rememberTouchInspectorWidth() else null
         var draggingInspectorWidth by remember { mutableStateOf<androidx.compose.ui.unit.Dp?>(null) }
@@ -1631,7 +1871,7 @@ private fun ChatScreenContentBody(
             inspectorWidened,
         )
         // 让位后会话仍够宽（折叠屏内屏、平板默认 360dp）时固定分栏；加宽或窄宽窗放不下时以贴右缘全高抽屉覆盖。
-        val inspectorFloats = com.promenar.infinity.ui.common.infinityInspectorPlacement(maxWidth, inspectorWidth) ==
+        val inspectorFloats = com.promenar.infinity.ui.common.infinityInspectorPlacement(hostMaxWidth, inspectorWidth) ==
             com.promenar.infinity.ui.common.InfinityInspectorPlacement.Float
         val inspectorDockedOpen = inspectorRoot != null && !inspectorFloats
         val inspectorOverlayOpen = inspectorRoot != null && inspectorFloats
@@ -1639,7 +1879,7 @@ private fun ChatScreenContentBody(
             hostMaxWidth, inspectorResize?.persistedWidthDp?.dp ?: 376.dp.takeIf { desktopWidthEnabled }, widened = false,
         )
         val canRestoreToDocked = inspectorWidened &&
-            com.promenar.infinity.ui.common.infinityInspectorCanDock(maxWidth, restoredWidth)
+            com.promenar.infinity.ui.common.infinityInspectorCanDock(hostMaxWidth, restoredWidth)
         val dismissOverlayInspector: () -> Unit = {
             if (canRestoreToDocked) inspectorWidened = false else actions.onSetInspectorPages(emptyList())
         }
@@ -1662,7 +1902,7 @@ private fun ChatScreenContentBody(
             label = "chat_strip_inset",
         )
         val chatStripInset = com.promenar.infinity.ui.common.infinityInspectorStripInset(
-            maxWidth, bodyMaxWidth, InfinitySpacing.ChatHorizontal,
+            hostMaxWidth, bodyMaxWidth, InfinitySpacing.ChatHorizontal,
         ) * stripVisibility
         val canvasSession = com.promenar.infinity.ui.canvas.LocalCanvasSession.current?.takeIf { it.sessionId == activeSessionId }
         // 工作台可回看已完成的清单。运行坞按原有节奏自动收起。
@@ -1671,7 +1911,7 @@ private fun ChatScreenContentBody(
         val panels = desktopLayout ?: remember { WorkbenchTaskPanels() }
         val taskSections = panels.taskSections(
             canPin = inspectorMode,
-            compactHeight = !inspectorMode && (maxHeight < 785.dp || density.fontScale > 1.1f),
+            compactHeight = !inspectorMode && (rootIsShortHeight || density.fontScale > 1.1f),
             sessionId = activeSessionId,
             messages = if (uiState.session?.id == activeSessionId) uiState.messages else emptyList(),
             plan = taskPanel?.takeIf { it.totalCount > 0 },
@@ -1856,41 +2096,41 @@ private fun ChatScreenContentBody(
                     val page = inspectorPager.pages[pageIndex]
                     Box(Modifier.fillMaxSize().clipToBounds()) {
                         when (page) {
-                            ChatPage.Execution -> key(activeSessionId, executionRequest) {
-                                ChatInspectorRunTab(
-                                    pendingApprovals = pendingApprovals,
-                                    onJumpToApproval = revealApproval,
-                                    hasRunContent = true,
-                                ) {
-                                    ExecutionPanel(
-                                        rows = executionHistory.rows,
-                                        turn = selectedQuestion?.let { turnNumbers[it] },
-                                        onClearTurn = { selectedQuestion = null },
-                                        onLocate = { row ->
-                                            row.userMessageId?.let { question ->
-                                                if (collapseOnAction) actions.onSetInspectorPages(emptyList())
-                                                else if (inspectorFloats) dismissOverlayInspector()
-                                                autoFollowState = ChatAutoFollowState.PAUSED_BY_USER
-                                                markedQuestion = question
-                                                pendingQuoteLocateId = question
-                                                actions.onEnsureMessageVisible(question)
+                            ChatPage.Execution -> ChatInspectorRunTab(
+                                pendingApprovals = pendingApprovals,
+                                onJumpToApproval = revealApproval,
+                                hasRunContent = true,
+                            ) {
+                                ExecutionPanel(
+                                    rows = executionHistory.rows,
+                                    turn = selectedQuestion?.let { turnNumbers[it] },
+                                    onClearTurn = { selectedQuestion = null },
+                                    onLocate = { row ->
+                                        row.userMessageId?.let { question ->
+                                            if (collapseOnAction) actions.onSetInspectorPages(emptyList())
+                                            else if (inspectorFloats) dismissOverlayInspector()
+                                            autoFollowState = ChatAutoFollowState.PAUSED_BY_USER
+                                            markedQuestion = question
+                                            pendingQuoteLocateId = question
+                                            actions.onEnsureMessageVisible(question)
+                                        }
+                                    },
+                                    onClear = executionHistory.clear,
+                                    activity = agentActivity,
+                                    loading = executionHistory.loading,
+                                    initialFilter = executionFilter,
+                                    sessionId = activeSessionId,
+                                    resetToken = executionRequest,
+                                    verifySource = workbench?.let { w -> { path, line -> w.checkedSource(path,line) != null } },
+                                    onOpenSource = workbench?.let { w -> { path, line ->
+                                        scope.launch {
+                                            w.checkedSource(path,line)?.let { source ->
+                                                w.linked = source
+                                                actions.onSetInspectorPages(openChatPageRoot(ChatPage.Explorer))
                                             }
-                                        },
-                                        onClear = executionHistory.clear,
-                                        activity = agentActivity,
-                                        loading = executionHistory.loading,
-                                        initialFilter = executionFilter,
-                                        verifySource = workbench?.let { w -> { path, line -> w.checkedSource(path,line) != null } },
-                                        onOpenSource = workbench?.let { w -> { path, line ->
-                                            scope.launch {
-                                                w.checkedSource(path,line)?.let { source ->
-                                                    w.linked = source
-                                                    actions.onSetInspectorPages(openChatPageRoot(ChatPage.Explorer))
-                                                }
-                                            }
-                                        } },
-                                    )
-                                }
+                                        }
+                                    } },
+                                )
                             }
                             ChatPage.Run -> ChatInspectorRunTab(
                                 pendingApprovals = pendingApprovals,
@@ -1992,7 +2232,7 @@ private fun ChatScreenContentBody(
         val platformCapabilities = LocalPlatformCapabilities.current
         val showTouchLock = !platformCapabilities.isDesktop && !inspectorMode
         val effectiveRunMode = if (platformCapabilities.supportsLocalLinuxRuntime) state.runMode else null
-        val compactDirectory = !inspectorMode || maxWidth < 720.dp
+        val compactDirectory = !inspectorMode || hostMaxWidth < 720.dp
         val directoryWidth = if (platformCapabilities.isDesktop) 380.dp else 330.dp
         val directorySpace by animateDpAsState(
             if (directoryOpen && !compactDirectory) directoryWidth else 0.dp,
@@ -2269,6 +2509,11 @@ private fun ChatScreenContentBody(
                                 )
                             }
                         }
+                        ChatStreamingOverlayScope(
+                            flow = if (isGeneratingGroup) streamingOverlayFlow else null,
+                            fallbackContent = if (isGeneratingGroup) uiState.streamingContent else "",
+                            fallbackMessageId = if (isGeneratingGroup) uiState.streamingMessageId else null,
+                        ) { activeStreamingContent, activeStreamingMessageId ->
                         PipelineBubble(
                             hasRagContent = hasRagContent,
                             modifier = Modifier,
@@ -2318,8 +2563,8 @@ private fun ChatScreenContentBody(
                             hasPendingApproval = hasPendingApproval,
                             interruptedByError = groupInterruptedByError(pipelineGroups, idx),
                             status = uiState.status,
-                            streamingContent = if (isGeneratingGroup) uiState.streamingContent else "",
-                            streamingMessageId = if (isGeneratingGroup) uiState.streamingMessageId else null,
+                            streamingContent = activeStreamingContent,
+                            streamingMessageId = activeStreamingMessageId,
                             fontSize = uiState.session?.options?.fontSize ?: 15,
                             modelDisplayNames = state.modelDisplayNames,
                             providerDisplayNames = state.providerDisplayNames,
@@ -2337,11 +2582,7 @@ private fun ChatScreenContentBody(
                                 ?: ReadAloudPhase.IDLE,
                             onDelete = actions.onDeleteMessage,
                             onRegenerate = { msgId ->
-                                val hasSubsequentTurns = pipelineGroups.drop(idx + 1).any {
-                                    it.isUser &&
-                                        it.messages.firstOrNull()?.systemTrigger == null &&
-                                        it.messages.firstOrNull()?.name != com.promenar.infinity.data.branch.BranchPlanLedger.PLAN_MESSAGE_NAME
-                                }
+                                val hasSubsequentTurns = subsequentUserTurnsByIndex[idx] > 0
                                 if (!hasSubsequentTurns) {
                                     val targetUserKey = pipelineGroups.take(idx + 1)
                                         .lastOrNull { it.isUser }
@@ -2351,13 +2592,7 @@ private fun ChatScreenContentBody(
                                 actions.onRegenerateMessage(msgId)
                             },
                             onBranch = actions.onBranchMessage,
-                            subsequentUserTurns = if (group.isUser) {
-                                pipelineGroups.drop(idx + 1).count {
-                                    it.isUser &&
-                                        it.messages.firstOrNull()?.systemTrigger == null &&
-                                        it.messages.firstOrNull()?.name != com.promenar.infinity.data.branch.BranchPlanLedger.PLAN_MESSAGE_NAME
-                                }
-                            } else 0,
+                            subsequentUserTurns = if (group.isUser) subsequentUserTurnsByIndex[idx] else 0,
                             onEditUserMessage = actions.onEditUserMessage.takeIf { !uiState.isGenerating && !hasPendingApproval }?.let { edit ->
                                 { msgId, payload ->
                                     requestTurnAnchor(msgId)
@@ -2385,6 +2620,7 @@ private fun ChatScreenContentBody(
                             secretOutputCards = groupSecrets?.cards.orEmpty(),
                             secretOutputActions = actions.secretOutputActions,
                         )
+                        }
                         }
                     }
                     }
@@ -2646,9 +2882,9 @@ private fun ChatScreenContentBody(
             Box(modifier = chatContentPaddingModifier) {
             if (directoryIndex.turns.size >= 2) {
                 key(activeSessionId) {
-                    ChatTurnMeter(
+                    ChatTurnMeterSlot(
                         lengths = directoryIndex.lengths,
-                        currentIndex = readingIndex.value,
+                        currentIndexProvider = { readingIndex.value },
                         pendingIndices = pendingTurns,
                         onPreview = { directoryIndex.turns.getOrNull(it)?.question.orEmpty().take(160) },
                         onJump = ::goToTurn,
@@ -3012,13 +3248,14 @@ private fun ChatScreenContentBody(
             }
 
             // 宠物图层：叠在聊天区域之上，只响应界面状态，不改动浮岛；桌面端按平台能力留空。
-            PlatformChatPetOverlay(
+            ChatPetOverlaySlot(
+                streamingOverlayFlow = streamingOverlayFlow,
+                fallbackContentLength = uiState.streamingContent.length,
                 islandBounds = petIslandBounds,
                 phase = state.generationPhase,
                 awaitingApproval = visibleApproval != null || state.subagentApprovals.isNotEmpty() ||
                     blockingPendingSecretInput != null,
                 awaitingAnswer = blockingPendingQuestion != null,
-                contentLength = uiState.streamingContent.length,
                 reasoningLength = latestAssistantMsg?.reasoning?.length ?: 0,
                 modelId = uiState.session?.modelId,
                 toolName = latestAssistantMsg?.toolCalls?.lastOrNull()?.name,
@@ -3026,7 +3263,6 @@ private fun ChatScreenContentBody(
                 emptySession = uiState.session != null && !uiState.isLoading && uiState.messages.isEmpty(),
                 sessionTitle = uiState.session?.title,
                 modelName = uiState.session?.modelId?.let(state.modelDisplayNames::get),
-                outputChars = uiState.streamingContent.length,
                 startedAt = state.generationStartedAt,
                 question = state.pendingQuestion?.request?.questions?.firstOrNull()?.question,
             )
@@ -3116,51 +3352,93 @@ private fun ChatScreenContentBody(
                     )
                 }
                 Box(Modifier.fillMaxSize().padding(top = inspectorTop, bottom = padding.calculateBottomPadding()).imePadding()) {
-                    AnimatedVisibility(
-                        visible = inspectorRoot != null,
-                        enter = slideInHorizontally(tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate)) { it / 3 } +
-                            fadeIn(tween(InfinityMotion.DurationShort)),
-                        exit = slideOutHorizontally(tween(InfinityMotion.DurationShort, easing = InfinityMotion.EmphasizedAccelerate)) { it / 3 } +
-                            fadeOut(tween(InfinityMotion.DurationShort)),
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(top = 8.dp, end = inspectorEnd, bottom = inspectorBottom)
-                            .width(effectiveInspectorWidth)
-                            .fillMaxHeight(),
-                    ) {
-                        // 先于页面内容注册：页内详情、子目录的返回优先，没有可后退的层级时逐层弹出、最后收起。
-                        BackHandler(enabled = inspectorRoot != null, onBack = actions.onInspectorBack)
-                        val shownRoot = inspectorRoot ?: lastInspectorRoot?.let { restoreChatPages(it).firstOrNull() } ?: ChatPage.Run
-                        val inspectorEntries = remember(hubEntries) {
-                            hubEntries.map { entry ->
-                                entry.copy(onOpen = { inspectorTerminalSelected = false; entry.onOpen() })
+                    // 检视器外壳同会话首次打开后零尺寸静音保活，避免折叠/展开重复冷挂载内部页签树。
+                    val inspectorOpen = inspectorRoot != null
+                    var inspectorMounted by remember(activeSessionId) { mutableStateOf(inspectorOpen) }
+                    if (inspectorOpen && !inspectorMounted) inspectorMounted = true
+                    val inspectorRevealState = animateFloatAsState(
+                        targetValue = if (inspectorOpen) 1f else 0f,
+                        animationSpec = if (inspectorOpen) {
+                            tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate)
+                        } else {
+                            tween(InfinityMotion.DurationShort, easing = InfinityMotion.EmphasizedAccelerate)
+                        },
+                        label = "chat_inspector_card_reveal",
+                    )
+                    val inspectorHidden by remember {
+                        derivedStateOf { !inspectorOpen && inspectorRevealState.value <= 0.001f }
+                    }
+                    val inspectorSettledVisible by remember {
+                        derivedStateOf { inspectorOpen && inspectorRevealState.value >= 0.999f }
+                    }
+                    val parentInspectorMotionPaused = LocalMotionPaused.current
+                    if (inspectorMounted) {
+                        key(activeSessionId) {
+                            CompositionLocalProvider(
+                                LocalMotionPaused provides (parentInspectorMotionPaused || inspectorHidden),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(top = 8.dp, end = inspectorEnd, bottom = inspectorBottom)
+                                        .width(effectiveInspectorWidth)
+                                        .fillMaxHeight()
+                                        .focusProperties { canFocus = !inspectorHidden }
+                                        .then(
+                                            if (inspectorHidden) {
+                                                Modifier.clearAndSetSemantics { hideFromAccessibility() }
+                                            } else {
+                                                Modifier
+                                            },
+                                        )
+                                        .layout { measurable, constraints ->
+                                            if (inspectorHidden) return@layout layout(0, 0) {}
+                                            val placeable = measurable.measure(constraints)
+                                            layout(placeable.width, placeable.height) {
+                                                placeable.placeRelative(0, 0)
+                                            }
+                                        }
+                                        .graphicsLayer {
+                                            val fraction = inspectorRevealState.value.coerceIn(0f, 1f)
+                                            alpha = fraction
+                                            translationX = size.width * (1f - fraction) / 3f
+                                        },
+                                ) {
+                                    // 先于页面内容注册：页内详情、子目录的返回优先，没有可后退的层级时逐层弹出、最后收起。
+                                    BackHandler(enabled = inspectorOpen, onBack = actions.onInspectorBack)
+                                    val shownRoot = inspectorRoot ?: lastInspectorRoot?.let { restoreChatPages(it).firstOrNull() } ?: ChatPage.Run
+                                    val inspectorEntries = remember(hubEntries) {
+                                        hubEntries.map { entry ->
+                                            entry.copy(onOpen = { inspectorTerminalSelected = false; entry.onOpen() })
+                                        }
+                                    }
+                                    ChatInspectorCard(
+                                        root = shownRoot,
+                                        desktopSections = taskSections,
+                                        entries = inspectorEntries,
+                                        widened = inspectorWidened,
+                                        onToggleWiden = {
+                                            draggingInspectorWidth = null
+                                            inspectorWidened = !inspectorWidened
+                                        },
+                                        onCollapse = {
+                                            inspectorTerminalSelected = false
+                                            actions.onSetInspectorPages(emptyList())
+                                        },
+                                        floating = inspectorFloats,
+                                        frosted = desktopLayout != null || inspectorFloats || wallpaperConfig.isActive,
+                                        backdrop = chatBackdrop,
+                                        onLockTouch = actions.onLockTouch.takeIf { uiState.isGenerating && !platformCapabilities.isDesktop },
+                                        terminalSelected = inspectorTerminalSelected,
+                                        onSelectTerminal = if (supportsInspectorTerminalTab()) ({ inspectorTerminalSelected = true }) else null,
+                                        terminalWorkspaceDir = state.terminalWorkspaceDir,
+                                        terminalWorkspaceLabel = state.terminalWorkspaceLabel,
+                                    ) {
+                                        val exposed = inspectorOpen && inspectorWidthSettled && inspectorSettledVisible
+                                        renderInspectorBody(shownRoot, false, inspectorWidthSettled, exposed)
+                                    }
+                                }
                             }
-                        }
-                        ChatInspectorCard(
-                            root = shownRoot,
-                            desktopSections = taskSections,
-                            entries = inspectorEntries,
-                            widened = inspectorWidened,
-                            onToggleWiden = {
-                                draggingInspectorWidth = null
-                                inspectorWidened = !inspectorWidened
-                            },
-                            onCollapse = {
-                                inspectorTerminalSelected = false
-                                actions.onSetInspectorPages(emptyList())
-                            },
-                            floating = inspectorFloats,
-                            frosted = desktopLayout != null || inspectorFloats || wallpaperConfig.isActive,
-                            backdrop = chatBackdrop,
-                            onLockTouch = actions.onLockTouch.takeIf { uiState.isGenerating && !platformCapabilities.isDesktop },
-                            terminalSelected = inspectorTerminalSelected,
-                            onSelectTerminal = if (supportsInspectorTerminalTab()) ({ inspectorTerminalSelected = true }) else null,
-                            terminalWorkspaceDir = state.terminalWorkspaceDir,
-                            terminalWorkspaceLabel = state.terminalWorkspaceLabel,
-                        ) {
-                            val exposed = inspectorRoot != null && inspectorWidthSettled &&
-                                !transition.isRunning && transition.currentState == EnterExitState.Visible && transition.targetState == EnterExitState.Visible
-                            renderInspectorBody(shownRoot, false, inspectorWidthSettled, exposed)
                         }
                     }
                     if (inspectorResize != null && inspectorRoot != null && !inspectorFloats) {
@@ -3326,42 +3604,67 @@ private fun ChatScreenContentBody(
             }
         }
         }
-        val attachmentPositionsReady = chatRootBounds != Rect.Zero &&
-            attachmentAnchorInRoot != Rect.Zero && composerTopInRoot > chatRootBounds.top
-        val attachmentAnchorBounds = if (attachmentPositionsReady) {
-            Rect(
-                left = attachmentAnchorInRoot.left - chatRootBounds.left,
-                top = attachmentAnchorInRoot.top - chatRootBounds.top,
-                right = attachmentAnchorInRoot.right - chatRootBounds.left,
-                bottom = attachmentAnchorInRoot.bottom - chatRootBounds.top,
-            )
-        } else {
-            fallbackAnchorBounds
+        if (attachmentMenuCoversWindow) {
+            BoxWithConstraints(modifier = Modifier.matchParentSize()) {
+                val rootWidthPx = with(density) { maxWidth.toPx() }
+                val rootHeightPx = with(density) { maxHeight.toPx() }
+                val fallbackAnchorWidth = with(density) { 48.dp.toPx() }
+                val fallbackMargin = with(density) { 16.dp.toPx() }
+                val fallbackAnchorTop = rootHeightPx - with(density) { 100.dp.toPx() }
+                // 状态恢复或静态预览可能先于首轮布局展开菜单；实测坐标到达前先约束在根布局内。
+                val fallbackAnchorLeft = if (LocalLayoutDirection.current == LayoutDirection.Rtl) {
+                    fallbackMargin
+                } else {
+                    rootWidthPx - fallbackMargin - fallbackAnchorWidth
+                }
+                val fallbackAnchorBounds = Rect(
+                    left = fallbackAnchorLeft,
+                    top = fallbackAnchorTop,
+                    right = fallbackAnchorLeft + fallbackAnchorWidth,
+                    bottom = fallbackAnchorTop + fallbackAnchorWidth,
+                )
+                val fallbackComposerReserve = if (density.fontScale >= 1.8f) 176.dp else 136.dp
+                val fallbackMaximumBottom = rootHeightPx - with(density) { fallbackComposerReserve.toPx() }
+                val rootBounds = chatRootBoundsRef.value
+                val attachmentPositionsReady = rootBounds != Rect.Zero &&
+                    attachmentAnchorInRoot != Rect.Zero && composerTopInRoot > rootBounds.top
+                val attachmentAnchorBounds = if (attachmentPositionsReady) {
+                    Rect(
+                        left = attachmentAnchorInRoot.left - rootBounds.left,
+                        top = attachmentAnchorInRoot.top - rootBounds.top,
+                        right = attachmentAnchorInRoot.right - rootBounds.left,
+                        bottom = attachmentAnchorInRoot.bottom - rootBounds.top,
+                    )
+                } else {
+                    fallbackAnchorBounds
+                }
+                AttachmentActionMenu(
+                    expanded = attachmentMenuExpanded,
+                    visibilityState = attachmentMenuVisibility,
+                    anchorBounds = attachmentAnchorBounds,
+                    // 首帧和键盘运动时，布局阶段再读取一次同帧锚点。
+                    livePosition = {
+                        val root = chatRootBoundsRef.value
+                        val button = attachmentAnchorInRoot
+                        val top = composerTopInRoot
+                        if (root.width > 0 && button.width > 0 && top > root.top) {
+                            button.translate(-root.left, -root.top) to (top - root.top)
+                        } else null
+                    },
+                    maximumBottom = if (attachmentPositionsReady) {
+                        composerTopInRoot - rootBounds.top
+                    } else {
+                        fallbackMaximumBottom
+                    },
+                    enabled = !state.isImportingDocument,
+                    onDismiss = { attachmentMenuExpanded = false },
+                    onPickImage = actions.onPickImages,
+                    onPickDocument = actions.onPickDocuments,
+                    onSketch = actions.onSketch,
+                )
+            }
         }
-        AttachmentActionMenu(
-            expanded = attachmentMenuExpanded,
-            visibilityState = attachmentMenuVisibility,
-            anchorBounds = attachmentAnchorBounds,
-            // 首帧和键盘运动时，布局阶段再读取一次同帧锚点。
-            livePosition = {
-                val root = chatRootBounds
-                val button = attachmentAnchorInRoot
-                val top = composerTopInRoot
-                if (root.width > 0 && button.width > 0 && top > root.top) {
-                    button.translate(-root.left, -root.top) to (top - root.top)
-                } else null
-            },
-            maximumBottom = if (attachmentPositionsReady) {
-                composerTopInRoot - chatRootBounds.top
-            } else {
-                fallbackMaximumBottom
-            },
-            enabled = !state.isImportingDocument,
-            onDismiss = { attachmentMenuExpanded = false },
-            onPickImage = actions.onPickImages,
-            onPickDocument = actions.onPickDocuments,
-            onSketch = actions.onSketch,
-        )
+    }
     }
     }
 }

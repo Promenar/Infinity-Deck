@@ -2,15 +2,22 @@ package com.promenar.infinity.ui.library
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.promenar.infinity.InfinityApplication
+import com.promenar.infinity.domain.storage.RemoteTransferController
 import com.promenar.infinity.recording.recordingIntent
 import com.promenar.infinity.ui.MainTabsState
+import com.promenar.infinity.ui.memory.LongTermMemoryViewModel
+import com.promenar.infinity.ui.rag.KnowledgeGraphViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.withContext
 
-/** Android 兼容入口：保持 4 参数主屏签名，对接 [InfinityApplication] 既有文件、挂载、传输、图谱与录音服务。 */
+/** Android 兼容入口：保持 4 参数主屏签名，非首帧服务按需懒构造，避免首帧同步拉起冷单例。 */
 @Composable
 fun LibraryScreen(
     state: MainTabsState,
@@ -31,11 +38,24 @@ fun LibraryScreen(
     }
     val askViewModel: LibraryAskViewModel = viewModel(factory = LibraryAskViewModel.factory(app))
     val collections = remember(app) { DatabaseDocumentCollections(app.database) }
-    val kgHost = remember(app) { AndroidLibraryKgActionsHost(app) }
+    val lazyServices = remember(app) {
+        object {
+            val fileManagerServices by lazy { app.fileManagerServices }
+            val externalFolderManager by lazy { app.externalFolderManager }
+            val sshHostStore by lazy { app.sshHostStore }
+            val workspaceDirectoryBrowser by lazy { app.workspaceDirectoryBrowser }
+            val kgHost by lazy { AndroidLibraryKgActionsHost(app) }
+            val remoteCacheStats by lazy { app.remotePreviewCache.stats }
+            val memoryFactory by lazy { LongTermMemoryViewModel.factory(app) }
+            val kgFactory by lazy { KnowledgeGraphViewModel.factory(app) }
+        }
+    }
+    // 远程传输控制器首次构造会读取磁盘日志与缓存目录，延后至 IO 线程就绪以保持首帧零阻塞。
+    val remoteTransfers by produceState<RemoteTransferController?>(initialValue = null, key1 = app) {
+        value = withContext(Dispatchers.IO) { app.remoteTransferManager }
+    }
     val clearCache = resolveDefaultClearRemotePreviewCache()
     val startChatInWorkspace = resolveDefaultStartChatInWorkspace()
-    val memoryFactory = defaultLibraryMemoryViewModelFactory()
-    val kgFactory = defaultLibraryKnowledgeGraphViewModelFactory()
     val openRecording: (String?) -> Unit = remember(context) {
         { sessionId ->
             val intent = recordingIntent(context)
@@ -43,27 +63,27 @@ fun LibraryScreen(
             context.startActivity(intent)
         }
     }
-    LibraryScreen(
+    LibraryScreenLazy(
         state = state,
         layout = layout,
         viewModel = viewModel,
         askViewModel = askViewModel,
         workspaceRootUuid = workspaceRootUuid,
         collections = collections,
-        fileManagerServices = app.fileManagerServices,
-        externalFolderManager = app.externalFolderManager,
-        sshHostStore = app.sshHostStore,
-        workspaceDirectoryBrowser = app.workspaceDirectoryBrowser,
+        fileManagerServicesProvider = { lazyServices.fileManagerServices },
+        externalFolderManagerProvider = { lazyServices.externalFolderManager },
+        sshHostStoreProvider = { lazyServices.sshHostStore },
+        workspaceDirectoryBrowserProvider = { lazyServices.workspaceDirectoryBrowser },
         onNavigateToSecondary = onNavigateToSecondary,
         onOpenSession = onOpenSession,
-        kgHost = kgHost,
+        kgHostProvider = { lazyServices.kgHost },
         onOpenRecording = openRecording,
-        remoteTransfers = app.remoteTransferManager,
-        remoteCacheStats = app.remotePreviewCache.stats,
+        remoteTransfers = remoteTransfers,
+        remoteCacheStatsProvider = { lazyServices.remoteCacheStats },
         onClearRemotePreviewCache = clearCache,
         onStartChatInWorkspace = startChatInWorkspace,
-        memoryViewModelFactory = memoryFactory,
-        knowledgeGraphViewModelFactory = kgFactory,
+        memoryViewModelFactoryProvider = { lazyServices.memoryFactory },
+        knowledgeGraphViewModelFactoryProvider = { lazyServices.kgFactory },
         linuxFilesSlot = null,
     )
 }

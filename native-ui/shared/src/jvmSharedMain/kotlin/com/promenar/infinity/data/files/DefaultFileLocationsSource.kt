@@ -117,7 +117,7 @@ internal class DefaultFileLocationsSource(
                 LibrarySnapshot(rows, registered, linux, attached, agentWs)
             },
             gitRefresh,
-        ) { snapshot, _ -> snapshot }.onStart { invalidateGitStatus() }.transformLatest { snapshot ->
+        ) { snapshot, _ -> snapshot }.transformLatest { snapshot ->
             emit(libraryLocations(snapshot, git = false))
             emit(libraryLocations(snapshot, git = true))
         }.distinctUntilChanged()

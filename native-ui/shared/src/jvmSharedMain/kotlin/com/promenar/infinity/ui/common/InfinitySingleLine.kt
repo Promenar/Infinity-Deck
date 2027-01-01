@@ -14,6 +14,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -52,8 +53,10 @@ fun InfinityScrollingLine(
     content: @Composable RowScope.() -> Unit,
 ) {
     val scroll = rememberScrollState()
-    LaunchedEffect(scroll.maxValue) {
-        if (scroll.value != 0) scroll.animateScrollTo(0)
+    LaunchedEffect(scroll) {
+        snapshotFlow { scroll.maxValue }.collect {
+            if (scroll.value != 0) scroll.animateScrollTo(0)
+        }
     }
     Row(
         modifier = modifier

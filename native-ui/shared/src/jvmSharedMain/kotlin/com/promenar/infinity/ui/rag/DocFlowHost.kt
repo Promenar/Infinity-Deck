@@ -34,7 +34,9 @@ import com.promenar.infinity.platform.*
 import com.promenar.infinity.ui.common.*
 import com.promenar.infinity.ui.common.network.*
 import com.promenar.infinity.ui.theme.*
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlin.math.*
 
 import androidx.compose.ui.backhandler.BackHandler
@@ -148,6 +150,60 @@ internal fun DocFlowSurface(d: DocFlowState, modifier: Modifier = Modifier) {
     val page = lerp(c.background,c.surfaceContainerLowest,.24f).copy(alpha = 1f)
     val focus = LocalFocusManager.current
     val glow = remember(d) { Animatable(0f) }
+    DisposableEffect(d) {
+        d.asyncHostAttached = true
+        onDispose { d.asyncHostAttached = false }
+    }
+    SideEffect {
+        d.mirrorEditorStatsIfMatching()
+    }
+    // 统计与非空白字数防抖下沉 Dispatchers.Default，避免编辑时重复执行 analyzeDocEditorText。
+    LaunchedEffect(d, d.raw, d.editor.hasLoadedDocument, d.editor.totalLines, d.editor.wordCount, d.mode) {
+        val text = d.raw
+        if (d.metricsSyncedText == text) return@LaunchedEffect
+        if (d.metricsSyncedText != null && d.mode != 0) delay(200)
+        val editorHasStats = d.editor.hasLoadedDocument && d.editor.totalLines > 0 && d.editor.content == text
+        val reusedLines = d.editor.totalLines
+        val reusedWords = d.editor.wordCount
+        val (nextStats, nextCount) = withContext(Dispatchers.Default) {
+            val stats = if (editorHasStats) {
+                DocEditorTextStatistics(reusedLines, reusedWords, 0)
+            } else {
+                analyzeDocEditorText(text)
+            }
+            stats to countDocFlowNonWhitespace(text)
+        }
+        d.applyAsyncMetrics(text, nextStats, nextCount)
+    }
+    // 搜索命中防抖下沉 Dispatchers.Default，避免逐字扫描长文阻塞主线程。
+    LaunchedEffect(d, d.raw, d.search) {
+        val query = d.search
+        val text = d.raw
+        if (query.isBlank()) {
+            d.applyAsyncHits(text, "", emptyList())
+            return@LaunchedEffect
+        }
+        if (d.hitsSyncedText == text && d.hitsSyncedQuery == query && !d.pendingSearchJump) return@LaunchedEffect
+        delay(180)
+        val found = withContext(Dispatchers.Default) { computeDocFlowHits(text, query) }
+        d.applyAsyncHits(text, query, found)
+    }
+    // 书签偏移合法性校正延后至退出编辑、展开大纲或防抖后在后台线程执行。
+    LaunchedEffect(d, d.hideRail) {
+        if (d.rail && !d.hideRail && d.marksDirty) d.syncMarksNow()
+    }
+    LaunchedEffect(d, d.raw, d.marksDirty) {
+        if (!d.marksDirty || d.marks.isEmpty()) return@LaunchedEffect
+        delay(220)
+        val text = d.raw
+        val snapshotMarks = d.marks.toList()
+        val headingStarts = withContext(Dispatchers.Default) {
+            docFlowParts(text).asSequence().filter { it.level > 0 }.mapTo(hashSetOf()) { it.start }
+        }
+        if (d.raw == text && d.marksDirty) {
+            d.applyReconciledMarks(snapshotMarks, headingStarts)
+        }
+    }
     LaunchedEffect(d.mode,d.pulse,d.savedFlash) {
         if (!d.lens.tracking && duration > 0 && d.pulse + d.savedFlash > 0) {
             glow.snapTo(0f)
@@ -172,11 +228,19 @@ internal fun DocFlowSurface(d: DocFlowState, modifier: Modifier = Modifier) {
             else -> false
         } else false
     }) {
-        Canvas(Modifier.fillMaxWidth().height(255.dp)) {
-            val radius = minOf(size.width*.75f,590.dp.toPx()).coerceAtLeast(1f)
-            drawRect(Brush.radialGradient(listOf(c.primary.copy(alpha=.106f+glow.value*.08f),Color.Transparent),
-                Offset(size.width*.8f,-radius*.45f),radius))
-        }
+        Spacer(
+            Modifier.fillMaxWidth().height(255.dp).drawWithCache {
+                val radius = minOf(size.width * .75f, 590.dp.toPx()).coerceAtLeast(1f)
+                val ambientBrush = Brush.radialGradient(
+                    listOf(c.primary.copy(alpha = 1f), Color.Transparent),
+                    Offset(size.width * .8f, -radius * .45f),
+                    radius,
+                )
+                onDrawBehind {
+                    drawRect(brush = ambientBrush, alpha = .106f + glow.value * .08f)
+                }
+            },
+        )
         Row(Modifier.fillMaxSize()) {
             AnimatedVisibility(d.rail && !d.hideRail && !d.tight,
                 enter = expandHorizontally(tween(duration)) + fadeIn(tween(duration)),

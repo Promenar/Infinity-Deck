@@ -42,12 +42,15 @@ import com.promenar.infinity.ui.settings.UsageMonitorAggregator
 import com.promenar.infinity.ui.settings.UserProfileSettingsViewModel
 import com.promenar.infinity.util.LocaleStore
 import com.promenar.infinity.utils.InfinityLogger
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 
 /** Wave 1 服务使用应用图持有的数据库和凭据存储。 */
 class DesktopPlatformServices internal constructor(
@@ -66,6 +69,7 @@ class DesktopPlatformServices internal constructor(
     localRuntimeEnabled: () -> Boolean = { false },
     localRuntimeStoredModels: (() -> List<StoredModel>)? = null,
     localRuntimeOverrides: () -> Map<String, LocalModelOverride> = { emptyMap() },
+    private val deferStartupWork: Boolean = false,
 ) : AutoCloseable {
     private val settings = preferences.open(LocaleStore.PREFERENCES_NAME)
 
@@ -106,11 +110,47 @@ class DesktopPlatformServices internal constructor(
         clock = catalogClock,
     )
 
+    private val deferredWorkStarted = AtomicBoolean(false)
+    private val closed = AtomicBoolean(false)
+    private val autoCheckCatalogOnStartup = autoCheckModelCatalog
+    private val catalogScope = CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
+    @Volatile private var catalogStartupCheck: Job? = null
+
     init {
         // 协议层的长连接在发起请求时读取最新超时设置。
         val timeouts = providerManager.modelTimeouts
         if (installGlobalTimeouts) ModelRequestTimeouts.install { timeouts.value }
-        runBlocking(Dispatchers.IO) { modelCatalogUpdater.loadCached() }
+        if (!deferStartupWork) {
+            runBlocking(Dispatchers.IO) { modelCatalogUpdater.loadCached() }
+            launchCatalogStartupCheckIfNeeded()
+        }
+    }
+
+    private fun launchCatalogStartupCheckIfNeeded() {
+        if (closed.get() || !autoCheckCatalogOnStartup || catalogStartupCheck != null) return
+        val job = catalogScope.launch {
+            try {
+                if (closed.get()) return@launch
+                modelCatalogUpdater.refresh()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                InfinityLogger.logError("DesktopModelCatalogStartup", failure)
+            }
+        }
+        catalogStartupCheck = job
+        if (closed.get()) job.cancel()
+    }
+
+    /** 窗后 Stage 2 调用：异步载入本地目录缓存并启动后台节流检查。 */
+    internal suspend fun startDeferredWork() {
+        if (closed.get() || !deferredWorkStarted.compareAndSet(false, true)) return
+        if (deferStartupWork) {
+            withContext(Dispatchers.IO) {
+                if (!closed.get()) runCatching { modelCatalogUpdater.loadCached() }
+            }
+            launchCatalogStartupCheckIfNeeded()
+        }
     }
 
     val sessionHeaders = SessionHeaderPreferences(settings)
@@ -148,19 +188,6 @@ class DesktopPlatformServices internal constructor(
         petUsageStore = PreferencesKgUsageStore(preferences.open("pet_usage")),
     )
     val mediaUsageRepository = MediaUsageRepository(database.mediaGenerationDao())
-
-    // 只在启动时恢复本地缓存，联网检查在后台复用目录更新器的节流规则。
-    private val catalogStartupCheck = if (autoCheckModelCatalog) {
-        CoroutineScope(Dispatchers.IO).launch {
-            try {
-                modelCatalogUpdater.refresh()
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Exception) {
-                InfinityLogger.logError("DesktopModelCatalogStartup", failure)
-            }
-        }
-    } else null
 
     /** 按调用时的提供商、目录和定价创建一致的聚合输入。 */
     val usageMonitorAggregator: UsageMonitorAggregator
@@ -202,7 +229,9 @@ class DesktopPlatformServices internal constructor(
     }
 
     override fun close() {
+        closed.set(true)
         runBlocking { catalogStartupCheck?.cancelAndJoin() }
+        catalogScope.coroutineContext[Job]?.cancel()
         providerManager.close()
     }
 

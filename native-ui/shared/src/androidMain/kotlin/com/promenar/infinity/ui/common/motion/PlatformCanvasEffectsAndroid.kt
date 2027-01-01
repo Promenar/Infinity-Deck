@@ -14,6 +14,7 @@ import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader as AndroidShader
 import android.graphics.Typeface
+import android.os.Build
 import androidx.compose.ui.graphics.Canvas as ComposeCanvas
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -33,7 +34,110 @@ private class AndroidHaloDrawScratch {
     val dst = RectF()
 }
 
+private class AndroidVerticesDrawScratch {
+    val texturedPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+        color = 0xFFFFFFFF.toInt()
+        alpha = 255
+        isFilterBitmap = true
+    }
+    val coloredPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFFFFFFFF.toInt()
+        alpha = 255
+    }
+}
+
 private val androidHaloDrawScratch = ThreadLocal.withInitial { AndroidHaloDrawScratch() }
+private val androidVerticesDrawScratch = ThreadLocal.withInitial { AndroidVerticesDrawScratch() }
+
+private val isAndroidLayoutlibHost: Boolean by lazy(LazyThreadSafetyMode.PUBLICATION) {
+    runCatching { Class.forName("com.android.layoutlib.bridge.Bridge") != null }.getOrDefault(false)
+}
+
+internal actual class PlatformAtlasTexture(
+    actual val width: Int,
+    actual val height: Int,
+    internal val bitmap: Bitmap,
+    internal val shader: BitmapShader,
+)
+
+internal actual fun createPlatformAtlasTexture(width: Int, height: Int, pixels: IntArray): PlatformAtlasTexture {
+    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply {
+        setPixels(pixels, 0, width, 0, 0, width, height)
+    }
+    val shader = BitmapShader(bitmap, AndroidShader.TileMode.CLAMP, AndroidShader.TileMode.CLAMP)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        runCatching { shader.setFilterMode(BitmapShader.FILTER_MODE_LINEAR) }
+    }
+    return PlatformAtlasTexture(width, height, bitmap, shader)
+}
+
+internal actual fun isInspectionFallbackRenderer(): Boolean = isAndroidLayoutlibHost
+
+internal actual fun ComposeCanvas.drawTexturedQuadVertices(
+    atlas: PlatformAtlasTexture,
+    vertexCount: Int,
+    tierVertexCount: Int,
+    positions: FloatArray,
+    texCoords: FloatArray,
+    colors: IntArray,
+    indices: ShortArray,
+    indexCount: Int,
+    additive: Boolean,
+) {
+    if (vertexCount <= 0 || indexCount <= 0) return
+    val paint = androidVerticesDrawScratch.get()!!.texturedPaint
+    paint.shader = atlas.shader
+    paint.color = 0xFFFFFFFF.toInt()
+    paint.alpha = 255
+    paint.isFilterBitmap = true
+    paint.blendMode = if (additive) AndroidBlendMode.PLUS else AndroidBlendMode.SRC_OVER
+    nativeCanvas.drawVertices(
+        Canvas.VertexMode.TRIANGLES,
+        vertexCount * 2,
+        positions,
+        0,
+        texCoords,
+        0,
+        colors,
+        0,
+        indices,
+        0,
+        indexCount,
+        paint,
+    )
+    paint.shader = null
+}
+
+internal actual fun ComposeCanvas.drawColoredTrianglesVertices(
+    vertexCount: Int,
+    tierVertexCount: Int,
+    positions: FloatArray,
+    colors: IntArray,
+    indices: ShortArray,
+    indexCount: Int,
+    additive: Boolean,
+) {
+    if (vertexCount <= 0 || indexCount <= 0) return
+    val paint = androidVerticesDrawScratch.get()!!.coloredPaint
+    paint.shader = null
+    paint.color = 0xFFFFFFFF.toInt()
+    paint.alpha = 255
+    paint.blendMode = if (additive) AndroidBlendMode.PLUS else AndroidBlendMode.SRC_OVER
+    nativeCanvas.drawVertices(
+        Canvas.VertexMode.TRIANGLES,
+        vertexCount * 2,
+        positions,
+        0,
+        null,
+        0,
+        colors,
+        0,
+        indices,
+        0,
+        indexCount,
+        paint,
+    )
+}
 
 internal actual fun createArgbImageBitmap(width: Int, height: Int, pixels: IntArray): ImageBitmap =
     Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply {

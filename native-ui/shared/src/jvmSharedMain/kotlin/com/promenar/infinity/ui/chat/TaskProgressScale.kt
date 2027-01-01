@@ -35,9 +35,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.semantics.*
@@ -50,7 +50,11 @@ import com.promenar.infinity.resources.*
 import com.promenar.infinity.ui.chat.TaskPanelStepStatus.*
 import com.promenar.infinity.ui.chat.components.runPlanGroups
 import com.promenar.infinity.ui.common.*
+import com.promenar.infinity.ui.common.motion.LocalMotionPaused
+import com.promenar.infinity.ui.common.motion.rememberOcclusionVisibility
+import com.promenar.infinity.ui.common.motion.trackOcclusionVisibility
 import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
+import com.promenar.infinity.ui.sync.LocalWorkspaceVisible
 import com.promenar.infinity.ui.theme.InfinityMonospace
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -332,10 +336,12 @@ private fun ScaleBars(
         }
     } else emptyList()
     val pulse = remember { Animatable(0f) }
-    var visible by remember { mutableStateOf(false) }
-    val highlight = active && motion && ticks.any { it.running && !it.failed }
-    LaunchedEffect(highlight, visible) {
-        if (!highlight || !visible) {
+    val visibility = rememberOcclusionVisibility()
+    val workspaceVisible = LocalWorkspaceVisible.current && !LocalMotionPaused.current
+    val highlight = active && motion && workspaceVisible && ticks.any { it.running && !it.failed }
+    val pulseRunning = highlight && visibility.visible
+    LaunchedEffect(pulseRunning) {
+        if (!pulseRunning) {
             pulse.snapTo(0f)
             return@LaunchedEffect
         }
@@ -345,10 +351,29 @@ private fun ScaleBars(
             delay(330)
         }
     }
+    val glowCache = remember {
+        object {
+            var color: Color = Color.Unspecified
+            var radius: Float = -1f
+            var brush: Brush? = null
+
+            fun get(ink: Color, r: Float): Brush {
+                val existing = brush
+                if (existing != null && color == ink && radius == r) return existing
+                color = ink
+                radius = r
+                return Brush.radialGradient(
+                    colors = listOf(ink, ink.copy(alpha = 0f)),
+                    center = Offset.Zero,
+                    radius = r,
+                ).also { brush = it }
+            }
+        }
+    }
     val firstOpen = ticks.indexOfFirst { it.done != it.size }.let { if (it < 0) ticks.size else it }
     val front = remember(ticks.size) { Animatable(firstOpen.toFloat()) }
-    LaunchedEffect(firstOpen, motion) {
-        if (!motion || abs(firstOpen - front.value) > 12) front.snapTo(firstOpen.toFloat())
+    LaunchedEffect(firstOpen, motion, workspaceVisible) {
+        if (!motion || !workspaceVisible || abs(firstOpen - front.value) > 12) front.snapTo(firstOpen.toFloat())
         else front.animateTo(firstOpen.toFloat(), tween(125))
     }
 
@@ -362,9 +387,10 @@ private fun ScaleBars(
     val done = remember(ticks) { ticks.sumOf { it.done }.groupedCount() }
     val summary = stringResource(Res.string.task_scale_progress, done, rows.size.groupedCount())
     val failed = if (ticks.any { it.failed }) stringResource(Res.string.task_scale_failed) else null
+    val visibilityModifier = if (highlight) Modifier.trackOcclusionVisibility(visibility) else Modifier
     Canvas(
-        Modifier.fillMaxWidth().height(24.dp).then(action)
-            .then(if (highlight) Modifier.onGloballyPositioned { visible = !it.boundsInWindow().isEmpty } else Modifier)
+        Modifier.fillMaxWidth().height(24.dp).graphicsLayer().then(action)
+            .then(visibilityModifier)
             .semantics {
                 contentDescription = summary
                 if (failed != null) stateDescription = failed
@@ -387,7 +413,7 @@ private fun ScaleBars(
             }
             for (i in 1 until ticks.size) mark(i * dx, .28f, colors.onSurface.copy(.15f), 1.dp.toPx())
         }
-        val amplitude = if (highlight && visible) sin(pulse.value * PI).toFloat().pow(4) else 0f
+        val amplitude = if (pulseRunning) sin(pulse.value * PI).toFloat().pow(4) else 0f
         val ink = colors.primary
         val neutral = colors.onSurface.copy(.145f)
         val radius = min(16.dp.toPx(), max(6.dp.toPx(), dx * 1.4f))
@@ -398,9 +424,10 @@ private fun ScaleBars(
                 tick.failed -> mark(x, .94f, colors.error)
                 tick.running -> {
                     if (!lit) {
-                        val center = Offset(x, middle)
-                        val glow = Brush.radialGradient(listOf(ink.copy(.13f + .10f * amplitude), ink.copy(0f)), center, radius)
-                        drawCircle(glow, radius, center)
+                        val glow = glowCache.get(ink, radius)
+                        translate(left = x, top = middle) {
+                            drawCircle(glow, radius, Offset.Zero, alpha = .13f + .10f * amplitude)
+                        }
                         lit = true
                     }
                     mark(x, .88f + .12f * amplitude, ink)

@@ -36,6 +36,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,6 +50,8 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
@@ -57,6 +60,8 @@ import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.promenar.infinity.ui.common.motion.ProvideIsolatedOcclusionScope
+import com.promenar.infinity.ui.common.motion.trackOpaqueOcclusion
 import com.promenar.infinity.ui.theme.InfinityPureBlack
 import com.promenar.infinity.ui.theme.InfinityPureWhite
 import com.promenar.infinity.ui.theme.LocalDeckSurfaces
@@ -220,6 +225,18 @@ private fun InfinitySheetHost(
     val sheetTopCorner = if (standardPanel) InfinityPanelCorner else if (obsidian) 24.dp else 28.dp
     val sheetShape = RoundedCornerShape(topStart = sheetTopCorner, topEnd = sheetTopCorner)
     val boundaryNestedScroll = remember { SheetBoundaryNestedScrollConnection() }
+    val sheetOcclusionKey = remember { Any() }
+    var dragHandlePressed by remember { mutableStateOf(false) }
+    val sheetOpaqueActive by remember(sheetState, containerColor, boundaryNestedScroll) {
+        derivedStateOf {
+            containerColor.alpha >= 0.999f &&
+                !dragHandlePressed &&
+                !boundaryNestedScroll.isPullingSheet &&
+                !sheetState.isAnimationRunning &&
+                sheetState.currentValue == SheetValue.Expanded &&
+                sheetState.targetValue == SheetValue.Expanded
+        }
+    }
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
         modifier = modifier
@@ -240,6 +257,22 @@ private fun InfinitySheetHost(
             Box(
                 Modifier
                     .fillMaxWidth()
+                    .pointerInput(sheetGesturesEnabled) {
+                        if (!sheetGesturesEnabled) {
+                            dragHandlePressed = false
+                            return@pointerInput
+                        }
+                        try {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                                    dragHandlePressed = event.changes.any { it.pressed }
+                                }
+                            }
+                        } finally {
+                            dragHandlePressed = false
+                        }
+                    }
                     .then(
                         if (standardPanel) {
                             Modifier.infinityPanelLight(MaterialTheme.colorScheme.primary, dark, handle = true)
@@ -258,32 +291,43 @@ private fun InfinitySheetHost(
             }
         },
     ) {
-        // 弹层内容不得继承父级分组卡片的等高登记表，避免打开面板时父页面列表行高度跳变。
-        CompositionLocalProvider(
-            LocalRowHeightGroup provides null,
-            LocalInfinityOverlayDismiss provides if (properties.shouldDismissOnBackPress) onDismissRequest else null,
-        ) {
-            InfinityWindowBackScope {
-                val handoff = if (contentDragsSheet) {
-                    Modifier.nestedScroll(boundaryNestedScroll)
-                } else {
-                    Modifier.nestedScroll(NoSheetHandoff)
-                }
-                when (height) {
-                    InfinitySheetHeight.Large -> Column(
-                        Modifier
-                            .fillMaxWidth()
-                            .height(narrowContentMaxHeight)
-                            .then(handoff),
-                        content = content,
-                    )
-                    InfinitySheetHeight.Content -> Column(
-                        Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = narrowContentMaxHeight)
-                            .then(handoff),
-                        content = content,
-                    )
+        // 在 ModalBottomSheet 对话框窗口内部采集 LocalView.current 登记外层遮挡（避免跨窗口坐标偏移），
+        // 再经 ProvideIsolatedOcclusionScope 隔离弹层内部子动效，防止自冻结。
+        val sheetOcclusionModifier = Modifier.trackOpaqueOcclusion(
+            key = sheetOcclusionKey,
+            active = sheetOpaqueActive,
+            cornerInsetPx = 0f,
+        )
+        // 弹层内容不得继承父级分组卡片的等高登记表，并经 ProvideIsolatedOcclusionScope 隔离外层遮挡避免自冻结。
+        ProvideIsolatedOcclusionScope {
+            CompositionLocalProvider(
+                LocalRowHeightGroup provides null,
+                LocalInfinityOverlayDismiss provides if (properties.shouldDismissOnBackPress) onDismissRequest else null,
+            ) {
+                InfinityWindowBackScope {
+                    val handoff = if (contentDragsSheet) {
+                        Modifier.nestedScroll(boundaryNestedScroll)
+                    } else {
+                        Modifier.nestedScroll(NoSheetHandoff)
+                    }
+                    when (height) {
+                        InfinitySheetHeight.Large -> Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .height(narrowContentMaxHeight)
+                                .then(sheetOcclusionModifier)
+                                .then(handoff),
+                            content = content,
+                        )
+                        InfinitySheetHeight.Content -> Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = narrowContentMaxHeight)
+                                .then(sheetOcclusionModifier)
+                                .then(handoff),
+                            content = content,
+                        )
+                    }
                 }
             }
         }
@@ -304,6 +348,8 @@ internal object NoSheetHandoff : NestedScrollConnection {
  */
 internal class SheetBoundaryNestedScrollConnection : NestedScrollConnection {
     private var sheetPulledDown = false
+    var isPullingSheet by mutableStateOf(false)
+        private set
 
     override fun onPostScroll(
         consumed: Offset,
@@ -313,12 +359,14 @@ internal class SheetBoundaryNestedScrollConnection : NestedScrollConnection {
         if (consumed.y < 0f && source == NestedScrollSource.UserInput) {
             // 内容列表已开始向上推进，说明外层面板必定已回到 Expanded 顶锚点。
             sheetPulledDown = false
+            isPullingSheet = false
         }
         if (available.y < 0f) {
             return Offset(0f, available.y)
         }
         if (available.y > 0f && source == NestedScrollSource.UserInput) {
             sheetPulledDown = true
+            isPullingSheet = true
             return Offset.Zero
         }
         return Offset.Zero
@@ -327,6 +375,7 @@ internal class SheetBoundaryNestedScrollConnection : NestedScrollConnection {
     override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
         val wasPulledDown = sheetPulledDown
         sheetPulledDown = false
+        isPullingSheet = false
         return if (!wasPulledDown || available.y < 0f) {
             Velocity(0f, available.y)
         } else {
@@ -391,6 +440,9 @@ private fun InfinityCenteredSheet(
                     val dark = scheme.surface.luminance() < 0.5f
                     val obsidian = LocalInfinitySurfaceMood.current == InfinitySurfaceMood.Obsidian
                     val centeredCorner = if (standardPanel) InfinityPanelCorner else if (obsidian) 26.dp else 28.dp
+                    val centeredCornerPx = with(LocalDensity.current) { centeredCorner.toPx() }
+                    val centeredOcclusionKey = remember { Any() }
+                    val centeredOpaqueActive = containerColor.alpha >= 0.999f
                     Surface(
                         shape = RoundedCornerShape(centeredCorner),
                         color = containerColor,
@@ -406,27 +458,34 @@ private fun InfinityCenteredSheet(
                             .widthIn(max = centeredMaxWidth)
                             .fillMaxWidth()
                             .then(if (height == InfinitySheetHeight.Large) Modifier.height(maxHeight) else Modifier.heightIn(max = maxHeight))
+                            .trackOpaqueOcclusion(
+                                key = centeredOcclusionKey,
+                                active = centeredOpaqueActive,
+                                cornerInsetPx = centeredCornerPx,
+                            )
                             .testTag(InfinitySheetTags.CENTERED),
                     ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .then(if (height == InfinitySheetHeight.Large) Modifier.fillMaxHeight() else Modifier)
-                                .then(
-                                    if (standardPanel) {
-                                        Modifier.infinityPanelLight(scheme.primary, dark)
-                                    } else if (dark && obsidian) {
-                                        Modifier.obsidianTopGlint(
-                                            color = InfinityPureWhite.copy(alpha = 0.14f),
-                                            cornerRadius = centeredCorner,
-                                        )
-                                    } else {
-                                        Modifier
-                                    },
-                                )
-                                .padding(top = 20.dp),
-                            content = content,
-                        )
+                        ProvideIsolatedOcclusionScope {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .then(if (height == InfinitySheetHeight.Large) Modifier.fillMaxHeight() else Modifier)
+                                    .then(
+                                        if (standardPanel) {
+                                            Modifier.infinityPanelLight(scheme.primary, dark)
+                                        } else if (dark && obsidian) {
+                                            Modifier.obsidianTopGlint(
+                                                color = InfinityPureWhite.copy(alpha = 0.14f),
+                                                cornerRadius = centeredCorner,
+                                            )
+                                        } else {
+                                            Modifier
+                                        },
+                                    )
+                                    .padding(top = 20.dp),
+                                content = content,
+                            )
+                        }
                     }
                 }
             }

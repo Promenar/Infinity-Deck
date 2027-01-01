@@ -108,6 +108,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -347,13 +348,26 @@ internal fun TheaterStageSceneBackdrop(
     scrimLevel: StorySceneScrimLevel = StorySceneScrimLevel.BALANCED,
     wideLayout: Boolean = false,
     clearViewMode: Boolean = false,
+    sceneImageExists: Boolean? = null,
     modifier: Modifier = Modifier,
 ) {
     if (backdropMode == StorySceneBackdropMode.OFF) return
     val imagePath = remember(activeScene?.manifestJson, activeViewId) {
         activeScene?.manifest()?.resolveImagePath(activeViewId)?.takeIf(String::isNotBlank)
     } ?: return
-    val file = remember(imagePath) { File(imagePath).takeIf(File::isFile) } ?: return
+    val inspectionMode = LocalInspectionMode.current
+    val file: File = when (sceneImageExists) {
+        false -> return
+        true -> remember(imagePath) { File(imagePath) }
+        null -> if (inspectionMode) {
+            remember(imagePath) { File(imagePath).takeIf(File::isFile) } ?: return
+        } else {
+            val resolved by produceState<File?>(null, imagePath) {
+                value = withContext(Dispatchers.IO) { File(imagePath).takeIf(File::isFile) }
+            }
+            resolved ?: return
+        }
+    }
     val scheme = MaterialTheme.colorScheme
     val dark = MaterialTheme.infinityDomainColors.isDark
     val animationsEnabled = rememberAnimationsEnabled()
@@ -610,7 +624,9 @@ internal fun TheaterTurnStageMediaBlock(
                 ) {
                     val path = current.mediaPath?.takeIf(String::isNotBlank)
                     value = if (path != null) {
-                        withContext(Dispatchers.IO) { runCatching { resolveFile(current.studioSessionId, path) }.getOrNull() }
+                        withContext(Dispatchers.IO) {
+                            runCatching { resolveFile(current.studioSessionId, path)?.takeIf(File::isFile) }.getOrNull()
+                        }
                     } else null
                 }
                 val resolvedPosterFile by produceState<File?>(
@@ -620,7 +636,9 @@ internal fun TheaterTurnStageMediaBlock(
                 ) {
                     val path = current.posterPath?.takeIf(String::isNotBlank)
                     value = if (path != null) {
-                        withContext(Dispatchers.IO) { runCatching { resolveFile(current.studioSessionId, path) }.getOrNull() }
+                        withContext(Dispatchers.IO) {
+                            runCatching { resolveFile(current.studioSessionId, path)?.takeIf(File::isFile) }.getOrNull()
+                        }
                     } else null
                 }
 
@@ -688,7 +706,7 @@ private fun StageCompletedCinemaFrame(
     }
     var moreOpen by remember(media.id) { mutableStateOf(false) }
 
-    Box(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
             .aspectRatio(aspectRatio)
@@ -698,9 +716,18 @@ private fun StageCompletedCinemaFrame(
             .infinityPointerHand()
             .clickable(role = Role.Button, onClick = onPrimaryTap),
     ) {
-        if (displayFile != null && displayFile.exists()) {
+        val platformContext = LocalPlatformContext.current
+        if (displayFile != null) {
+            val targetW = constraints.maxWidth.coerceIn(1, 1440)
+            val targetH = constraints.maxHeight.coerceIn(1, 1440)
+            val imageRequest = remember(displayFile, targetW, targetH, platformContext) {
+                ImageRequest.Builder(platformContext)
+                    .data(displayFile)
+                    .size(CoilSize(targetW, targetH))
+                    .build()
+            }
             AsyncImage(
-                model = displayFile,
+                model = imageRequest,
                 contentDescription = media.prompt.take(60),
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
@@ -1523,7 +1550,9 @@ internal fun TheaterGenerateMediaSheet(
                                 val isSelected = firstFrameMediaId == img.id
                                 val imgFile by produceState<File?>(null, img.studioSessionId, img.mediaPath) {
                                     val p = img.mediaPath ?: return@produceState
-                                    value = withContext(Dispatchers.IO) { runCatching { resolveFile(img.studioSessionId, p) }.getOrNull() }
+                                    value = withContext(Dispatchers.IO) {
+                                        runCatching { resolveFile(img.studioSessionId, p)?.takeIf(File::isFile) }.getOrNull()
+                                    }
                                 }
                                 StudioReferenceAssetTile(
                                     title = img.prompt.take(8).ifBlank { stringResource(Res.string.theater_studio_mode_image) },
@@ -1539,7 +1568,10 @@ internal fun TheaterGenerateMediaSheet(
                             val isSelected = seat.id in selectedParticipantIds
                             val hasOverride = seat.roomPortraitOverride() != null
                             val portraitPath = seat.resolvePortrait(null)?.path ?: seat.avatarPath
-                            val imgFile = remember(portraitPath) { portraitPath?.let(::File)?.takeIf(File::exists) }
+                            val imgFile by produceState<File?>(null, portraitPath) {
+                                val p = portraitPath?.takeIf(String::isNotBlank) ?: return@produceState
+                                value = withContext(Dispatchers.IO) { File(p).takeIf(File::isFile) }
+                            }
                             StudioReferenceAssetTile(
                                 title = seat.displayName,
                                 roleTag = stringResource(
@@ -1559,7 +1591,10 @@ internal fun TheaterGenerateMediaSheet(
                             val isSelected = scene.id in selectedSceneIds
                             val isActiveScene = scene.id == snapshot.activeSceneBindingId
                             val scenePath = remember(scene.manifestJson) { scene.manifest().primaryImagePath() }
-                            val imgFile = remember(scenePath) { scenePath?.let(::File)?.takeIf(File::exists) }
+                            val imgFile by produceState<File?>(null, scenePath) {
+                                val p = scenePath?.takeIf(String::isNotBlank) ?: return@produceState
+                                value = withContext(Dispatchers.IO) { File(p).takeIf(File::isFile) }
+                            }
                             StudioReferenceAssetTile(
                                 title = scene.name,
                                 roleTag = stringResource(
@@ -1580,7 +1615,9 @@ internal fun TheaterGenerateMediaSheet(
                                 val isSelected = img.id in selectedRefMediaIds
                                 val imgFile by produceState<File?>(null, img.studioSessionId, img.mediaPath) {
                                     val p = img.mediaPath ?: return@produceState
-                                    value = withContext(Dispatchers.IO) { runCatching { resolveFile(img.studioSessionId, p) }.getOrNull() }
+                                    value = withContext(Dispatchers.IO) {
+                                        runCatching { resolveFile(img.studioSessionId, p)?.takeIf(File::isFile) }.getOrNull()
+                                    }
                                 }
                                 StudioReferenceAssetTile(
                                     title = img.prompt.take(8).ifBlank { stringResource(Res.string.theater_studio_mode_image) },
@@ -1758,9 +1795,19 @@ private fun StudioReferenceAssetTile(
                     .background(scheme.surfaceContainerHigh),
                 contentAlignment = Alignment.Center,
             ) {
-                if (imageFile != null && imageFile.exists()) {
+                if (imageFile != null) {
+                    val platformContext = LocalPlatformContext.current
+                    val density = LocalDensity.current
+                    val targetW = with(density) { 86.dp.roundToPx() }.coerceAtLeast(1)
+                    val targetH = with(density) { 54.dp.roundToPx() }.coerceAtLeast(1)
+                    val request = remember(imageFile, targetW, targetH, platformContext) {
+                        ImageRequest.Builder(platformContext)
+                            .data(imageFile)
+                            .size(CoilSize(targetW, targetH))
+                            .build()
+                    }
                     AsyncImage(
-                        model = imageFile,
+                        model = request,
                         contentDescription = title,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize(),

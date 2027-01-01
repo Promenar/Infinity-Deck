@@ -217,6 +217,33 @@ class StoryRoomBackdropResolverTest {
         }
     }
 
+    @Test fun `进程级LRU缓存命中相同作用域并在失效后重新解析`() = runBlocking {
+        StoryRoomBackdropCache.invalidate()
+        val cardPortrait = image("lru-card")
+        val seat = actor("empty-lru", 0, manifest = StoryPortraitManifest()).copy(characterCardId = "lru-card-id")
+        val testScope = scope(listOf(seat))
+        var loadCalls = 0
+        val first = resolveStoryRoomBackdrop(testScope) {
+            loadCalls++
+            StoryPortraitManifest(default = StoryPortraitAsset(cardPortrait))
+        }
+        val second = resolveStoryRoomBackdrop(testScope) {
+            loadCalls++
+            StoryPortraitManifest(default = StoryPortraitAsset(cardPortrait))
+        }
+        assertEquals(first, second)
+        assertEquals(listOf(cardPortrait), first.map { it.path })
+        assertEquals(1, loadCalls)
+
+        StoryRoomBackdropCache.invalidate()
+        val third = resolveStoryRoomBackdrop(testScope) {
+            loadCalls++
+            StoryPortraitManifest(default = StoryPortraitAsset(cardPortrait))
+        }
+        assertEquals(first, third)
+        assertEquals(2, loadCalls)
+    }
+
     private fun image(name: String) = files.newFile("$name.png").canonicalPath
     private fun missing(name: String) = File(files.root, "missing-$name.png").path
 

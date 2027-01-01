@@ -87,6 +87,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
@@ -139,6 +140,9 @@ import androidx.compose.ui.semantics.contentDescription
 import com.promenar.infinity.domain.jobs.BackgroundJob
 import com.promenar.infinity.ui.theme.InfinityMonospace
 import com.promenar.infinity.ui.common.InfinityMetaSeparator
+import com.promenar.infinity.ui.common.motion.LocalMotionPaused
+import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
+import com.promenar.infinity.ui.sync.LocalWorkspaceVisible
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.unit.Constraints
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
@@ -347,15 +351,20 @@ private fun RunDetailHeader(
         RunStatus.PAUSED -> MaterialTheme.colorScheme.outline
         null -> null
     }
-    val dotAlpha = if (status == RunStatus.RUNNING) {
+    val dotPulsing = status == RunStatus.RUNNING &&
+        rememberAnimationsEnabled() &&
+        !LocalInspectionMode.current &&
+        LocalWorkspaceVisible.current &&
+        !LocalMotionPaused.current
+    val dotAlphaState = if (dotPulsing) {
         val transition = rememberInfiniteTransition(label = "run_status_dot")
         transition.animateFloat(
             initialValue = 1f,
             targetValue = 0.3f,
             animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
             label = "run_status_dot_alpha",
-        ).value
-    } else 1f
+        )
+    } else null
     val title = plan?.title?.takeIf(String::isNotBlank) ?: stringResource(Res.string.run_detail_title_default)
 
     com.promenar.infinity.ui.common.InfinityInspectorTopBar(
@@ -367,7 +376,7 @@ private fun RunDetailHeader(
                     Box(
                         Modifier
                             .size(7.dp)
-                            .graphicsLayer { alpha = dotAlpha }
+                            .graphicsLayer { alpha = dotAlphaState?.value ?: 1f }
                             .background(dotColor, CircleShape),
                     )
                     Spacer(Modifier.width(6.dp))
@@ -507,18 +516,23 @@ private fun RunStatusPill(status: RunStatus) {
         RunStatus.DONE -> Triple(stringResource(Res.string.run_detail_status_done), MaterialTheme.infinityDomainColors.successContainer, MaterialTheme.infinityDomainColors.onSuccessContainer)
         RunStatus.PAUSED -> Triple(stringResource(Res.string.run_detail_status_paused), scheme.surfaceContainerHighest, scheme.onSurfaceVariant)
     }
-    val dotAlpha = if (status == RunStatus.RUNNING) {
+    val dotPulsing = status == RunStatus.RUNNING &&
+        rememberAnimationsEnabled() &&
+        !LocalInspectionMode.current &&
+        LocalWorkspaceVisible.current &&
+        !LocalMotionPaused.current
+    val dotAlphaState = if (dotPulsing) {
         val pulse = rememberInfiniteTransition(label = "run_status_pulse")
         pulse.animateFloat(
             initialValue = 1f,
             targetValue = 0.35f,
             animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
             label = "run_status_dot",
-        ).value
-    } else 1f
+        )
+    } else null
     Surface(shape = CircleShape, color = container, contentColor = content) {
         Row(Modifier.padding(horizontal = 10.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(6.dp).graphicsLayer { alpha = dotAlpha }.background(content, CircleShape))
+            Box(Modifier.size(6.dp).graphicsLayer { alpha = dotAlphaState?.value ?: 1f }.background(content, CircleShape))
             Text(label, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(start = 6.dp))
         }
     }

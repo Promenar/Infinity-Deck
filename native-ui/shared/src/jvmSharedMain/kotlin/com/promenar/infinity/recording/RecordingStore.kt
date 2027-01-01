@@ -48,6 +48,7 @@ internal class RecordingStore(
 
     val audioLeases = RecordingAudioLeaseManager()
     val envelopeRepository = RecordingEnvelopeRepository()
+    @Volatile internal var restoreGate: (suspend () -> Unit)? = null
 
     var archivePolicy: RecordingArchivePolicy
         get() = RecordingArchivePolicy.entries.firstOrNull { it.name == prefs.getString("archive_policy") }
@@ -145,6 +146,7 @@ internal class RecordingStore(
         require(validSessionId(id))
         val saved = requireNotNull(readJournal(id)).also { check(it.discarding) }
         val original = saved.original
+        envelopeRepository.evict(id)
         deleteRecordingAtomicFile(envelopeFile(id))
         clearArchiveJournal(id)
         archiveStaging(id).delete()
@@ -192,6 +194,7 @@ internal class RecordingStore(
             if (hasCaptureJournal(session.id)) return@withLock
             val transcriptJson = json.encodeToString(session)
             beforeWrite()
+            envelopeRepository.evict(session.id)
             val envelope = envelopeFile(session.id)
             if (envelopeJson != null) writeAtomic(envelope, envelopeJson)
             else deleteRecordingAtomicFile(envelope)
@@ -218,6 +221,7 @@ internal class RecordingStore(
     }
 
     suspend fun restore(): List<RecordingSession> = withContext(Dispatchers.IO) {
+        restoreGate?.invoke()
         rootDir.listFiles().orEmpty().filter { it.isDirectory }.mapNotNull { dir ->
             if (dir.name.startsWith(DELETED_PREFIX) && validSessionId(dir.name.removePrefix(DELETED_PREFIX))) {
                 dir.deleteRecursively()
@@ -275,6 +279,7 @@ internal class RecordingStore(
     /** 原子移出可见目录后再清理内容。若清理中断，恢复时继续清理。 */
     suspend fun delete(id: String) = withContext(Dispatchers.IO) {
         require(validSessionId(id))
+        envelopeRepository.evict(id)
         val directory = File(rootDir, id)
         val deleted = File(rootDir, "$DELETED_PREFIX$id")
         if (directory.exists()) {

@@ -15,6 +15,7 @@ import com.promenar.infinity.data.story.storage.SessionSceneAssetEntity
 import com.promenar.infinity.data.story.catalog.manifest
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -29,8 +30,81 @@ data class StoryRoomBackdropItem(
 )
 
 private const val MAX_BACKDROP_ITEMS = 4
+private const val BACKDROP_CACHE_MAX_ENTRIES = 64
 private val uriScheme = Regex("^[a-zA-Z][a-zA-Z0-9+.-]*:")
 private val imageExtensions = setOf("png", "jpg", "jpeg", "webp", "gif", "apng", "bmp", "heic", "heif", "avif")
+
+/** 进程内有界 LRU 64 剧场背景图解析缓存，避免反复概览刷新触发大量同步文件系统 IO 与 JSON 解析。 */
+internal object StoryRoomBackdropCache {
+    private val lock = Any()
+    private val revision = AtomicLong(0L)
+    private val entries = object : LinkedHashMap<BackdropCacheKey, List<StoryRoomBackdropItem>>(
+        BACKDROP_CACHE_MAX_ENTRIES, 0.75f, true,
+    ) {
+        override fun removeEldestEntry(
+            eldest: MutableMap.MutableEntry<BackdropCacheKey, List<StoryRoomBackdropItem>>?,
+        ): Boolean = size > BACKDROP_CACHE_MAX_ENTRIES
+    }
+
+    internal fun currentRevision(): Long = revision.get()
+
+    internal fun get(key: BackdropCacheKey): List<StoryRoomBackdropItem>? = synchronized(lock) { entries[key] }
+
+    internal fun put(key: BackdropCacheKey, value: List<StoryRoomBackdropItem>) {
+        synchronized(lock) {
+            if (key.revision == revision.get()) {
+                entries[key] = value
+            }
+        }
+    }
+
+    internal fun invalidate() {
+        revision.incrementAndGet()
+        synchronized(lock) { entries.clear() }
+    }
+
+    internal fun size(): Int = synchronized(lock) { entries.size }
+}
+
+internal data class BackdropCacheKey(
+    val revision: Long,
+    val sessionId: String,
+    val viewer: StoryReader,
+    val hideAbsent: Boolean,
+    val activeSceneBindingId: String?,
+    val activeSceneViewId: String?,
+    val castFingerprint: List<CastBackdropFingerprint>,
+    val scenesFingerprint: List<SceneBackdropFingerprint>,
+    val mediaMessagesFingerprint: List<MediaMessageBackdropFingerprint>,
+)
+
+internal data class CastBackdropFingerprint(
+    val id: String,
+    val presence: String,
+    val sortIndex: Int,
+    val displayName: String,
+    val avatarPath: String?,
+    val characterCardId: String?,
+    val characterSnapshotJson: String,
+    val updatedAt: Long,
+)
+
+internal data class SceneBackdropFingerprint(
+    val id: String,
+    val name: String,
+    val sortIndex: Int,
+    val manifestJson: String,
+    val updatedAt: Long,
+)
+
+internal data class MediaMessageBackdropFingerprint(
+    val id: String,
+    val createdAt: Long,
+    val visibleToJson: String?,
+    val images: String?,
+    val userImages: String?,
+    val executionSteps: String?,
+)
 
 internal suspend fun resolveStoryRoomBackdrop(
     scope: StoryScope,
@@ -40,16 +114,47 @@ internal suspend fun resolveStoryRoomBackdrop(
     loadCardPortrait: suspend (String) -> StoryPortraitManifest? = { null },
 ): List<StoryRoomBackdropItem> {
     val hideAbsent = scope.room.spoilerLocked && scope.viewer != StoryReader.Director
-    val cast = scope.participants.values
+    val sortedCast = scope.participants.values
         .filter { it.kind != "GM" && (it.presence == "PRESENT" || (!hideAbsent && it.presence == "ABSENT")) }
         .sortedWith(compareBy<SessionParticipantEntity> { it.presence != "PRESENT" }
             .thenBy { it.sortIndex }.thenBy { it.id })
         .filter { it.isActiveOnBranch() }
-        .map { it to it.snapshot() }
+    val roomScenes = scenes.filter { it.sessionId == scope.sessionId }.sortedWith(compareBy({ it.sortIndex }, { it.id }))
+    val cacheKey = BackdropCacheKey(
+        revision = StoryRoomBackdropCache.currentRevision(),
+        sessionId = scope.sessionId,
+        viewer = scope.viewer,
+        hideAbsent = hideAbsent,
+        activeSceneBindingId = activeSceneBindingId,
+        activeSceneViewId = activeSceneViewId,
+        castFingerprint = sortedCast.map {
+            CastBackdropFingerprint(
+                id = it.id,
+                presence = it.presence,
+                sortIndex = it.sortIndex,
+                displayName = it.displayName,
+                avatarPath = it.avatarPath,
+                characterCardId = it.characterCardId,
+                characterSnapshotJson = it.characterSnapshotJson,
+                updatedAt = it.updatedAt,
+            )
+        },
+        scenesFingerprint = roomScenes.map {
+            SceneBackdropFingerprint(it.id, it.name, it.sortIndex, it.manifestJson, it.updatedAt)
+        },
+        mediaMessagesFingerprint = scope.activeChain.mapNotNull { msg ->
+            if (msg.images == null && msg.userImages == null && msg.executionSteps == null) null
+            else MediaMessageBackdropFingerprint(
+                msg.id, msg.createdAt, msg.visibleToJson, msg.images, msg.userImages, msg.executionSteps,
+            )
+        },
+    )
+    StoryRoomBackdropCache.get(cacheKey)?.let { return it }
 
+    val cast = sortedCast.map { it to it.snapshot() }
+    var invokedCardLoader = false
     val seen = HashSet<String>(MAX_BACKDROP_ITEMS)
-    return buildList(MAX_BACKDROP_ITEMS) {
-        val roomScenes = scenes.filter { it.sessionId == scope.sessionId }.sortedWith(compareBy({ it.sortIndex }, { it.id }))
+    val resolved = buildList(MAX_BACKDROP_ITEMS) {
         fun sceneItem(scene: SessionSceneAssetEntity, viewId: String? = null): StoryRoomBackdropItem? {
             val manifest = scene.manifest()
             val path = viewId?.let { manifest.resolveImagePath(it).localImagePath() }
@@ -63,7 +168,10 @@ internal suspend fun resolveStoryRoomBackdrop(
             val path = if (override != null) override.overrideBackdropPath() else (manifest?.backdropPath()
                 ?: actor.characterCardId
                     ?.takeIf { manifest?.default == null && manifest?.expressions.isNullOrEmpty() }
-                    ?.let { loadCardPortrait(it)?.backdropPath() })
+                    ?.let { cardId ->
+                        invokedCardLoader = true
+                        loadCardPortrait(cardId)?.backdropPath()
+                    })
             if (path != null && seen.add(path)) {
                 add(StoryRoomBackdropItem(path, accentColor = snapshot.avatarColor, label = actor.displayName))
                 if (size == MAX_BACKDROP_ITEMS) return@buildList
@@ -88,6 +196,10 @@ internal suspend fun resolveStoryRoomBackdrop(
             }
         }
     }
+    if (!invokedCardLoader || resolved.isNotEmpty()) {
+        StoryRoomBackdropCache.put(cacheKey, resolved)
+    }
+    return resolved
 }
 
 private fun StoryPortraitManifest.overrideBackdropPath(): String? =

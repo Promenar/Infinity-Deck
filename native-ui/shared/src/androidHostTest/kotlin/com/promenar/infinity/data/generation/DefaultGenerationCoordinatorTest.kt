@@ -27,6 +27,7 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.TestScope
@@ -302,6 +303,13 @@ class DefaultGenerationCoordinatorTest {
         assertThat(entry.getValue("s1").modelId).isEqualTo("local::gguf")
         step.send(Unit)
         runCurrent()
+        // 高频仅字数变化按 >=200ms 节流合批，计时与输出路由即时透传。
+        val immediate = coordinator.sessions.value.getValue("s1")
+        assertThat(immediate.generatedChars).isEqualTo(1)
+        assertThat(immediate.timing).isEqualTo(GenerationTiming(100, 210))
+        assertThat(coordinator.activitySessions.value).isSameInstanceAs(entry)
+        advanceTimeBy(200)
+        runCurrent()
         val live = coordinator.sessions.value.getValue("s1")
         assertThat(live.generatedChars).isEqualTo(10)
         assertThat(live.outputTokens).isNull()
@@ -568,6 +576,58 @@ class DefaultGenerationCoordinatorTest {
         assertThat(terminal.phase).isEqualTo(GenerationPhase.PERSISTENCE_FAILED)
         assertThat(terminal.error?.code).isEqualTo(GenerationFailureCode.PERSISTENCE)
         assertThat(terminal.error?.cause).isSameInstanceAs(persistence)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `高频字符增长按200ms节流广播且阶段切换与终态立即透传`() = runTest {
+        val step = Channel<Unit>()
+        var nowMs = 1_000L
+        val coordinator = DefaultGenerationCoordinator(
+            applicationScope = backgroundScope,
+            runnerFactory = GenerationRunnerFactory { _, _ ->
+                GenerationRunner { _, emit ->
+                    emit(GenerationEvent.PhaseChanged(GenerationPhase.STREAMING))
+                    repeat(5) { idx ->
+                        nowMs += 10L
+                        emit(GenerationEvent.SnapshotChanged(GenerationSnapshot(content = "a".repeat(idx + 1))))
+                    }
+                    step.receive()
+                    emit(GenerationEvent.PhaseChanged(GenerationPhase.COMPLETED))
+                }
+            },
+            taskIdFactory = { "throttle-${nextTaskId.incrementAndGet()}" },
+            clock = { nowMs },
+        )
+        val observedChars = mutableListOf<Int>()
+        val collector = launch {
+            coordinator.observe("throttle").collect { snap ->
+                if (snap != null) observedChars += snap.generatedChars
+            }
+        }
+        try {
+            coordinator.start(request("throttle", "a1"))
+            runCurrent()
+            // 首条字符到达（1010ms）立即发布（1），第 2 条（1020ms，elapsed=10ms）按剩余 190ms 窗口合批。
+            assertThat(coordinator.observe("throttle").value?.generatedChars).isEqualTo(1)
+
+            advanceTimeBy(189)
+            runCurrent()
+            assertThat(coordinator.observe("throttle").value?.generatedChars).isEqualTo(1)
+
+            nowMs += 190L
+            advanceTimeBy(1)
+            runCurrent()
+            assertThat(coordinator.observe("throttle").value?.generatedChars).isEqualTo(5)
+            // 5 条快速块不应逐条广播（最多 0 -> 1 -> 5）。
+            assertThat(observedChars.filter { it > 0 }).containsExactly(1, 5).inOrder()
+
+            step.send(Unit)
+            runCurrent()
+            assertThat(coordinator.observe("throttle").value?.phase).isEqualTo(GenerationPhase.COMPLETED)
+        } finally {
+            collector.cancel()
+        }
     }
 
     private fun TestScope.coordinator(

@@ -72,11 +72,22 @@ private fun InferenceNumbers(vararg fields: Pair<String,String>) {
                     i == fields.lastIndex && value.endsWith("%") -> c.primary
                     else -> c.onSurface
                 }
-                BasicText(value, style = MaterialTheme.typography.bodyMedium.copy(
-                    color = ink, fontSize = 17.sp, lineHeight = 23.sp, fontFeatureSettings = "tnum",
-                    letterSpacing = 0.sp, fontWeight = FontWeight.Medium, fontFamily = InfinityMonospace),
-                    maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
-                    autoSize = TextAutoSize.StepBased(10.sp, 17.sp, .5.sp))
+                BasicText(
+                    text = value,
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        color = ink,
+                        fontSize = 17.sp,
+                        lineHeight = 23.sp,
+                        fontFeatureSettings = "tnum",
+                        letterSpacing = 0.sp,
+                        fontWeight = FontWeight.Medium,
+                        fontFamily = InfinityMonospace,
+                    ),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                    autoSize = TextAutoSize.StepBased(10.sp, 17.sp, .5.sp),
+                )
             }
         }
     }

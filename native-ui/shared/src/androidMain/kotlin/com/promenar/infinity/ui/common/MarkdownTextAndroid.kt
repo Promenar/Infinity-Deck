@@ -196,9 +196,9 @@ internal actual fun rememberPlatformInkMeasurer(style: TextStyle): PlatformInkMe
                 Typeface.create(family, if ((style.fontWeight ?: FontWeight.Normal).weight >= 600) Typeface.BOLD else Typeface.NORMAL)
             }
         }
+        val rect = Rect()
         object : PlatformInkMeasurer {
             override fun measureBounds(text: String): PlatformInkBounds {
-                val rect = Rect()
                 paint.getTextBounds(text, 0, text.length, rect)
                 return PlatformInkBounds(top = rect.top, bottom = rect.bottom, isEmpty = rect.isEmpty)
             }

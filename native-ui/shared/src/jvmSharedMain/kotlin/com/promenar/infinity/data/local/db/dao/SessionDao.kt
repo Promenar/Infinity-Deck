@@ -213,14 +213,19 @@ interface SessionDao {
     suspend fun getContextSnapshot(sessionId: String): SessionContextSnapshot? {
         val session = getById(sessionId) ?: return null
         val messages = getContextMessages(sessionId)
-        val summary = getCurrentContextSummary(sessionId)?.takeIf { it.summaryContent.isNotBlank() }
+        val rawSummary = getCurrentContextSummary(sessionId)
+        val summary = rawSummary?.takeIf { it.summaryContent.isNotBlank() }
         if (summary == null) {
             val archivedCount = messages.count { it.isArchived != 0 }
             if (archivedCount > 0) {
                 check(unarchiveContextMessages(sessionId) == archivedCount) { "缺失摘要的历史恢复数量不一致" }
             }
-            deleteContextSummaries(sessionId)
-            return SessionContextSnapshot(session, messages.map { it.copy(isArchived = 0) }, null)
+            // 仅在检测到空白摘要行或存在待恢复归档消息时才执行写清理，避免常规只读打开触发写事务。
+            if ((rawSummary != null && rawSummary.summaryContent.isBlank()) || archivedCount > 0) {
+                deleteContextSummaries(sessionId)
+            }
+            val visibleMessages = if (archivedCount > 0) messages.map { it.copy(isArchived = 0) } else messages
+            return SessionContextSnapshot(session, visibleMessages, null)
         }
         return SessionContextSnapshot(session, messages, summary)
     }

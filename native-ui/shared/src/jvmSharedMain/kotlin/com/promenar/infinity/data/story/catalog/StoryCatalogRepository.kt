@@ -118,6 +118,7 @@ class StoryCatalogRepository(
         return try {
             withContext(changes) { db.runInDatabaseTransaction { block(changes.removed) } }
         } finally {
+            com.promenar.infinity.data.story.orchestration.StoryRoomBackdropCache.invalidate()
             try {
                 collectUnusedPortraits(changes.removed)
             } finally {
@@ -298,8 +299,23 @@ class StoryCatalogRepository(
 
     suspend fun syncMissingRoomPortraitsFromLibrary(): Int {
         requireIndependentMediaTransaction()
-        return db.runInDatabaseTransaction {
-            val empty = StoryPortraitManifest()
+        // 先只读探测是否存在缺槽，确认有缺失再开写事务回填，避免常规首帧读触发无意义写锁。
+        val empty = StoryPortraitManifest()
+        val preSeats = rooms.getLinkedPortraitParticipants()
+        if (preSeats.isEmpty()) return 0
+        val preByCard = preSeats.mapNotNull { it.characterCardId }.distinct().chunked(500)
+            .flatMap { cards.getByIds(it) }.associateBy { it.id }
+        val preChangesByCard = mutableMapOf<String, List<PortraitSlotChange>>()
+        val hasMissing = preSeats.any { seat ->
+            val cardId = seat.characterCardId ?: return@any false
+            val changes = preChangesByCard.getOrPut(cardId) {
+                val available = portraits.availableManifest(preByCard[cardId]?.portraitManifest() ?: empty)
+                portraitSlotChanges(empty, available, available)
+            }
+            hasPendingPortraitSlotChanges(seat, changes)
+        }
+        if (!hasMissing) return 0
+        val updatedCount = db.runInDatabaseTransaction {
             val changesByCard = mutableMapOf<String, List<PortraitSlotChange>>()
             val updatedAt = clock()
             val seats = rooms.getLinkedPortraitParticipants()
@@ -313,6 +329,26 @@ class StoryCatalogRepository(
                 }
                 updateRoomPortraitSlots(seat, changes, updatedAt)
             }
+        }
+        if (updatedCount > 0) {
+            com.promenar.infinity.data.story.orchestration.StoryRoomBackdropCache.invalidate()
+        }
+        return updatedCount
+    }
+
+    private fun hasPendingPortraitSlotChanges(
+        seat: SessionParticipantEntity,
+        changes: List<PortraitSlotChange>,
+    ): Boolean {
+        if (changes.isEmpty()) return false
+        val snapshot = runCatching {
+            val original = StoryJson.decode(seat.characterSnapshotJson).jsonObject
+            storySnapshotJson.decodeFromJsonElement<StoryActorSnapshot>(original)
+        }.getOrNull() ?: return false
+        val stored = snapshot.portraitManifest
+        return changes.any { (mood, previous, _) ->
+            val current = if (mood == null) stored?.default else stored?.expressions?.get(mood.key)
+            current == previous
         }
     }
 
@@ -618,6 +654,7 @@ class StoryCatalogRepository(
             )
             scenes.insertRoomScene(binding)
             check(rooms.updateRoom(room.withPolicyChange(now).copy(activeSceneBindingId = room.activeSceneBindingId ?: binding.id)) == 1)
+            com.promenar.infinity.data.story.orchestration.StoryRoomBackdropCache.invalidate()
             binding
         }
 
@@ -718,7 +755,10 @@ class StoryCatalogRepository(
                 refreshDraftOpeningPresence(room)
             }
         }
-        updatedRoom.also { check(rooms.updateRoom(it) == 1) }
+        updatedRoom.also {
+            check(rooms.updateRoom(it) == 1)
+            com.promenar.infinity.data.story.orchestration.StoryRoomBackdropCache.invalidate()
+        }
     }
 
     internal suspend fun refreshDraftOpeningPresence(room: StoryRoomEntity) {

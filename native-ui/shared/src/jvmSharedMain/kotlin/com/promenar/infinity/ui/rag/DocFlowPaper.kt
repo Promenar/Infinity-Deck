@@ -272,9 +272,13 @@ internal fun Reader(d: DocFlowState, split: Boolean) {
                 state = state,
                 contentPadding = PaddingValues(start = edge, end = edge, bottom = 118.dp),
             ) {
-                item { DocumentHeading(d, wide) }
-                items(d.chunks) { DocumentPart(d, it, wide) }
-                item {
+                item(key = "doc_heading", contentType = "doc_heading") { DocumentHeading(d, wide) }
+                items(
+                    items = d.chunks,
+                    key = { it.start },
+                    contentType = { if (d.markdown && it.level > 0) "doc_heading_part" else "doc_body_part" },
+                ) { DocumentPart(d, it, wide) }
+                item(key = "doc_footer", contentType = "doc_footer") {
                     Box(Modifier.fillMaxWidth().padding(vertical = 20.dp), contentAlignment = Alignment.Center) {
                         InfinityButton(
                             stringResource(Res.string.doc_flow_read_top),

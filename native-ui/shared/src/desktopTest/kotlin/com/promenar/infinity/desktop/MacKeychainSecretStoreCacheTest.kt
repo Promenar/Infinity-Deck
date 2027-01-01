@@ -73,6 +73,27 @@ class MacKeychainSecretStoreCacheTest {
         assertEquals(4, runner.reads)
     }
 
+    @Test
+    fun `读取明文后存在性缓存免重复探测且删除立即失效`() {
+        val runner = TestSecurityCli()
+        runner.seed(byteArrayOf(9, 10))
+        val index = directory.resolve("presence-after-get.json").toFile()
+        val store = MacKeychainSecretStore(index, null, runner)
+        assertArrayEquals(byteArrayOf(9, 10), store.get(id))
+        assertEquals(1, runner.reads)
+        assertEquals(0, runner.statusChecks)
+
+        // get() 命中后同步写入无明文 presenceCache，后续 contains() 零次调用 security CLI。
+        repeat(4) { assertEquals(true, store.contains(id)) }
+        assertEquals(0, runner.statusChecks)
+        assertEquals(1, runner.reads)
+
+        // 删除后两层缓存均立即失效。
+        store.remove(id)
+        assertEquals(false, store.contains(id))
+        assertNull(store.get(id))
+    }
+
     private class TestSecurityCli : SecurityCliRunner {
         var reads = 0
         var statusChecks = 0

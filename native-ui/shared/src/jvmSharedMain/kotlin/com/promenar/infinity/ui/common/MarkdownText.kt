@@ -474,16 +474,17 @@ internal class ParsedMarkdownStateCache(
     }
 }
 
+private val richBlockPattern = Regex(
+    """(?s)```(mermaid|echarts|plantuml)\s*\n(.*?)\n```""",
+    RegexOption.IGNORE_CASE,
+)
+private val blockLatexPattern = Regex("""\$\$(.+?)\$\$""", RegexOption.DOT_MATCHES_ALL)
+// 闭合 `$` 后紧跟数字时视为货币金额（如 `$5/$10`），沿用 Pandoc 的 tex_math_dollars 约定。
+private val inlineLatexPattern = Regex("""(?<![\\\$])\$(?!\$)(?!\s)([^\$\n]+?)(?<!\s)(?<!\\)\$(?!\$)(?!\d)""")
+
 internal fun splitRichSegments(text: String): List<ContentSegment> = splitPositionedRichSegments(text).map { it.segment }
 
 private fun splitPositionedRichSegments(text: String): List<PositionedContentSegment> {
-    val blockPattern = Regex(
-        """(?s)```(mermaid|echarts|plantuml)\s*\n(.*?)\n```""",
-        RegexOption.IGNORE_CASE
-    )
-    val latexPattern = Regex("""\$\$(.+?)\$\$""", RegexOption.DOT_MATCHES_ALL)
-    // 闭合 `$` 后紧跟数字时视为货币金额（如 `$5/$10`），沿用 Pandoc 的 tex_math_dollars 约定。
-    val inlineLatexPattern = Regex("""(?<![\\\$])\$(?!\$)(?!\s)([^\$\n]+?)(?<!\s)(?<!\\)\$(?!\$)(?!\d)""")
     // 行内代码、代码块与链接中的 `$` 是字面量，公式候选不得与其重叠。
     val literalRanges = if ('$' in text) markdownMathLiteralRanges(text) else emptyList()
 
@@ -491,29 +492,35 @@ private fun splitPositionedRichSegments(text: String): List<PositionedContentSeg
 
     val spans = mutableListOf<RichSpan>()
 
-    for (m in blockPattern.findAll(text)) {
-        val type = m.groupValues[1].lowercase()
-        val content = m.groupValues[2].trim()
-        val seg = when (type) {
-            "mermaid" -> ContentSegment.Mermaid(content)
-            "echarts" -> ContentSegment.ECharts(content)
-            "plantuml" -> ContentSegment.PlantUml(content)
-            else -> continue
-        }
-        spans.add(RichSpan(m.range.first, m.range.last + 1, seg))
-    }
-
-    for (m in latexPattern.findAllOutside(text, literalRanges)) {
-        if (spans.none { it.start <= m.range.first && m.range.last < it.end }) {
-            spans.add(RichSpan(m.range.first, m.range.last + 1,
-                ContentSegment.Latex(m.groupValues[1].trim())))
+    if ("```" in text) {
+        for (m in richBlockPattern.findAll(text)) {
+            val type = m.groupValues[1].lowercase()
+            val content = m.groupValues[2].trim()
+            val seg = when (type) {
+                "mermaid" -> ContentSegment.Mermaid(content)
+                "echarts" -> ContentSegment.ECharts(content)
+                "plantuml" -> ContentSegment.PlantUml(content)
+                else -> continue
+            }
+            spans.add(RichSpan(m.range.first, m.range.last + 1, seg))
         }
     }
 
-    for (m in inlineLatexPattern.findAllOutside(text, literalRanges)) {
-        if (spans.none { it.start <= m.range.first && m.range.last < it.end }) {
-            spans.add(RichSpan(m.range.first, m.range.last + 1,
-                ContentSegment.InlineLatex(m.groupValues[1].trim())))
+    if ('$' in text) {
+        if ("$$" in text) {
+            for (m in blockLatexPattern.findAllOutside(text, literalRanges)) {
+                if (spans.none { it.start <= m.range.first && m.range.last < it.end }) {
+                    spans.add(RichSpan(m.range.first, m.range.last + 1,
+                        ContentSegment.Latex(m.groupValues[1].trim())))
+                }
+            }
+        }
+
+        for (m in inlineLatexPattern.findAllOutside(text, literalRanges)) {
+            if (spans.none { it.start <= m.range.first && m.range.last < it.end }) {
+                spans.add(RichSpan(m.range.first, m.range.last + 1,
+                    ContentSegment.InlineLatex(m.groupValues[1].trim())))
+            }
         }
     }
 
@@ -557,6 +564,419 @@ internal fun replaceCodeInMarkdown(
     return markdown
 }
 
+internal data class StreamingMarkdownSplit(
+    val prefix: String,
+    val separator: String,
+    val suffix: String,
+) {
+    val suffixStartOffset: Int get() = prefix.length + separator.length
+}
+
+private enum class StreamingListMarkerKind {
+    DASH,
+    STAR,
+    PLUS,
+    ORDERED_DOT,
+    ORDERED_PAREN,
+}
+
+private val referenceOrFootnoteDefinitionPattern = Regex("""(?m)^ {0,3}\[\^?[^\]\r\n]+\]:""")
+private val streamingOpenFencePattern = Regex("""^ {0,3}(`{3,}|~{3,})(.*)$""")
+private val streamingOrderedListPattern = Regex("""^ {0,3}\d{1,9}([.)])(?:[ \t]+|$)""")
+private val streamingOrderedPrefixPattern = Regex("""^ {0,3}\d{1,9}([.)])?$""")
+private val streamingUnorderedListPattern = Regex("""^ {0,3}([-*+])(?:[ \t]+|$)""")
+private val streamingHtmlOpenTagPattern = Regex("""(?i)^ {0,3}<(pre|script|style|textarea)(?:[\s>]|$)""")
+private val streamingHtmlCloseTagPattern = Regex("""(?i)</(pre|script|style|textarea)>""")
+private val streamingUnclosedBracketLinePattern = Regex("""^ {0,3}\[\^?[^\]\r\n]*$""")
+
+private fun detectListMarker(line: String): StreamingListMarkerKind? {
+    streamingUnorderedListPattern.find(line)?.let { match ->
+        // 排除水平分割线 `---` / `***` 误判为无序列表。
+        val trimmed = line.trim()
+        if (trimmed.length >= 3 && trimmed.all { it == trimmed[0] || it == ' ' || it == '\t' }) return null
+        return when (match.groupValues[1]) {
+            "-" -> StreamingListMarkerKind.DASH
+            "*" -> StreamingListMarkerKind.STAR
+            "+" -> StreamingListMarkerKind.PLUS
+            else -> null
+        }
+    }
+    streamingOrderedListPattern.find(line)?.let { match ->
+        return if (match.groupValues[1] == ".") StreamingListMarkerKind.ORDERED_DOT else StreamingListMarkerKind.ORDERED_PAREN
+    }
+    return null
+}
+
+private fun couldContinueListInCommonMark(line: String, activeKind: StreamingListMarkerKind): Boolean {
+    if (line.isEmpty()) return true
+    if (line[0] == ' ' || line[0] == '\t') return true
+    val direct = detectListMarker(line)
+    if (direct == activeKind) return true
+    // 流式尾部可能刚吐出下一项的半截标记（如 `-`、`2`、`2.`），保守等待下一字符确认。
+    return when (activeKind) {
+        StreamingListMarkerKind.DASH -> line == "-"
+        StreamingListMarkerKind.STAR -> line == "*"
+        StreamingListMarkerKind.PLUS -> line == "+"
+        StreamingListMarkerKind.ORDERED_DOT -> {
+            val m = streamingOrderedPrefixPattern.matchEntire(line)
+            m != null && (m.groupValues[1].isEmpty() || m.groupValues[1] == ".")
+        }
+        StreamingListMarkerKind.ORDERED_PAREN -> {
+            val m = streamingOrderedPrefixPattern.matchEntire(line)
+            m != null && (m.groupValues[1].isEmpty() || m.groupValues[1] == ")")
+        }
+    }
+}
+
+private fun countUnescapedDoubleDollarsOutsideCode(line: String): Int {
+    var count = 0
+    var i = 0
+    var inInlineCode = false
+    while (i < line.length) {
+        val ch = line[i]
+        if (ch == '\\' && i + 1 < line.length) {
+            i += 2
+            continue
+        }
+        if (ch == '`') {
+            inInlineCode = !inInlineCode
+            i++
+            continue
+        }
+        if (!inInlineCode && ch == '$' && i + 1 < line.length && line[i + 1] == '$') {
+            count++
+            i += 2
+            continue
+        }
+        i++
+    }
+    return count
+}
+
+private fun hasBracketMathDelimiterOutsideCode(line: String, delimiter: String): Int {
+    var i = 0
+    var inInlineCode = false
+    while (i < line.length) {
+        val ch = line[i]
+        if (ch == '`') {
+            inInlineCode = !inInlineCode
+            i++
+            continue
+        }
+        if (!inInlineCode && line.startsWith(delimiter, i)) {
+            // 排除双反斜杠转义（如 `\\[`）。
+            var backslashes = 0
+            var k = i - 1
+            while (k >= 0 && line[k] == '\\') {
+                backslashes++
+                k--
+            }
+            if (backslashes % 2 == 0) return i
+        }
+        i++
+    }
+    return -1
+}
+
+private fun lineOpensBracketMath(line: String): Boolean {
+    val openIdx = hasBracketMathDelimiterOutsideCode(line, "\\[")
+    if (openIdx < 0) return false
+    val closeIdx = hasBracketMathDelimiterOutsideCode(line.substring(openIdx + 2), "\\]")
+    return closeIdx < 0
+}
+
+private fun lineClosesBracketMath(line: String): Boolean =
+    hasBracketMathDelimiterOutsideCode(line, "\\]") >= 0
+
+/**
+ * 流式态严格边界块级前缀冻结切分器：
+ * - 全文包含 `[id]:` 或 `[^id]:` 引用/脚注定义时直接放弃切分，保持全文解析；
+ * - 仅在顶层空行切分，避开围栏代码、`$$`/`\[...\]`、表格、缩进代码块、引用块、HTML 块与列表内部；
+ * - 针对 CommonMark 松散列表：仅当后缀首行既非缩进续行、也非同类列表标记（含流式半截标记）时才允许在列表后的空行切分；
+ * - 返回最后一个满足全部安全条件的切分点，使前缀在后续流式追加中严格不可变并命中 LRU 缓存。
+ */
+internal fun splitStreamingMarkdownPrefix(markdown: String): StreamingMarkdownSplit? {
+    if (markdown.length < 3 || '\n' !in markdown) return null
+    if (referenceOrFootnoteDefinitionPattern.containsMatchIn(markdown)) return null
+
+    data class LineSpan(val start: Int, val end: Int, val nextLineStart: Int) {
+        val text: String get() = markdown.substring(start, end)
+        val isBlank: Boolean get() {
+            for (i in start until end) {
+                val c = markdown[i]
+                if (c != ' ' && c != '\t' && c != '\r') return false
+            }
+            return true
+        }
+    }
+
+    val lines = ArrayList<LineSpan>(32)
+    var pos = 0
+    while (pos < markdown.length) {
+        val nl = markdown.indexOf('\n', pos)
+        if (nl < 0) {
+            lines.add(LineSpan(pos, markdown.length, markdown.length))
+            break
+        }
+        val contentEnd = if (nl > pos && markdown[nl - 1] == '\r') nl - 1 else nl
+        lines.add(LineSpan(pos, contentEnd, nl + 1))
+        pos = nl + 1
+    }
+    if (lines.size < 3) return null
+
+    // 首非空行带前导缩进时放弃切分，确保 safeTrimIndent 与未切分行为 100% 一致。
+    val firstNonBlank = lines.firstOrNull { !it.isBlank } ?: return null
+    val firstChar = markdown[firstNonBlank.start]
+    if (firstChar == ' ' || firstChar == '\t') return null
+
+    var openFenceChar: Char = '\u0000'
+    var openFenceLen = 0
+    var inBlockMath = false
+    var inBracketMath = false
+    var inHtmlComment = false
+    var inHtmlRawBlock = false
+    var activeListMarker: StreamingListMarkerKind? = null
+    var lastBlockWasBlockquote = false
+    var lastBlockWasTable = false
+    var lastBlockWasIndentedCode = false
+    var hasNonBlankBefore = false
+
+    var bestPrefixEnd = -1
+    var bestSuffixStart = -1
+
+    var i = 0
+    while (i < lines.size) {
+        val span = lines[i]
+        val line = span.text
+
+        if (span.isBlank) {
+            val blankStart = if (i > 0) lines[i - 1].end else 0
+            var j = i
+            while (j < lines.size && lines[j].isBlank) j++
+            if (j < lines.size && hasNonBlankBefore) {
+                val nextLine = lines[j].text
+                val nextTrimStart = nextLine.trimStart(' ', '\t')
+                val nextStartsWithWhitespace = nextLine.isNotEmpty() && (nextLine[0] == ' ' || nextLine[0] == '\t')
+                val listBlocksSplit = activeListMarker != null && couldContinueListInCommonMark(nextLine, activeListMarker)
+                val quoteBlocksSplit = lastBlockWasBlockquote && (nextTrimStart.startsWith(">") || nextStartsWithWhitespace)
+                val tableBlocksSplit = lastBlockWasTable && (nextTrimStart.startsWith("|") || nextStartsWithWhitespace)
+                val indentedBlocksSplit = lastBlockWasIndentedCode && nextStartsWithWhitespace
+                val potentialRefDefStart = streamingUnclosedBracketLinePattern.matches(nextLine)
+
+                val safeContainer = openFenceLen == 0 &&
+                    !inBlockMath &&
+                    !inBracketMath &&
+                    !inHtmlComment &&
+                    !inHtmlRawBlock
+
+                if (safeContainer &&
+                    !listBlocksSplit &&
+                    !quoteBlocksSplit &&
+                    !tableBlocksSplit &&
+                    !indentedBlocksSplit &&
+                    !nextStartsWithWhitespace &&
+                    !potentialRefDefStart
+                ) {
+                    bestPrefixEnd = blankStart
+                    bestSuffixStart = lines[j].start
+                }
+
+                // 若后续非空行明确结束先前的列表/引用/表格/缩进代码块，则清理对应延续态。
+                if (safeContainer) {
+                    if (!listBlocksSplit) activeListMarker = null
+                    if (!quoteBlocksSplit) lastBlockWasBlockquote = false
+                    if (!tableBlocksSplit) lastBlockWasTable = false
+                    if (!indentedBlocksSplit) lastBlockWasIndentedCode = false
+                }
+            }
+            i = j
+            continue
+        }
+
+        hasNonBlankBefore = true
+
+        if (openFenceLen > 0) {
+            val trimmedStart = line.trimStart(' ')
+            val leadingSpaces = line.length - trimmedStart.length
+            if (leadingSpaces <= 3 && trimmedStart.length >= openFenceLen) {
+                var run = 0
+                while (run < trimmedStart.length && trimmedStart[run] == openFenceChar) run++
+                if (run >= openFenceLen && trimmedStart.substring(run).all { it == ' ' || it == '\t' }) {
+                    openFenceLen = 0
+                    openFenceChar = '\u0000'
+                }
+            }
+            i++
+            continue
+        }
+
+        if (inHtmlComment) {
+            if ("-->" in line) inHtmlComment = false
+            i++
+            continue
+        }
+        if (inHtmlRawBlock) {
+            if (streamingHtmlCloseTagPattern.containsMatchIn(line)) inHtmlRawBlock = false
+            i++
+            continue
+        }
+
+        if (inBlockMath) {
+            if (countUnescapedDoubleDollarsOutsideCode(line) % 2 != 0) {
+                inBlockMath = false
+            }
+            i++
+            continue
+        }
+        if (inBracketMath) {
+            if (lineClosesBracketMath(line)) inBracketMath = false
+            i++
+            continue
+        }
+
+        val isIndentedCodeLine = activeListMarker == null && markdownCodeIndent.containsMatchIn(line)
+        if (isIndentedCodeLine) {
+            lastBlockWasIndentedCode = true
+            lastBlockWasBlockquote = false
+            lastBlockWasTable = false
+            i++
+            continue
+        }
+        lastBlockWasIndentedCode = false
+
+        val fenceMatch = streamingOpenFencePattern.matchEntire(line)
+        if (fenceMatch != null) {
+            val fenceToken = fenceMatch.groupValues[1]
+            val info = fenceMatch.groupValues[2]
+            if (fenceToken[0] != '`' || '`' !in info) {
+                openFenceChar = fenceToken[0]
+                openFenceLen = fenceToken.length
+                activeListMarker = null
+                lastBlockWasBlockquote = false
+                lastBlockWasTable = false
+                i++
+                continue
+            }
+        }
+
+        if (countUnescapedDoubleDollarsOutsideCode(line) % 2 != 0) {
+            inBlockMath = true
+            activeListMarker = null
+            lastBlockWasBlockquote = false
+            lastBlockWasTable = false
+            i++
+            continue
+        }
+        if (lineOpensBracketMath(line)) {
+            inBracketMath = true
+            activeListMarker = null
+            lastBlockWasBlockquote = false
+            lastBlockWasTable = false
+            i++
+            continue
+        }
+
+        val trimmedStart = line.trimStart(' ', '\t')
+        if (trimmedStart.startsWith("<!--") && "-->" !in trimmedStart) {
+            inHtmlComment = true
+            i++
+            continue
+        }
+        if (streamingHtmlOpenTagPattern.containsMatchIn(line) && !streamingHtmlCloseTagPattern.containsMatchIn(line)) {
+            inHtmlRawBlock = true
+            i++
+            continue
+        }
+
+        val listMarker = detectListMarker(line)
+        if (listMarker != null) {
+            activeListMarker = listMarker
+            lastBlockWasBlockquote = false
+            lastBlockWasTable = false
+        } else if (trimmedStart.startsWith(">")) {
+            activeListMarker = null
+            lastBlockWasBlockquote = true
+            lastBlockWasTable = false
+        } else if (trimmedStart.startsWith("|")) {
+            activeListMarker = null
+            lastBlockWasBlockquote = false
+            lastBlockWasTable = true
+        } else if (activeListMarker != null && (line[0] == ' ' || line[0] == '\t')) {
+            // 仍在当前列表项缩进续行内，维持 activeListMarker。
+            lastBlockWasBlockquote = false
+            lastBlockWasTable = false
+        } else {
+            lastBlockWasBlockquote = false
+            lastBlockWasTable = false
+        }
+
+        i++
+    }
+
+    if (bestPrefixEnd <= 0 || bestSuffixStart <= bestPrefixEnd || bestSuffixStart >= markdown.length) {
+        return null
+    }
+    return StreamingMarkdownSplit(
+        prefix = markdown.substring(0, bestPrefixEnd),
+        separator = markdown.substring(bestPrefixEnd, bestSuffixStart),
+        suffix = markdown.substring(bestSuffixStart),
+    )
+}
+
+internal fun StreamRevealFrame.sliceForRange(
+    rangeStart: Int,
+    sliceSource: String,
+): StreamRevealFrame {
+    val localVisibleEnd = (text.length - rangeStart).coerceIn(0, sliceSource.length)
+    val localRanges = if (recentRanges.isEmpty()) {
+        emptyList()
+    } else {
+        recentRanges.mapNotNull { r ->
+            val s = (r.start - rangeStart).coerceIn(0, localVisibleEnd)
+            val e = (r.end - rangeStart).coerceIn(0, localVisibleEnd)
+            if (s < e) StreamRevealRange(s, e, r.revealedAtNanos) else null
+        }
+    }
+    val localText = if (localVisibleEnd == sliceSource.length) sliceSource else sliceSource.substring(0, localVisibleEnd)
+    return StreamRevealFrame(localText, nowNanos, localRanges, sourceText = sliceSource)
+}
+
+internal fun firstMarkdownBlockType(content: String, parsed: MarkdownRenderState.Success? = null): IElementType? {
+    val root = parsed?.node ?: MarkdownParser(GFMFlavourDescriptor()).buildMarkdownTreeFromString(content)
+    return root.children.firstOrNull {
+        it.type != MarkdownTokenTypes.EOL &&
+            it.type != MarkdownTokenTypes.WHITE_SPACE &&
+            it.type != MarkdownElementTypes.LINK_DEFINITION
+    }?.type
+}
+
+internal fun lastMarkdownBlockType(content: String, parsed: MarkdownRenderState.Success? = null): IElementType? {
+    val root = parsed?.node ?: MarkdownParser(GFMFlavourDescriptor()).buildMarkdownTreeFromString(content)
+    return root.children.lastOrNull {
+        it.type != MarkdownTokenTypes.EOL &&
+            it.type != MarkdownTokenTypes.WHITE_SPACE &&
+            it.type != MarkdownElementTypes.LINK_DEFINITION
+    }?.type
+}
+
+internal fun streamingSplitSeamGap(
+    prefixLastSegment: ContentSegment,
+    suffixFirstSegment: ContentSegment,
+    prefixLastBlockType: IElementType?,
+    suffixFirstBlockType: IElementType?,
+    compactSpacing: Boolean,
+    message: Boolean,
+): Dp {
+    if (prefixLastSegment is ContentSegment.Markdown &&
+        suffixFirstSegment is ContentSegment.Markdown &&
+        prefixLastBlockType != null &&
+        suffixFirstBlockType != null
+    ) {
+        return markdownReadingGap(prefixLastBlockType, suffixFirstBlockType, compactSpacing, message)
+    }
+    return if (compactSpacing) 4.dp else 16.dp
+}
+
 @Composable
 fun MarkdownText(
     markdown: String,
@@ -570,22 +990,11 @@ fun MarkdownText(
     compactSpacing: Boolean = false
 ) {
     val message = LocalMessageReading.current
-    val preparedEntry = remember(markdown, isStreaming, message) {
-        PreparedReadingContentCache.shared.getOrPrepare(markdown, isStreaming, message)
+    val streamSplit = remember(markdown, isStreaming) {
+        if (isStreaming) splitStreamingMarkdownPrefix(markdown) else null
     }
-    val prepared = preparedEntry.prepared
-    val processed = prepared.text
-    // 放出器始终比较原始累计文本；临时闭合与空白修复只影响解析视图和来源映射。
+    // 放出器始终比较原始累计文本；临时闭合、空白修复与前缀冻结只影响解析视图和来源映射。
     val rawReveal = rememberSmoothStreamContent(content = markdown, isStreaming = isStreaming)
-    val reveal = remember(prepared, rawReveal) { prepared.reveal(rawReveal) }
-    // 只在上游文本变化时划分富媒体片段，帧更新只改变可见终点。
-    val mergedSegments = preparedEntry.segments
-    val visibleSegments = mergedSegments.filter { positioned ->
-        when (val segment = positioned.segment) {
-            is ContentSegment.Markdown -> positioned.firstTextOffset >= 0 && reveal.text.length > positioned.start + positioned.firstTextOffset
-            else -> reveal.text.length >= positioned.end
-        }
-    }
 
     val currentStyle = LocalTextStyle.current
     val inheritedColor = overrideColor ?: currentStyle.color.takeUnless { it == Color.Unspecified }
@@ -633,29 +1042,176 @@ fun MarkdownText(
             Column(
                 modifier = modifier.fillMaxWidth(),
             ) {
-                for ((index, positioned) in visibleSegments.withIndex()) {
-                    if (index > 0) Spacer(Modifier.height(if (compactSpacing) 4.dp else 16.dp))
-                    when (val segment = positioned.segment) {
-                        is ContentSegment.Markdown -> MarkdownSafe(
-                            content = segment.content,
-                            visibleLength = (reveal.text.length - positioned.start).coerceIn(0, segment.content.length),
-                            reveal = reveal.takeIf { positioned == visibleSegments.lastOrNull() },
-                            sourceOffset = positioned.start,
-                            streaming = isStreaming,
-                            highlightStreaming = isStreaming || rawReveal.text != markdown,
-                            fontSize = fontSize,
-                            markdown = prepared.source,
-                            onContentChange = onContentChange,
-                            textColor = effectiveColor,
-                            headingColor = headingColor,
-                            fontStyle = fontStyle,
-                            compactSpacing = compactSpacing,
+                if (streamSplit != null) {
+                    val prefixEntry = remember(streamSplit.prefix, message) {
+                        PreparedReadingContentCache.shared.getOrPrepare(
+                            streamSplit.prefix,
+                            isStreaming = false,
+                            isMessageReading = message,
                         )
-                        is ContentSegment.Latex -> richRenderer.LatexBlock(latex = segment.content, fontSize = fontSize)
-                        is ContentSegment.InlineLatex -> richRenderer.InlineLatexSpan(latex = segment.content, fontSize = fontSize)
-                        is ContentSegment.Mermaid -> richRenderer.MermaidBlock(code = segment.content, fontSize = fontSize)
-                        is ContentSegment.ECharts -> richRenderer.EChartsBlock(optionJson = segment.content, fontSize = fontSize)
-                        is ContentSegment.PlantUml -> richRenderer.PlantUmlBlock(code = segment.content, fontSize = fontSize)
+                    }
+                    val suffixEntry = remember(streamSplit.suffix, message) {
+                        PreparedReadingContentCache.shared.getOrPrepare(
+                            streamSplit.suffix,
+                            isStreaming = true,
+                            isMessageReading = message,
+                        )
+                    }
+                    val prefixFullySettled = rawReveal.text.length >= streamSplit.prefix.length &&
+                        rawReveal.recentRanges.none { it.start < streamSplit.prefix.length }
+                    val prefixReveal = remember(
+                        prefixEntry.prepared,
+                        prefixFullySettled,
+                        if (prefixFullySettled) null else rawReveal,
+                    ) {
+                        if (prefixFullySettled) {
+                            StreamRevealFrame(
+                                prefixEntry.prepared.text,
+                                0L,
+                                emptyList(),
+                                sourceText = prefixEntry.prepared.text,
+                            )
+                        } else {
+                            prefixEntry.prepared.reveal(rawReveal.sliceForRange(0, streamSplit.prefix))
+                        }
+                    }
+                    val visiblePrefixSegments = prefixEntry.segments.filter { positioned ->
+                        when (positioned.segment) {
+                            is ContentSegment.Markdown -> positioned.firstTextOffset >= 0 &&
+                                prefixReveal.text.length > positioned.start + positioned.firstTextOffset
+                            else -> prefixReveal.text.length >= positioned.end
+                        }
+                    }
+                    val suffixReveal = remember(suffixEntry.prepared, rawReveal, streamSplit.suffixStartOffset) {
+                        suffixEntry.prepared.reveal(rawReveal.sliceForRange(streamSplit.suffixStartOffset, streamSplit.suffix))
+                    }
+                    val visibleSuffixSegments = suffixEntry.segments.filter { positioned ->
+                        when (positioned.segment) {
+                            is ContentSegment.Markdown -> positioned.firstTextOffset >= 0 &&
+                                suffixReveal.text.length > positioned.start + positioned.firstTextOffset
+                            else -> suffixReveal.text.length >= positioned.end
+                        }
+                    }
+
+                    for ((index, positioned) in visiblePrefixSegments.withIndex()) {
+                        if (index > 0) Spacer(Modifier.height(if (compactSpacing) 4.dp else 16.dp))
+                        when (val segment = positioned.segment) {
+                            is ContentSegment.Markdown -> MarkdownSafe(
+                                content = segment.content,
+                                visibleLength = (prefixReveal.text.length - positioned.start).coerceIn(0, segment.content.length),
+                                reveal = if (prefixFullySettled) null else prefixReveal.takeIf { positioned == visiblePrefixSegments.lastOrNull() },
+                                sourceOffset = positioned.start,
+                                streaming = false,
+                                highlightStreaming = false,
+                                fontSize = fontSize,
+                                markdown = markdown,
+                                onContentChange = onContentChange,
+                                textColor = effectiveColor,
+                                headingColor = headingColor,
+                                fontStyle = fontStyle,
+                                compactSpacing = compactSpacing,
+                            )
+                            is ContentSegment.Latex -> richRenderer.LatexBlock(latex = segment.content, fontSize = fontSize)
+                            is ContentSegment.InlineLatex -> richRenderer.InlineLatexSpan(latex = segment.content, fontSize = fontSize)
+                            is ContentSegment.Mermaid -> richRenderer.MermaidBlock(code = segment.content, fontSize = fontSize)
+                            is ContentSegment.ECharts -> richRenderer.EChartsBlock(optionJson = segment.content, fontSize = fontSize)
+                            is ContentSegment.PlantUml -> richRenderer.PlantUmlBlock(code = segment.content, fontSize = fontSize)
+                        }
+                    }
+
+                    if (visiblePrefixSegments.isNotEmpty() && visibleSuffixSegments.isNotEmpty()) {
+                        val prefixLastSeg = visiblePrefixSegments.last().segment
+                        val suffixFirstSeg = visibleSuffixSegments.first().segment
+                        val prefixLastBlockType = if (prefixLastSeg is ContentSegment.Markdown) {
+                            remember(prefixLastSeg.content) {
+                                lastMarkdownBlockType(
+                                    prefixLastSeg.content,
+                                    ParsedMarkdownStateCache.shared.get(prefixLastSeg.content),
+                                )
+                            }
+                        } else null
+                        val suffixFirstBlockType = if (suffixFirstSeg is ContentSegment.Markdown) {
+                            remember(suffixFirstSeg.content) {
+                                firstMarkdownBlockType(suffixFirstSeg.content)
+                            }
+                        } else null
+                        Spacer(
+                            Modifier.height(
+                                streamingSplitSeamGap(
+                                    prefixLastSegment = prefixLastSeg,
+                                    suffixFirstSegment = suffixFirstSeg,
+                                    prefixLastBlockType = prefixLastBlockType,
+                                    suffixFirstBlockType = suffixFirstBlockType,
+                                    compactSpacing = compactSpacing,
+                                    message = message,
+                                ),
+                            ),
+                        )
+                    }
+
+                    for ((index, positioned) in visibleSuffixSegments.withIndex()) {
+                        if (index > 0) Spacer(Modifier.height(if (compactSpacing) 4.dp else 16.dp))
+                        when (val segment = positioned.segment) {
+                            is ContentSegment.Markdown -> MarkdownSafe(
+                                content = segment.content,
+                                visibleLength = (suffixReveal.text.length - positioned.start).coerceIn(0, segment.content.length),
+                                reveal = suffixReveal.takeIf { positioned == visibleSuffixSegments.lastOrNull() },
+                                sourceOffset = positioned.start,
+                                streaming = true,
+                                highlightStreaming = isStreaming || rawReveal.text != markdown,
+                                fontSize = fontSize,
+                                markdown = markdown,
+                                onContentChange = onContentChange,
+                                textColor = effectiveColor,
+                                headingColor = headingColor,
+                                fontStyle = fontStyle,
+                                compactSpacing = compactSpacing,
+                            )
+                            is ContentSegment.Latex -> richRenderer.LatexBlock(latex = segment.content, fontSize = fontSize)
+                            is ContentSegment.InlineLatex -> richRenderer.InlineLatexSpan(latex = segment.content, fontSize = fontSize)
+                            is ContentSegment.Mermaid -> richRenderer.MermaidBlock(code = segment.content, fontSize = fontSize)
+                            is ContentSegment.ECharts -> richRenderer.EChartsBlock(optionJson = segment.content, fontSize = fontSize)
+                            is ContentSegment.PlantUml -> richRenderer.PlantUmlBlock(code = segment.content, fontSize = fontSize)
+                        }
+                    }
+                } else {
+                    val preparedEntry = remember(markdown, isStreaming, message) {
+                        PreparedReadingContentCache.shared.getOrPrepare(markdown, isStreaming, message)
+                    }
+                    val prepared = preparedEntry.prepared
+                    val reveal = remember(prepared, rawReveal) { prepared.reveal(rawReveal) }
+                    // 只在上游文本变化时划分富媒体片段，帧更新只改变可见终点。
+                    val mergedSegments = preparedEntry.segments
+                    val visibleSegments = mergedSegments.filter { positioned ->
+                        when (positioned.segment) {
+                            is ContentSegment.Markdown -> positioned.firstTextOffset >= 0 && reveal.text.length > positioned.start + positioned.firstTextOffset
+                            else -> reveal.text.length >= positioned.end
+                        }
+                    }
+                    for ((index, positioned) in visibleSegments.withIndex()) {
+                        if (index > 0) Spacer(Modifier.height(if (compactSpacing) 4.dp else 16.dp))
+                        when (val segment = positioned.segment) {
+                            is ContentSegment.Markdown -> MarkdownSafe(
+                                content = segment.content,
+                                visibleLength = (reveal.text.length - positioned.start).coerceIn(0, segment.content.length),
+                                reveal = reveal.takeIf { positioned == visibleSegments.lastOrNull() },
+                                sourceOffset = positioned.start,
+                                streaming = isStreaming,
+                                highlightStreaming = isStreaming || rawReveal.text != markdown,
+                                fontSize = fontSize,
+                                markdown = prepared.source,
+                                onContentChange = onContentChange,
+                                textColor = effectiveColor,
+                                headingColor = headingColor,
+                                fontStyle = fontStyle,
+                                compactSpacing = compactSpacing,
+                            )
+                            is ContentSegment.Latex -> richRenderer.LatexBlock(latex = segment.content, fontSize = fontSize)
+                            is ContentSegment.InlineLatex -> richRenderer.InlineLatexSpan(latex = segment.content, fontSize = fontSize)
+                            is ContentSegment.Mermaid -> richRenderer.MermaidBlock(code = segment.content, fontSize = fontSize)
+                            is ContentSegment.ECharts -> richRenderer.EChartsBlock(optionJson = segment.content, fontSize = fontSize)
+                            is ContentSegment.PlantUml -> richRenderer.PlantUmlBlock(code = segment.content, fontSize = fontSize)
+                        }
                     }
                 }
 
@@ -991,7 +1547,10 @@ private fun ReadingMarkdownText(
 ) {
     val settings = annotatorSettings()
     val childNode = contentChildType?.let { node.findChildOfType(it) } ?: node
-    val styled = remember(content, childNode, settings, style) {
+    val sliceStart = childNode.startOffset.coerceIn(0, content.length)
+    val sliceEnd = childNode.endOffset.coerceIn(sliceStart, content.length)
+    val blockSlice = content.substring(sliceStart, sliceEnd)
+    val styled = remember(blockSlice, sliceStart, sliceEnd, childNode.type, settings, style) {
         buildAnnotatedString {
             pushStyle(style.toSpanStyle())
             buildMarkdownAnnotatedString(content, childNode, settings)
@@ -999,7 +1558,7 @@ private fun ReadingMarkdownText(
         }
     }
     val edges = rememberReadingTextEdges(style)
-    val hasImage = remember(node) {
+    val hasImage = remember(blockSlice, sliceStart, sliceEnd, node.type) {
         fun containsImage(current: ASTNode): Boolean = current.type == MarkdownElementTypes.IMAGE || current.children.any(::containsImage)
         containsImage(node)
     }
@@ -1284,6 +1843,31 @@ internal fun prepareMarkdownForRendering(text: String, isStreaming: Boolean = fa
     return collapseMarkdownBlankLines(repairCompressedMarkdownBoundaries(safeTrimIndent(raw)))
 }
 
+private val protectedAstNodeTypes = setOf(
+    MarkdownElementTypes.CODE_FENCE,
+    MarkdownElementTypes.CODE_BLOCK,
+    MarkdownElementTypes.CODE_SPAN,
+    MarkdownElementTypes.INLINE_LINK,
+    MarkdownElementTypes.FULL_REFERENCE_LINK,
+    MarkdownElementTypes.SHORT_REFERENCE_LINK,
+    MarkdownElementTypes.LINK_DEFINITION,
+    MarkdownElementTypes.AUTOLINK,
+    MarkdownElementTypes.IMAGE,
+)
+private val protectedFormulaPattern = Regex("""\$\$[\s\S]*?\$\$|\$[^\$\n]+\$""")
+private val compressedHrBeforeHeadingPattern = Regex("""[ \t]+---(?=#{1,6}(?!#))""")
+private val danglingBoldBeforeNumberedPattern = Regex("""(?m)(^|[^\S\n])\*\*(?=\d{1,2}\.(?!\d)[^\s])""")
+private val compressedHeadingPattern = Regex("""(?m)(^|(?<=[^\nA-Za-z0-9#]))[ \t]*(#{1,6})(?!#)[ \t]*([^\s#])""")
+private val compressedOrderedListPattern = Regex("""(?m)(^|(?<=[^\nA-Za-z0-9.]))[ \t]*(\d{1,2})\.(?!\d)[ \t]*([^\s])""")
+private val compressedBulletListPattern = Regex("""(?m)^([^:：\r\n]+[:：])[ \t]+([-*+])[ \t]+\S[^\r\n]*""")
+private val bulletMarkerPattern = Regex("""(?<!\S)([-*+])[ \t]+(?=\S)""")
+private val trivialBulletItemPattern = Regex("""[\d.]+|[A-Za-z]""")
+private val compressedCodeFencePattern = Regex("""```(javascript|js|typescript|ts|kotlin|java|python|swift|go|rust|json|html|css)(?=(function|fun|class|const|let|var|import|def|public|private|val|return|\{|\[))""")
+private val compressedHeadingTablePattern = Regex("""(#{1,6} [^|\n]+)(\|)""")
+private val compressedTableDividerPattern = Regex("""\|\|[-:\s]*\|""")
+private val compressedTableRowPattern = Regex("""\|\|[^|\n]+\|""")
+private val compressedBlockquotePattern = Regex("""(?m)(?<![\n<>=-])[ \t]*(>)[ \t]*([^\s])""")
+
 internal fun repairCompressedMarkdownBoundaries(text: String): String {
     if (text.isBlank()) return text
 
@@ -1297,20 +1881,9 @@ internal fun repairCompressedMarkdownBoundaries(text: String): String {
             key
         }
 
-    val protectedTypes = setOf(
-        MarkdownElementTypes.CODE_FENCE,
-        MarkdownElementTypes.CODE_BLOCK,
-        MarkdownElementTypes.CODE_SPAN,
-        MarkdownElementTypes.INLINE_LINK,
-        MarkdownElementTypes.FULL_REFERENCE_LINK,
-        MarkdownElementTypes.SHORT_REFERENCE_LINK,
-        MarkdownElementTypes.LINK_DEFINITION,
-        MarkdownElementTypes.AUTOLINK,
-        MarkdownElementTypes.IMAGE,
-    )
     val protectedNodes = mutableListOf<ASTNode>()
     fun collectProtectedNodes(node: ASTNode) {
-        if (node.type in protectedTypes) {
+        if (node.type in protectedAstNodeTypes) {
             protectedNodes += node
         } else {
             node.children.forEach(::collectProtectedNodes)
@@ -1331,87 +1904,111 @@ internal fun repairCompressedMarkdownBoundaries(text: String): String {
         }
     }.toString()
     // 公式作为整体保护，避免后续边界修复改变公式内部的 Markdown 字符。
-    processed = protect(Regex("""\$\$[\s\S]*?\$\$|\$[^\$\n]+\$"""), processed)
+    if ('$' in processed) {
+        processed = protect(protectedFormulaPattern, processed)
+    }
 
-    processed = processed.replace(Regex("""[ \t]+---(?=#{1,6}(?!#))""")) {
-        "\n\n---\n\n"
+    if ("---" in processed) {
+        processed = processed.replace(compressedHrBeforeHeadingPattern) {
+            "\n\n---\n\n"
+        }
     }
 
     // 只移除本行未配对的 `**`；`**3.标题**` 这类成对加粗属于正常强调。代码与链接已替换为占位符，不参与计数。
-    processed = processed.replace(Regex("""(?m)(^|[^\S\n])\*\*(?=\d{1,2}\.(?!\d)[^\s])""")) { match ->
-        val lineStart = processed.lastIndexOf('\n', match.range.first) + 1
-        val lineEnd = processed.indexOf('\n', match.range.last).let { if (it < 0) processed.length else it }
-        val boldMarkers = boldMarkerPattern.findAll(processed.substring(lineStart, lineEnd)).count()
-        if (boldMarkers % 2 == 0) match.value else match.groupValues[1]
+    if ("**" in processed) {
+        processed = processed.replace(danglingBoldBeforeNumberedPattern) { match ->
+            val lineStart = processed.lastIndexOf('\n', match.range.first) + 1
+            val lineEnd = processed.indexOf('\n', match.range.last).let { if (it < 0) processed.length else it }
+            val boldMarkers = boldMarkerPattern.findAll(processed.substring(lineStart, lineEnd)).count()
+            if (boldMarkers % 2 == 0) match.value else match.groupValues[1]
+        }
     }
 
     // 以竖线开头的行是表格行：单元格里的 `#`、编号和 `>` 是内容，拆行会破坏整张表格。
     fun inTableRow(index: Int): Boolean =
         processed.substring(processed.lastIndexOf('\n', index - 1) + 1, index).trimStart().startsWith('|')
 
-    processed = processed.replace(Regex("""(?m)(^|(?<=[^\nA-Za-z0-9#]))[ \t]*(#{1,6})(?!#)[ \t]*([^\s#])""")) { match ->
-        if (inTableRow(match.range.first)) return@replace match.value
-        val needsBreak = match.range.first > 0 && processed[match.range.first - 1] != '\n'
-        val prefix = if (needsBreak) "\n\n" else ""
-        "$prefix${match.groupValues[2]} ${match.groupValues[3]}"
+    if ('#' in processed) {
+        processed = processed.replace(compressedHeadingPattern) { match ->
+            if (inTableRow(match.range.first)) return@replace match.value
+            val needsBreak = match.range.first > 0 && processed[match.range.first - 1] != '\n'
+            val prefix = if (needsBreak) "\n\n" else ""
+            "$prefix${match.groupValues[2]} ${match.groupValues[3]}"
+        }
     }
 
-    processed = processed.replace(Regex("""(?m)(^|(?<=[^\nA-Za-z0-9.]))[ \t]*(\d{1,2})\.(?!\d)[ \t]*([^\s])""")) { match ->
-        // 编号前只有行首强调标记（可带列表或引用前缀）时是加粗的编号标题，拆行会让强调标记裸露。
-        val linePrefix = processed.substring(processed.lastIndexOf('\n', match.range.first - 1) + 1, match.range.first)
-        if (emphasizedLineStartPattern.matches(linePrefix) || inTableRow(match.range.first)) return@replace match.value
-        val needsBreak = match.range.first > 0 && processed[match.range.first - 1] != '\n'
-        val prefix = if (needsBreak) "\n" else ""
-        "$prefix${match.groupValues[2]}. ${match.groupValues[3]}"
+    if ('.' in processed) {
+        processed = processed.replace(compressedOrderedListPattern) { match ->
+            // 编号前只有行首强调标记（可带列表或引用前缀）时是加粗的编号标题，拆行会让强调标记裸露。
+            val linePrefix = processed.substring(processed.lastIndexOf('\n', match.range.first - 1) + 1, match.range.first)
+            if (emphasizedLineStartPattern.matches(linePrefix) || inTableRow(match.range.first)) return@replace match.value
+            val needsBreak = match.range.first > 0 && processed[match.range.first - 1] != '\n'
+            val prefix = if (needsBreak) "\n" else ""
+            "$prefix${match.groupValues[2]}. ${match.groupValues[3]}"
+        }
     }
 
     // 冒号后至少两个同类标记才提供压缩列表的结构证据；普通句、算式和已有列表保持原文。
-    val compressedBulletList = Regex("""(?m)^([^:：\r\n]+[:：])[ \t]+([-*+])[ \t]+\S[^\r\n]*""")
-    val bulletMarker = Regex("""(?<!\S)([-*+])[ \t]+(?=\S)""")
-    processed = processed.replace(compressedBulletList) { list ->
-        val line = list.value
-        val prefix = list.groupValues[1]
-        val body = line.substring(prefix.length).trimStart(' ', '\t')
-        val markers = bulletMarker.findAll(body).toList()
-        if (markers.size < 2 || markers.any { it.groupValues[1] != list.groupValues[2] }) {
-            return@replace line
+    if (':' in processed || '：' in processed) {
+        processed = processed.replace(compressedBulletListPattern) { list ->
+            val line = list.value
+            val prefix = list.groupValues[1]
+            val body = line.substring(prefix.length).trimStart(' ', '\t')
+            val markers = bulletMarkerPattern.findAll(body).toList()
+            if (markers.size < 2 || markers.any { it.groupValues[1] != list.groupValues[2] }) {
+                return@replace line
+            }
+            val items = markers.mapIndexed { index, marker ->
+                val end = markers.getOrNull(index + 1)?.range?.first ?: body.length
+                body.substring(marker.range.last + 1, end).trimEnd(' ', '\t')
+            }
+            if (items.any { it.isEmpty() || it.first().isDigit() || trivialBulletItemPattern.matches(it) }) {
+                return@replace line
+            }
+            prefix + items.joinToString(separator = "\n", prefix = "\n") { "${list.groupValues[2]} $it" }
         }
-        val items = markers.mapIndexed { index, marker ->
-            val end = markers.getOrNull(index + 1)?.range?.first ?: body.length
-            body.substring(marker.range.last + 1, end).trimEnd(' ', '\t')
-        }
-        if (items.any { it.isEmpty() || it.first().isDigit() || it.matches(Regex("""[\d.]+|[A-Za-z]""")) }) {
-            return@replace line
-        }
-        prefix + items.joinToString(separator = "\n", prefix = "\n") { "${list.groupValues[2]} $it" }
     }
 
-    processed = processed.replace(Regex("""```(javascript|js|typescript|ts|kotlin|java|python|swift|go|rust|json|html|css)(?=(function|fun|class|const|let|var|import|def|public|private|val|return|\{|\[))""")) { match ->
-        "```${match.groupValues[1]}\n"
+    if ("```" in processed) {
+        processed = processed.replace(compressedCodeFencePattern) { match ->
+            "```${match.groupValues[1]}\n"
+        }
     }
 
-    processed = processed.replace(Regex("""(#{1,6} [^|\n]+)(\|)""")) { match ->
-        "${match.groupValues[1]}\n${match.groupValues[2]}"
-    }
-    if (processed.contains(Regex("""\|\|[-:\s]*\|""")) || processed.contains(Regex("""\|\|[^|\n]+\|"""))) {
-        processed = processed.replace("||", "|\n|")
-        processed = processed.lines().joinToString("\n") { line ->
-            if (line.startsWith("|") && line.count { it == '|' } >= 2 && !line.endsWith("|")) {
-                "$line|"
-            } else {
-                line
+    if ('|' in processed) {
+        if ('#' in processed) {
+            processed = processed.replace(compressedHeadingTablePattern) { match ->
+                "${match.groupValues[1]}\n${match.groupValues[2]}"
+            }
+        }
+        if ("||" in processed && (compressedTableDividerPattern.containsMatchIn(processed) || compressedTableRowPattern.containsMatchIn(processed))) {
+            processed = processed.replace("||", "|\n|")
+            processed = processed.lines().joinToString("\n") { line ->
+                if (line.startsWith("|") && line.count { it == '|' } >= 2 && !line.endsWith("|")) {
+                    "$line|"
+                } else {
+                    line
+                }
             }
         }
     }
 
-    processed = processed.replace(Regex("""(?m)(?<![\n<>=-])[ \t]*(>)[ \t]*([^\s])""")) { match ->
-        if (inTableRow(match.range.first)) return@replace match.value
-        val prefix = if (match.range.first > 0) "\n" else ""
-        "$prefix> ${match.groupValues[2]}"
+    if ('>' in processed) {
+        processed = processed.replace(compressedBlockquotePattern) { match ->
+            if (inTableRow(match.range.first)) return@replace match.value
+            val prefix = if (match.range.first > 0) "\n" else ""
+            "$prefix> ${match.groupValues[2]}"
+        }
     }
 
     // 中日韩标点与星号定界符的交界修复；裸网址中的星号是字面量，先整体保护。
-    processed = protect(bareUrlPattern, processed)
+    if (
+        processed.contains("http", ignoreCase = true) ||
+        processed.contains("ftp", ignoreCase = true) ||
+        processed.contains("www.", ignoreCase = true)
+    ) {
+        processed = protect(bareUrlPattern, processed)
+    }
     processed = bridgeCjkEmphasisDelimiters(processed)
 
     for ((key, value) in protectedMap.entries.toList().asReversed()) {
@@ -1708,7 +2305,11 @@ private fun MarkdownSafe(
                     key(node.startOffset, node.type) {
                         val containsWideContent = remember(node) { node.containsWideContentDescendant() }
                         val mediaGroup = if (node.type == MarkdownElementTypes.CODE_FENCE) rememberMarkdownMediaGroup(node, renderContent) else null
-                        CompositionLocalProvider(LocalMarkdownAnnotator provides if (index == blocks.lastIndex) annotators.tail else annotators.base) {
+                        // 历史定稿块始终接收稳定的 annotators.base；仅实际覆盖 reveal.recentRanges 的活跃尾块接收 annotators.tail。
+                        val blockHasRevealRanges = index == blocks.lastIndex && reveal != null && reveal.recentRanges.any { range ->
+                            maxOf(node.startOffset, range.start - sourceOffset) < minOf(node.endOffset, range.end - sourceOffset)
+                        }
+                        CompositionLocalProvider(LocalMarkdownAnnotator provides if (blockHasRevealRanges) annotators.tail else annotators.base) {
                         when {
                             node.type == GFMElementTypes.TABLE -> {
                                 val tableLayout = remember(renderContent, node.startOffset, node.endOffset, tableAdapter) {
@@ -1986,45 +2587,60 @@ internal fun normalizeLatexDelimiters(text: String): String {
 }
 
 private val streamingPartialFence = Regex("`{1,2}")
+private val fenceLineStartPattern = Regex("""(?m)^```""")
+private val singleDollarPattern = Regex("""(?<!\$)\$(?!\$)""")
+private val doubleDollarPattern = Regex("""\$\$""")
+private val inlineAndFenceCodePattern = Regex("""```[\s\S]*?```|`[^`]*`""")
+private val slugWhitespacePattern = Regex("\\s+")
+private val slugNonWordPattern = Regex("[^\\p{L}\\p{N}-]")
+private val slugMultiDashPattern = Regex("-+")
 
 internal fun sanitizeStreamingMarkdown(text: String): String {
     var result = text
 
     // Handle code block fences
-    val fenceCount = Regex("""(?m)^```""").findAll(result).count()
-    if (fenceCount % 2 != 0) {
-        val lastLine = result.substringAfterLast('\n')
-        result += when {
-            // 闭合围栏只到达一两个反引号时就地补全，避免它先作为代码行出现、围栏到齐后又消失，代码块先涨后缩。
-            streamingPartialFence.matches(lastLine) -> "`".repeat(3 - lastLine.length)
-            result.endsWith("\n") -> "```"
-            else -> "\n```"
+    if ("```" in result) {
+        val fenceCount = fenceLineStartPattern.findAll(result).count()
+        if (fenceCount % 2 != 0) {
+            val lastLine = result.substringAfterLast('\n')
+            result += when {
+                // 闭合围栏只到达一两个反引号时就地补全，避免它先作为代码行出现、围栏到齐后又消失，代码块先涨后缩。
+                streamingPartialFence.matches(lastLine) -> "`".repeat(3 - lastLine.length)
+                result.endsWith("\n") -> "```"
+                else -> "\n```"
+            }
         }
     }
 
     // 只统计代码与链接之外的美元符号，避免 `echo $$` 之类的字面量被当作未闭合公式截断后文。
     // 下方只删除尾部字符，已求出的区间在剩余文本中仍然有效。
-    val literalRanges = if ('$' in result) markdownMathLiteralRanges(result) else emptyList()
+    if ('$' in result) {
+        val literalRanges = markdownMathLiteralRanges(result)
 
-    // Handle inline math $...$
-    val inlineMathCount = Regex("""(?<!\$)\$(?!\$)""").findAllOutside(result, literalRanges).size
-    if (inlineMathCount % 2 != 0) {
-        if (result.endsWith("$")) {
-            result = result.dropLast(1)
+        // Handle inline math $...$
+        val inlineMathCount = singleDollarPattern.findAllOutside(result, literalRanges).size
+        if (inlineMathCount % 2 != 0) {
+            if (result.endsWith("$")) {
+                result = result.dropLast(1)
+            }
+        }
+
+        // Handle block math $$...$$
+        if ("$$" in result) {
+            val blockMathMarkers = doubleDollarPattern.findAllOutside(result, literalRanges)
+            if (blockMathMarkers.size % 2 != 0) {
+                result = result.substring(0, blockMathMarkers.last().range.first)
+            }
         }
     }
 
-    // Handle block math $$...$$
-    val blockMathMarkers = Regex("""\$\$""").findAllOutside(result, literalRanges)
-    if (blockMathMarkers.size % 2 != 0) {
-        result = result.substring(0, blockMathMarkers.last().range.first)
-    }
-
     // Handle streaming bold spans such as "**预" before the closing marker arrives.
-    val emphasisScan = Regex("""```[\s\S]*?```|`[^`]*`""").replace(result, "")
-    val boldMarkerCount = Regex("""(?<!\*)\*\*(?!\*)""").findAll(emphasisScan).count()
-    if (boldMarkerCount % 2 != 0) {
-        result += "**"
+    if ("**" in result) {
+        val emphasisScan = if ('`' in result) inlineAndFenceCodePattern.replace(result, "") else result
+        val boldMarkerCount = boldMarkerPattern.findAll(emphasisScan).count()
+        if (boldMarkerCount % 2 != 0) {
+            result += "**"
+        }
     }
 
     return result
@@ -2033,10 +2649,10 @@ internal fun sanitizeStreamingMarkdown(text: String): String {
 
 internal fun slugify(text: String): String {
     return text.trim()
-        .replace(Regex("\\s+"), "-")
-        .replace(Regex("[^\\p{L}\\p{N}-]"), "")
+        .replace(slugWhitespacePattern, "-")
+        .replace(slugNonWordPattern, "")
         .lowercase()
-        .replace(Regex("-+"), "-")
+        .replace(slugMultiDashPattern, "-")
         .trim('-')
         .takeIf { it.isNotEmpty() } ?: "heading"
 }

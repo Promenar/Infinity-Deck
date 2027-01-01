@@ -214,6 +214,12 @@ internal class RecordingController(
     private val liveDraftSignals = Channel<Unit>(Channel.CONFLATED)
     private val _state = MutableStateFlow(RecordingScreenState())
     val state = _state.asStateFlow()
+    private val _livePartial = MutableStateFlow("")
+    val livePartial: StateFlow<String> = _livePartial.asStateFlow()
+    private val _liveDurationMs = MutableStateFlow(0L)
+    val liveDurationMs: StateFlow<Long> = _liveDurationMs.asStateFlow()
+    private val _historySessions = MutableStateFlow<List<RecordingSession>>(emptyList())
+    val historySessions: StateFlow<List<RecordingSession>> = _historySessions.asStateFlow()
     private val _waveform = MutableStateFlow(RecordingWaveformSamples())
     val waveform = _waveform.asStateFlow()
     private var capture: Job? = null
@@ -284,6 +290,7 @@ internal class RecordingController(
                             syncMode = runCatching { store.syncMode }.getOrDefault(RecordingSyncMode.TEXT_AND_M4A),
                         )
                     }
+                    syncHistorySessions()
                 }
                 sessions
             } finally {
@@ -393,9 +400,12 @@ internal class RecordingController(
                 (_state.value.organizeRun?.sessionId ?: _state.value.organizingId)?.let(::cancelOrganizationFor)
                 nextAttempt.remove(item.id)
                 if (!fromPause) _waveform.value = RecordingWaveformSamples()
+                _livePartial.value = ""
+                _liveDurationMs.value = item.durationMs
                 _state.value = _state.value.copy(activeId = item.id, opening = true,
                     organizeCanceledIds = _state.value.organizeCanceledIds - item.id,
                     appending = if (fromPause) _state.value.appending else resume != null, lastDiscardedId = null, audioOnly = false, partial = "", durationMs = item.durationMs, failure = null)
+                syncHistorySessions()
                 capture = io.launch { record(item, onIdle) }
             }
         }
@@ -446,8 +456,16 @@ internal class RecordingController(
                         // 说话一旦恢复，立即中止正在进行的本地 LLM 整理任务，将全部算力归还给实时语音识别。
                         if (quiet && !frame.quiet && !organizingCloud) cancelOrganizationFor(item.id)
                         quiet = frame.quiet
-                        _state.update {
-                            it.copy(partial = frame.partial, durationMs = frame.bytes / 32 / 1000 * 1000)
+                        val nextDurationMs = frame.bytes / 32 / 1000 * 1000
+                        _livePartial.value = frame.partial
+                        _liveDurationMs.value = nextDurationMs
+                        // 高频实时听写文本与秒级时长仅推入独立窄流；仅在检查点落盘或跨过续录提醒里程碑时同步至总状态。
+                        val crossedReminder = recordingContinueReminderMinutes(nextDurationMs) !=
+                            recordingContinueReminderMinutes(_state.value.durationMs)
+                        if (frame.checkpoint || crossedReminder) {
+                            _state.update {
+                                it.copy(partial = frame.partial, durationMs = nextDurationMs)
+                            }
                         }
                         if (organizationEnabled && current.liveOrganization && (frame.segment != null || quietChanged)) {
                             liveDraftSignals.trySend(Unit)
@@ -493,9 +511,12 @@ internal class RecordingController(
             if (outcome == RecordingPhase.Finished) captureResilience?.onCaptureEnded()
             capture = null
             quiet = true
+            _livePartial.value = ""
+            _liveDurationMs.value = final.durationMs
             _state.value = _state.value.copy(
                 activeId = item.id.takeIf { outcome == RecordingPhase.Paused }, opening = false, partial = "", durationMs = final.durationMs,
             )
+            syncHistorySessions()
             if (outcome != RecordingPhase.Paused) {
                 cancelOrganizationFor(item.id)
                 store.clearCapture(item.id)
@@ -537,6 +558,7 @@ internal class RecordingController(
                     store.clearCapture(current.id)
                     nextAttempt.remove(current.id)
                     _state.value = _state.value.copy(activeId = null)
+                    syncHistorySessions()
                     notifySavedSession(finished)
                     captureResilience?.onCaptureEnded()
                     if (_state.value.refiningId != current.id) {
@@ -589,11 +611,14 @@ internal class RecordingController(
         }
         if (restored != null) replace(restored)
         val current = _state.value
+        _livePartial.value = ""
+        _liveDurationMs.value = restored?.durationMs ?: 0L
         _state.value = current.copy(
             sessions = if (restored == null) current.sessions.filterNot { it.id == id } else current.sessions,
             activeId = null, lastDiscardedId = id.takeUnless { it in unfinishedRollbacks }, opening = false, appending = false,
             partial = "", durationMs = restored?.durationMs ?: 0,
         )
+        syncHistorySessions()
         capture = null
         quiet = true
         command.set(CaptureCommand.Finish)
@@ -621,6 +646,7 @@ internal class RecordingController(
             }
             else _state.value = _state.value.copy(sessions = _state.value.sessions.filterNot { it.id == id })
             _state.value = _state.value.copy(lastDiscardedId = id)
+            syncHistorySessions()
         }
     }
 
@@ -1073,6 +1099,7 @@ internal class RecordingController(
                     audioSyncStates = current.audioSyncStates.filterKeys { it in refreshedIds },
                 )
             }
+            syncHistorySessions()
         }
     }
 
@@ -1823,6 +1850,7 @@ internal class RecordingController(
                     audioSyncStates = it.audioSyncStates - id,
                 )
             }
+            syncHistorySessions()
             notifyLocalSessionChanged(id, deleted = true)
             true
         } catch (failure: Exception) {
@@ -2013,7 +2041,7 @@ internal class RecordingController(
         if (completingFirstLocalDraft) firstLocalDraftAttempted = true
         val hotwords = effective(item)
         val started = platform.elapsedRealtime()
-        val audioAtStart = maxOf(_state.value.durationMs, item.durationMs)
+        val audioAtStart = maxOf(_liveDurationMs.value, _state.value.durationMs, item.durationMs)
         val glossary = recordingHotwordGlossary(hotwords)
         val fingerprint = if (live) null else item.summaryFingerprint(glossary, selectedCloud?.key ?: local?.modelPath.orEmpty())
         val progress = fingerprint?.let { key -> item.summaryProgress?.takeIf { it.fingerprint == key }
@@ -2100,7 +2128,7 @@ internal class RecordingController(
                         save(current.copy(draftBatches = current.draftBatches + RecordingDraftBatch(range.first, range.last + 1, result)))
                         InfinityLogger.diagnostic("recording.draft_batch", mapOf(
                             "latency_ms" to (platform.elapsedRealtime() - started),
-                            "lag_ms" to (_state.value.durationMs - item.segments[range.last].endMs).coerceAtLeast(0),
+                            "lag_ms" to (maxOf(_liveDurationMs.value, _state.value.durationMs) - item.segments[range.last].endMs).coerceAtLeast(0),
                             "start_audio_ms" to audioAtStart,
                             "segment_end_ms" to item.segments[range.last].endMs,
                             "first_output_ms" to firstOutput,
@@ -2213,6 +2241,15 @@ internal class RecordingController(
             val updated = if (items.any { it.id == item.id }) items.map { if (it.id == item.id) item else it }
             else listOf(item) + items
             current.copy(sessions = updated)
+        }
+        syncHistorySessions()
+    }
+
+    private fun syncHistorySessions(current: RecordingScreenState = _state.value) {
+        val activeId = current.activeId
+        val next = if (activeId == null) current.sessions else current.sessions.filter { it.id != activeId }
+        if (_historySessions.value != next) {
+            _historySessions.value = next
         }
     }
 

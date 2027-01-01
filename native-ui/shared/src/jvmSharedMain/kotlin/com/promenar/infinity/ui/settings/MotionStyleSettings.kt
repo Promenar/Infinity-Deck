@@ -292,124 +292,126 @@ private fun <T : Enum<T>> OptionalMotionStylePicker(
         modifier = Modifier.infinityPopoverAnchor(anchor).testTag(tag),
         onClick = { if (!anchor.consumeRecentDismiss()) show = true },
     )
-    InfinityBottomSheet(show = show, title = sheetTitle, onDismiss = { show = false }, scrollContent = true, popover = InfinityPopoverSpec(anchor)) {
-        val demo = if (phaseDemo) {
-            rememberDemoGenerationMotion(minFrameIntervalNanos = MOTION_PREVIEW_FRAME_INTERVAL_NANOS)
-        } else {
-            LocalGenerationMotion.current
-        }
-        CompositionLocalProvider(LocalGenerationMotion provides demo) {
-            Column(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (phaseDemo) {
-                    val phaseName = if (demo.demoThinking) Res.string.motion_phase_thinking else (demo.displayed ?: GenerationMotionPhase.STREAM).labelRes()
-                    Text(
-                        stringResource(Res.string.motion_preview_phase, stringResource(phaseName)),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 4.dp).testTag("${tag}_phase"),
-                    )
-                }
-                val followSelected = selected == null
-                Surface(
-                    shape = InfinityShapeTokens.Large,
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    border = BorderStroke(
-                        if (followSelected) 2.dp else 1.dp,
-                        if (followSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                        .clip(InfinityShapeTokens.Large)
-                        .selectable(selected = followSelected, role = Role.RadioButton) {
-                            haptics.select(followSelected)
-                            onSelect(null)
-                            show = false
-                        }
-                        .testTag("${tag}_follow_agent"),
-                ) {
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 56.dp)
-                            .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            InfinityScrollingLine(Modifier.fillMaxWidth()) {
-                                Text(
-                                    text = stringResource(Res.string.motion_theater_follow_agent),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                )
-                            }
-                            InfinityScrollingLine(Modifier.fillMaxWidth()) {
-                                Text(
-                                    text = stringResource(
-                                        Res.string.motion_theater_follow_agent_desc,
-                                        stringResource(label(inherited).name),
-                                    ),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                )
-                            }
-                        }
-                        RadioButton(selected = followSelected, onClick = null)
+    if (show) {
+        InfinityBottomSheet(show = true, title = sheetTitle, onDismiss = { show = false }, scrollContent = true, popover = InfinityPopoverSpec(anchor)) {
+            val demo = if (phaseDemo) {
+                rememberDemoGenerationMotion(minFrameIntervalNanos = MOTION_PREVIEW_FRAME_INTERVAL_NANOS)
+            } else {
+                LocalGenerationMotion.current
+            }
+            CompositionLocalProvider(LocalGenerationMotion provides demo) {
+                Column(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (phaseDemo) {
+                        val phaseName = if (demo.demoThinking) Res.string.motion_phase_thinking else (demo.displayed ?: GenerationMotionPhase.STREAM).labelRes()
+                        Text(
+                            stringResource(Res.string.motion_preview_phase, stringResource(phaseName)),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 4.dp).testTag("${tag}_phase"),
+                        )
                     }
-                }
-                options.forEach { option ->
-                    val isSelected = option == selected
-                    val text = label(option)
+                    val followSelected = selected == null
                     Surface(
                         shape = InfinityShapeTokens.Large,
                         color = MaterialTheme.colorScheme.surfaceContainerLow,
                         border = BorderStroke(
-                            if (isSelected) 2.dp else 1.dp,
-                            if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                            if (followSelected) 2.dp else 1.dp,
+                            if (followSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
                         ),
                         modifier = Modifier.fillMaxWidth()
                             .clip(InfinityShapeTokens.Large)
-                            .selectable(selected = isSelected, role = Role.RadioButton) {
-                                haptics.select(isSelected)
-                                onSelect(option)
+                            .selectable(selected = followSelected, role = Role.RadioButton) {
+                                haptics.select(followSelected)
+                                onSelect(null)
                                 show = false
                             }
-                            .testTag("${tag}_${option.name.lowercase()}"),
+                            .testTag("${tag}_follow_agent"),
                     ) {
-                        Column {
-                            preview(option)
-                            Row(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 56.dp)
-                                    .padding(start = 16.dp, end = 8.dp, bottom = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column(Modifier.weight(1f)) {
-                                    InfinityScrollingLine(Modifier.fillMaxWidth()) {
-                                        Text(
-                                            stringResource(text.name),
-                                            style = MaterialTheme.typography.titleSmall,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                        )
-                                    }
-                                    text.description?.let {
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 56.dp)
+                                .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                                    Text(
+                                        text = stringResource(Res.string.motion_theater_follow_agent),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                }
+                                InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                                    Text(
+                                        text = stringResource(
+                                            Res.string.motion_theater_follow_agent_desc,
+                                            stringResource(label(inherited).name),
+                                        ),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                }
+                            }
+                            RadioButton(selected = followSelected, onClick = null)
+                        }
+                    }
+                    options.forEach { option ->
+                        val isSelected = option == selected
+                        val text = label(option)
+                        Surface(
+                            shape = InfinityShapeTokens.Large,
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            border = BorderStroke(
+                                if (isSelected) 2.dp else 1.dp,
+                                if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                                .clip(InfinityShapeTokens.Large)
+                                .selectable(selected = isSelected, role = Role.RadioButton) {
+                                    haptics.select(isSelected)
+                                    onSelect(option)
+                                    show = false
+                                }
+                                .testTag("${tag}_${option.name.lowercase()}"),
+                        ) {
+                            Column {
+                                preview(option)
+                                Row(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 56.dp)
+                                        .padding(start = 16.dp, end = 8.dp, bottom = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(Modifier.weight(1f)) {
                                         InfinityScrollingLine(Modifier.fillMaxWidth()) {
                                             Text(
-                                                stringResource(it),
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                stringResource(text.name),
+                                                style = MaterialTheme.typography.titleSmall,
+                                                color = MaterialTheme.colorScheme.onSurface,
                                                 maxLines = 1,
                                                 softWrap = false,
                                             )
                                         }
+                                        text.description?.let {
+                                            InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                                                Text(
+                                                    stringResource(it),
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                )
+                                            }
+                                        }
                                     }
+                                    RadioButton(selected = isSelected, onClick = null)
                                 }
-                                RadioButton(selected = isSelected, onClick = null)
                             }
                         }
                     }
@@ -440,75 +442,77 @@ private fun <T : Enum<T>> MotionStylePicker(
         modifier = Modifier.infinityPopoverAnchor(anchor).testTag(tag),
         onClick = { if (!anchor.consumeRecentDismiss()) show = true },
     )
-    InfinityBottomSheet(show = show, title = title, onDismiss = { show = false }, scrollContent = true, popover = InfinityPopoverSpec(anchor)) {
-        val demo = if (phaseDemo) {
-            rememberDemoGenerationMotion(minFrameIntervalNanos = MOTION_PREVIEW_FRAME_INTERVAL_NANOS)
-        } else {
-            LocalGenerationMotion.current
-        }
-        CompositionLocalProvider(LocalGenerationMotion provides demo) {
-            Column(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (phaseDemo) {
-                    // 演示脚本的思考段属于流式家族，阶段名单独标出“思考”。
-                    val phaseName = if (demo.demoThinking) Res.string.motion_phase_thinking else (demo.displayed ?: GenerationMotionPhase.STREAM).labelRes()
-                    Text(
-                        stringResource(Res.string.motion_preview_phase, stringResource(phaseName)),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 4.dp).testTag("${tag}_phase"),
-                    )
-                }
-                options.forEach { option ->
-                    val isSelected = option == selected
-                    val text = label(option)
-                    Surface(
-                        shape = InfinityShapeTokens.Large,
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        border = BorderStroke(
-                            if (isSelected) 2.dp else 1.dp,
-                            if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                            .clip(InfinityShapeTokens.Large)
-                            .selectable(selected = isSelected, role = Role.RadioButton) {
-                                haptics.select(isSelected)
-                                onSelect(option)
-                                show = false
-                            }
-                            .testTag("${tag}_${option.name.lowercase()}"),
-                    ) {
-                        Column {
-                            preview(option)
-                            Row(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 56.dp)
-                                    .padding(start = 16.dp, end = 8.dp, bottom = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column(Modifier.weight(1f)) {
-                                    InfinityScrollingLine(Modifier.fillMaxWidth()) {
-                                        Text(
-                                            stringResource(text.name),
-                                            style = MaterialTheme.typography.titleSmall,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                        )
-                                    }
-                                    text.description?.let {
+    if (show) {
+        InfinityBottomSheet(show = true, title = title, onDismiss = { show = false }, scrollContent = true, popover = InfinityPopoverSpec(anchor)) {
+            val demo = if (phaseDemo) {
+                rememberDemoGenerationMotion(minFrameIntervalNanos = MOTION_PREVIEW_FRAME_INTERVAL_NANOS)
+            } else {
+                LocalGenerationMotion.current
+            }
+            CompositionLocalProvider(LocalGenerationMotion provides demo) {
+                Column(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (phaseDemo) {
+                        // 演示脚本的思考段属于流式家族，阶段名单独标出“思考”。
+                        val phaseName = if (demo.demoThinking) Res.string.motion_phase_thinking else (demo.displayed ?: GenerationMotionPhase.STREAM).labelRes()
+                        Text(
+                            stringResource(Res.string.motion_preview_phase, stringResource(phaseName)),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 4.dp).testTag("${tag}_phase"),
+                        )
+                    }
+                    options.forEach { option ->
+                        val isSelected = option == selected
+                        val text = label(option)
+                        Surface(
+                            shape = InfinityShapeTokens.Large,
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            border = BorderStroke(
+                                if (isSelected) 2.dp else 1.dp,
+                                if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                                .clip(InfinityShapeTokens.Large)
+                                .selectable(selected = isSelected, role = Role.RadioButton) {
+                                    haptics.select(isSelected)
+                                    onSelect(option)
+                                    show = false
+                                }
+                                .testTag("${tag}_${option.name.lowercase()}"),
+                        ) {
+                            Column {
+                                preview(option)
+                                Row(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 56.dp)
+                                        .padding(start = 16.dp, end = 8.dp, bottom = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(Modifier.weight(1f)) {
                                         InfinityScrollingLine(Modifier.fillMaxWidth()) {
                                             Text(
-                                                stringResource(it),
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                stringResource(text.name),
+                                                style = MaterialTheme.typography.titleSmall,
+                                                color = MaterialTheme.colorScheme.onSurface,
                                                 maxLines = 1,
                                                 softWrap = false,
                                             )
                                         }
+                                        text.description?.let {
+                                            InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                                                Text(
+                                                    stringResource(it),
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                )
+                                            }
+                                        }
                                     }
+                                    RadioButton(selected = isSelected, onClick = null)
                                 }
-                                RadioButton(selected = isSelected, onClick = null)
                             }
                         }
                     }

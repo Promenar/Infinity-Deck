@@ -6,17 +6,14 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
-import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -30,21 +27,24 @@ import com.promenar.infinity.ui.common.motion.motionHash
 import com.promenar.infinity.ui.common.motion.pow14
 import com.promenar.infinity.ui.common.motion.rememberMotionClock
 import com.promenar.infinity.ui.common.motion.rememberMotionPalette
+import com.promenar.infinity.ui.common.motion.rememberOcclusionVisibility
+import com.promenar.infinity.ui.common.motion.trackOcclusionVisibility
 import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.sin
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.stringResource
 
 /** 灯珠变形在两帧之间保留的状态。 */
-private class LedMorphScene(particleScale: Float) {
+internal class LedMorphScene(particleScale: Float) {
     val filaments = LedMorphFilaments(mobiusLedColumns(particleScale))
     val gesture = EmptyChatGesture()
     val projector = MobiusProjector()
     val point = FloatArray(3)
     val beads = LedBatch(levels = 8, glowFrom = 4)
-    val layerPaint = Paint()
     var lastTime = Float.NaN
     /** 数据光带的时钟。 */
     var bandClock = 0f
@@ -109,9 +109,9 @@ internal fun LedMorphWordmark(
     val animate = rememberAnimationsEnabled() && !inspecting
     val palette = rememberMotionPalette()
     val scene = remember(particleScale) { LedMorphScene(particleScale) }
-    var inViewport by remember { mutableStateOf(true) }
+    val occlusionVisibility = rememberOcclusionVisibility()
     val clock = rememberMotionClock(
-        running = animate && inViewport,
+        running = animate && occlusionVisibility.visible,
         minFrameIntervalNanos = minFrameIntervalNanos,
         frameIntervalNanos = if (adaptiveFrameRate) {
             { clockTime ->
@@ -123,38 +123,94 @@ internal fun LedMorphWordmark(
             null
         },
     )
-    val dim by animateFloatAsState(if (dispersed) 0.3f else 1f, tween(500), label = "led_morph_dim")
+    val dimState = animateFloatAsState(if (dispersed) 0.3f else 1f, tween(500), label = "led_morph_dim")
+    val columns = mobiusLedColumns(particleScale)
 
     BoxWithConstraints(
         modifier.then(
-            if (!inspecting) Modifier.onGloballyPositioned { inViewport = !it.boundsInWindow().isEmpty } else Modifier,
+            if (!inspecting) Modifier.trackOcclusionVisibility(occlusionVisibility) else Modifier,
         ),
     ) {
+        val widthPx = constraints.maxWidth.toFloat()
         val heightPx = constraints.maxHeight.toFloat()
         val centerY = heightPx * centerFraction
-        val mask = rememberWordmarkMask(true, wordmark, constraints.maxWidth.toFloat(), heightPx, centerY, density)
+        // 字标光栅化与 1,190 颗蓝噪声灯珠配对合并在同一次 Dispatchers.Default 协程离线完成，消除设置首进主线程尖刺。
+        val precomputedBeads = rememberLedMorphBeads(wordmark, widthPx, heightPx, centerY, density, columns)
         val origin = remember { floatArrayOf(0f, 0f) }
-        Canvas(Modifier.fillMaxSize().clearAndSetSemantics {}.trackCanvasOrigin(origin)) {
+        Canvas(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer { alpha = dimState.value.coerceIn(0f, 1f) }
+                .clearAndSetSemantics {}
+                .trackCanvasOrigin(origin),
+        ) {
             // 静止时停在 1.3 秒，画面固定；时间轴时钟不走，停在字标。
             val time = if (animate) clock.time else 1.3f
             val delta = if (animate) scene.advance(time) else 0f
             val px = pointer?.root?.get(0)?.let { (it - origin[0]) / density } ?: Float.NaN
             val py = pointer?.root?.get(1)?.let { (it - origin[1]) / density } ?: Float.NaN
             val tapped = scene.gesture.update(px, py, time, delta)
-            if (mask == null) return@Canvas
-            if (dim >= 0.999f) {
-                // 全不透明稳态直接绘制到目标画布，避免每帧分配全屏离屏 FBO 与 Vulkan 显存。
-                drawLedMorph(scene, mask, centerY, time, delta, tapped, palette, particleScale, minWordBase, minRingBase, ringDepthPower)
-            } else {
-                drawIntoCanvas { canvas ->
-                    scene.layerPaint.alpha = dim.coerceIn(0f, 1f)
-                    canvas.saveLayer(Rect(0f, 0f, size.width, size.height), scene.layerPaint)
-                    drawLedMorph(scene, mask, centerY, time, delta, tapped, palette, particleScale, minWordBase, minRingBase, ringDepthPower)
-                    canvas.restore()
-                }
-            }
+            val beads = precomputedBeads ?: return@Canvas
+            drawLedMorph(
+                scene = scene,
+                precomputedBeads = beads,
+                centerY = centerY,
+                t = time,
+                delta = delta,
+                tapped = tapped,
+                palette = palette,
+                particleScale = particleScale,
+                minWordBase = minWordBase,
+                minRingBase = minRingBase,
+                ringDepthPower = ringDepthPower,
+                useGpuBatch = !inspecting,
+            )
         }
     }
+}
+
+/**
+ * 离线合并生成字标栅格与灯珠布局：只按宽度与列数重建，键盘弹起改变高度时在绘制阶段整体平移；
+ * 静态预览同步生成，确保截图基线首帧即有确定内容；运行期统一在 [Dispatchers.Default] 完成。
+ */
+@Composable
+private fun rememberLedMorphBeads(
+    wordmark: String,
+    widthPx: Float,
+    heightPx: Float,
+    centerY: Float,
+    density: Float,
+    columns: Int,
+): LedMorphBeads? {
+    val inspection = LocalInspectionMode.current
+    val holder = remember { mutableStateOf<LedMorphBeads?>(null) }
+    val builtHeightPx = remember { mutableStateOf(0f) }
+    val heightValid = heightPx > 0f
+    // 仅当高度由 0 转为有效、或相对已构建高度显著增大（如竖向展开动画/桌面拉高）时重建；键盘收窄不触发重建。
+    val heightExpansionEpoch = remember { mutableStateOf(0) }
+    if (heightValid && builtHeightPx.value > 0f && heightPx > builtHeightPx.value * 1.15f) {
+        builtHeightPx.value = heightPx
+        heightExpansionEpoch.value += 1
+    }
+    if (inspection && widthPx > 0f && heightPx > 0f) {
+        val current = holder.value
+        if (current == null || current.width != widthPx || current.count != columns * MobiusLedLanes) {
+            val mask = rasterizeWordmark(wordmark, widthPx, heightPx, centerY, density)
+            holder.value = buildLedMorphBeads(mask, widthPx, density, columns, mobiusRadius(widthPx, heightPx))
+            builtHeightPx.value = heightPx
+        }
+    }
+    LaunchedEffect(wordmark, widthPx, heightValid, heightExpansionEpoch.value, density, columns) {
+        if (inspection || widthPx <= 0f || heightPx <= 0f) return@LaunchedEffect
+        val targetHeight = heightPx
+        val built = withContext(Dispatchers.Default) {
+            val mask = rasterizeWordmark(wordmark, widthPx, targetHeight, centerY, density)
+            buildLedMorphBeads(mask, widthPx, density, columns, mobiusRadius(widthPx, targetHeight))
+        }
+        builtHeightPx.value = targetHeight
+        holder.value = built
+    }
+    return holder.value
 }
 
 /**
@@ -163,9 +219,9 @@ internal fun LedMorphWordmark(
  * 两种形态按横向位置一一配对、错开出发，飞行途中带少量旋涡偏移与零星闪光。
  * 点按跳到下一形态；环阶段拖动转视角。
  */
-private fun DrawScope.drawLedMorph(
+internal fun DrawScope.drawLedMorph(
     scene: LedMorphScene,
-    mask: WordmarkMask,
+    precomputedBeads: LedMorphBeads,
     centerY: Float,
     t: Float,
     delta: Float,
@@ -175,12 +231,19 @@ private fun DrawScope.drawLedMorph(
     minWordBase: Float = 0.2f,
     minRingBase: Float = 0.07f,
     ringDepthPower: Boolean = false,
+    useGpuBatch: Boolean = true,
 ) {
     val k = density
     val columns = mobiusLedColumns(particleScale)
     val previous = scene.layout
-    val beads = previous?.takeIf { it.mask === mask && it.width == size.width && it.count == columns * MobiusLedLanes }
-        ?: buildLedMorphBeads(mask, size.width, k, columns, mobiusRadius(size.width, size.height)).also { scene.layout = it }
+    val beads = if (precomputedBeads.width == size.width && precomputedBeads.count == columns * MobiusLedLanes) {
+        precomputedBeads
+    } else {
+        previous?.takeIf { it.mask === precomputedBeads.mask && it.width == size.width && it.count == columns * MobiusLedLanes }
+            ?: buildLedMorphBeads(precomputedBeads.mask, size.width, k, columns, mobiusRadius(size.width, size.height))
+    }
+    scene.layout = beads
+    val mask = beads.mask
     if (tapped) scene.clock = LedMorphTimeline.skip(scene.clock)
     scene.clock += delta
     scene.bandClock += delta
@@ -260,7 +323,16 @@ private fun DrawScope.drawLedMorph(
         bead *= 1.04f + amplitude * .48f
         scene.beads.dot(if (level > 0.5f && beads.amber[i]) 1 else 0, level, x, y, bead, bead * 1.8f)
     }
-    scene.filaments.under(this, palette, t, scene.bandClock, ring = progress > 0f, reset = previous !== beads || tapped)
+    scene.filaments.under(
+        g = this,
+        palette = palette,
+        time = t,
+        band = scene.bandClock,
+        ring = progress > 0f,
+        reset = previous !== beads || tapped,
+        useGpuBatch = useGpuBatch,
+    )
+    scene.beads.useGpuBatch = useGpuBatch
     flushLedBeads(scene.beads, palette)
-    scene.filaments.over(this, palette, t)
+    scene.filaments.over(this, palette, t, useGpuBatch = useGpuBatch)
 }

@@ -27,9 +27,26 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 
-internal class RuntimeRoute(val start: RuntimePage = RuntimePage.Home, val active: Boolean = true, val count: Int? = null, val track: (RuntimePage) -> Unit = {}, val settings: () -> Unit = {})
-internal val LocalRuntimeRoute = staticCompositionLocalOf { RuntimeRoute() }
+@Stable
+internal class RuntimeRoute(
+    start: RuntimePage = RuntimePage.Home,
+    active: Boolean = true,
+    count: Int? = null,
+    val pageFlow: MutableStateFlow<RuntimePage> = MutableStateFlow(start),
+    val settings: () -> Unit = {},
+) {
+    var start by mutableStateOf(start)
+        internal set
+    var active by mutableStateOf(active)
+        internal set
+    var count by mutableStateOf(count)
+        internal set
+    val track: (RuntimePage) -> Unit = { page -> pageFlow.value = page }
+}
+
+internal val LocalRuntimeRoute = compositionLocalOf { RuntimeRoute() }
 
 @Composable
 internal fun runtimeHistory() = LocalInfinityNoticeController.current?.history ?: appNoticeHistory

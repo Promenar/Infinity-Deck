@@ -24,6 +24,7 @@ internal data class RecordingEnvelopeCacheData(
     val barCount: Int,
     @Required val algorithmVersion: Int = CURRENT_ALGORITHM_VERSION,
     val peakValues: List<Float>,
+    val displayLevels: List<Float>? = null,
 ) {
     companion object {
         const val CURRENT_SCHEMA_VERSION = 1
@@ -32,13 +33,32 @@ internal data class RecordingEnvelopeCacheData(
 }
 
 internal class RecordingEnvelopeRepository {
-    // 只在内存保留最近一次原音的显示数据。归档、同步和旧客户端仍使用原有的峰值缓存。
-    private data class Display(val ref: RecordingAudioRef, val frames: Long, val levels: List<Float>)
-    @Volatile private var recent: Display? = null
+    // 进程内有界 16 条 LRU 展示包络缓存；归档、同步和旧客户端仍兼容使用 96 柱 peakValues。
+    private data class DisplayKey(val ref: RecordingAudioRef, val frames: Long)
+    private val recentLock = Any()
+    private val recent = object : LinkedHashMap<DisplayKey, List<Float>>(MAX_RECENT_DISPLAY, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<DisplayKey, List<Float>>?): Boolean =
+            size > MAX_RECENT_DISPLAY
+    }
 
     private val json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
+    }
+
+    fun evict(sessionId: String) {
+        synchronized(recentLock) {
+            val iterator = recent.entries.iterator()
+            while (iterator.hasNext()) {
+                if (iterator.next().key.ref.sessionId == sessionId) iterator.remove()
+            }
+        }
+    }
+
+    private fun getRecent(key: DisplayKey): List<Float>? = synchronized(recentLock) { recent[key] }
+
+    private fun putRecent(key: DisplayKey, levels: List<Float>) {
+        synchronized(recentLock) { recent[key] = levels }
     }
 
     suspend fun loadOrBuild(
@@ -50,6 +70,10 @@ internal class RecordingEnvelopeRepository {
     ): List<Float> = withContext(Dispatchers.IO) {
         require(frameCount >= 0L)
         val barCount = minOf(frameCount, 96L).toInt()
+        val displayKey = DisplayKey(ref, frameCount)
+        if (forDisplay) {
+            getRecent(displayKey)?.let { return@withContext it }
+        }
         val cached = try {
             json.decodeFromString<RecordingEnvelopeCacheData>(file.readText())
         } catch (failure: Exception) {
@@ -65,8 +89,17 @@ internal class RecordingEnvelopeRepository {
             cached.peakValues.size == barCount &&
             cached.peakValues.all { it in 0f..1f }
         if (hit) {
-            if (!forDisplay) return@withContext checkNotNull(cached).peakValues
-            recent?.takeIf { it.ref == ref && it.frames == frameCount }?.let { return@withContext it.levels }
+            val validCached = checkNotNull(cached)
+            if (!forDisplay) return@withContext validCached.peakValues
+            val expectedDisplayBars = minOf(frameCount, 512L).toInt()
+            val cachedDisplay = validCached.displayLevels
+            if (cachedDisplay != null &&
+                cachedDisplay.size == expectedDisplayBars &&
+                cachedDisplay.all { it in 0f..1f }
+            ) {
+                putRecent(displayKey, cachedDisplay)
+                return@withContext cachedDisplay
+            }
         }
 
         val meter = if (forDisplay) VoiceprintMeter(frameCount) else null
@@ -76,21 +109,30 @@ internal class RecordingEnvelopeRepository {
             if (hit) return@withContext checkNotNull(cached).peakValues
             throw failure
         }
-        if (meter != null) recent = Display(ref, frameCount, meter.levels)
-        if (hit) return@withContext checkNotNull(meter).levels
-        val data = RecordingEnvelopeCacheData(
-            audioRevision = ref.audioRevision,
-            frameCount = frameCount,
-            barCount = barCount,
-            peakValues = peaks,
-        )
+        val displayLevels = meter?.levels
+        if (displayLevels != null) putRecent(displayKey, displayLevels)
+        val data = if (hit) {
+            checkNotNull(cached).copy(displayLevels = displayLevels)
+        } else {
+            RecordingEnvelopeCacheData(
+                audioRevision = ref.audioRevision,
+                frameCount = frameCount,
+                barCount = barCount,
+                peakValues = peaks,
+                displayLevels = displayLevels,
+            )
+        }
         try {
             writeBytesAtomically(file, json.encodeToString(data).encodeToByteArray())
         } catch (failure: Exception) {
             if (failure is CancellationException) throw failure
             // 缓存写入失败时仍可使用本次计算的波形。
         }
-        meter?.levels ?: peaks
+        displayLevels ?: peaks
+    }
+
+    private companion object {
+        const val MAX_RECENT_DISPLAY = 16
     }
 
     private suspend fun buildPeaks(

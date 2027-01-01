@@ -64,6 +64,7 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -122,6 +123,8 @@ import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityPopupHaloPadding
 import com.promenar.infinity.ui.common.infinityPopupDropShadow
+import com.promenar.infinity.ui.common.motion.isMotionPaused
+import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import com.promenar.infinity.ui.sync.RealtimePeerVisualState
 import com.promenar.infinity.ui.sync.RealtimeRailIndicatorState
 import com.promenar.infinity.ui.sync.formatRealtimeEndpoint
@@ -155,7 +158,11 @@ internal fun DesktopRailSyncButton(
     val scheme = MaterialTheme.colorScheme
     val domain = MaterialTheme.infinityDomainColors
     val reduce = LocalDesktopReduceMotion.current
-    val motionActive = !reduce && LocalWorkspaceVisible.current
+    val motionActive = !reduce &&
+        !LocalInspectionMode.current &&
+        rememberAnimationsEnabled() &&
+        LocalWorkspaceVisible.current &&
+        !isMotionPaused()
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     val pressed by interaction.collectIsPressedAsState()
@@ -171,36 +178,29 @@ internal fun DesktopRailSyncButton(
         animationSpec = tween(durationMillis = if (reduce) 0 else if (pressed) 60 else 150),
         label = "desktopRailSyncPressScale",
     )
-    val rotation = if (isSyncing && motionActive) {
-        val transition = rememberInfiniteTransition(label = "desktop_rail_sync_spin")
-        val value by transition.animateFloat(
-            initialValue = 0f,
-            targetValue = 360f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 1200, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart,
-            ),
-            label = "desktop_rail_sync_angle",
-        )
-        value
+    val syncTransition = if (isSyncing && motionActive) {
+        rememberInfiniteTransition(label = "desktop_rail_sync")
     } else {
-        0f
+        null
     }
-    val dotAlpha = if (isSyncing && motionActive) {
-        val transition = rememberInfiniteTransition(label = "desktop_rail_dot_pulse")
-        val value by transition.animateFloat(
-            initialValue = 1f,
-            targetValue = 0.45f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 850, easing = LinearEasing),
-                repeatMode = RepeatMode.Reverse,
-            ),
-            label = "desktop_rail_dot_alpha",
-        )
-        value
-    } else {
-        1f
-    }
+    val rotationState = syncTransition?.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1200, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "desktop_rail_sync_angle",
+    )
+    val dotAlphaState = syncTransition?.animateFloat(
+        initialValue = 1f,
+        targetValue = 0.45f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 850, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "desktop_rail_dot_alpha",
+    )
 
     val shape = RoundedCornerShape(10.dp)
     val highlighted = active || hovered || popoverOpen
@@ -253,7 +253,7 @@ internal fun DesktopRailSyncButton(
                 tint = iconTint,
                 modifier = Modifier
                     .size(18.dp)
-                    .graphicsLayer { rotationZ = rotation },
+                    .graphicsLayer { rotationZ = rotationState?.value ?: 0f },
             )
         }
         Box(
@@ -261,7 +261,7 @@ internal fun DesktopRailSyncButton(
                 .align(Alignment.TopEnd)
                 .offset(x = 2.dp, y = (-2).dp)
                 .size(10.dp)
-                .graphicsLayer { alpha = dotAlpha }
+                .graphicsLayer { alpha = dotAlphaState?.value ?: 1f }
                 .clip(CircleShape)
                 .background(railSurfaceColor)
                 .padding(1.5.dp)

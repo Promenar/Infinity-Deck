@@ -13,6 +13,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -235,6 +236,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -300,10 +304,14 @@ fun DesktopSettingsHost(
 
     val mcpServers by runtimeSettingsViewModel.mcpServers.collectAsState()
     val keychainCount by remember(graph) {
-        graph.keychainRepository.entries().map { it.size }
+        flow { emitAll(graph.keychainRepository.entries()) }
+            .map { it.size }
+            .flowOn(Dispatchers.IO)
     }.collectAsState(initial = null)
     val sshHostCount by remember(graph) {
-        graph.sshHostStore.observeHosts().map { it.size }
+        flow { emitAll(graph.sshHostStore.observeHosts()) }
+            .map { it.size }
+            .flowOn(Dispatchers.IO)
     }.collectAsState(initial = null)
     val localEngineEnabled = rememberDesktopLocalInferenceEnabled(graph)
     val localOverrides by graph.localModelOverrideStore.overrides.collectAsStateWithLifecycle()
@@ -455,21 +463,36 @@ fun DesktopSettingsHost(
         }
     }
 
-    val registerSettingsGraph: NavGraphBuilder.(SettingsNavigator) -> Unit = { navigator ->
-        activePaneNavigator[0] = navigator
-        desktopSettingsDestinations(
-            navigator = navigator,
-            graph = graph,
-            hostStoreOwner = hostStoreOwner,
-            themePreferenceStore = themePreferenceStore,
-            keepAliveSnapshot = keepAliveSnapshot,
-            providerViewModel = providerViewModel,
-            runtimeSettingsViewModel = runtimeSettingsViewModel,
-            localProviderEntryState = localProviderEntryState,
-            onOpenLibraryMemory = onOpenLibraryMemory,
-            onOpenSession = onOpenSession,
-            onNotify = { message -> noticeController?.show(InfinityNoticeSeverity.INFO, message, source = InfinityNoticeSource.SETTINGS) },
-        )
+    val currentNoticeController by rememberUpdatedState(noticeController)
+    val currentOnOpenLibraryMemory by rememberUpdatedState(onOpenLibraryMemory)
+    val currentOnOpenSession by rememberUpdatedState(onOpenSession)
+    val registerSettingsGraph: NavGraphBuilder.(SettingsNavigator) -> Unit = remember(
+        graph,
+        hostStoreOwner,
+        themePreferenceStore,
+        keepAliveSnapshot,
+        providerViewModel,
+        runtimeSettingsViewModel,
+        localProviderEntryState,
+    ) {
+        { navigator ->
+            activePaneNavigator[0] = navigator
+            desktopSettingsDestinations(
+                navigator = navigator,
+                graph = graph,
+                hostStoreOwner = hostStoreOwner,
+                themePreferenceStore = themePreferenceStore,
+                keepAliveSnapshot = keepAliveSnapshot,
+                providerViewModel = providerViewModel,
+                runtimeSettingsViewModel = runtimeSettingsViewModel,
+                localProviderEntryState = localProviderEntryState,
+                onOpenLibraryMemory = { currentOnOpenLibraryMemory() },
+                onOpenSession = { currentOnOpenSession(it) },
+                onNotify = { message ->
+                    currentNoticeController?.show(InfinityNoticeSeverity.INFO, message, source = InfinityNoticeSource.SETTINGS)
+                },
+            )
+        }
     }
 
     // 校正来自跨端恢复的非桌面设置根路由，避免在组合期内直接修改状态或让双栏 NavHost 以无效起点挂载。
@@ -1400,8 +1423,20 @@ internal class DesktopAgentRuntimeSettingsViewModel(
         viewModelScope.launch {
             val chromeDesc = runCatching { getString(Res.string.desktop_mcp_chrome_desc) }.getOrNull()
             graph.skillRepository.getAllMcpServers().collectLatest { entities ->
+                if (entities.isEmpty()) {
+                    _mcpServers.value = emptyList()
+                    return@collectLatest
+                }
+                val snapshotsByServer = withContext(Dispatchers.IO) {
+                    if (entities.size == 1) {
+                        val id = entities[0].id
+                        mapOf(id to graph.skillRepository.getMcpToolSnapshots(id))
+                    } else {
+                        graph.skillRepository.getAllMcpToolSnapshots().groupBy { it.serverId }
+                    }
+                }
                 _mcpServers.value = entities.map { entity ->
-                    val snapshots = graph.skillRepository.getMcpToolSnapshots(entity.id)
+                    val snapshots = snapshotsByServer[entity.id].orEmpty()
                     val supported = graph.mcpConnectionSettings.isAllowed(entity.id, entity.type, entity.url)
                     val isChromePreset = entity.id == DesktopChromeMcpPreset.SERVER_ID ||
                         entity.url.contains("chrome-devtools-mcp", ignoreCase = true)

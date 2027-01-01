@@ -248,10 +248,16 @@ import com.promenar.infinity.ui.theme.infinityDomainColors
 import com.promenar.infinity.ui.wallpaper.ChatWallpaperLayer
 import com.promenar.infinity.ui.wallpaper.LocalChatWallpaperConfig
 import java.io.File
+import java.util.WeakHashMap
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
@@ -1771,18 +1777,30 @@ private fun TheaterStageScreen(
             val wideInspectorMode = LocalInfinityInspectorLayout.current || maxWidth >= 680.dp
             var previousWideInspectorMode by remember(sessionId) { mutableStateOf(wideInspectorMode) }
             val collapsingToNarrow = previousWideInspectorMode && !wideInspectorMode
-            val persistedWideInspectorState = remember(
-                sessionId,
-                inspectorPreferenceStore,
-                wideInspectorMode,
-                wideInspectorRestored,
-            ) {
-                if (wideInspectorMode && !wideInspectorRestored && !sessionId.isNullOrBlank()) {
-                    inspectorPreferenceStore?.read(sessionId)
+            val cachedWideInspectorState = remember(sessionId, inspectorPreferenceStore) {
+                if (inspectorPreferenceStore != null && !sessionId.isNullOrBlank()) {
+                    readCachedTheaterInspectorState(inspectorPreferenceStore, sessionId)
                 } else {
                     null
                 }
             }
+            var loadedWideInspectorState by remember(sessionId, inspectorPreferenceStore) {
+                mutableStateOf(cachedWideInspectorState)
+            }
+            LaunchedEffect(sessionId, inspectorPreferenceStore, wideInspectorMode) {
+                val store = inspectorPreferenceStore ?: return@LaunchedEffect
+                if (!wideInspectorMode || sessionId.isNullOrBlank() || loadedWideInspectorState != null) {
+                    return@LaunchedEffect
+                }
+                val loaded = withContext(theaterInspectorIoDispatcher) { store.read(sessionId) }
+                val entry = loaded?.let(CachedTheaterInspectorState::Present) ?: CachedTheaterInspectorState.Absent
+                putCachedTheaterInspectorState(store, sessionId, entry)
+                loadedWideInspectorState = entry
+            }
+            val persistedWideInspectorState = (loadedWideInspectorState as? CachedTheaterInspectorState.Present)?.state
+            val wideInspectorPrefsSettled = inspectorPreferenceStore == null ||
+                sessionId.isNullOrBlank() ||
+                loadedWideInspectorState != null
             val shouldApplyPersistedWide = wideInspectorMode &&
                 !wideInspectorRestored &&
                 !inspectorOpen &&
@@ -1799,7 +1817,7 @@ private fun TheaterStageScreen(
                     // 回到宽屏形态时再按该房间偏好恢复展开状态与页签。
                     inspectorOpen = false
                     wideInspectorRestored = false
-                } else if (wideInspectorMode && !wideInspectorRestored) {
+                } else if (wideInspectorMode && !wideInspectorRestored && wideInspectorPrefsSettled) {
                     wideInspectorRestored = true
                     if (!inspectorOpen && persistedWideInspectorState != null) {
                         inspectorOpen = persistedWideInspectorState.open
@@ -1816,8 +1834,16 @@ private fun TheaterStageScreen(
                 activeInspectorTab = resolvedTab
                 if (wideInspectorMode) {
                     wideInspectorRestored = true
-                    if (!sessionId.isNullOrBlank()) {
-                        inspectorPreferenceStore?.record(sessionId, open = nextOpen, tab = resolvedTab)
+                    val store = inspectorPreferenceStore
+                    if (store != null && !sessionId.isNullOrBlank()) {
+                        val saved = SavedTheaterInspectorState(open = nextOpen, tab = resolvedTab)
+                        putCachedTheaterInspectorState(store, sessionId, CachedTheaterInspectorState.Present(saved))
+                        loadedWideInspectorState = CachedTheaterInspectorState.Present(saved)
+                        uiScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                            withContext(theaterInspectorIoDispatcher + NonCancellable) {
+                                store.record(sessionId, open = nextOpen, tab = resolvedTab)
+                            }
+                        }
                     }
                 }
             }
@@ -1826,8 +1852,16 @@ private fun TheaterStageScreen(
                     activeInspectorTab = tab
                     if (wideInspectorMode) {
                         wideInspectorRestored = true
-                        if (!sessionId.isNullOrBlank()) {
-                            inspectorPreferenceStore?.record(sessionId, open = effectiveInspectorOpen, tab = tab)
+                        val store = inspectorPreferenceStore
+                        if (store != null && !sessionId.isNullOrBlank()) {
+                            val saved = SavedTheaterInspectorState(open = effectiveInspectorOpen, tab = tab)
+                            putCachedTheaterInspectorState(store, sessionId, CachedTheaterInspectorState.Present(saved))
+                            loadedWideInspectorState = CachedTheaterInspectorState.Present(saved)
+                            uiScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                withContext(theaterInspectorIoDispatcher + NonCancellable) {
+                                    store.record(sessionId, open = effectiveInspectorOpen, tab = tab)
+                                }
+                            }
                         }
                     }
                 }
@@ -1881,9 +1915,7 @@ private fun TheaterStageScreen(
             val activeSceneImagePath = remember(activeScene?.manifestJson, snapshot?.activeSceneViewId) {
                 activeScene?.manifest()?.resolveImagePath(snapshot?.activeSceneViewId)?.takeIf(String::isNotBlank)
             }
-            val sceneBackdropFileExists = remember(activeSceneImagePath) {
-                activeSceneImagePath != null && File(activeSceneImagePath).isFile
-            }
+            val sceneBackdropFileExists = snapshot?.activeSceneImageExists == true
             val sceneBackdropActive = activeScene != null &&
                 effectiveSceneBackdropMode != StorySceneBackdropMode.OFF &&
                 sceneBackdropFileExists
@@ -2188,6 +2220,7 @@ private fun TheaterStageScreen(
                                 scrimLevel = effectiveSceneScrimLevel,
                                 wideLayout = wideAmbientLayout,
                                 clearViewMode = false,
+                                sceneImageExists = snapshot?.activeSceneImageExists,
                                 modifier = if (fullSceneBackdropActive) Modifier.fillMaxSize() else Modifier.align(Alignment.TopCenter),
                             )
                         }
@@ -3466,3 +3499,33 @@ private fun Modifier.stageReadingEdge(state: LazyListState): Modifier =
                 }
             }
         }
+
+private val theaterInspectorIoDispatcher = Dispatchers.IO.limitedParallelism(1)
+
+private sealed interface CachedTheaterInspectorState {
+    data object Absent : CachedTheaterInspectorState
+    data class Present(val state: SavedTheaterInspectorState) : CachedTheaterInspectorState
+}
+
+private val theaterInspectorMemoryCacheLock = Any()
+private val theaterInspectorMemoryCache =
+    WeakHashMap<TheaterInspectorPreferenceStore, ConcurrentHashMap<String, CachedTheaterInspectorState>>()
+
+private fun readCachedTheaterInspectorState(
+    store: TheaterInspectorPreferenceStore,
+    roomId: String,
+): CachedTheaterInspectorState? {
+    val bucket = synchronized(theaterInspectorMemoryCacheLock) { theaterInspectorMemoryCache[store] }
+    return bucket?.get(roomId)
+}
+
+private fun putCachedTheaterInspectorState(
+    store: TheaterInspectorPreferenceStore,
+    roomId: String,
+    entry: CachedTheaterInspectorState,
+) {
+    val bucket = synchronized(theaterInspectorMemoryCacheLock) {
+        theaterInspectorMemoryCache.getOrPut(store) { ConcurrentHashMap() }
+    }
+    bucket[roomId] = entry
+}

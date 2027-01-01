@@ -35,9 +35,12 @@ import com.promenar.infinity.startup.StartupWriteBarrier
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.filter
@@ -110,6 +113,10 @@ class DefaultLibraryKnowledgeSource internal constructor(
         enqueueGraph, graphReason, formatReason,
     )
 
+    private val rootLock = Any()
+    @Volatile private var cachedRoot: FileEntry? = null
+    private var inflightRoot: CompletableDeferred<FileEntry>? = null
+
     init {
         synchronized(database) {
             if (!preferences.contains(LAST_SEEN_KEY)) {
@@ -118,7 +125,54 @@ class DefaultLibraryKnowledgeSource internal constructor(
         }
     }
 
-    private fun rootId(): Flow<String> = flow { emit(ensureRoot().uuid) }
+    /** 跨 9 路并发资料流共享单次 ensureRoot() 结果，领跑者取消时自动重试选举新领跑者。 */
+    private suspend fun resolveRoot(): FileEntry {
+        while (true) {
+            cachedRoot?.let { return it }
+            val (deferred, owner) = synchronized(rootLock) {
+                cachedRoot?.let { return it }
+                val existing = inflightRoot
+                if (existing != null) existing to false
+                else CompletableDeferred<FileEntry>().also { inflightRoot = it } to true
+            }
+            if (!owner) {
+                try {
+                    return deferred.await()
+                } catch (_: CancellationException) {
+                    currentCoroutineContext().ensureActive()
+                    continue
+                }
+            }
+            return try {
+                val resolved = ensureRoot()
+                synchronized(rootLock) {
+                    if (inflightRoot === deferred) {
+                        cachedRoot = resolved
+                        inflightRoot = null
+                    }
+                }
+                deferred.complete(resolved)
+                resolved
+            } catch (failure: Throwable) {
+                synchronized(rootLock) {
+                    if (inflightRoot === deferred) inflightRoot = null
+                }
+                deferred.completeExceptionally(failure)
+                throw failure
+            }
+        }
+    }
+
+    /** 备份恢复或数据库切换后清理缓存的资料库根，使下次查询重新解析有效根。 */
+    fun invalidateCachedRoot() {
+        val pending = synchronized(rootLock) {
+            cachedRoot = null
+            inflightRoot.also { inflightRoot = null }
+        }
+        pending?.cancel()
+    }
+
+    private fun rootId(): Flow<String> = flow { emit(resolveRoot().uuid) }
 
     override fun observeOverview(): Flow<LibraryOverview> {
         val graph = combine(database.kgNodeDao().observeLibraryCount(), database.kgEdgeDao().observeLibraryCount()) { nodes, edges ->
@@ -173,7 +227,7 @@ class DefaultLibraryKnowledgeSource internal constructor(
 
     override suspend fun retry(documentId: String): LibraryActionResult = withContext(Dispatchers.IO) {
         try {
-            val root = ensureRoot().uuid
+            val root = resolveRoot().uuid
             if (latestTask(root, documentId)?.error == VectorizationQueue.KG_CONFIRMATION_REQUIRED) {
                 LibraryActionResult.Failed(confirmationReason())
             } else action(documentId) { workspace, entry -> retryIndex(workspace, entry) }
@@ -192,7 +246,7 @@ class DefaultLibraryKnowledgeSource internal constructor(
     private suspend fun action(documentId: String, block: suspend (String, FileEntry) -> Boolean): LibraryActionResult =
         withContext(Dispatchers.IO) {
             try {
-                val root = ensureRoot().uuid
+                val root = resolveRoot().uuid
                 val entry = database.fileEntryDao().getActiveByUuid(root, documentId)?.takeUnless { it.isDirectory }
                     ?: return@withContext LibraryActionResult.Failed(actionFailedReason())
                 if (block(root, entry)) LibraryActionResult.Done else LibraryActionResult.Failed(actionFailedReason())
@@ -205,7 +259,7 @@ class DefaultLibraryKnowledgeSource internal constructor(
 
     override suspend fun graphEstimate(documentId: String): GraphEstimate? = withContext(Dispatchers.IO) {
         try {
-            val root = ensureRoot().uuid
+            val root = resolveRoot().uuid
             val entry = database.fileEntryDao().getActiveByUuid(root, documentId)?.takeUnless { it.isDirectory }
                 ?: return@withContext null
             if (entry.vectorizedAt == null) return@withContext null
@@ -219,7 +273,7 @@ class DefaultLibraryKnowledgeSource internal constructor(
 
     override suspend fun extractGraph(documentId: String, confirmed: Boolean): LibraryActionResult = withContext(Dispatchers.IO) {
         try {
-            val root = ensureRoot().uuid
+            val root = resolveRoot().uuid
             val entry = database.fileEntryDao().getActiveByUuid(root, documentId)?.takeUnless { it.isDirectory }
                 ?: return@withContext LibraryActionResult.Failed(actionFailedReason())
             if (entry.vectorizedAt == null) {
@@ -248,7 +302,7 @@ class DefaultLibraryKnowledgeSource internal constructor(
     }
 
     override suspend fun insight(documentId: String): DocumentInsight? = withContext(Dispatchers.IO) {
-        val root = ensureRoot().uuid
+        val root = resolveRoot().uuid
         val entry = database.fileEntryDao().getActiveByUuid(root, documentId)?.takeUnless { it.isDirectory }
             ?: return@withContext null
         val summary = entry.toSummary(libraryLabel())
@@ -291,7 +345,7 @@ class DefaultLibraryKnowledgeSource internal constructor(
     }
 
     override suspend fun body(documentId: String, maxChars: Int): DocumentBody? = withContext(Dispatchers.IO) {
-        val root = ensureRoot().uuid
+        val root = resolveRoot().uuid
         val entry = database.fileEntryDao().getActiveByUuid(root, documentId)?.takeUnless { it.isDirectory }
             ?: return@withContext null
         val path = normalizedLibraryPath(entry.materializedPath) ?: return@withContext null
@@ -324,7 +378,7 @@ class DefaultLibraryKnowledgeSource internal constructor(
     override suspend fun documentIdFor(ref: FileRef): String? = withContext(Dispatchers.IO) {
         if (ref.locationId != LOCATION_ID) return@withContext null
         val path = normalizedLibraryPath(ref.path) ?: return@withContext null
-        database.fileEntryDao().getActiveByMaterializedPath(ensureRoot().uuid, path)?.takeUnless { it.isDirectory }?.uuid
+        database.fileEntryDao().getActiveByMaterializedPath(resolveRoot().uuid, path)?.takeUnless { it.isDirectory }?.uuid
     }
 
     override fun observeFragmentGroups(): Flow<List<FragmentGroup>> =

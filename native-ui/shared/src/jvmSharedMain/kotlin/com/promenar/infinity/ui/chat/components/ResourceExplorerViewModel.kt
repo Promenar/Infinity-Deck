@@ -35,15 +35,25 @@ class ResourceExplorerViewModel(
     private var workspaceEpoch = 0L
     private var resolveJob: Job? = null
 
-    /** 解析会话绑定，专用工作区时准备根目录（供外部文件夹面板使用）。 */
-    fun loadSession(sessionId: String) {
-        if (sessionId != currentSessionId) {
+    /** 解析会话绑定，专用工作区时准备根目录（供外部文件夹面板使用）。同会话且绑定未变时直接复用既有模式。 */
+    fun loadSession(sessionId: String, forceReload: Boolean = false) {
+        val sameSession = sessionId == currentSessionId
+        if (!sameSession) {
             currentSessionId = sessionId
             leavePrivateWorkspace()
+        } else if (
+            !forceReload &&
+            _workspaceMode.value != ResourceExplorerWorkspaceMode.Resolving &&
+            _loadError.value == null &&
+            resolveJob?.isActive != true
+        ) {
+            return
         }
         val epoch = ++workspaceEpoch
         resolveJob?.cancel()
-        _workspaceMode.value = ResourceExplorerWorkspaceMode.Resolving
+        if (!sameSession || forceReload || _workspaceMode.value == ResourceExplorerWorkspaceMode.Resolving) {
+            _workspaceMode.value = ResourceExplorerWorkspaceMode.Resolving
+        }
         _loadError.value = null
         _isLoading.value = true
         resolveJob = viewModelScope.launch {
@@ -95,7 +105,7 @@ class ResourceExplorerViewModel(
         _workspaceRootUuid.value = null
     }
 
-    fun retryLoadSession() { currentSessionId?.let(::loadSession) }
+    fun retryLoadSession() { currentSessionId?.let { loadSession(it, forceReload = true) } }
 
     /** 绑定变化时清掉旧根目录，再解析新的工作区。 */
     fun onWorkspaceBindingChanged() {

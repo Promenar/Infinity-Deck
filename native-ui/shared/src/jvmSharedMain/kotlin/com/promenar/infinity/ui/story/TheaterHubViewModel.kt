@@ -37,6 +37,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -112,10 +113,10 @@ internal class TheaterHubViewModel(
 
     private val baseData = combine(
         roomsOverview,
-        catalog.observeCharacters(),
-        scenesFlow,
-        catalog.observePersonas(),
-        catalog.observeLorebooks(),
+        catalog.observeCharacters().onStart { emit(emptyList()) },
+        scenesFlow.onStart { emit(emptyList()) },
+        catalog.observePersonas().onStart { emit(emptyList()) },
+        catalog.observeLorebooks().onStart { emit(emptyList()) },
     ) { rooms, characters, scenes, personas, lorebooks ->
         HubRawData(rooms, characters, scenes, personas, lorebooks, emptyList())
     }.combine(dailyAgents) { raw, agents ->

@@ -14,9 +14,13 @@ import android.provider.MediaStore
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
-import coil3.ImageLoader
+import coil3.SingletonImageLoader
+import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.allowHardware
+import coil3.size.Precision
+import coil3.size.Scale
+import coil3.size.Size
 import coil3.toBitmap
 import com.promenar.infinity.InfinityApplication
 import com.promenar.infinity.ui.wallpaper.ChatWallpaperConfig
@@ -56,13 +60,29 @@ private class AndroidImageLightboxDefaultActions(
     }
 }
 
-private suspend fun loadImageBitmap(context: Context, model: Any): Bitmap? {
+private const val WALLPAPER_MAX_DECODE_DIMENSION_PX = 4096
+
+private suspend fun loadImageBitmap(
+    context: Context,
+    model: Any,
+    maxDimensionPx: Int? = null,
+): Bitmap? {
     return withContext(Dispatchers.IO) {
         try {
-            val loader = ImageLoader(context)
-            val request = ImageRequest.Builder(context)
+            val appContext = context.applicationContext
+            val loader = SingletonImageLoader.get(appContext)
+            val request = ImageRequest.Builder(appContext)
                 .data(model)
                 .allowHardware(false)
+                // 导出与导入返回独立位图并由调用方主动 recycle，绕过共享内存缓存避免回收命中缓存的位图。
+                .memoryCachePolicy(CachePolicy.DISABLED)
+                .apply {
+                    if (maxDimensionPx != null) {
+                        size(Size(maxDimensionPx, maxDimensionPx))
+                        scale(Scale.FIT)
+                        precision(Precision.INEXACT)
+                    }
+                }
                 .build()
             val result = loader.execute(request)
             result.image?.toBitmap()
@@ -81,7 +101,7 @@ private suspend fun applyLightboxImageAsWallpaper(
     failureMessage: String,
 ) {
     val app = context.applicationContext as? InfinityApplication
-    val bitmap = loadImageBitmap(context, model)
+    val bitmap = loadImageBitmap(context, model, maxDimensionPx = WALLPAPER_MAX_DECODE_DIMENSION_PX)
     if (app == null || bitmap == null) {
         withContext(Dispatchers.Main) {
             notices?.show(InfinityNoticeSeverity.ERROR, failureMessage, source = InfinityNoticeSource.MEDIA)
@@ -127,40 +147,43 @@ private suspend fun saveImageToGallery(
     }
 
     withContext(Dispatchers.IO) {
-        val filename = "infinity_${System.currentTimeMillis()}.png"
-        val contentValues = ContentValues().apply {
-            put(MediaStore.Images.Media.DISPLAY_NAME, filename)
-            put(MediaStore.Images.Media.MIME_TYPE, "image/png")
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                put(
-                    MediaStore.Images.Media.RELATIVE_PATH,
-                    Environment.DIRECTORY_PICTURES + "/Infinity Deck",
-                )
-                put(MediaStore.Images.Media.IS_PENDING, 1)
+        try {
+            val filename = "infinity_${System.currentTimeMillis()}.png"
+            val contentValues = ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, filename)
+                put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    put(
+                        MediaStore.Images.Media.RELATIVE_PATH,
+                        Environment.DIRECTORY_PICTURES + "/Infinity Deck",
+                    )
+                    put(MediaStore.Images.Media.IS_PENDING, 1)
+                }
             }
-        }
 
-        val resolver = context.contentResolver
-        val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, contentValues)
+            val resolver = context.contentResolver
+            val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, contentValues)
 
-        if (uri != null) {
-            resolver.openOutputStream(uri)?.use { stream ->
-                bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
+            if (uri != null) {
+                resolver.openOutputStream(uri)?.use { stream ->
+                    bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    contentValues.clear()
+                    contentValues.put(MediaStore.Images.Media.IS_PENDING, 0)
+                    resolver.update(uri, contentValues, null, null)
+                }
+                withContext(Dispatchers.Main) {
+                    notices?.show(InfinityNoticeSeverity.SUCCESS, feedback.savedToPhotos, source = InfinityNoticeSource.MEDIA)
+                }
+            } else {
+                withContext(Dispatchers.Main) {
+                    notices?.show(InfinityNoticeSeverity.ERROR, feedback.saveFailed, source = InfinityNoticeSource.MEDIA)
+                }
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                contentValues.clear()
-                contentValues.put(MediaStore.Images.Media.IS_PENDING, 0)
-                resolver.update(uri, contentValues, null, null)
-            }
-            withContext(Dispatchers.Main) {
-                notices?.show(InfinityNoticeSeverity.SUCCESS, feedback.savedToPhotos, source = InfinityNoticeSource.MEDIA)
-            }
-        } else {
-            withContext(Dispatchers.Main) {
-                notices?.show(InfinityNoticeSeverity.ERROR, feedback.saveFailed, source = InfinityNoticeSource.MEDIA)
-            }
+        } finally {
+            bitmap.recycle()
         }
-        bitmap.recycle()
     }
 }
 
@@ -179,50 +202,51 @@ private suspend fun shareImage(
     }
 
     withContext(Dispatchers.IO) {
-        val filename = "infinity_share_${System.currentTimeMillis()}.png"
-        val contentValues = ContentValues().apply {
-            put(MediaStore.Images.Media.DISPLAY_NAME, filename)
-            put(MediaStore.Images.Media.MIME_TYPE, "image/png")
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                put(
-                    MediaStore.Images.Media.RELATIVE_PATH,
-                    Environment.DIRECTORY_PICTURES + "/Infinity Deck",
-                )
-                put(MediaStore.Images.Media.IS_PENDING, 1)
-            }
-        }
-
-        val resolver = context.contentResolver
-        val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, contentValues)
-
-        if (uri != null) {
-            resolver.openOutputStream(uri)?.use { stream ->
-                bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                contentValues.clear()
-                contentValues.put(MediaStore.Images.Media.IS_PENDING, 0)
-                resolver.update(uri, contentValues, null, null)
+        try {
+            val filename = "infinity_share_${System.currentTimeMillis()}.png"
+            val contentValues = ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, filename)
+                put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    put(
+                        MediaStore.Images.Media.RELATIVE_PATH,
+                        Environment.DIRECTORY_PICTURES + "/Infinity Deck",
+                    )
+                    put(MediaStore.Images.Media.IS_PENDING, 1)
+                }
             }
 
-            val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                type = "image/png"
-                putExtra(Intent.EXTRA_STREAM, uri)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            val resolver = context.contentResolver
+            val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, contentValues)
+
+            if (uri != null) {
+                resolver.openOutputStream(uri)?.use { stream ->
+                    bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    contentValues.clear()
+                    contentValues.put(MediaStore.Images.Media.IS_PENDING, 0)
+                    resolver.update(uri, contentValues, null, null)
+                }
+
+                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = "image/png"
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                withContext(Dispatchers.Main) {
+                    context.startActivity(
+                        Intent.createChooser(shareIntent, feedback.shareChooserTitle)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    )
+                }
+            } else {
+                withContext(Dispatchers.Main) {
+                    notices?.show(InfinityNoticeSeverity.ERROR, feedback.shareFailed, source = InfinityNoticeSource.MEDIA)
+                }
             }
-            withContext(Dispatchers.Main) {
-                context.startActivity(
-                    Intent.createChooser(shareIntent, feedback.shareChooserTitle)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                )
-            }
-        } else {
+        } finally {
             bitmap.recycle()
-            withContext(Dispatchers.Main) {
-                notices?.show(InfinityNoticeSeverity.ERROR, feedback.shareFailed, source = InfinityNoticeSource.MEDIA)
-            }
-            return@withContext
         }
-        bitmap.recycle()
     }
 }

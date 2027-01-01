@@ -13,6 +13,7 @@ import androidx.compose.ui.graphics.asComposeImageBitmap
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.asComposeShader
 import androidx.compose.ui.graphics.asSkiaBitmap
+import androidx.compose.ui.graphics.nativeCanvas
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.BlendMode as SkiaBlendMode
 import org.jetbrains.skia.Canvas as SkiaCanvas
@@ -31,7 +32,122 @@ import org.jetbrains.skia.ImageFilter
 import org.jetbrains.skia.ImageInfo
 import org.jetbrains.skia.Matrix33
 import org.jetbrains.skia.Paint as SkiaPaint
+import org.jetbrains.skia.SamplingMode
 import org.jetbrains.skia.Shader as SkiaShader
+import org.jetbrains.skia.VertexMode
+
+private class DesktopVerticesDrawScratch {
+    val texturedPaint = SkiaPaint().apply {
+        isAntiAlias = true
+        color = 0xFFFFFFFF.toInt()
+        alpha = 255
+    }
+    val coloredPaint = SkiaPaint().apply {
+        isAntiAlias = true
+        color = 0xFFFFFFFF.toInt()
+        alpha = 255
+    }
+}
+
+private val desktopVerticesDrawScratch = ThreadLocal.withInitial { DesktopVerticesDrawScratch() }
+
+internal actual class PlatformAtlasTexture(
+    actual val width: Int,
+    actual val height: Int,
+    internal val image: Image,
+    internal val shader: SkiaShader,
+)
+
+internal actual fun createPlatformAtlasTexture(width: Int, height: Int, pixels: IntArray): PlatformAtlasTexture {
+    val bytes = ByteArray(width * height * 4)
+    var out = 0
+    for (argb in pixels) {
+        val a = (argb ushr 24) and 0xFF
+        val r = (((argb ushr 16) and 0xFF) * a + 127) / 255
+        val g = (((argb ushr 8) and 0xFF) * a + 127) / 255
+        val b = ((argb and 0xFF) * a + 127) / 255
+        bytes[out++] = b.toByte()
+        bytes[out++] = g.toByte()
+        bytes[out++] = r.toByte()
+        bytes[out++] = a.toByte()
+    }
+    val info = ImageInfo(width, height, ColorType.BGRA_8888, ColorAlphaType.PREMUL)
+    val image = Image.makeRaster(info, bytes, width * 4)
+    // 显式调用 4 参数重载传入 SamplingMode.LINEAR，避免 3 参数重载默认 NEAREST 退化为马赛克。
+    val shader = image.makeShader(
+        FilterTileMode.CLAMP,
+        FilterTileMode.CLAMP,
+        SamplingMode.LINEAR,
+        Matrix33.IDENTITY,
+    )
+    return PlatformAtlasTexture(width, height, image, shader)
+}
+
+internal actual fun isInspectionFallbackRenderer(): Boolean = false
+
+internal actual fun ComposeCanvas.drawTexturedQuadVertices(
+    atlas: PlatformAtlasTexture,
+    vertexCount: Int,
+    tierVertexCount: Int,
+    positions: FloatArray,
+    texCoords: FloatArray,
+    colors: IntArray,
+    indices: ShortArray,
+    indexCount: Int,
+    additive: Boolean,
+) {
+    if (vertexCount <= 0 || indexCount <= 0) return
+    // Desktop Skiko 无 indexCount 切片参数：将未用尾部顶点清零为退化零面积三角形，绝不写改只读静态 indices。
+    if (vertexCount < tierVertexCount) {
+        positions.fill(0f, vertexCount * 2, tierVertexCount * 2)
+        colors.fill(0, vertexCount, tierVertexCount)
+    }
+    val paint = desktopVerticesDrawScratch.get()!!.texturedPaint
+    paint.shader = atlas.shader
+    paint.color = 0xFFFFFFFF.toInt()
+    paint.alpha = 255
+    paint.blendMode = if (additive) SkiaBlendMode.PLUS else SkiaBlendMode.SRC_OVER
+    nativeCanvas.drawVertices(
+        VertexMode.TRIANGLES,
+        positions,
+        colors,
+        texCoords,
+        indices,
+        SkiaBlendMode.MODULATE,
+        paint,
+    )
+    paint.shader = null
+}
+
+internal actual fun ComposeCanvas.drawColoredTrianglesVertices(
+    vertexCount: Int,
+    tierVertexCount: Int,
+    positions: FloatArray,
+    colors: IntArray,
+    indices: ShortArray,
+    indexCount: Int,
+    additive: Boolean,
+) {
+    if (vertexCount <= 0 || indexCount <= 0) return
+    if (vertexCount < tierVertexCount) {
+        positions.fill(0f, vertexCount * 2, tierVertexCount * 2)
+        colors.fill(0, vertexCount, tierVertexCount)
+    }
+    val paint = desktopVerticesDrawScratch.get()!!.coloredPaint
+    paint.shader = null
+    paint.color = 0xFFFFFFFF.toInt()
+    paint.alpha = 255
+    paint.blendMode = if (additive) SkiaBlendMode.PLUS else SkiaBlendMode.SRC_OVER
+    nativeCanvas.drawVertices(
+        VertexMode.TRIANGLES,
+        positions,
+        colors,
+        null,
+        indices,
+        SkiaBlendMode.MODULATE,
+        paint,
+    )
+}
 
 internal actual fun ComposeCanvas.drawGaussianSpriteHalo(
     sprite: GaussianSprite,

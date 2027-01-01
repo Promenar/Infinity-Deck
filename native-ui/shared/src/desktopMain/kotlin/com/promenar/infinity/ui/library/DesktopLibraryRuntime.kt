@@ -126,7 +126,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -139,29 +138,38 @@ class DesktopLibraryRuntime(
     val graph: DesktopAppGraph,
 ) : AutoCloseable {
     private val closed = AtomicBoolean(false)
-    internal val sshRuntime = graph.wave2S2.ssh
-    val remotePreviewCache: RemotePreviewCache = RemotePreviewCache(graph.paths.cachesDir)
-    val externalFolderManager: IExternalFolderManager = DesktopLibraryExternalFolderManager(graph, sshRuntime)
-    private val internalMounts = externalFolderManager as DesktopLibraryExternalFolderManager
-    val remoteTransferController: RemoteTransferController = DesktopLibraryTransferController(
-        graph = graph,
-        sshRuntime = sshRuntime,
-        previewCache = remotePreviewCache,
-    )
-    private val internalTransfers = remoteTransferController as DesktopLibraryTransferController
+    internal val sshRuntime: SshRuntime by lazy { graph.wave2S2.ssh }
+    private val remotePreviewCacheLazy = lazy { RemotePreviewCache(graph.paths.cachesDir) }
+    val remotePreviewCache: RemotePreviewCache by remotePreviewCacheLazy
+    private val internalMountsLazy = lazy { DesktopLibraryExternalFolderManager(graph, sshRuntime) }
+    private val internalMounts: DesktopLibraryExternalFolderManager by internalMountsLazy
+    val externalFolderManager: IExternalFolderManager
+        get() = internalMounts
+    private val internalTransfersLazy = lazy {
+        DesktopLibraryTransferController(
+            graph = graph,
+            sshRuntime = sshRuntime,
+            previewCache = remotePreviewCache,
+        )
+    }
+    private val internalTransfers: DesktopLibraryTransferController by internalTransfersLazy
+    val remoteTransferController: RemoteTransferController
+        get() = internalTransfers
 
-    val fileManagerServices: DefaultFileManagerServices = createFileManagerServices()
-    val workspaceLibrary: WorkspaceLibrary = WorkspaceLibrary(
-        workspaceDao = graph.database.workspaceDao(),
-        resolveWorkspace = graph.sessionWorkspaceResolver::resolveWorkspace,
-        backendFor = graph.sessionWorkspaceResolver::backend,
-        knowledge = graph.indexedWorkspace,
-        indexEvents = graph.indexEvents,
-        projectsRoot = graph.sessionWorkspaceResolver.projectsRoot,
-        onRemoved = { wsId -> fileManagerServices.pins.unpinLocation("workspace:$wsId") },
-    )
-    val citations: RoomKnowledgeCitationRepository = RoomKnowledgeCitationRepository(graph.database)
-    val kgActionsHost: LibraryKgActionsHost = DesktopLibraryKgActionsHost(graph)
+    val fileManagerServices: DefaultFileManagerServices by lazy { createFileManagerServices() }
+    val workspaceLibrary: WorkspaceLibrary by lazy {
+        WorkspaceLibrary(
+            workspaceDao = graph.database.workspaceDao(),
+            resolveWorkspace = graph.sessionWorkspaceResolver::resolveWorkspace,
+            backendFor = graph.sessionWorkspaceResolver::backend,
+            knowledge = graph.indexedWorkspace,
+            indexEvents = graph.indexEvents,
+            projectsRoot = graph.sessionWorkspaceResolver.projectsRoot,
+            onRemoved = { wsId -> fileManagerServices.pins.unpinLocation("workspace:$wsId") },
+        )
+    }
+    val citations: RoomKnowledgeCitationRepository by lazy { RoomKnowledgeCitationRepository(graph.database) }
+    val kgActionsHost: LibraryKgActionsHost by lazy { DesktopLibraryKgActionsHost(graph) }
 
     suspend fun removeExternalMount(mountId: String) {
         externalFolderManager.remove(mountId)
@@ -189,8 +197,12 @@ class DesktopLibraryRuntime(
 
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
-        runCatching { internalTransfers.close() }
-        runCatching { remotePreviewCache.close() }
+        if (internalTransfersLazy.isInitialized()) {
+            runCatching { internalTransfersLazy.value.close() }
+        }
+        if (remotePreviewCacheLazy.isInitialized()) {
+            runCatching { remotePreviewCacheLazy.value.close() }
+        }
     }
 
     private fun createFileManagerServices(): DefaultFileManagerServices {

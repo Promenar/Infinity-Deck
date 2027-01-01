@@ -120,20 +120,67 @@ private fun TideGraph(
     val data = remember(series, shift) { listOf(if (shift) old.first() else null) + series }
     val peak = remember(series) { series.filterNotNull().maxOrNull()?.takeIf { it > 0f } ?: 1f }
     val prev = remember(old) { old.filterNotNull().maxOrNull()?.takeIf { it > 0f } ?: 1f }
-    val plot = remember(data, progress, ink, sub, base) {
+    val plot = remember(data, peak, prev, progress, ink, sub, base) {
         Modifier.drawWithCache {
             val t = 1.dp.toPx()
             val w = (size.width - 10*t).coerceAtLeast(1f)
             val dx = w / 30
             val bottom = size.height - 9*t
             val h = (bottom - 9*t).coerceAtLeast(t)
-            val y = FloatArray(31)
-            val path = Path()
+            val normPeak = peak.coerceAtLeast(Float.MIN_VALUE)
+            val baseY = FloatArray(31) { i -> bottom - ((data[i] ?: 0f) / normPeak).coerceAtMost(3f) * h }
             val area = Brush.verticalGradient(listOf(ink.copy(.24f), ink.copy(.075f), ink.copy(.008f)), bottom-h, bottom)
             val edge = Brush.horizontalGradient(listOf(ink.copy(.55f), ink, lerp(ink, InfinityPureWhite, .15f)))
+            val dotGlowRadius = 10 * t
+            val dotGlow = Brush.radialGradient(listOf(ink.copy(.45f), ink.copy(0f)), Offset.Zero, dotGlowRadius)
             val groups = data.indices.filter { data[it] != null && data.getOrNull(it-1) == null }.map { first ->
                 first..(first..30).takeWhile { data[it] != null }.last()
             }
+            val singlePoints = groups.filter { it.first == it.last }.map { it.first }
+            // 按段预建 13 层样条 Path（0 层为主潮峰，1..12 层为潮线分层）与填充面，平移动画期零重建且严格保持每段独立光栅化与绘制序。
+            val groupPaths = groups.filter { it.first < it.last }.map { g ->
+                val layers = Array(13) { Path() }
+                val fill = Path()
+                for (j in 0..12) {
+                    val depth = j / 13f
+                    val target = layers[j]
+                    fun p(i: Int) = baseY[i] + (bottom - baseY[i]) * depth
+                    val startX = g.first * dx
+                    val startY = p(g.first)
+                    target.moveTo(startX, startY)
+                    if (j == 0) fill.moveTo(startX, startY)
+                    for (i in g.first + 1..g.last) {
+                        val a = p(i - 1)
+                        val b = p(i)
+                        val lo = min(a, b)
+                        val hi = max(a, b)
+                        val l = (a + (b - p(max(g.first, i - 2))) / 6f).coerceIn(lo, hi)
+                        val r = (b - (p(min(g.last, i + 1)) - a) / 6f).coerceIn(lo, hi)
+                        val x1 = (i - .67f) * dx
+                        val x2 = (i - .33f) * dx
+                        val x3 = i * dx
+                        target.cubicTo(x1, l, x2, r, x3, b)
+                        if (j == 0) fill.cubicTo(x1, l, x2, r, x3, b)
+                    }
+                    if (j == 0) {
+                        fill.lineTo(g.last * dx, bottom)
+                        fill.lineTo(startX, bottom)
+                        fill.close()
+                    }
+                }
+                TideGroupPaths(layers, fill)
+            }
+            val layerColors = Array(13) { j ->
+                val depth = j / 13f
+                ink.copy(.33f * (1f - depth) * (1f - depth))
+            }
+            val haloColor = ink.copy(.105f)
+            val gridMajor = sub.copy(.14f)
+            val tickMajor = sub.copy(.55f)
+            val tickMinor = sub.copy(.3f)
+            val hLineBase = sub.copy(.21f)
+            val hLineMid = sub.copy(.10f)
+            val cursorColor = ink.copy(.52f)
             val hair = Stroke(.62f*t)
             val halo = Stroke(5*t, cap = StrokeCap.Round)
             val line = Stroke(1.65f*t, cap = StrokeCap.Round)
@@ -142,68 +189,56 @@ private fun TideGraph(
                 val ageNow = selected.value
                 val u = if (ageNow > 0) 1f else progress.value
                 val maxValue = (prev*(1-u) + peak*u).coerceAtLeast(Float.MIN_VALUE)
+                val yScale = (normPeak / maxValue).coerceIn(0.33f, 3f)
+                fun yAt(i: Int): Float = bottom - ((data[i] ?: 0f) / maxValue).coerceAtMost(3f) * h
                 for (i in 0..30) {
                     val x = dx*i
-                    if (i%10 == 0) drawLine(sub.copy(.14f), Offset(x,bottom-h), Offset(x,bottom), .55f*t)
+                    if (i%10 == 0) drawLine(gridMajor, Offset(x,bottom-h), Offset(x,bottom), .55f*t)
                     val length = when { i%10 == 0 -> 6; i%5 == 0 -> 4; else -> 2 }
-                    drawLine(sub.copy(if (length > 2) .55f else .3f), Offset(x,bottom+2*t), Offset(x,bottom+(2+length)*t), .75f*t)
-                    y[i] = bottom - ((data[i] ?: 0f)/maxValue).coerceAtMost(3f)*h
+                    drawLine(if (length > 2) tickMajor else tickMinor, Offset(x,bottom+2*t), Offset(x,bottom+(2+length)*t), .75f*t)
                 }
                 for (i in 0..3) {
                     val py = bottom - h*i/3
-                    drawLine(sub.copy(if (i == 0) .21f else .10f), Offset(0f,py), Offset(w,py), .6f*t)
+                    drawLine(if (i == 0) hLineBase else hLineMid, Offset(0f,py), Offset(w,py), .6f*t)
                 }
-                // 沿用传输图的限幅三次插值与潮线分层，每段只使用该段内的观测。
+                // 沿用传输图的限幅三次插值与潮线分层，平移动画期间复用预建路径并按峰值比沿底线纯缩放。
                 clipRect(left = (dx*u-2*t).coerceAtLeast(0f), right = w, bottom = bottom+2*t) {
                     translate(left = dx*(1-u)) {
-                        for (g in groups) {
-                            if (g.first == g.last) {
-                                drawCircle(ink, 1.9f*t, Offset(g.first*dx,y[g.first]))
-                                continue
-                            }
-                            fun wave(depth: Float) {
-                                path.reset()
-                                fun p(i: Int) = y[i] + (bottom-y[i])*depth
-                                path.moveTo(g.first*dx,p(g.first))
-                                for (i in g.first+1..g.last) {
-                                    val a = p(i-1)
-                                    val b = p(i)
-                                    val lo = min(a,b)
-                                    val hi = max(a,b)
-                                    val l = a + (b-p(max(g.first,i-2)))/6
-                                    val r = b - (p(min(g.last,i+1))-a)/6
-                                    path.cubicTo((i-.67f)*dx,l.coerceIn(lo,hi),(i-.33f)*dx,r.coerceIn(lo,hi),i*dx,b)
+                        if (groupPaths.isNotEmpty()) {
+                            if (abs(yScale - 1f) < 1e-4f) {
+                                for (gp in groupPaths) {
+                                    drawTideLayers(gp.layers, gp.fill, haloColor, edge, area, layerColors, halo, line, hair)
+                                }
+                            } else {
+                                scale(scaleX = 1f, scaleY = yScale, pivot = Offset(0f, bottom)) {
+                                    for (gp in groupPaths) {
+                                        drawTideLayers(gp.layers, gp.fill, haloColor, edge, area, layerColors, halo, line, hair)
+                                    }
                                 }
                             }
-                            wave(0f)
-                            drawPath(path, ink.copy(.105f), style = halo)
-                            drawPath(path, edge, style = line)
-                            path.lineTo(g.last*dx,bottom)
-                            path.lineTo(g.first*dx,bottom)
-                            path.close()
-                            drawPath(path, area)
-                            for (j in 1..12) {
-                                val depth = j/13f
-                                wave(depth)
-                                drawPath(path, ink.copy(.33f*(1-depth)*(1-depth)), style = hair)
-                            }
+                        }
+                        for (idx in singlePoints) {
+                            drawCircle(ink, 1.9f * t, Offset(idx * dx, yAt(idx)))
                         }
                     }
                 }
                 val n = 30-ageNow
                 val x = n*dx
                 if (ageNow > 0 || data[n] != null)
-                    drawLine(ink.copy(.52f),Offset(x,bottom-h-3*t),Offset(x,bottom+7*t),.85f*t)
+                    drawLine(cursorColor,Offset(x,bottom-h-3*t),Offset(x,bottom+7*t),.85f*t)
                 if (data[n] != null) {
                     val v = 1-u
-                    val a = y[29]
-                    val b = y[30]
-                    val l = (a+(b-y[if (data[28] != null) 28 else 29])/6).coerceIn(min(a,b),max(a,b))
+                    val a = yAt(29)
+                    val b = yAt(30)
+                    val y28 = yAt(if (data[28] != null) 28 else 29)
+                    val l = (a+(b-y28)/6).coerceIn(min(a,b),max(a,b))
                     val r = b-(b-a)/6
-                    val py = if (u < 1f && data[29] != null) a*v*v*v+3*l*v*v*u+3*r*v*u*u+b*u*u*u else y[n]
+                    val py = if (u < 1f && data[29] != null) a*v*v*v+3*l*v*v*u+3*r*v*u*u+b*u*u*u else yAt(n)
                     val pt = Offset(x,py)
                     val alpha = if (data[29] == null) u else 1f
-                    drawCircle(Brush.radialGradient(listOf(ink.copy(.45f*alpha),ink.copy(0f)),pt,10*t),10*t,pt)
+                    translate(left = pt.x, top = pt.y) {
+                        drawCircle(brush = dotGlow, radius = dotGlowRadius, center = Offset.Zero, alpha = alpha)
+                    }
                     drawCircle(base.copy(alpha),4.3f*t,pt)
                     drawCircle(ink.copy(alpha),3.65f*t,pt)
                     drawCircle(InfinityPureWhite.copy(alpha),1.65f*t,pt)
@@ -230,6 +265,30 @@ private fun TideGraph(
                 } finally { inspect(0) }
             }
         }.then(plot))
+}
+
+private class TideGroupPaths(
+    val layers: Array<Path>,
+    val fill: Path,
+)
+
+private fun DrawScope.drawTideLayers(
+    layerPaths: Array<Path>,
+    fillPath: Path,
+    haloColor: Color,
+    edge: Brush,
+    area: Brush,
+    layerColors: Array<Color>,
+    halo: Stroke,
+    line: Stroke,
+    hair: Stroke,
+) {
+    drawPath(layerPaths[0], haloColor, style = halo)
+    drawPath(layerPaths[0], edge, style = line)
+    drawPath(fillPath, area)
+    for (j in 1..12) {
+        drawPath(layerPaths[j], layerColors[j], style = hair)
+    }
 }
 
 @Composable

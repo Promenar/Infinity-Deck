@@ -31,6 +31,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -193,7 +194,10 @@ import com.promenar.infinity.ui.workspace.SessionWorkspaceUi
 import com.promenar.infinity.ui.workspace.WorkspacePickerSheet
 import com.promenar.infinity.ui.workspace.WorkspaceSwitchStatus
 import java.io.File
+import java.util.WeakHashMap
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
@@ -400,6 +404,7 @@ class ChatRouteHost(
     val backgroundJobController: BackgroundJobController,
     val scheduledTaskController: ScheduledTaskController,
     val agentBrowserSessionIds: StateFlow<Set<String>> = MutableStateFlow(emptySet()),
+    val agentBrowserSessionIdsProvider: (() -> StateFlow<Set<String>>)? = null,
     val agentBrowserState: (String) -> StateFlow<BrowserUiState>? = { null },
     val observeSessionTitle: (String) -> Flow<String?> = { flowOf(null) },
     val branchControls: BranchControls,
@@ -787,28 +792,59 @@ private fun SharedChatRouteBody(
     var queuedOverlayToken by rememberSaveable { mutableStateOf<String?>(null) }
     var chatPagesToken by rememberSaveable(sessionId) { mutableStateOf("") }
     var wideInspectorRestored by rememberSaveable(sessionId) { mutableStateOf(false) }
-    val persistedWideInspectorToken = remember(sessionId, host.chatInspectorPreferenceStore) {
-        host.chatInspectorPreferenceStore.initialPagesToken(sessionId)
+    val cachedInspectorPrefs = remember(sessionId, host.chatInspectorPreferenceStore) {
+        readCachedChatInspectorPrefs(host.chatInspectorPreferenceStore, sessionId)
     }
-    val persistedLastInspectorRoot = remember(sessionId, host.chatInspectorPreferenceStore) {
-        host.chatInspectorPreferenceStore.lastRootToken(sessionId)
+    var loadedInspectorPrefs by remember(sessionId, host.chatInspectorPreferenceStore) {
+        mutableStateOf(cachedInspectorPrefs)
     }
+    LaunchedEffect(sessionId, host.chatInspectorPreferenceStore) {
+        if (loadedInspectorPrefs != null) return@LaunchedEffect
+        val loaded = withContext(chatInspectorIoDispatcher) {
+            CachedChatInspectorPrefs(
+                initialPagesToken = host.chatInspectorPreferenceStore.initialPagesToken(sessionId),
+                lastRootToken = host.chatInspectorPreferenceStore.lastRootToken(sessionId),
+            )
+        }
+        putCachedChatInspectorPrefs(host.chatInspectorPreferenceStore, sessionId, loaded)
+        loadedInspectorPrefs = loaded
+    }
+    val inspectorPrefsSettled = loadedInspectorPrefs != null
+    val persistedWideInspectorToken = loadedInspectorPrefs?.initialPagesToken.orEmpty()
+    val persistedLastInspectorRoot = loadedInspectorPrefs?.lastRootToken
     val chatPages = remember(chatPagesToken) { restoreChatPages(chatPagesToken) }
     // 二级页面由检视器还是整页承载，以会话宿主自身的宽度为准：内屏三列的会话列虽在宽窗口里，自身仍是窄窗口。
     var paneInspector by remember { mutableStateOf(wideWindow) }
     // 远程面板请求打开后台任务列表的次数，交给会话页打开运行详情的“后台”页。
     var backgroundJobsRequest by remember(sessionId) { mutableIntStateOf(0) }
-    val setChatPages: (List<ChatPage>) -> Unit = remember(sessionId, host) {
+    val setChatPages: (List<ChatPage>) -> Unit = remember(sessionId, host, scope) {
         { next ->
             val pages = restoreChatPages(chatPagesToken)
             wideInspectorRestored = true
             chatPagesToken = saveChatPages(next)
             if (paneInspector) {
-                host.chatInspectorPreferenceStore.record(
-                    sessionId = sessionId,
-                    open = next.isNotEmpty(),
-                    root = next.firstOrNull() ?: pages.firstOrNull(),
+                val root = next.firstOrNull() ?: pages.firstOrNull()
+                val nextOpen = next.isNotEmpty()
+                val resolvedRootToken = root?.token ?: loadedInspectorPrefs?.lastRootToken
+                val updated = CachedChatInspectorPrefs(
+                    initialPagesToken = if (nextOpen) {
+                        saveChatPages(openChatPageRoot(root ?: ChatPage.Run))
+                    } else {
+                        ""
+                    },
+                    lastRootToken = resolvedRootToken,
                 )
+                putCachedChatInspectorPrefs(host.chatInspectorPreferenceStore, sessionId, updated)
+                loadedInspectorPrefs = updated
+                scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                    withContext(chatInspectorIoDispatcher + NonCancellable) {
+                        host.chatInspectorPreferenceStore.record(
+                            sessionId = sessionId,
+                            open = nextOpen,
+                            root = root,
+                        )
+                    }
+                }
             }
             // 离开 Git 后刷新顶栏与资源管理器入口的分支与改动；离开资源管理器后不再定位目录。
             if (ChatPage.Git in pages && ChatPage.Git !in next) {
@@ -1132,7 +1168,15 @@ private fun SharedChatRouteBody(
             }
         }
         // 本会话打开过 Agent 浏览器时才有状态；顶栏入口、检视器页签与浏览器步骤行据此显示。
-        val browserIds by host.agentBrowserSessionIds.collectAsStateWithLifecycle()
+        val browserIds by if (host.agentBrowserSessionIdsProvider != null) {
+            produceState<Set<String>>(initialValue = emptySet(), host) {
+                // 延迟到首帧后再按需解析浏览器宿主，避免进入普通会话首帧提前初始化浏览器基础设施。
+                withFrameNanos { }
+                host.agentBrowserSessionIdsProvider.invoke().collect { value = it }
+            }
+        } else {
+            host.agentBrowserSessionIds.collectAsStateWithLifecycle()
+        }
         val browserFlow = remember(browserIds, sessionId, host) {
             if (sessionId in browserIds) host.agentBrowserState(sessionId) else null
         }
@@ -1226,7 +1270,7 @@ private fun SharedChatRouteBody(
             }
             SideEffect {
                 if (paneInspector != hostInspector) paneInspector = hostInspector
-                if (hostInspector && !wideInspectorRestored) {
+                if (hostInspector && !wideInspectorRestored && inspectorPrefsSettled) {
                     wideInspectorRestored = true
                     if (chatPagesToken.isEmpty() && persistedWideInspectorToken.isNotEmpty()) {
                         chatPagesToken = persistedWideInspectorToken
@@ -1812,6 +1856,7 @@ private fun SharedChatRouteBody(
                         terminalWorkspaceLabel = terminalWorkspaceLabel,
                     ),
                     actions = screenActions,
+                    streamingOverlayFlow = chatViewModel.streamingOverlay,
                     snackbarHostState = snackbarHostState,
                     snackbarData = snackbarData,
                     inspectorPageSlot = inspectorPageSlot,
@@ -1908,28 +1953,33 @@ private fun ChatRouteNoticeAndUndoEffects(
     val haptics by rememberUpdatedState(LocalInfinityHaptics.current)
     val streamHapticLifecycle = LocalLifecycleOwner.current.lifecycle
     val streamingHaptics = remember(chatViewModel) { ChatStreamingHapticTracker() }
-    LaunchedEffect(
-        streamingHaptics,
-        uiState.session?.id,
-        uiState.streamingMessageId,
-        uiState.status,
-        uiState.streamingContent.length,
-        uiState.approvalRequest != null,
-        touchLocked,
-    ) {
-        val foreground = streamHapticLifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
-        val pulse = streamingHaptics.onStreamSnapshot(
-            sessionId = uiState.session?.id,
-            messageId = uiState.streamingMessageId,
-            status = uiState.status,
-            content = uiState.streamingContent,
-            isForeground = foreground,
-            touchLocked = touchLocked,
-            nowMs = System.currentTimeMillis(),
-            approvalPending = uiState.approvalRequest != null,
-        )
-        if (pulse != null) {
-            haptics.performStreamTick(accent = pulse == StreamHapticPulse.ACCENT)
+    val latestSessionId by rememberUpdatedState(uiState.session?.id)
+    val latestStatus by rememberUpdatedState(uiState.status)
+    val latestApprovalPending by rememberUpdatedState(uiState.approvalRequest != null)
+    val latestTouchLocked by rememberUpdatedState(touchLocked)
+    LaunchedEffect(streamingHaptics, chatViewModel) {
+        kotlinx.coroutines.flow.combine(
+            chatViewModel.streamingOverlay,
+            androidx.compose.runtime.snapshotFlow {
+                Triple(latestSessionId, latestStatus, latestApprovalPending to latestTouchLocked)
+            },
+        ) { overlay, meta -> overlay to meta }.collect { (overlay, meta) ->
+            val (sessionId, status, flags) = meta
+            val (approvalPending, locked) = flags
+            val foreground = streamHapticLifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+            val pulse = streamingHaptics.onStreamSnapshot(
+                sessionId = sessionId,
+                messageId = overlay.messageId,
+                status = status,
+                content = overlay.content,
+                isForeground = foreground,
+                touchLocked = locked,
+                nowMs = System.currentTimeMillis(),
+                approvalPending = approvalPending,
+            )
+            if (pulse != null) {
+                haptics.performStreamTick(accent = pulse == StreamHapticPulse.ACCENT)
+            }
         }
     }
 
@@ -2604,4 +2654,34 @@ internal object ChatExactAlarmCache {
     internal fun resetForTesting() {
         cached = null
     }
+}
+
+private val chatInspectorIoDispatcher = Dispatchers.IO.limitedParallelism(1)
+
+private data class CachedChatInspectorPrefs(
+    val initialPagesToken: String,
+    val lastRootToken: String?,
+)
+
+private val chatInspectorPrefsCacheLock = Any()
+private val chatInspectorPrefsCache =
+    WeakHashMap<ChatInspectorPreferenceStore, ConcurrentHashMap<String, CachedChatInspectorPrefs>>()
+
+private fun readCachedChatInspectorPrefs(
+    store: ChatInspectorPreferenceStore,
+    sessionId: String,
+): CachedChatInspectorPrefs? {
+    val bucket = synchronized(chatInspectorPrefsCacheLock) { chatInspectorPrefsCache[store] }
+    return bucket?.get(sessionId)
+}
+
+private fun putCachedChatInspectorPrefs(
+    store: ChatInspectorPreferenceStore,
+    sessionId: String,
+    entry: CachedChatInspectorPrefs,
+) {
+    val bucket = synchronized(chatInspectorPrefsCacheLock) {
+        chatInspectorPrefsCache.getOrPut(store) { ConcurrentHashMap() }
+    }
+    bucket[sessionId] = entry
 }

@@ -47,7 +47,12 @@ import com.promenar.infinity.data.workspace.WorkspaceLabel
 import com.promenar.infinity.domain.generation.GenerationCoordinator
 import com.promenar.infinity.domain.repository.IAgentRepository
 import com.promenar.infinity.domain.repository.IWorkspaceRepository
+import com.promenar.infinity.domain.secret.PendingSecretInput
+import com.promenar.infinity.domain.secret.SecretDestination
 import com.promenar.infinity.domain.secret.SecretInputCoordinator
+import com.promenar.infinity.domain.secret.SecretInputOutcome
+import com.promenar.infinity.domain.secret.SecretInputRecord
+import com.promenar.infinity.domain.secret.SecretOutputCard
 import com.promenar.infinity.domain.secret.SecretOutputController
 import com.promenar.infinity.domain.storage.ExternalWorkspaceAccess
 import com.promenar.infinity.domain.usecase.AgentConfigResolver
@@ -111,7 +116,10 @@ import com.promenar.infinity.ui.common.providerDisplayName
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import org.jetbrains.compose.resources.StringResource
 
@@ -258,9 +266,9 @@ fun ChatViewModel(
     panelMessageScopeOverride: CoroutineScope? = null,
     composerDraftRecoveryOverride: ComposerDraftRecoveryStore? = null,
     secretInputCoordinator: SecretInputCoordinator =
-        (application as InfinityApplication).secretInputCoordinator,
+        LazySecretInputCoordinator { (application as InfinityApplication).secretInputCoordinator },
     secretOutputController: SecretOutputController =
-        (application as InfinityApplication).secretOutputController,
+        LazySecretOutputController { (application as InfinityApplication).secretOutputController },
     draftDocumentBudgetEstimator: suspend (String, String, List<MessageDocumentAttachment>) -> DraftDocumentBudget =
         { id, text, documents -> (application as InfinityApplication).estimateDraftDocumentBudget(id, text, documents) },
     documentWorkspaceSaver: DocumentWorkspaceSaver =
@@ -515,14 +523,12 @@ internal actual fun platformChatViewModelFactory(
             ),
             branchSessionUseCase = BranchSessionUseCase(
                 app.database,
-                canvasStore = app.canvasStore,
+                canvasStore = LazyCanvasStore { app.canvasStore },
                 branchTitle = { title ->
                     application.getString(R.string.chat_branch_title, title)
                 },
             ),
             generationCoordinatorOverride = generationCoordinatorOverride,
-            panelMessageListenerOverride = app.productionReviewDispatcher,
-            panelMessageScopeOverride = app.productionReviewScope,
             notificationPermissionGateway = {
                 val prefs = application.getSharedPreferences(GENERATION_NOTIFICATION_PERMISSION_PREFS, 0)
                 NotificationPermissionPromptState(
@@ -537,4 +543,32 @@ internal actual fun platformChatViewModelFactory(
             },
         ) as T
     }
+}
+
+private class LazySecretInputCoordinator(provider: () -> SecretInputCoordinator) : SecretInputCoordinator {
+    private val delegate = lazy(LazyThreadSafetyMode.SYNCHRONIZED, provider)
+    override fun observePending(sessionId: String): Flow<PendingSecretInput?> =
+        flow { emitAll(delegate.value.observePending(sessionId)) }
+    override suspend fun submit(expected: PendingSecretInput, value: CharArray, username: String?): SecretInputOutcome? =
+        delegate.value.submit(expected, value, username)
+    override suspend fun cancel(expected: PendingSecretInput): SecretInputOutcome? =
+        delegate.value.cancel(expected)
+    override suspend fun completeWithGitHubLogin(expected: PendingSecretInput): SecretInputOutcome? =
+        delegate.value.completeWithGitHubLogin(expected)
+    override fun observeHistory(sessionId: String): Flow<List<SecretInputRecord>> =
+        flow { emitAll(delegate.value.observeHistory(sessionId)) }
+}
+
+private class LazySecretOutputController(provider: () -> SecretOutputController) : SecretOutputController {
+    private val delegate = lazy(LazyThreadSafetyMode.SYNCHRONIZED, provider)
+    override fun observeCards(sessionId: String): Flow<List<SecretOutputCard>> =
+        flow { emitAll(delegate.value.observeCards(sessionId)) }
+    override fun reveal(sessionId: String, name: String): CharArray? = delegate.value.reveal(sessionId, name)
+    override suspend fun saveAs(
+        sessionId: String,
+        name: String,
+        destination: SecretDestination,
+        username: String?,
+    ): SecretInputOutcome = delegate.value.saveAs(sessionId, name, destination, username)
+    override fun destroy(sessionId: String, name: String) = delegate.value.destroy(sessionId, name)
 }

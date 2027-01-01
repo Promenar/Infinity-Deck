@@ -23,9 +23,11 @@ import com.promenar.infinity.recording.recordingLibraryDocumentLock
 import java.io.File
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -114,14 +116,21 @@ class DocEditorViewModel(
     private val indexEventSink: FileIndexEventSink? = null,
     private val pendingIndexCoordinator: PendingDocumentIndexCoordinator? = null,
     private val onRecordingDocumentSaved: (suspend (documentId: String, title: String, content: String, newHash: String) -> Unit)? = null,
+    private val computeDispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(DocEditorUiState())
     val uiState: StateFlow<DocEditorUiState> = _uiState.asStateFlow()
 
     private var loadJob: Job? = null
+    private var statsJob: Job? = null
     private var loadGeneration = 0L
     private val saveMutex = Mutex()
     private val activeSaveIdentity = AtomicReference<SaveIdentity?>(null)
+
+    override fun onCleared() {
+        statsJob?.cancel()
+        super.onCleared()
+    }
 
     init {
         pendingIndexCoordinator?.let { coordinator ->
@@ -147,6 +156,7 @@ class DocEditorViewModel(
         }
 
         loadJob?.cancel()
+        statsJob?.cancel()
         val generation = ++loadGeneration
         val loadingPendingTargets = sharedPendingTargets(workspaceRootUuid, uuid)
         _uiState.value = DocEditorUiState(
@@ -558,7 +568,36 @@ class DocEditorViewModel(
         if (!snapshot.hasLoadedDocument ||
             snapshot.contentAccess != DocEditorContentAccess.Editable
         ) return
-        val statistics = analyzeDocEditorText(newContent)
+        // 超过可编辑字符上限时一次性同步切换至性能保护只读态，避免后续击键继续写入。
+        if (newContent.length > MAX_EDITABLE_CONTENT_LENGTH) {
+            statsJob?.cancel()
+            val statistics = analyzeDocEditorText(newContent)
+            _uiState.update { current ->
+                if (!current.hasLoadedDocument ||
+                    current.contentAccess != DocEditorContentAccess.Editable ||
+                    current.workspaceRootUuid != snapshot.workspaceRootUuid ||
+                    current.documentId != snapshot.documentId ||
+                    current.documentEpoch != snapshot.documentEpoch
+                ) current else current.copy(
+                    content = newContent,
+                    contentDirty = newContent != current.persistedContent,
+                    totalLines = statistics.lineCount,
+                    wordCount = statistics.wordCount,
+                    contentAccess = contentAccessFor(newContent.length, statistics),
+                    failureCode = current.failureCode.takeIf {
+                        current.phase == DocEditorPhase.SaveConflict
+                    },
+                    failureDetail = null,
+                    conflictCurrentHash = current.conflictCurrentHash.takeIf {
+                        current.phase == DocEditorPhase.SaveConflict
+                    },
+                    titleConflictCurrentName = current.titleConflictCurrentName.takeIf {
+                        current.phase == DocEditorPhase.SaveConflict
+                    },
+                )
+            }
+            return
+        }
         _uiState.update { current ->
             if (!current.hasLoadedDocument ||
                 current.contentAccess != DocEditorContentAccess.Editable ||
@@ -568,9 +607,6 @@ class DocEditorViewModel(
             ) current else current.copy(
                 content = newContent,
                 contentDirty = newContent != current.persistedContent,
-                totalLines = statistics.lineCount,
-                wordCount = statistics.wordCount,
-                contentAccess = contentAccessFor(newContent.length, statistics),
                 failureCode = current.failureCode.takeIf {
                     current.phase == DocEditorPhase.SaveConflict
                 },
@@ -582,6 +618,19 @@ class DocEditorViewModel(
                     current.phase == DocEditorPhase.SaveConflict
                 },
             )
+        }
+        statsJob?.cancel()
+        statsJob = viewModelScope.launch {
+            delay(STATS_DEBOUNCE_MILLIS)
+            val statistics = withContext(computeDispatcher) { analyzeDocEditorText(newContent) }
+            updateSameDocument(snapshot) { current ->
+                if (current.content != newContent) current
+                else current.copy(
+                    totalLines = statistics.lineCount,
+                    wordCount = statistics.wordCount,
+                    contentAccess = contentAccessFor(newContent.length, statistics),
+                )
+            }
         }
     }
 
@@ -742,6 +791,7 @@ class DocEditorViewModel(
     companion object {
         private const val EDITOR_SESSION_ID = "editor"
         private const val LARGE_FILE_SIZE_BYTES = 1_048_576L
+        private const val STATS_DEBOUNCE_MILLIS = 200L
 
         fun factory(
             fileOperationRepository: IFileOperationRepository,

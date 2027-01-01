@@ -8,7 +8,6 @@ import android.os.BatteryManager
 import android.os.SystemClock
 import android.view.WindowManager
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -31,7 +30,6 @@ import com.promenar.infinity.data.model.TaskStep
 import com.promenar.infinity.data.story.orchestration.StoryOrchestratorPhase
 import com.promenar.infinity.platform.PlatformKeepScreenOnEffect
 import com.promenar.infinity.ui.common.InfinityFullscreenDialog
-import com.promenar.infinity.ui.common.motion.LocalMotionPaused
 import com.promenar.infinity.ui.theme.InfinityPureBlack
 import com.promenar.infinity.ui.theme.OledScreensaverBrightness
 import com.promenar.infinity.ui.theme.OledScreensaverPreferences
@@ -168,20 +166,20 @@ internal fun OledScreensaverHost(
         InfinityFullscreenDialog(
             onDismissRequest = wake,
             systemBarColor = InfinityPureBlack,
+            opaqueFullscreen = true,
         ) {
             OledScreensaverWindowEffect(brightness = prefs.brightness)
             val status = rememberLiveOledScreensaverStatus(app)
             val (timeText, dateText) = rememberLiveClockTexts()
-            CompositionLocalProvider(LocalMotionPaused provides false) {
-                OledScreensaverContent(
-                    timeText = timeText,
-                    dateText = dateText,
-                    showClock = prefs.showClock,
-                    brightness = prefs.brightness,
-                    status = status,
-                    onWake = wake,
-                )
-            }
+            // InfinityFullscreenDialog 内部已通过 ProvideIsolatedOcclusionScope 隔离遮挡并重置 LocalMotionPaused。
+            OledScreensaverContent(
+                timeText = timeText,
+                dateText = dateText,
+                showClock = prefs.showClock,
+                brightness = prefs.brightness,
+                status = status,
+                onWake = wake,
+            )
         }
     }
 }

@@ -26,8 +26,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -41,6 +39,8 @@ import com.promenar.infinity.ui.common.motion.LedBatch
 import com.promenar.infinity.ui.common.motion.LocalMotionPaused
 import com.promenar.infinity.ui.common.motion.rememberMotionClock
 import com.promenar.infinity.ui.common.motion.rememberMotionPalette
+import com.promenar.infinity.ui.common.motion.rememberOcclusionVisibility
+import com.promenar.infinity.ui.common.motion.trackOcclusionVisibility
 import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import com.promenar.infinity.ui.sync.LocalWorkspaceVisible
 import com.promenar.infinity.ui.theme.InfinityPureBlack
@@ -91,14 +91,14 @@ internal fun InfinityPageState(
             maxArt, maxWidth * (if (sideBySide) .245f else .61f),
             if (bounded) (maxHeight * if (sideBySide) .7f else .43f).coerceAtLeast(44.dp) else maxArt,
         )
-        var visible by remember { mutableStateOf(false) }
+        val visibility = rememberOcclusionVisibility()
         val art: @Composable () -> Unit = {
             Box(
                 Modifier.size(artHeight * 1.65f, artHeight).clipToBounds()
-                    .onGloballyPositioned { visible = !it.boundsInWindow().isEmpty },
+                    .trackOcclusionVisibility(visibility),
                 contentAlignment = Alignment.Center,
             ) {
-                key(scene, kind) { StarGap(scene, kind, animated && visible) }
+                key(scene, kind) { StarGap(scene, kind, animated && visibility.visible) }
             }
         }
         val smallType = short || maxWidth < 300.dp || LocalDensity.current.fontScale > 1.25f
@@ -171,8 +171,9 @@ private fun StarGap(scene: PageStateScene, phase: PageStateKind, active: Boolean
         if (phase == PageStateKind.Error) accent else domain.warning, lamps.dark,
     )
     val loading = phase == PageStateKind.Loading
+    val inspecting = LocalInspectionMode.current
     val clock = if (loading) rememberMotionClock(running = active, minFrameIntervalNanos = 33_333_333L) else null
-    val ring = remember(scene, phase) { StarGapRing(scene.seed, phase) }
+    val ring = remember(scene, phase, inspecting) { StarGapRing(scene.seed, phase, useGpuBatch = !inspecting) }
     val pressure = remember { Animatable(0f) }
     var taps by remember { mutableIntStateOf(0) }
     var down by remember { mutableStateOf(false) }
@@ -230,32 +231,238 @@ private fun StarGap(scene: PageStateScene, phase: PageStateKind, active: Boolean
 
 private fun Color.starAlpha(a: Float) = copy(alpha = a.coerceIn(0f, 1f))
 
-private fun DrawScope.starGlow(center: Offset, radius: Float, tone: Color, alpha: Float) {
-    drawCircle(
+private fun originGlowBrush(radius: Float, tone: Color, alpha: Float): Brush = Brush.radialGradient(
+    0f to tone.starAlpha(alpha),
+    .32f to tone.starAlpha(alpha * .39f),
+    .7f to tone.starAlpha(alpha * .065f),
+    1f to tone.starAlpha(0f),
+    center = Offset.Zero,
+    radius = radius,
+)
+
+/** 2048 档线性插值 sin/cos 查表（最大误差 < 1.2e-6，300dp 下 < 0.0001px），消除每帧 10,200 次 libm 三角函数调用。 */
+private object StarGapTrigLut {
+    private const val SIZE = 2048
+    private const val MASK = SIZE - 1
+    private const val INV_TAU_SCALE = SIZE / (2f * PI.toFloat())
+    private val sinTable = FloatArray(SIZE + 1) { i -> sin(i * (2.0 * PI / SIZE)).toFloat() }
+    private val cosTable = FloatArray(SIZE + 1) { i -> cos(i * (2.0 * PI / SIZE)).toFloat() }
+
+    fun fillSinCos(angle: Float, outSin: FloatArray, outCos: FloatArray, index: Int) {
+        val scaled = angle * INV_TAU_SCALE
+        val base = floor(scaled).toInt()
+        val frac = scaled - base
+        val idx = base and MASK
+        val s0 = sinTable[idx]
+        val c0 = cosTable[idx]
+        outSin[index] = s0 + (sinTable[idx + 1] - s0) * frac
+        outCos[index] = c0 + (cosTable[idx + 1] - c0) * frac
+    }
+}
+
+/** 按 (lens, phase) 复用的渐变画刷与描边缓存，星隙 Loading 每帧零 Brush/Shader 分配。 */
+private class StarGapBrushCache(
+    val lens: StarGapLens,
+    val phase: PageStateKind,
+    val sphereRadius: Float,
+    skyX: FloatArray,
+    skyY: FloatArray,
+    skyIntensity: FloatArray,
+) {
+    val flare: Float = if (phase == PageStateKind.Offline) .52f else 1f
+    val light: Color = lerp(lens.accent, InfinityPureWhite, .81f)
+    val sky: Color = if (lens.dark) lens.hot else lens.accent
+    val stars: List<Color> = listOf(lens.accent, lens.secondary, if (lens.dark) lens.hot else lens.pin)
+    // 145 颗背景星中仅 9 颗（i % 18 == 0）有柔光且亮度恒定，按原坐标一次性预建渐变，静态帧零矩阵平移零浮点漂移。
+    val skyGlowBrushes: Array<Brush> = Array((skyIntensity.size + 17) / 18) { slot ->
+        val idx = slot * 18
+        val a = skyIntensity[idx]
         Brush.radialGradient(
-            0f to tone.starAlpha(alpha), .32f to tone.starAlpha(alpha * .39f),
-            .7f to tone.starAlpha(alpha * .065f), 1f to tone.starAlpha(0f), center = center, radius = radius,
-        ),
-        radius, center,
+            0f to lens.accent.starAlpha(a),
+            .32f to lens.accent.starAlpha(a * .39f),
+            .7f to lens.accent.starAlpha(a * .065f),
+            1f to lens.accent.starAlpha(0f),
+            center = Offset(skyX[idx], skyY[idx]),
+            radius = 3.9f,
+        )
+    }
+    val centerGlowBrush: Brush = originGlowBrush(92f, lens.accent, if (lens.dark) .43f else .24f)
+    val focusOuterGlowBrush: Brush = originGlowBrush(44f, lens.accent, .68f * flare)
+    val focusInnerGlow22Brush: Brush = originGlowBrush(22f, lens.accent, .77f * flare)
+    val focusCoreGlow8Brush: Brush = originGlowBrush(8f, light, .95f * flare)
+    val satelliteGlowBrush: Brush = originGlowBrush(9f, lens.pin, .55f)
+    val spikeLongBrush: Brush = Brush.linearGradient(
+        listOf(light.starAlpha(0f), light.starAlpha(.83f * flare), light.starAlpha(0f)),
+        Offset(-27f, 0f),
+        Offset(27f, 0f),
     )
+    val spikeShortBrush: Brush = Brush.linearGradient(
+        listOf(light.starAlpha(0f), light.starAlpha(.83f * flare), light.starAlpha(0f)),
+        Offset(-8f, 0f),
+        Offset(8f, 0f),
+    )
+    val orbitThinStroke = Stroke(.55f)
+    val orbitMainStroke = Stroke(1f)
+    val sphereRimStroke = Stroke(1.26f)
+
+    private val shade = lerp(InfinityPureBlack, lens.accent, if (lens.dark) .06f else .29f)
+    private var cachedSphereTheta = Float.NaN
+    private var cachedSphereFill: Brush? = null
+    private var cachedSphereRim: Brush? = null
+    private var cachedOrbitPress = Float.NaN
+    private val orbitBrushes = arrayOfNulls<Brush>(14)
+    private val orbitMainColors = listOf(lens.accent.starAlpha(.08f), sky.starAlpha(.61f), lens.secondary.starAlpha(.16f))
+    private val orbitSubColors = listOf(lens.accent.starAlpha(.08f), sky.starAlpha(.26f), lens.secondary.starAlpha(.16f))
+
+    private var cachedFocusTheta = Float.NaN
+    private var cachedFocusOuter: Brush? = null
+    private var cachedFocusInner22: Brush? = null
+    private var cachedFocusCore8: Brush? = null
+    private var cachedFocusSpikeLong: Brush? = null
+    private var cachedFocusSpikeShort: Brush? = null
+
+    fun focusBrushesAt(theta: Float, focus: Offset): Array<Brush> {
+        val outer = cachedFocusOuter
+        val inner22 = cachedFocusInner22
+        val core8 = cachedFocusCore8
+        val spikeL = cachedFocusSpikeLong
+        val spikeS = cachedFocusSpikeShort
+        if (outer != null && inner22 != null && core8 != null && spikeL != null && spikeS != null &&
+            abs(theta - cachedFocusTheta) <= 1e-4f
+        ) {
+            return arrayOf(outer, inner22, core8, spikeL, spikeS)
+        }
+        fun atFocus(r: Float, tone: Color, a: Float) = Brush.radialGradient(
+            0f to tone.starAlpha(a),
+            .32f to tone.starAlpha(a * .39f),
+            .7f to tone.starAlpha(a * .065f),
+            1f to tone.starAlpha(0f),
+            center = focus,
+            radius = r,
+        )
+        val nOuter = atFocus(44f, lens.accent, .68f * flare)
+        val nInner = atFocus(22f, lens.accent, .77f * flare)
+        val nCore = atFocus(8f, light, .95f * flare)
+        val nSpikeL = Brush.linearGradient(
+            listOf(light.starAlpha(0f), light.starAlpha(.83f * flare), light.starAlpha(0f)),
+            focus - Offset(27f, 0f),
+            focus + Offset(27f, 0f),
+        )
+        val nSpikeS = Brush.linearGradient(
+            listOf(light.starAlpha(0f), light.starAlpha(.83f * flare), light.starAlpha(0f)),
+            focus - Offset(8f, 0f),
+            focus + Offset(8f, 0f),
+        )
+        cachedFocusTheta = theta
+        cachedFocusOuter = nOuter
+        cachedFocusInner22 = nInner
+        cachedFocusCore8 = nCore
+        cachedFocusSpikeLong = nSpikeL
+        cachedFocusSpikeShort = nSpikeS
+        return arrayOf(nOuter, nInner, nCore, nSpikeL, nSpikeS)
+    }
+
+    fun sphereBrushesFor(theta: Float, focus: Offset): Pair<Brush, Brush> {
+        val fill = cachedSphereFill
+        val rim = cachedSphereRim
+        if (fill != null && rim != null && abs(theta - cachedSphereTheta) <= 1e-4f) {
+            return fill to rim
+        }
+        val opposite = -focus * .17f
+        val nextFill = Brush.radialGradient(
+            0f to shade,
+            .65f to lerp(shade, lens.secondary, .055f),
+            .88f to lerp(shade, lens.accent, .16f),
+            .96f to lerp(shade, lens.accent, .43f * flare),
+            1f to lerp(shade, light, .91f * flare),
+            center = opposite,
+            radius = sphereRadius * 1.17f,
+        )
+        val nextRim = Brush.radialGradient(
+            0f to light.starAlpha(flare),
+            .26f to lens.accent.starAlpha(.95f * flare),
+            .74f to lens.secondary.starAlpha(.16f),
+            1f to lens.accent.starAlpha(.31f),
+            center = focus,
+            radius = 2f * sphereRadius,
+        )
+        cachedSphereTheta = theta
+        cachedSphereFill = nextFill
+        cachedSphereRim = nextRim
+        return nextFill to nextRim
+    }
+
+    private var cachedSatellitePos = Offset.Unspecified
+    private var cachedSatelliteVis = Float.NaN
+    private var cachedSatelliteStaticBrush: Brush? = null
+
+    fun satelliteBrushAt(pos: Offset, visibility: Float): Brush {
+        val existing = cachedSatelliteStaticBrush
+        if (existing != null && cachedSatellitePos == pos && cachedSatelliteVis == visibility) {
+            return existing
+        }
+        val a = .55f * visibility
+        return Brush.radialGradient(
+            0f to lens.pin.starAlpha(a),
+            .32f to lens.pin.starAlpha(a * .39f),
+            .7f to lens.pin.starAlpha(a * .065f),
+            1f to lens.pin.starAlpha(0f),
+            center = pos,
+            radius = 9f,
+        ).also {
+            cachedSatellitePos = pos
+            cachedSatelliteVis = visibility
+            cachedSatelliteStaticBrush = it
+        }
+    }
+
+    fun orbitBrushesFor(press: Float): Array<Brush?> {
+        if (abs(press - cachedOrbitPress) > 0.001f || cachedOrbitPress.isNaN()) {
+            cachedOrbitPress = press
+            for (i in 0..13) {
+                val a = (if (i < 7) 65f + i * 4.1f else 90f + (i - 7) * 2.9f) + press * 3f
+                val colors = if (i == 7) orbitMainColors else orbitSubColors
+                orbitBrushes[i] = Brush.linearGradient(colors, Offset(-a, 0f), Offset(a, 0f))
+            }
+        }
+        return orbitBrushes
+    }
 }
 
 /**
  * 星隙。把一束窄亮的尘环投到球体前后，真实遮挡远半环，光源沿切线照亮球缘。
- * 各轨带预存相位和半径，拖曳只改变法线、星芒位置与少量近景视差，不重撒粒子。
+ * 各轨带预存相位、三角表与渐变画刷，Loading 逐帧渲染与拖曳零 Brush 分配、零冗余三角调用。
  */
-private class StarGapRing(scene: Int, private val phase: PageStateKind) {
+private class StarGapRing(
+    scene: Int,
+    private val phase: PageStateKind,
+    useGpuBatch: Boolean = true,
+) {
     private val random = Random(82019 + scene * 73)
     private val count = 5100
+    private val skyCount = 145
+    private val haloCount = 1250
+    private val sphereRadius = if (phase == PageStateKind.NoResults) 41f else 49f
     private val radii = FloatArray(count)
     private val angles = FloatArray(count)
     private val lifts = FloatArray(count)
     private val powers = FloatArray(count)
     private val ratios = FloatArray(count)
     private val orbitalSpeeds = FloatArray(count)
+    private val baseSines = FloatArray(count)
+    private val baseCosines = FloatArray(count)
     private val phaseSines = FloatArray(count)
     private val phaseCosines = FloatArray(count)
-    private val dust = LedBatch(levels = 10, glowFrom = 8, colors = 3)
+    private val skyX = FloatArray(skyCount)
+    private val skyY = FloatArray(skyCount)
+    private val skyRadius = FloatArray(skyCount)
+    private val skyIntensity = FloatArray(skyCount)
+    private val haloCosU = FloatArray(haloCount)
+    private val haloSinU = FloatArray(haloCount)
+    private val haloDist = FloatArray(haloCount)
+    private val haloIntensity = FloatArray(haloCount)
+    private val dust = LedBatch(levels = 10, glowFrom = 8, colors = 3, useGpuBatch = useGpuBatch)
+    private var brushCache: StarGapBrushCache? = null
     private val slant = when (phase) {
         PageStateKind.NoResults -> 21f
         PageStateKind.Error -> -23f
@@ -289,40 +496,89 @@ private class StarGapRing(scene: Int, private val phase: PageStateKind) {
             ratios[i] = 90f / radii[i]
             orbitalSpeeds[i] = ratios[i] * sqrt(ratios[i])
             angles[i] = random.nextFloat() * 6.2831855f
+            baseSines[i] = sin(angles[i])
+            baseCosines[i] = cos(angles[i])
             lifts[i] = spread * (random.nextFloat() + random.nextFloat() - 1f) * .52f
             val power = random.nextFloat()
             powers[i] = .08f + power * power * .72f + if (i % 36 == 0) .37f else 0f
         }
+        for (i in 0 until skyCount) {
+            val sx = (angles[i] / 3.1415927f - 1f) * 152f
+            val sy = (angles[i + 180] / 3.1415927f - 1f) * 89f
+            val softness = 1f - max(abs(sx) / 152f, abs(sy) / 89f)
+            skyX[i] = sx
+            skyY[i] = sy
+            skyRadius[i] = .31f + powers[i] * .72f
+            skyIntensity[i] = (powers[i] * sqrt(softness.coerceIn(0f, 1f))).coerceIn(0f, 1f)
+        }
+        for (i in 0 until haloCount) {
+            val u = angles[i] - 3.1415927f
+            val cu = cos(u)
+            val su = sin(u)
+            val edge = powers[i] * powers[i]
+            haloCosU[i] = cu
+            haloSinU[i] = su
+            haloDist[i] = sphereRadius + (.45f - edge) * (if (i % 4 == 0) 12f else 4.6f)
+            haloIntensity[i] = (.53f + .47f * cu) * (.18f + powers[i + 139])
+        }
+    }
+
+    private fun resolveBrushCache(p: StarGapLens): StarGapBrushCache {
+        val current = brushCache
+        if (current != null && current.lens == p) return current
+        return StarGapBrushCache(p, phase, sphereRadius, skyX, skyY, skyIntensity).also { brushCache = it }
     }
 
     fun draw(scope: DrawScope, p: StarGapLens, t: Float, press: Float, tilt: Offset) = with(scope) {
+        val cache = resolveBrushCache(p)
         val open = (inclination + tilt.y * .16f + press * .07f).coerceIn(.08f, .58f)
-        val radius = if (phase == PageStateKind.NoResults) 41f else 49f
-        val shade = lerp(InfinityPureBlack, p.accent, if (p.dark) .06f else .29f)
-        val light = lerp(p.accent, InfinityPureWhite, .81f)
-        val stars = listOf(p.accent, p.secondary, if (p.dark) p.hot else p.pin)
+        val radius = sphereRadius
+        val light = cache.light
+        val stars = cache.stars
         val rot = slant + tilt.x * 10f
-        val sky = if (p.dark) p.hot else p.accent
-        for (i in 0 until 145) {
-            val sx = (angles[i] / 3.1415927f - 1f) * 152f
-            val sy = (angles[i + 180] / 3.1415927f - 1f) * 89f
-            val pos = Offset(sx, sy) + tilt * (2f + powers[i] * 5f)
-            val softness = 1f - max(abs(sx) / 152f, abs(sy) / 89f)
-            val intensity = powers[i] * sqrt(softness.coerceIn(0f, 1f))
-            if (i % 18 == 0) starGlow(pos, 3.9f, p.accent, intensity)
-            drawCircle(sky.starAlpha(intensity), .31f + powers[i] * .72f, pos)
+        val sky = cache.sky
+        val flare = cache.flare
+        val hasTilt = tilt != Offset.Zero
+        for (i in 0 until skyCount) {
+            val parallax = 2f + powers[i] * 5f
+            val dx = tilt.x * parallax
+            val dy = tilt.y * parallax
+            val px = skyX[i] + dx
+            val py = skyY[i] + dy
+            val intensity = skyIntensity[i]
+            if (i % 18 == 0 && intensity > 0f) {
+                if (hasTilt) {
+                    withTransform({ translate(dx, dy) }) {
+                        drawCircle(cache.skyGlowBrushes[i / 18], 3.9f, Offset(skyX[i], skyY[i]))
+                    }
+                } else {
+                    drawCircle(cache.skyGlowBrushes[i / 18], 3.9f, Offset(px, py))
+                }
+            }
+            drawCircle(sky.starAlpha(intensity), skyRadius[i], Offset(px, py))
         }
         withTransform({
             translate(tilt.x * 5f, tilt.y * 4f)
             rotate(rot, Offset.Zero)
         }) {
-            starGlow(Offset.Zero, 92f, p.accent, if (p.dark) .43f else .24f)
-            // 前后半环共用投影，静态帧和触摸帧均复用粒子缓冲。
-            for (i in 0 until count) {
-                val az = angles[i] + t * .69f * orbitalSpeeds[i] + press * ratios[i] * .18f
-                phaseSines[i] = sin(az)
-                phaseCosines[i] = cos(az)
+            drawCircle(cache.centerGlowBrush, 92f, Offset.Zero)
+            // 静态帧直接复用预计算 sin/cos；Loading/交互帧经 2048 档插值表一次性求值供前后半环共用。
+            val sines: FloatArray
+            val cosines: FloatArray
+            if (t == 0f && press == 0f) {
+                sines = baseSines
+                cosines = baseCosines
+            } else {
+                val tScale = t * .69f
+                val pScale = press * .18f
+                for (i in 0 until count) {
+                    val az = angles[i] + tScale * orbitalSpeeds[i] + pScale * ratios[i]
+                    StarGapTrigLut.fillSinCos(az, phaseSines, phaseCosines, i)
+                }
+                sines = phaseSines
+                cosines = phaseCosines
             }
+            val orbitBrushes = cache.orbitBrushesFor(press)
             fun orbit(front: Boolean) {
                 val start = if (front) 0f else 180f
                 val trim = when (phase) {
@@ -333,22 +589,24 @@ private class StarGapRing(scene: Int, private val phase: PageStateKind) {
                 for (i in 0..13) {
                     val a = (if (i < 7) 65f + i * 4.1f else 90f + (i - 7) * 2.9f) + press * 3f
                     val b = a * open
-                    val width = if (i == 7) 1f else .55f
+                    val stroke = if (i == 7) cache.orbitMainStroke else cache.orbitThinStroke
                     drawArc(
-                        Brush.linearGradient(
-                            listOf(p.accent.starAlpha(.08f), sky.starAlpha(if (i == 7) .61f else .26f), p.secondary.starAlpha(.16f)),
-                            Offset(-a, 0f), Offset(a, 0f),
-                        ), start + trim, 180f - 2 * trim, false,
-                        Offset(-a, -b), Size(2f * a, 2f * b), style = Stroke(width),
+                        orbitBrushes[i]!!,
+                        start + trim,
+                        180f - 2 * trim,
+                        false,
+                        Offset(-a, -b),
+                        Size(2f * a, 2f * b),
+                        style = stroke,
                     )
                 }
                 dust.reset()
                 for (i in 0 until count) {
-                    val v = phaseSines[i]
+                    val v = sines[i]
                     if (front != (v >= 0f)) continue
                     if (phase == PageStateKind.Offline && abs(v) < .49f || phase == PageStateKind.Error && abs(v) < .24f) continue
                     val radius3d = radii[i] + press * 3f
-                    val x = phaseCosines[i] * radius3d
+                    val x = cosines[i] * radius3d
                     val z = v * radius3d
                     val point = .69f + powers[i] * .48f + v * .13f
                     val y = z * open + lifts[i] * (1f + press * .48f)
@@ -366,61 +624,90 @@ private class StarGapRing(scene: Int, private val phase: PageStateKind) {
                 PageStateKind.Error -> -.46f
                 else -> -2.41f
             } + tilt.x * .92f + press * .21f
-            val axis = Offset(cos(theta), sin(theta))
-            val focus = axis * radius
-            val opposite = -focus * .17f
-            val flare = if (phase == PageStateKind.Offline) .52f else 1f
-            starGlow(focus, 44f, p.accent, .68f * flare)
-            drawCircle(
-                Brush.radialGradient(
-                    0f to shade, .65f to lerp(shade, p.secondary, .055f),
-                    .88f to lerp(shade, p.accent, .16f),
-                    .96f to lerp(shade, p.accent, .43f * flare),
-                    1f to lerp(shade, light, .91f * flare),
-                    center = opposite, radius = radius * 1.17f,
-                ), radius, Offset.Zero,
-            )
-            drawCircle(
-                Brush.radialGradient(
-                    0f to light.starAlpha(flare), .26f to p.accent.starAlpha(.95f * flare),
-                    .74f to p.secondary.starAlpha(.16f), 1f to p.accent.starAlpha(.31f),
-                    center = focus, radius = 2f * radius,
-                ),
-                radius, Offset.Zero, style = Stroke(1.26f),
-            )
-            // 微粒贴合向光半球，明暗交界逐渐散开。
+            val cosTheta = cos(theta)
+            val sinTheta = sin(theta)
+            val thetaDeg = theta * 57.29578f
+            val focus = Offset(cosTheta * radius, sinTheta * radius)
+            val staticPose = t == 0f && press == 0f && tilt == Offset.Zero
+            val focusBrushes = if (staticPose) cache.focusBrushesAt(theta, focus) else null
+            if (focusBrushes != null) {
+                drawCircle(focusBrushes[0], 44f, focus)
+            } else {
+                withTransform({ translate(focus.x, focus.y) }) {
+                    drawCircle(cache.focusOuterGlowBrush, 44f, Offset.Zero)
+                }
+            }
+            val (sphereFillBrush, sphereRimBrush) = cache.sphereBrushesFor(theta, focus)
+            drawCircle(sphereFillBrush, radius, Offset.Zero)
+            drawCircle(sphereRimBrush, radius, Offset.Zero, style = cache.sphereRimStroke)
+            // 微粒贴合向光半球：静态帧直接走精确角，动画帧走预计算 (cos u, sin u) 与旋转矩阵零三角调用。
             dust.reset()
-            for (i in 0 until 1250) {
-                val u = angles[i] - 3.1415927f
-                val a = theta + u
-                val edge = powers[i] * powers[i]
-                val dist = radius + (.45f - edge) * (if (i % 4 == 0) 12f else 4.6f)
-                val intensity = (.53f + .47f * cos(u)) * (.18f + powers[i + 139])
-                dust.dot(if (i % 5 == 0) 1 else 0, intensity * flare, cos(a) * dist, sin(a) * dist, .75f, 2.6f)
+            if (staticPose) {
+                for (i in 0 until haloCount) {
+                    val a = theta + (angles[i] - 3.1415927f)
+                    val dist = haloDist[i]
+                    dust.dot(if (i % 5 == 0) 1 else 0, haloIntensity[i] * flare, cos(a) * dist, sin(a) * dist, .75f, 2.6f)
+                }
+            } else {
+                for (i in 0 until haloCount) {
+                    val cu = haloCosU[i]
+                    val su = haloSinU[i]
+                    val dist = haloDist[i]
+                    val x = (cosTheta * cu - sinTheta * su) * dist
+                    val y = (sinTheta * cu + cosTheta * su) * dist
+                    dust.dot(if (i % 5 == 0) 1 else 0, haloIntensity[i] * flare, x, y, .75f, 2.6f)
+                }
             }
             drawIntoCanvas { dust.draw(it, stars, p.dark, blur = 1.15f, whitenFrom = 7, glowAlpha = .27f) }
             orbit(true)
-            rotate(theta * 57.29578f + 90f, focus) {
-                starGlow(focus, 22f + press * 7f, p.accent, .77f * flare)
-                starGlow(focus, 8f, light, .95f * flare)
-                for (i in 0..2) {
-                    val span = if (i == 0) 27f else 8f
-                    rotate(60f * i, focus) {
-                        val start = focus - Offset(span, 0f)
-                        val end = focus + Offset(span, 0f)
-                        drawLine(
-                            Brush.linearGradient(listOf(light.starAlpha(0f), light.starAlpha(.83f * flare), light.starAlpha(0f)), start, end),
-                            start, end, .8f,
-                        )
+            if (focusBrushes != null) {
+                rotate(thetaDeg + 90f, focus) {
+                    drawCircle(focusBrushes[1], 22f, focus)
+                    drawCircle(focusBrushes[2], 8f, focus)
+                    for (i in 0..2) {
+                        val span = if (i == 0) 27f else 8f
+                        val spikeBrush = if (i == 0) focusBrushes[3] else focusBrushes[4]
+                        rotate(60f * i, focus) {
+                            drawLine(spikeBrush, focus - Offset(span, 0f), focus + Offset(span, 0f), .8f)
+                        }
                     }
+                    drawCircle(InfinityPureWhite.starAlpha(flare), 1.62f, focus)
                 }
-                drawCircle(InfinityPureWhite.starAlpha(flare), 1.62f, focus)
+            } else {
+                withTransform({
+                    translate(focus.x, focus.y)
+                    rotate(thetaDeg + 90f, Offset.Zero)
+                }) {
+                    if (press > 0.001f) {
+                        val glowScale = (22f + press * 7f) / 22f
+                        withTransform({ scale(glowScale, glowScale, Offset.Zero) }) {
+                            drawCircle(cache.focusInnerGlow22Brush, 22f, Offset.Zero)
+                        }
+                    } else {
+                        drawCircle(cache.focusInnerGlow22Brush, 22f, Offset.Zero)
+                    }
+                    drawCircle(cache.focusCoreGlow8Brush, 8f, Offset.Zero)
+                    for (i in 0..2) {
+                        val span = if (i == 0) 27f else 8f
+                        val spikeBrush = if (i == 0) cache.spikeLongBrush else cache.spikeShortBrush
+                        rotate(60f * i, Offset.Zero) {
+                            drawLine(spikeBrush, Offset(-span, 0f), Offset(span, 0f), .8f)
+                        }
+                    }
+                    drawCircle(InfinityPureWhite.starAlpha(flare), 1.62f, Offset.Zero)
+                }
             }
             // 星伴沿自身轨道掠过，轨迹只传达运动方向，不映射完成量。
             val satellite = Offset(cos(theta + 2.6f) * 118f, sin(theta + 2.6f) * (open + .075f) * 118f)
             val visibility = if (satellite.y > 0f) 1f else ((satellite.getDistance() - radius) / 6f).coerceIn(0f, 1f)
             if (visibility > 0f) {
-                starGlow(satellite, 9f, p.pin, .55f * visibility)
+                if (staticPose) {
+                    drawCircle(cache.satelliteBrushAt(satellite, visibility), 9f, satellite)
+                } else {
+                    withTransform({ translate(satellite.x, satellite.y) }) {
+                        drawCircle(cache.satelliteGlowBrush, 9f, Offset.Zero, alpha = visibility)
+                    }
+                }
                 drawCircle(p.pin.starAlpha(visibility), 1.93f, satellite)
                 drawCircle(light.starAlpha(visibility), .77f, satellite - Offset(.44f, .56f))
             }

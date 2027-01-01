@@ -25,10 +25,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -39,7 +37,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -71,7 +68,9 @@ import com.promenar.infinity.resources.screensaver_tap_to_handle
 import com.promenar.infinity.resources.screensaver_waiting_approval
 import com.promenar.infinity.ui.chat.LedMorphWordmark
 import com.promenar.infinity.ui.common.InfinityMetaLine
+import com.promenar.infinity.ui.common.motion.LocalMotionPaused
 import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
+import com.promenar.infinity.ui.sync.LocalWorkspaceVisible
 import com.promenar.infinity.ui.theme.InfinityPureBlack
 import com.promenar.infinity.ui.theme.InfinityTouchLockContent
 import com.promenar.infinity.ui.theme.InfinityTouchLockWarning
@@ -107,21 +106,21 @@ fun OledScreensaverContent(
     val wakeLabel = stringResource(
         if (isDesktop) Res.string.screensaver_a11y_wake_desktop else Res.string.screensaver_a11y_wake,
     )
-    var driftSeconds by remember { mutableFloatStateOf(0f) }
+    val driftSeconds = remember { mutableFloatStateOf(0f) }
+    val driftActive = animationsEnabled && LocalWorkspaceVisible.current && !LocalMotionPaused.current
 
-    LaunchedEffect(animationsEnabled) {
-        if (!animationsEnabled) {
-            driftSeconds = 0f
+    LaunchedEffect(driftActive) {
+        if (!driftActive) {
+            driftSeconds.floatValue = 0f
             return@LaunchedEffect
         }
         while (true) {
             delay(250L)
-            driftSeconds += 0.25f
+            driftSeconds.floatValue += 0.25f
         }
     }
 
     val contentAlpha = (brightness.contentAlpha() * fadeAlpha.coerceIn(0f, 1f)).coerceIn(0f, 1f)
-    val density = LocalDensity.current
 
     BoxWithConstraints(
         modifier = modifier
@@ -153,21 +152,12 @@ fun OledScreensaverContent(
         val wide = maxWidth >= 600.dp
         val aspectRatio = maxWidth.value / maxHeight.value.coerceAtLeast(1f)
         val ultrawide = isDesktop && wide && aspectRatio >= 2.2f
-        val (driftXdp, driftYdp) = if (animationsEnabled) {
-            oledBurnInDriftOffsetDp(
-                elapsedSeconds = driftSeconds,
-                maxRadiusX = when {
-                    isDesktop && wide -> 24f
-                    wide -> 12f
-                    else -> 9f
-                },
-                maxRadiusY = if (isDesktop) 14f else 12f,
-            )
-        } else {
-            0f to 0f
+        val maxRadiusX = when {
+            isDesktop && wide -> 24f
+            wide -> 12f
+            else -> 9f
         }
-        val driftXpx = with(density) { driftXdp.dp.toPx() }
-        val driftYpx = with(density) { driftYdp.dp.toPx() }
+        val maxRadiusY = if (isDesktop) 14f else 12f
         val stageMaxWidth = if (isDesktop) 680.dp else 560.dp
         // 超宽 OLED 显示器在空闲无状态态收紧时钟与字标间距并居中落点，避免上方偏挤、底部留出幽灵空位。
         val ultrawideIdleCentered = ultrawide && status is OledScreensaverStatus.Idle
@@ -177,8 +167,18 @@ fun OledScreensaverContent(
                 .widthIn(max = stageMaxWidth)
                 .fillMaxSize()
                 .graphicsLayer {
-                    translationX = driftXpx
-                    translationY = driftYpx
+                    if (driftActive) {
+                        val (driftXdp, driftYdp) = oledBurnInDriftOffsetDp(
+                            elapsedSeconds = driftSeconds.floatValue,
+                            maxRadiusX = maxRadiusX,
+                            maxRadiusY = maxRadiusY,
+                        )
+                        translationX = driftXdp.dp.toPx()
+                        translationY = driftYdp.dp.toPx()
+                    } else {
+                        translationX = 0f
+                        translationY = 0f
+                    }
                     alpha = contentAlpha
                 },
             horizontalAlignment = Alignment.CenterHorizontally,

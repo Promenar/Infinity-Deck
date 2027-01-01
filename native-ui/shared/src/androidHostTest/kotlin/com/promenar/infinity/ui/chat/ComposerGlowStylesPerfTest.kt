@@ -34,6 +34,8 @@ class ComposerGlowStylesPerfTest {
     private class RecordingCanvas : Canvas() {
         var rectDraws = 0
         var pathDraws = 0
+        var verticesBatches = 0
+        var totalVertices = 0
         var pointBatches = 0
         var totalPointFloats = 0
         val drawnPoints = mutableListOf<Pair<Float, Float>>()
@@ -59,6 +61,24 @@ class ComposerGlowStylesPerfTest {
 
         override fun drawPath(path: Path, paint: Paint) {
             pathDraws++
+        }
+
+        override fun drawVertices(
+            mode: VertexMode,
+            vertexCount: Int,
+            verts: FloatArray,
+            vertOffset: Int,
+            texs: FloatArray?,
+            texOffset: Int,
+            colors: IntArray?,
+            colorOffset: Int,
+            indices: ShortArray?,
+            indexOffset: Int,
+            indexCount: Int,
+            paint: Paint,
+        ) {
+            verticesBatches++
+            totalVertices += vertexCount / 2
         }
 
         override fun drawCircle(cx: Float, cy: Float, radius: Float, paint: Paint) {
@@ -172,7 +192,9 @@ class ComposerGlowStylesPerfTest {
         )
 
         assertThat(canvas.pathDraws).isEqualTo(0)
-        assertThat(canvas.rectDraws).isGreaterThan(24 * 7)
+        // 灯珠渲染已升级为 GPU drawVertices 批处理：全程零 drawPath，并按顶点批次绘制所有点阵底格与波形灯珠。
+        assertThat(canvas.verticesBatches).isGreaterThan(0)
+        assertThat(canvas.totalVertices).isGreaterThan(24 * 7 * 4)
     }
 
     @Test

@@ -12,9 +12,15 @@ import com.promenar.infinity.domain.generation.GenerationPhase
 import com.promenar.infinity.domain.generation.GenerationRetry
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -84,7 +90,21 @@ internal val RETRY_PENDING_PHASES = setOf(
 )
 
 /** 应用级、按会话隔离的生成展示状态；导航不会改变正在生成任务的写入目标。 */
-class GenerationPresentationStore {
+class GenerationPresentationStore(
+    private val streamingBatchIntervalMs: Long = DEFAULT_STREAMING_BATCH_MS,
+    private val monotonicClockNanos: () -> Long = System::nanoTime,
+    private val batchScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+) {
+    private class SnapshotBatchState(
+        val taskId: String,
+        var hasPublished: Boolean = false,
+        var lastPublishNanos: Long = 0L,
+        var pendingEvent: GenerationEvent.SnapshotChanged? = null,
+        var flushJob: Job? = null,
+    )
+
+    private val batchLock = Any()
+    private val snapshotBatches = mutableMapOf<String, SnapshotBatchState>()
     private val entries = ConcurrentHashMap<String, MutableStateFlow<GenerationPresentationState?>>()
     private val submittedDrafts = ConcurrentHashMap<String, MutableStateFlow<SubmittedGenerationDraft?>>()
     private val draftRecoveryLocks = ConcurrentHashMap<String, Mutex>()
@@ -118,6 +138,7 @@ class GenerationPresentationStore {
     fun observe(sessionId: String): StateFlow<GenerationPresentationState?> = entry(sessionId)
 
     fun begin(sessionId: String, taskId: String, assistantMessageId: String? = null) {
+        clearBatch(sessionId)
         entries.compute(sessionId) { _, existing ->
             (existing ?: MutableStateFlow<GenerationPresentationState?>(null)).also { flow ->
                 flow.value = GenerationPresentationState(
@@ -134,6 +155,7 @@ class GenerationPresentationStore {
     }
 
     fun finish(sessionId: String, taskId: String) {
+        clearBatch(sessionId, expectedTaskId = taskId)
         val flow = entries[sessionId] ?: return
         if (flow.value?.taskId != taskId) return
         flow.value = null
@@ -147,6 +169,16 @@ class GenerationPresentationStore {
     fun port(sessionId: String, taskId: String): GenerationUiPort = SessionPort(sessionId, taskId)
 
     suspend fun accept(sessionId: String, taskId: String, event: GenerationEvent) {
+        if (event is GenerationEvent.SnapshotChanged) {
+            acceptSnapshotChanged(sessionId, taskId, event)
+            return
+        }
+        // 阶段变化、目标切换与所有终态事件先刷出在途缓冲快照，再立即透传，绝不延迟终态。
+        if (event is GenerationEvent.TargetChanged) {
+            clearBatch(sessionId, expectedTaskId = taskId)
+        } else {
+            flushPendingSnapshot(sessionId, taskId)
+        }
         update(sessionId, taskId) { current ->
             when (event) {
                 is GenerationEvent.ProgressChanged -> current
@@ -165,14 +197,7 @@ class GenerationPresentationStore {
                         GenerationPhase.WAITING_INPUT,
                     ),
                 )
-                is GenerationEvent.SnapshotChanged -> current.copy(
-                    tailnetWait = current.tailnetWait.takeUnless { it == TailnetWaitState.Connected },
-                    streamingContent = event.snapshot.content,
-                    error = event.snapshot.failure,
-                    failureSurface = if (event.snapshot.failure != null) {
-                        GenerationFailureSurface.INLINE_MESSAGE
-                    } else null,
-                )
+                is GenerationEvent.SnapshotChanged -> applySnapshotChanged(current, event)
                 is GenerationEvent.TargetChanged -> current.copy(
                     streamingContent = "",
                     streamingMessageId = event.assistantMessageId,
@@ -201,18 +226,124 @@ class GenerationPresentationStore {
         }
     }
 
+    private fun acceptSnapshotChanged(
+        sessionId: String,
+        taskId: String,
+        event: GenerationEvent.SnapshotChanged,
+    ) {
+        val intervalNanos = streamingBatchIntervalMs.coerceAtLeast(0L) * 1_000_000L
+        val now = monotonicClockNanos()
+        var immediate = false
+        synchronized(batchLock) {
+            val currentState = entries[sessionId]?.value
+            if (currentState == null || currentState.taskId != taskId) return
+            val batch = snapshotBatches.getOrPut(sessionId) { SnapshotBatchState(taskId) }.let { existing ->
+                if (existing.taskId == taskId) existing
+                else {
+                    existing.flushJob?.cancel()
+                    SnapshotBatchState(taskId).also { snapshotBatches[sessionId] = it }
+                }
+            }
+            val elapsed = if (!batch.hasPublished) Long.MAX_VALUE else (now - batch.lastPublishNanos).coerceAtLeast(0L)
+            val mustPassThrough = intervalNanos == 0L ||
+                !batch.hasPublished ||
+                event.snapshot.failure != null ||
+                currentState.tailnetWait == TailnetWaitState.Connected ||
+                (currentState.streamingContent.isEmpty() && event.snapshot.content.isNotEmpty()) ||
+                elapsed >= intervalNanos
+            if (mustPassThrough) {
+                batch.pendingEvent = null
+                batch.flushJob?.cancel()
+                batch.flushJob = null
+                batch.hasPublished = true
+                batch.lastPublishNanos = now
+                immediate = true
+            } else {
+                batch.pendingEvent = event
+                if (batch.flushJob?.isActive != true) {
+                    val waitMs = ((intervalNanos - elapsed) / 1_000_000L).coerceIn(1L, streamingBatchIntervalMs)
+                    batch.flushJob = batchScope.launch {
+                        delay(waitMs)
+                        flushPendingSnapshot(sessionId, taskId)
+                    }
+                }
+            }
+        }
+        if (immediate) {
+            publishSnapshot(sessionId, taskId, event)
+        }
+    }
+
+    private fun flushPendingSnapshot(sessionId: String, taskId: String) {
+        val pending = synchronized(batchLock) {
+            val batch = snapshotBatches[sessionId] ?: return
+            if (batch.taskId != taskId) return
+            val event = batch.pendingEvent
+            batch.pendingEvent = null
+            batch.flushJob?.cancel()
+            batch.flushJob = null
+            if (event != null) {
+                batch.hasPublished = true
+                batch.lastPublishNanos = monotonicClockNanos()
+            }
+            event
+        } ?: return
+        publishSnapshot(sessionId, taskId, pending)
+    }
+
+    private fun clearBatch(sessionId: String, expectedTaskId: String? = null) {
+        synchronized(batchLock) {
+            val existing = snapshotBatches[sessionId] ?: return
+            if (expectedTaskId != null && existing.taskId != expectedTaskId) return
+            existing.flushJob?.cancel()
+            snapshotBatches.remove(sessionId)
+        }
+    }
+
+    private fun publishSnapshot(
+        sessionId: String,
+        taskId: String,
+        event: GenerationEvent.SnapshotChanged,
+    ) {
+        val previous = entry(sessionId).value
+        val firstText = previous?.taskId == taskId && previous.streamingContent.isEmpty() && event.snapshot.content.isNotEmpty()
+        update(sessionId, taskId) { current -> applySnapshotChanged(current, event) }
+        if (firstText && entry(sessionId).value?.taskId == taskId) {
+            com.promenar.infinity.utils.InfinityLogger.diagnostic("generation.presentation_first_text", mapOf(
+                "sessionId" to sessionId, "taskId" to taskId,
+                "monotonicMs" to System.nanoTime() / 1_000_000,
+            ))
+        }
+    }
+
+    private fun applySnapshotChanged(
+        current: GenerationPresentationState,
+        event: GenerationEvent.SnapshotChanged,
+    ): GenerationPresentationState = current.copy(
+        tailnetWait = current.tailnetWait.takeUnless { it == TailnetWaitState.Connected },
+        streamingContent = event.snapshot.content,
+        error = event.snapshot.failure,
+        failureSurface = if (event.snapshot.failure != null) {
+            GenerationFailureSurface.INLINE_MESSAGE
+        } else null,
+    )
+
     fun publishTerminal(
         sessionId: String,
         taskId: String,
         phase: GenerationPhase,
         failure: GenerationFailure?,
-    ) = update(sessionId, taskId) { current ->
-        current.copy(
-            phase = phase,
-            generating = false,
-            error = failure ?: current.error,
-            retry = null,
-        )
+    ) {
+        flushPendingSnapshot(sessionId, taskId)
+        clearBatch(sessionId, expectedTaskId = taskId)
+        update(sessionId, taskId) { current ->
+            current.copy(
+                phase = phase,
+                generating = false,
+                error = failure ?: current.error,
+                retry = null,
+            )
+        }
     }
 
     private fun entry(sessionId: String): MutableStateFlow<GenerationPresentationState?> =
@@ -242,13 +373,17 @@ class GenerationPresentationStore {
             it.copy(generating = value, handledFailure = if (value) false else it.handledFailure)
         }
 
-        override fun setStreamingTarget(messageId: String) = update(sessionId, taskId) {
-            it.copy(streamingContent = "", streamingMessageId = messageId)
+        override fun setStreamingTarget(messageId: String) {
+            clearBatch(sessionId, expectedTaskId = taskId)
+            update(sessionId, taskId) {
+                it.copy(streamingContent = "", streamingMessageId = messageId)
+            }
         }
 
         override fun setStreamingContent(value: String) = setStreamingContent(value, null)
 
         override fun setStreamingContent(value: String, messageId: String?) {
+            clearBatch(sessionId, expectedTaskId = taskId)
             val previous = entry(sessionId).value
             val firstText = previous?.taskId == taskId && previous.streamingContent.isEmpty() && value.isNotEmpty()
             update(sessionId, taskId) {
@@ -313,5 +448,9 @@ class GenerationPresentationStore {
         }
 
         override fun setTailnetWait(state: TailnetWaitState?) = update(sessionId, taskId) { it.copy(tailnetWait = state) }
+    }
+
+    companion object {
+        const val DEFAULT_STREAMING_BATCH_MS: Long = 24L
     }
 }

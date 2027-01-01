@@ -78,4 +78,22 @@ class ChatHistoryWindowSlicerTest {
         assertThat(filteredFirst.size).isEqualTo(119)
         assertThat(slicer.visibleMessages(messages, emptySet())).isSameInstanceAs(messages)
     }
+
+    @Test
+    fun `传入knownTotalCount时部分窗口准确报告hasOlder且缓存键区分总数变化`() {
+        val tail = List(60) { message("m-${90 + it}", MessageRole.USER) }
+        val sliced = ChatHistoryWindowSlicer.slice(tail, windowLimit = 60, knownTotalCount = 150)
+        assertThat(sliced.messages).isSameInstanceAs(tail)
+        assertThat(sliced.state).isEqualTo(HistoryWindowState(loadedCount = 60, totalCount = 150, hasOlder = true))
+        assertThat(sliced.state.remainingCount).isEqualTo(90)
+
+        val stable = com.promenar.infinity.ui.chat.StableHistoryWindowSlicer()
+        val cached1 = stable.slice(tail, windowLimit = 60, knownTotalCount = 150)
+        val cached2 = stable.slice(tail, windowLimit = 60, knownTotalCount = 150)
+        assertThat(cached2).isSameInstanceAs(cached1)
+
+        val updatedTotal = stable.slice(tail, windowLimit = 60, knownTotalCount = null)
+        assertThat(updatedTotal).isNotSameInstanceAs(cached1)
+        assertThat(updatedTotal.state).isEqualTo(HistoryWindowState(loadedCount = 60, totalCount = 60, hasOlder = false))
+    }
 }

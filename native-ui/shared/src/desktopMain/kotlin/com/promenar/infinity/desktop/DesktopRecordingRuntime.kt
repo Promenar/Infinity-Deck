@@ -57,6 +57,7 @@ internal class DesktopRecordingRuntime(
     resolveCloudModel: ((String?) -> RecordingCloudRouteResolution)? = null,
     listCloudModelOptions: () -> List<ModelSelectionUiModel> = { emptyList() },
     readQuickCloudModelLabel: (List<ModelSelectionUiModel>) -> String? = { null },
+    restoreGate: (suspend () -> Unit)? = null,
 ) : AutoCloseable {
     private val libraryFiles = DesktopRecordingLibraryFiles(paths)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -72,7 +73,9 @@ internal class DesktopRecordingRuntime(
         paths.filesDir.resolve("speaker-models/v1"), scope, RecordingSpeakerHttpDownload(ModelDownloader(models)),
         logger = InfinityRecordingLogger,
     )
-    internal val recordingStore = RecordingStore(paths, preferences.open("recording_defaults"))
+    internal val recordingStore = RecordingStore(paths, preferences.open("recording_defaults")).also {
+        it.restoreGate = restoreGate
+    }
     val textProcessingGateway: RecordingTextProcessingGateway = InfinityRecordingTextProcessingGateway(
         cloudRoute = {
             resolveCloudModel?.invoke(recordingStore.cloudModelId)?.resolved ?: cloudRoute()

@@ -22,13 +22,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -64,6 +65,8 @@ import com.promenar.infinity.resources.network_tailscale_name
 import com.promenar.infinity.resources.network_tailscale_needs_login_label
 import com.promenar.infinity.resources.network_tailscale_off_label
 import com.promenar.infinity.ui.common.ModelSelectionUiModel
+import com.promenar.infinity.ui.common.motion.LocalMotionPaused
+import com.promenar.infinity.ui.sync.LocalWorkspaceVisible
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.InfinitySpacing
@@ -199,19 +202,23 @@ internal fun TailscaleLightStatus.stateText(): String = stringResource(
 @Composable
 private fun NetworkLightDot(look: LightLook, size: Dp = 8.dp, modifier: Modifier = Modifier) {
     val color by animateColorAsState(look.tone.color(), tween(InfinityMotion.DurationMedium), label = "lightColor")
-    val spinning = look.shape == LightShape.RING && rememberAnimationsEnabled()
-    val rotation = if (spinning) {
+    val spinning = look.shape == LightShape.RING &&
+        rememberAnimationsEnabled() &&
+        !LocalInspectionMode.current &&
+        LocalWorkspaceVisible.current &&
+        !LocalMotionPaused.current
+    val rotationState = if (spinning) {
         val transition = rememberInfiniteTransition(label = "lightSpin")
         transition.animateFloat(
             initialValue = 0f,
             targetValue = 360f,
             animationSpec = infiniteRepeatable(tween(1_000, easing = LinearEasing), RepeatMode.Restart),
             label = "lightRotation",
-        ).value
+        )
     } else {
-        0f
+        null
     }
-    Canvas(modifier.size(size).rotate(rotation)) {
+    Canvas(modifier.size(size).graphicsLayer { rotationZ = rotationState?.value ?: 0f }) {
         val stroke = 1.5.dp.toPx()
         val radius = this.size.minDimension / 2f
         if (look.shape == LightShape.FILLED || look.shape == LightShape.DIAMOND) {

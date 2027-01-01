@@ -29,7 +29,6 @@ import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import com.promenar.infinity.desktop.dragdrop.DesktopWindowDropTarget
 import com.promenar.infinity.desktop.nativebridge.MacChromeBridge
-import com.promenar.infinity.desktop.nativebridge.MacPtyBridge
 import com.promenar.infinity.desktop.nativebridge.WkBridgeNative
 import com.promenar.infinity.desktop.screensaver.DesktopOledScreensaverHost
 import com.promenar.infinity.desktop.shell.DesktopVerificationSeedResult
@@ -56,6 +55,8 @@ import java.awt.Taskbar
 import java.awt.desktop.AppReopenedEvent
 import java.awt.desktop.AppReopenedListener
 import java.awt.desktop.QuitHandler
+import java.awt.event.ComponentAdapter
+import java.awt.event.ComponentEvent
 import java.awt.event.WindowAdapter
 import java.awt.event.WindowEvent
 import java.io.File
@@ -221,9 +222,8 @@ fun main(args: Array<String>) {
             }
         }
     }
+    // 仅在窗前同步加载 MacChromeBridge 支撑首帧透明标题栏与红绿灯；WkBridgeNative / MacPtyBridge 下沉至 Stage 2 后台并行加载。
     MacChromeBridge.load()
-    WkBridgeNative.load()
-    MacPtyBridge.load()
 
     // 若指定 --ephemeral 或 --verification-fixture 且未显式提供 --base-dir，自动分配隔离临时目录，退出后清理。
     val useEphemeral = options.ephemeral || options.verificationFixture
@@ -234,10 +234,11 @@ fun main(args: Array<String>) {
     }
     val resolvedBaseDir = options.baseDir ?: autoEphemeralDir
     val paths = resolvedBaseDir?.let { DesktopAppPaths.fromBaseDir(it) } ?: DesktopAppPaths.default()
+    val deferStage2 = !options.verificationFixture
     val graph = if (useEphemeral) {
-        DesktopAppGraph.createEphemeral(paths)
+        DesktopAppGraph.createEphemeral(paths, deferStage2 = deferStage2, loadNativeBridges = true)
     } else {
-        DesktopAppGraph.create(paths)
+        DesktopAppGraph.create(paths, deferStage2 = deferStage2, loadNativeBridges = true)
     }
 
     try {
@@ -635,7 +636,14 @@ private fun FrameWindowScope.DesktopWindowContent(
     var createNewChatTrigger by remember { mutableIntStateOf(0) }
     var toggleDarkTrigger by remember { mutableIntStateOf(0) }
     var handledExternalNewChat by remember { mutableIntStateOf(externalNewChatTrigger) }
+    var chromeSyncTrigger by remember { mutableIntStateOf(0) }
+    var chromeResizedTrigger by remember { mutableIntStateOf(0) }
     val dropRegistry = remember { DesktopDropRegistry() }
+
+    // 窗体首帧挂载后触发 Stage 2 后台并行初始化（原生桥、录音恢复、清理、同步与排期）。
+    LaunchedEffect(graph) {
+        graph.startStage2()
+    }
 
     DisposableEffect(window, chromeReady, windowVisible) {
         val handle = DesktopWindowDropTarget.attach(window, dropRegistry)
@@ -666,51 +674,79 @@ private fun FrameWindowScope.DesktopWindowContent(
             chromeReady = true
         }
         val listener = object : WindowAdapter() {
-            override fun windowOpened(event: WindowEvent) = attachChrome()
+            override fun windowOpened(event: WindowEvent) {
+                attachChrome()
+                chromeSyncTrigger += 1
+            }
             override fun windowActivated(event: WindowEvent) {
                 windowIconified = (window.extendedState and Frame.ICONIFIED) != 0
+                chromeSyncTrigger += 1
             }
             override fun windowIconified(event: WindowEvent) {
                 windowIconified = true
             }
             override fun windowDeiconified(event: WindowEvent) {
                 windowIconified = false
+                chromeSyncTrigger += 1
             }
             override fun windowStateChanged(event: WindowEvent) {
                 windowIconified = (event.newState and Frame.ICONIFIED) != 0
+                chromeSyncTrigger += 1
+            }
+        }
+        val resizeListener = object : ComponentAdapter() {
+            override fun componentResized(event: ComponentEvent) {
+                chromeResizedTrigger += 1
+            }
+            override fun componentShown(event: ComponentEvent) {
+                chromeSyncTrigger += 1
             }
         }
         window.addWindowListener(listener)
         window.addWindowStateListener(listener)
+        window.addComponentListener(resizeListener)
         windowIconified = (window.extendedState and Frame.ICONIFIED) != 0
         EventQueue.invokeLater { attachChrome() }
         onDispose {
             attached = false
             window.removeWindowListener(listener)
             window.removeWindowStateListener(listener)
+            window.removeComponentListener(resizeListener)
         }
     }
 
     LaunchedEffect(window, windowVisible) {
         if (windowVisible) {
             windowIconified = (window.extendedState and Frame.ICONIFIED) != 0
+            chromeSyncTrigger += 1
         }
     }
 
-    LaunchedEffect(Unit) {
-        while (true) {
-            reduceMotion = MacChromeBridge.systemReduceMotion()
-            reduceTransparency = MacChromeBridge.systemReduceTransparency()
-            val live = MacChromeBridge.isMaterialActive()
-            if (live != materialActive) materialActive = live
-            // 若用户开启毛玻璃且窗口可见但原生毛玻璃脱钩（例如隐藏重开或窗口句柄延迟），自动幂等重挂。
-            if (chromeReady && windowVisible && desktopSettings.frostedSidebar && !reduceTransparency &&
-                sidebarBounds.width > 0f && sidebarBounds.height > 0f && !live
-            ) {
-                EventQueue.invokeLater { enableTransparentSkiaLayer(window.contentPane) }
-                MacChromeBridge.refreshChrome(strings.title)
+    // 事件驱动 + 尺寸防抖刷新辅助功能与原生毛玻璃材质，彻底消除每秒 1 次 JNI 轮询。
+    LaunchedEffect(
+        chromeReady,
+        effectiveWindowVisible,
+        desktopSettings.frostedSidebar,
+        sidebarBounds,
+        chromeSyncTrigger,
+        chromeResizedTrigger,
+    ) {
+        if (chromeResizedTrigger > 0) delay(120)
+        reduceMotion = MacChromeBridge.systemReduceMotion()
+        reduceTransparency = MacChromeBridge.systemReduceTransparency()
+        val live = MacChromeBridge.isMaterialActive()
+        if (live != materialActive) materialActive = live
+        if (chromeReady && effectiveWindowVisible && desktopSettings.frostedSidebar && !reduceTransparency &&
+            sidebarBounds.width > 0f && sidebarBounds.height > 0f && !live
+        ) {
+            EventQueue.invokeLater { enableTransparentSkiaLayer(window.contentPane) }
+            MacChromeBridge.refreshChrome(strings.title)
+            repeat(5) {
+                delay(60)
+                val reattached = MacChromeBridge.isMaterialActive()
+                if (reattached != materialActive) materialActive = reattached
+                if (reattached) return@LaunchedEffect
             }
-            delay(1000)
         }
     }
 
@@ -775,7 +811,17 @@ private fun FrameWindowScope.DesktopWindowContent(
             MacChromeBridge.setDragRegions(dragRegionsSpec)
         }
     }
-    SideEffect { WkBridgeNative.setOverlayActive(overlayActive) }
+    SideEffect {
+        if (graph.isNativeBridgesLoaded) {
+            runCatching { WkBridgeNative.setOverlayActive(overlayActive) }
+        }
+    }
+    LaunchedEffect(graph, overlayActive) {
+        graph.stage2Ready.await()
+        if (graph.isNativeBridgesLoaded) {
+            runCatching { WkBridgeNative.setOverlayActive(overlayActive) }
+        }
+    }
 
     val chooseWorkspace: (DesktopWorkspace) -> Unit = {
         uiState = uiState.copy(workspace = it, commandPaletteOpen = false)

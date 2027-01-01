@@ -20,6 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -27,21 +28,28 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import com.promenar.infinity.ui.common.motion.ProvideIsolatedOcclusionScope
+import com.promenar.infinity.ui.common.motion.trackOpaqueOcclusion
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.promenar.infinity.platform.LocalPlatformCapabilities
 import com.promenar.infinity.data.inference.InferenceSnapshot
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.runtime_inference_title
 import org.jetbrains.compose.resources.stringResource
 import com.promenar.infinity.ui.common.*
+import com.promenar.infinity.ui.common.motion.LocalMotionPaused
 import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import com.promenar.infinity.ui.theme.LocalDesktopReduceMotion
 import com.promenar.infinity.ui.theme.infinityDomainColors
@@ -216,11 +224,23 @@ fun RuntimeCenter(
                 val width = if (compact) maxWidth - edge * 2 else minOf(maxPanelWidth, maxWidth - edge - inset)
                 val free = if (maxHeight < 620.dp) edge * 2 else if (compact) 94.dp else 72.dp
                 val height = (maxHeight - free).coerceAtMost(if (compact) 770.dp else 786.dp)
+                val panelKey = remember { Any() }
+                val cornerPx = with(LocalDensity.current) { (if (compact) 24.dp else 20.dp).toPx() }
+                val panelOpaqueActive by remember(visibility, drop) {
+                    androidx.compose.runtime.derivedStateOf {
+                        visibility.isIdle && visibility.currentState && drop.value <= 0.5f
+                    }
+                }
                 Surface(
                     modifier = Modifier.align(if (compact) Alignment.BottomCenter else Alignment.BottomStart)
                         .padding(start = inset, bottom = edge).then(liftPanel)
                         .size(width.coerceAtLeast(0.dp), height.coerceAtLeast(0.dp))
                         .graphicsLayer { translationY = drop.value }
+                        .trackOpaqueOcclusion(
+                            key = panelKey,
+                            active = panelOpaqueActive,
+                            cornerInsetPx = cornerPx,
+                        )
                         .semantics { paneTitle = "运行中心" }
                         .testTag("runtime-center"),
                     color = if (dark) colors.surfaceContainerLow else colors.surface,
@@ -228,21 +248,23 @@ fun RuntimeCenter(
                     border = BorderStroke(.7.dp, colors.outlineVariant.copy(alpha = .74f)),
                     shadowElevation = 10.dp,
                 ) {
-                    Column(
-                        Modifier.fillMaxSize().background(
-                            Brush.verticalGradient(
-                                listOf(colors.primary.copy(alpha = .025f), Color.Transparent),
-                                endY = with(LocalDensity.current) { 238.dp.toPx() },
+                    ProvideIsolatedOcclusionScope {
+                        Column(
+                            Modifier.fillMaxSize().background(
+                                Brush.verticalGradient(
+                                    listOf(colors.primary.copy(alpha = .025f), Color.Transparent),
+                                    endY = with(LocalDensity.current) { 238.dp.toPx() },
+                                ),
                             ),
-                        ),
-                    ) {
-                        if (compact) Box(
-                            Modifier.fillMaxWidth().height(17.dp).then(handle),
-                            contentAlignment = Alignment.BottomCenter,
                         ) {
-                            Box(Modifier.size(34.dp, 4.dp).background(colors.onSurface.copy(alpha = .17f), RoundedCornerShape(50)))
+                            if (compact) Box(
+                                Modifier.fillMaxWidth().height(17.dp).then(handle),
+                                contentAlignment = Alignment.BottomCenter,
+                            ) {
+                                Box(Modifier.size(34.dp, 4.dp).background(colors.onSurface.copy(alpha = .17f), RoundedCornerShape(50)))
+                            }
+                            RuntimeBody(displayed, state, motion, back, onDismiss, route.active && open)
                         }
-                        RuntimeBody(displayed, state, motion, back, onDismiss, route.active && open)
                     }
                 }
             }
@@ -250,6 +272,14 @@ fun RuntimeCenter(
         }
     }
 }
+
+private val RUNTIME_CORE_PAGES = listOf(
+    RuntimePage.Home,
+    RuntimePage.Network,
+    RuntimePage.Devices,
+    RuntimePage.Activities,
+)
+private val RUNTIME_CORE_PAGE_SET = RUNTIME_CORE_PAGES.toSet()
 
 @Composable
 private fun ColumnScope.RuntimeBody(
@@ -267,7 +297,7 @@ private fun ColumnScope.RuntimeBody(
     val route = LocalRuntimeRoute.current
     val preview = if (LocalInspectionMode.current) LocalRuntimeInferencePreview.current else null
     val inference = remember(preview) { RuntimeInferenceState(preview) }
-    SideEffect { if (active) route.track(page) }
+    LaunchedEffect(active, page, route) { if (active) route.pageFlow.value = page }
     LaunchedEffect(history, active) { if (active) history.prune() }
     // 选中对象在采样间消失时退出该详情，不能悄悄把另一资源显示在原有详情中。
     LaunchedEffect(state.selection, current?.meter?.id) {
@@ -296,46 +326,125 @@ private fun ColumnScope.RuntimeBody(
             Icons.Rounded.Tune, "监测对象", { state.page = RuntimePage.Channels }, size = InfinityIconButtonSize.Compact)
         InfinityIconButton(Icons.Rounded.Close, "关闭运行中心", dismiss)
     }
+    // 四个核心子页（Home/Network/Devices/Activities）在面板打开期间首次访问后懒挂载保活：
+    // 非活跃核心页零尺寸跳过测量/放置并静音动效与语义，面板关闭时随 RuntimeBody 卸载整体释放。
+    var mountedCorePages by remember {
+        mutableStateOf(if (page in RUNTIME_CORE_PAGE_SET) setOf(page) else emptySet())
+    }
+    if (page in RUNTIME_CORE_PAGE_SET && page !in mountedCorePages) {
+        mountedCorePages = mountedCorePages + page
+    }
+    val pageTransition = updateTransition(targetState = page, label = "运行中心层级")
+    val fromPage = pageTransition.currentState
+    val toPage = pageTransition.targetState
+    val transitioning = fromPage != toPage
+    val ms = if (motion) 220 else 0
+    val transitionSign = remember { intArrayOf(1) }
+    if (transitioning) {
+        transitionSign[0] = if (toPage == RuntimePage.Home || fromPage in listOf(RuntimePage.Process, RuntimePage.Details)) -1 else 1
+    }
+    val parentMotionPaused = LocalMotionPaused.current
     val holder = rememberSaveableStateHolder()
-    AnimatedContent(
-        page, Modifier.fillMaxWidth().weight(1f),
-        transitionSpec = {
-            val sign = if (targetState == RuntimePage.Home || initialState in listOf(RuntimePage.Process, RuntimePage.Details)) -1 else 1
-            val ms = if (motion) 220 else 0
-            fadeIn(tween(ms)) + slideInHorizontally(tween(ms)) { sign * it / 10 } togetherWith
-                fadeOut(tween(ms * 2 / 3)) + slideOutHorizontally(tween(ms * 2 / 3)) { -sign * it / 14 }
-        },
-        label = "运行中心层级",
-    ) { shown ->
-        holder.SaveableStateProvider(shown.name) {
-            when (shown) {
-                RuntimePage.Home -> BoxWithConstraints(Modifier.fillMaxSize()) {
-                    val short = maxHeight < 500.dp
-                    Column(Modifier.fillMaxSize()) {
-                        RuntimeInferenceMeter(inference, motion, { state.page = RuntimePage.Inference },
-                            short = short, mini = this@BoxWithConstraints.maxHeight < 330.dp, active = active && shown == page)
-                        RuntimeNotices(state, Modifier.weight(1f), compact = true)
-                        Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow).padding(horizontal = 14.dp)) {
-                            RuntimeDestinations(data.jobs) { state.page = it }
+
+    Box(Modifier.fillMaxWidth().weight(1f)) {
+        for (corePage in RUNTIME_CORE_PAGES) {
+            if (corePage in mountedCorePages) {
+                key(corePage) {
+                    val isTarget = corePage == page
+                    val visibleInStage = isTarget || (transitioning && (corePage == toPage || corePage == fromPage))
+                    val slotAlpha = pageTransition.animateFloat(
+                        transitionSpec = {
+                            if (targetState == corePage) tween(ms) else tween(ms * 2 / 3)
+                        },
+                        label = "runtime-core-alpha-${corePage.name}",
+                    ) { target -> if (target == corePage) 1f else 0f }
+                    val hidden = !visibleInStage
+                    val pageActive = active && isTarget
+                    CompositionLocalProvider(
+                        LocalMotionPaused provides (parentMotionPaused || !pageActive),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .zIndex(if (isTarget) 1f else 0f)
+                                .focusProperties { canFocus = isTarget }
+                                .then(
+                                    if (hidden) {
+                                        Modifier.clearAndSetSemantics { hideFromAccessibility() }
+                                    } else {
+                                        Modifier
+                                    },
+                                )
+                                .layout { measurable, constraints ->
+                                    if (hidden) return@layout layout(0, 0) {}
+                                    val placeable = measurable.measure(constraints)
+                                    layout(placeable.width, placeable.height) {
+                                        placeable.place(0, 0)
+                                    }
+                                }
+                                .graphicsLayer {
+                                    val currentAlpha = slotAlpha.value
+                                    alpha = currentAlpha
+                                    val sign = transitionSign[0]
+                                    translationX = when {
+                                        !transitioning -> 0f
+                                        corePage == toPage -> size.width * (sign / 10f) * (1f - currentAlpha)
+                                        corePage == fromPage -> size.width * (-sign / 14f) * (1f - currentAlpha)
+                                        else -> 0f
+                                    }
+                                },
+                        ) {
+                            when (corePage) {
+                                RuntimePage.Home -> BoxWithConstraints(Modifier.fillMaxSize()) {
+                                    val short = maxHeight < 500.dp
+                                    Column(Modifier.fillMaxSize()) {
+                                        RuntimeInferenceMeter(inference, motion, { state.page = RuntimePage.Inference },
+                                            short = short, mini = this@BoxWithConstraints.maxHeight < 330.dp, active = pageActive)
+                                        RuntimeNotices(state, Modifier.weight(1f), compact = true)
+                                        Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow).padding(horizontal = 14.dp)) {
+                                            RuntimeDestinations(data.jobs) { state.page = it }
+                                        }
+                                    }
+                                }
+                                RuntimePage.Network -> RuntimeNetworkPage(pageActive)
+                                RuntimePage.Devices -> RuntimeDevicesPage(pageActive, route.settings)
+                                RuntimePage.Activities -> BoxWithConstraints(Modifier.fillMaxSize()) {
+                                    // 极短窗口或大字号时让仪表、筛选和活动共用同一滚动容器。
+                                    val inline = maxHeight < 490.dp + 126.dp * (LocalDensity.current.fontScale - 1f).coerceAtLeast(0f)
+                                    RuntimeActivityList(data, state, motion, inline, header = {
+                                        RuntimeSourceFilter(data, state)
+                                    })
+                                }
+                                else -> Unit
+                            }
                         }
                     }
                 }
-                RuntimePage.History -> RuntimeNotices(state)
-                RuntimePage.Network -> RuntimeNetworkPage(active && shown == page)
-                RuntimePage.Devices -> RuntimeDevicesPage(active && shown == page, route.settings)
-                RuntimePage.Inference -> RuntimeInferenceDetails(inference, motion, active && shown == page)
-                RuntimePage.Process -> ProcessReadout(data.process, state, motion)
-                RuntimePage.Details -> {
-                    val previous = remember { current }
-                    (current ?: previous)?.let { RuntimeDetails(it, data, state, motion) }
-                }
-                RuntimePage.Channels -> ChannelPicker(data.channels, state)
-                RuntimePage.Activities -> BoxWithConstraints(Modifier.fillMaxSize()) {
-                    // 极短窗口或大字号时让仪表、筛选和活动共用同一滚动容器。
-                    val inline = maxHeight < 490.dp + 126.dp * (LocalDensity.current.fontScale - 1f).coerceAtLeast(0f)
-                    RuntimeActivityList(data, state, motion, inline, header = {
-                        RuntimeSourceFilter(data, state)
-                    })
+            }
+        }
+        val secondaryPage = page.takeUnless { it in RUNTIME_CORE_PAGE_SET }
+        AnimatedContent(
+            targetState = secondaryPage,
+            modifier = Modifier.fillMaxSize().zIndex(if (secondaryPage != null) 2f else 0f),
+            transitionSpec = {
+                val sign = transitionSign[0]
+                fadeIn(tween(ms)) + slideInHorizontally(tween(ms)) { sign * it / 10 } togetherWith
+                    fadeOut(tween(ms * 2 / 3)) + slideOutHorizontally(tween(ms * 2 / 3)) { -sign * it / 14 }
+            },
+            label = "运行中心详情层",
+        ) { shown ->
+            if (shown == null) return@AnimatedContent
+            holder.SaveableStateProvider(shown.name) {
+                when (shown) {
+                    RuntimePage.History -> RuntimeNotices(state)
+                    RuntimePage.Inference -> RuntimeInferenceDetails(inference, motion, active && shown == page)
+                    RuntimePage.Process -> ProcessReadout(data.process, state, motion)
+                    RuntimePage.Details -> {
+                        val previous = remember { current }
+                        (current ?: previous)?.let { RuntimeDetails(it, data, state, motion) }
+                    }
+                    RuntimePage.Channels -> ChannelPicker(data.channels, state)
+                    else -> Unit
                 }
             }
         }

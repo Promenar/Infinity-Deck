@@ -1,10 +1,7 @@
 package com.promenar.infinity.ui.story
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -12,13 +9,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.promenar.infinity.data.agent.PresetAgents
 import com.promenar.infinity.data.generation.ChatProviderRouteGate
 import com.promenar.infinity.data.manager.ProviderConfigurationRevision
 import com.promenar.infinity.data.mediagen.cloud.GeminiMediaGenerationBackend
@@ -40,6 +37,7 @@ import com.promenar.infinity.data.story.lore.StoryLoreEmbeddingRoute
 import com.promenar.infinity.data.story.lore.StoryLoreEmbeddingService
 import com.promenar.infinity.data.story.orchestration.RoutedStoryLlmGateway
 import com.promenar.infinity.data.story.orchestration.StoryPostTurnProcessor
+import com.promenar.infinity.data.story.orchestration.StoryRoomBackgroundStatus
 import com.promenar.infinity.data.story.orchestration.StoryRoomOrchestrator
 import com.promenar.infinity.data.story.orchestration.StoryRoomSnapshotService
 import com.promenar.infinity.data.story.orchestration.StoryTurnEmbedding
@@ -70,6 +68,7 @@ import io.ktor.client.HttpClient
 import io.ktor.client.plugins.HttpTimeout
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -199,6 +198,17 @@ internal class DesktopTheaterRuntimeHost(
         )
     }
 
+    private val backgroundStatus = MutableStateFlow<Map<String, StoryRoomBackgroundStatus>>(emptyMap())
+    private val backgroundStatusBridged = AtomicBoolean(false)
+
+    private fun ensureBackgroundStatusBridge() {
+        if (backgroundStatusBridged.compareAndSet(false, true)) {
+            scope.launch {
+                postTurnProcessor.status.collect { backgroundStatus.value = it }
+            }
+        }
+    }
+
     private val postTurnProcessor by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         StoryPostTurnProcessor(
             db = graph.database,
@@ -214,7 +224,9 @@ internal class DesktopTheaterRuntimeHost(
                 }
             },
             lore = loreIndex,
-        )
+        ).also {
+            ensureBackgroundStatusBridge()
+        }
     }
 
     @Volatile
@@ -377,6 +389,106 @@ internal class DesktopTheaterRuntimeHost(
 
     val inspectorLiftStore: KeyValueStore get() = inspectorKeyValueStore
 
+    private val lazyStudioActions: TheaterStudioActions by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        val openStudio: (String, Boolean) -> Unit = { studioSessionId, openProductionPanel ->
+            if (openProductionPanel) {
+                graph.wave2S2.inspectorPreferences.requestOpenPage(studioSessionId, ChatPage.Production)
+            }
+            openChatSession(studioSessionId)
+        }
+        val openVideo: (File) -> Boolean = { file ->
+            runCatching {
+                if (java.awt.Desktop.isDesktopSupported() && java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.OPEN)) {
+                    java.awt.Desktop.getDesktop().open(file)
+                    true
+                } else false
+            }.getOrDefault(false)
+        }
+        val delegate = lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+            buildTheaterStudioActions(
+                bridge = studioBridge,
+                db = graph.database,
+                openStudioSession = openStudio,
+                openExternalVideo = openVideo,
+            )
+        }
+        TheaterStudioActions(
+            loadOrdinarySessions = {
+                withContext(Dispatchers.IO) {
+                    val agentsById = graph.database.agentDao().getAll().associateBy { it.id }
+                    graph.database.sessionDao().getAll()
+                        .filter { it.sessionMode != "theater" && it.agentId != "__system__" && it.parentSessionId == null && !it.id.startsWith("sa_") }
+                        .sortedWith(
+                            compareByDescending<com.promenar.infinity.data.local.db.entity.SessionEntity> { PresetAgents.isTheaterAssistant(it.agentId) }
+                                .thenByDescending { it.updatedAt },
+                        )
+                        .map { row ->
+                            val agent = agentsById[row.agentId]
+                            TheaterStudioSessionOption(
+                                sessionId = row.id,
+                                title = row.title,
+                                agentId = row.agentId,
+                                agentName = agent?.name,
+                                agentIcon = agent?.icon.orEmpty(),
+                                agentColor = agent?.color.orEmpty(),
+                                agentAvatarPath = agent?.avatarPath,
+                                updatedAt = row.updatedAt,
+                            )
+                        }
+                }
+            },
+            createAndBindStudioSession = { roomId, agentId ->
+                withContext(Dispatchers.IO) { delegate.value.createAndBindStudioSession(roomId, agentId) }
+            },
+            ensureAssetWorkshopSession = {
+                withContext(Dispatchers.IO) { delegate.value.ensureAssetWorkshopSession() }
+            },
+            dispatchAssetGeneration = { req ->
+                withContext(Dispatchers.IO) { delegate.value.dispatchAssetGeneration(req) }
+            },
+            bindExistingStudioSession = { roomId, studioId ->
+                withContext(Dispatchers.IO) { delegate.value.bindExistingStudioSession(roomId, studioId) }
+            },
+            unbindStudioSession = { roomId ->
+                withContext(Dispatchers.IO) { delegate.value.unbindStudioSession(roomId) }
+            },
+            dispatchStageMedia = { roomId, req ->
+                withContext(Dispatchers.IO) { delegate.value.dispatchStageMedia(roomId, req) }
+            },
+            cancelStageMedia = { roomId, mediaId ->
+                withContext(Dispatchers.IO) { delegate.value.cancelStageMedia(roomId, mediaId) }
+            },
+            syncStageMediaFromStudio = { roomId, mediaId ->
+                withContext(Dispatchers.IO) { delegate.value.syncStageMediaFromStudio(roomId, mediaId) }
+            },
+            selectStageMediaCandidate = { roomId, mediaId ->
+                withContext(Dispatchers.IO) { delegate.value.selectStageMediaCandidate(roomId, mediaId) }
+            },
+            deleteStageMedia = { roomId, mediaId ->
+                withContext(Dispatchers.IO) { delegate.value.deleteStageMedia(roomId, mediaId) }
+            },
+            dismissMediaSuggestion = { roomId, suggestionId ->
+                withContext(Dispatchers.IO) { delegate.value.dismissMediaSuggestion(roomId, suggestionId) }
+            },
+            promoteStageMediaToScene = { roomId, mediaId, sceneName, writeBack ->
+                withContext(Dispatchers.IO) {
+                    delegate.value.promoteStageMediaToScene(roomId, mediaId, sceneName, writeBack)
+                }
+            },
+            exportToProduction = { roomId ->
+                withContext(Dispatchers.IO) { delegate.value.exportToProduction(roomId) }
+            },
+            dispatchChapterCompilation = { req ->
+                withContext(Dispatchers.IO) { delegate.value.dispatchChapterCompilation(req) }
+            },
+            resolveWorkspaceMediaFile = { studioId, path ->
+                withContext(Dispatchers.IO) { delegate.value.resolveWorkspaceMediaFile(studioId, path) }
+            },
+            openStudioSession = openStudio,
+            openExternalVideo = openVideo,
+        )
+    }
+
     val dependencies: TheaterHostDependencies by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         TheaterHostDependencies(
             catalog = catalog,
@@ -392,36 +504,32 @@ internal class DesktopTheaterRuntimeHost(
             loadAgents = { graph.database.agentDao().getAll() },
             roomDao = graph.database.storyRoomDao(),
             artifactDao = graph.database.storyArtifactDao(),
-            backgroundStatusFlow = postTurnProcessor.status,
-            onRetryBackgroundTasks = { sessionId -> postTurnProcessor.retryBackgroundTasks(sessionId) },
-            onEnsureLoreIndexed = loreIndex::ensureIndexed,
+            backgroundStatusFlow = backgroundStatus.asStateFlow(),
+            onRetryBackgroundTasks = { sessionId ->
+                ensureBackgroundStatusBridge()
+                postTurnProcessor.retryBackgroundTasks(sessionId)
+            },
+            onEnsureLoreIndexed = { sessionId, restart ->
+                ensureBackgroundStatusBridge()
+                loreIndex.ensureIndexed(sessionId, restart)
+            },
             draftStore = draftStore,
             draftPersistScope = scope,
             stagingCacheDir = graph.paths.cachesDir,
             copyToClipboard = copyToClipboard,
             inspectorPreferenceStore = graph.theaterInspectorPreferenceStore,
-            studioActions = buildTheaterStudioActions(
-                bridge = studioBridge,
-                db = graph.database,
-                openStudioSession = { studioSessionId, openProductionPanel ->
-                    if (openProductionPanel) {
-                        graph.wave2S2.inspectorPreferences.requestOpenPage(studioSessionId, ChatPage.Production)
-                    }
-                    openChatSession(studioSessionId)
-                },
-                openExternalVideo = { file ->
-                    runCatching {
-                        if (java.awt.Desktop.isDesktopSupported() && java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.OPEN)) {
-                            java.awt.Desktop.getDesktop().open(file)
-                            true
-                        } else false
-                    }.getOrDefault(false)
-                },
-            ),
+            studioActions = lazyStudioActions,
         )
     }
 
-    /** 在 IO 线程预热剧场全部重型依赖，避免首次进入剧场阻塞 AWT-EventQueue-0。 */
+    /** 仅异步准备只读目录/快照与偏好句柄，写/生成/画室依赖保持按需懒加载。 */
+    suspend fun warmReadOnlyServices() = withContext(Dispatchers.IO) {
+        catalog
+        snapshotService
+        inspectorLiftStore
+    }
+
+    /** 在 IO 线程预热剧场依赖，供外部调用方按需使用。 */
     suspend fun warmDependencies(): Pair<TheaterHostDependencies, KeyValueStore> =
         withContext(Dispatchers.IO) { dependencies to inspectorLiftStore }
 
@@ -454,24 +562,16 @@ private fun ProvideDesktopTheaterHost(
     DisposableEffect(runtime) {
         onDispose { runtime.close() }
     }
-    val warmed by produceState<Pair<TheaterHostDependencies, KeyValueStore>?>(initialValue = null, runtime) {
-        value = runtime.warmDependencies()
+    LaunchedEffect(runtime) {
+        runtime.warmReadOnlyServices()
     }
-
-    val ready = warmed
-    if (ready == null) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background),
-        )
-        return
-    }
+    val dependencies = remember(runtime) { runtime.dependencies }
+    val inspectorLiftStore = remember(runtime) { runtime.inspectorLiftStore }
 
     CompositionLocalProvider(
-        LocalTheaterHostDependencies provides ready.first,
+        LocalTheaterHostDependencies provides dependencies,
         LocalDesktopReadAloudCacheDir provides graph.paths.cachesDir,
-        LocalInspectorStripLiftStore provides ready.second,
+        LocalInspectorStripLiftStore provides inspectorLiftStore,
         LocalKeyValueStoreFactory provides graph.preferences,
         content = content,
     )

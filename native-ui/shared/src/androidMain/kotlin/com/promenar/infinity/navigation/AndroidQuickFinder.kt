@@ -1,6 +1,7 @@
 package com.promenar.infinity.navigation
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
@@ -37,6 +38,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,6 +55,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -68,6 +71,8 @@ import com.promenar.infinity.ui.common.QuickFinderPanel
 import com.promenar.infinity.ui.common.QuickItem
 import com.promenar.infinity.ui.common.QuickKind
 import com.promenar.infinity.ui.common.TouchQuickFind
+import com.promenar.infinity.ui.common.motion.ProvideIsolatedOcclusionScope
+import com.promenar.infinity.ui.common.motion.trackOpaqueOcclusion
 import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinityPureBlack
@@ -253,10 +258,30 @@ private fun QuickFinderOverlayHost(
                 else -> 54.dp
             }
             val side = if (wide) 24.dp else 12.dp
+            val occlusionKey = remember { Any() }
+            val cornerInsetPx = with(LocalDensity.current) { 18.dp.toPx() }
+            val cardColor = when {
+                !dark -> scheme.surfaceContainerLowest
+                wide -> LocalDeckSurfaces.current.dialogContainer
+                else -> LocalDeckSurfaces.current.solidContainer
+            }
+            val cardSettled by remember(transition, cardColor) {
+                derivedStateOf {
+                    cardColor.alpha >= 0.999f &&
+                        !transition.isRunning &&
+                        transition.currentState == EnterExitState.Visible &&
+                        transition.targetState == EnterExitState.Visible
+                }
+            }
             Surface(
                 modifier = Modifier.animateEnterExit(enter = cardEnter, exit = cardExit)
                     .padding(start = side, end = side, top = top, bottom = 10.dp)
                     .widthIn(max = 540.dp).fillMaxWidth().heightIn(max = 520.dp)
+                    .trackOpaqueOcclusion(
+                        key = occlusionKey,
+                        active = cardSettled,
+                        cornerInsetPx = cornerInsetPx,
+                    )
                     .drawWithContent {
                         drawContent()
                         if (dark) drawLine(
@@ -266,15 +291,13 @@ private fun QuickFinderOverlayHost(
                         )
                     },
                 shape = RoundedCornerShape(18.dp),
-                color = when {
-                    !dark -> scheme.surfaceContainerLowest
-                    wide -> LocalDeckSurfaces.current.dialogContainer
-                    else -> LocalDeckSurfaces.current.solidContainer
-                },
+                color = cardColor,
                 border = BorderStroke(1.dp, if (dark) InfinityPureWhite.copy(.14f) else scheme.outlineVariant.copy(.65f)),
                 shadowElevation = 20.dp,
             ) {
-                QuickFinderPanel(items, visible, desktop = false, onActivate = activate, close = close)
+                ProvideIsolatedOcclusionScope {
+                    QuickFinderPanel(items, visible, desktop = false, onActivate = activate, close = close)
+                }
             }
         }
     }

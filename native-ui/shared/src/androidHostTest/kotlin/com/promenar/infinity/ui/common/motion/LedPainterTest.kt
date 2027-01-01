@@ -58,11 +58,25 @@ class LedPainterTest {
         val blendMode: BlendMode?,
     )
 
-    /** 拦截 Canvas 绘制原语，验证零 Path 软光栅调用及精确的矩形/精灵绘制输出。 */
+    private data class DrawnVertices(
+        val mode: Canvas.VertexMode,
+        val vertexFloats: Int,
+        val hasTexCoords: Boolean,
+        val indexCount: Int,
+        val blendMode: BlendMode?,
+        val paintAlpha: Int,
+        val paintColor: Int,
+        val isFilterBitmap: Boolean,
+        val hasShader: Boolean,
+        val firstColors: List<Int>,
+    )
+
+    /** 拦截 Canvas 绘制原语，验证零 Path 软光栅调用及精确的矩形/精灵/GPU drawVertices 批处理输出。 */
     private class RecordingCanvas : Canvas() {
         val rects = mutableListOf<DrawnRect>()
         val bitmaps = mutableListOf<DrawnBitmap>()
         val bitmapRefs = mutableListOf<Bitmap>()
+        val verticesCalls = mutableListOf<DrawnVertices>()
         var pathDraws = 0
 
         override fun drawPath(path: Path, paint: Paint) {
@@ -76,6 +90,40 @@ class LedPainterTest {
         override fun drawBitmap(bitmap: Bitmap, src: Rect?, dst: RectF, paint: Paint?) {
             bitmaps += DrawnBitmap(RectF(dst), paint?.alpha ?: 255, paint?.blendMode)
             bitmapRefs += bitmap
+        }
+
+        override fun drawVertices(
+            mode: VertexMode,
+            vertexCount: Int,
+            verts: FloatArray,
+            vertOffset: Int,
+            texs: FloatArray?,
+            texOffset: Int,
+            colors: IntArray?,
+            colorOffset: Int,
+            indices: ShortArray?,
+            indexOffset: Int,
+            indexCount: Int,
+            paint: Paint,
+        ) {
+            val vCount = vertexCount / 2
+            val capturedColors = if (colors != null) {
+                (0 until minOf(vCount, 64)).map { colors[colorOffset + it] }
+            } else {
+                emptyList()
+            }
+            verticesCalls += DrawnVertices(
+                mode = mode,
+                vertexFloats = vertexCount,
+                hasTexCoords = texs != null,
+                indexCount = indexCount,
+                blendMode = paint.blendMode,
+                paintAlpha = paint.alpha,
+                paintColor = paint.color,
+                isFilterBitmap = paint.isFilterBitmap,
+                hasShader = paint.shader != null,
+                firstColors = capturedColors,
+            )
         }
     }
 
@@ -345,19 +393,19 @@ class LedPainterTest {
     }
 
     @Test
-    fun `LedBatch ComposeCanvas 按光晕贴图合批连续提交并复用零分配原始键缓存`() {
+    fun `LedBatch ComposeCanvas 默认走 GPU drawVertices 批处理：光晕与灯芯各仅 1 次提交且锁定 paint alpha 255`() {
         val batch = LedBatch(levels = 8, glowFrom = 4, colors = 2)
         val palette = listOf(Color(0xFF33AAFF), Color(0xFFFFAA33))
-        // 交错插入两种不同尺寸的亮灯（小、大、小、大、小），验证输出时同贴图连续合批，仅 2 次纹理切换。
+        // 交错插入不同尺寸与颜色的 5 颗亮灯，验证全部高斯光晕合为 1 次图集 drawVertices、灯芯合为 1 次无纹理 drawVertices。
         batch.dot(color = 0, intensity = 0.65f, x = 10f, y = 10f, size = 3f, glowSize = 5.4f)
         batch.dot(color = 0, intensity = 0.90f, x = 20f, y = 10f, size = 5f, glowSize = 9.0f)
-        batch.dot(color = 0, intensity = 0.78f, x = 30f, y = 10f, size = 3f, glowSize = 5.4f)
+        batch.dot(color = 1, intensity = 0.78f, x = 30f, y = 10f, size = 3f, glowSize = 5.4f)
         batch.dot(color = 0, intensity = 0.62f, x = 40f, y = 10f, size = 5f, glowSize = 9.0f)
-        batch.dot(color = 0, intensity = 0.95f, x = 50f, y = 10f, size = 3f, glowSize = 5.4f)
+        batch.dot(color = 1, intensity = 0.95f, x = 50f, y = 10f, size = 3f, glowSize = 5.4f)
 
-        val recording = RecordingCanvas()
+        val darkRecording = RecordingCanvas()
         batch.draw(
-            canvas = ComposeCanvas(recording),
+            canvas = ComposeCanvas(darkRecording),
             palette = palette,
             dark = true,
             blur = 7.5f,
@@ -365,13 +413,108 @@ class LedPainterTest {
             glowAlpha = 0.7f,
         )
 
-        assertThat(recording.pathDraws).isEqualTo(0)
-        assertThat(recording.rects).hasSize(5)
-        assertThat(recording.bitmapRefs).hasSize(5)
-        // 统计相邻位图引用切换次数：交错输入 5 颗（原本 4 次切换）合并为仅 1 次切换（2 个连续贴图段）。
-        val textureSwitches = recording.bitmapRefs.zipWithNext().count { (a, b) -> a !== b }
-        assertThat(textureSwitches).isEqualTo(1)
-        assertThat(recording.bitmaps.all { it.blendMode == BlendMode.PLUS }).isTrue()
+        assertThat(darkRecording.pathDraws).isEqualTo(0)
+        assertThat(darkRecording.rects).isEmpty()
+        assertThat(darkRecording.bitmaps).isEmpty()
+        assertThat(darkRecording.verticesCalls).hasSize(2)
+
+        val glowDraw = darkRecording.verticesCalls[0]
+        assertThat(glowDraw.mode).isEqualTo(Canvas.VertexMode.TRIANGLES)
+        assertThat(glowDraw.hasTexCoords).isTrue()
+        assertThat(glowDraw.hasShader).isTrue()
+        assertThat(glowDraw.isFilterBitmap).isTrue()
+        assertThat(glowDraw.paintAlpha).isEqualTo(255)
+        assertThat(glowDraw.paintColor).isEqualTo(0xFFFFFFFF.toInt())
+        assertThat(glowDraw.blendMode).isEqualTo(BlendMode.PLUS)
+        assertThat(glowDraw.vertexFloats).isEqualTo(5 * 4 * 2)
+        assertThat(glowDraw.indexCount).isEqualTo(5 * 6)
+
+        val coreDraw = darkRecording.verticesCalls[1]
+        assertThat(coreDraw.mode).isEqualTo(Canvas.VertexMode.TRIANGLES)
+        assertThat(coreDraw.hasTexCoords).isFalse()
+        assertThat(coreDraw.hasShader).isFalse()
+        assertThat(coreDraw.paintAlpha).isEqualTo(255)
+        assertThat(coreDraw.blendMode).isEqualTo(BlendMode.SRC_OVER)
+        assertThat(coreDraw.vertexFloats).isEqualTo(5 * 8 * 2)
+        assertThat(coreDraw.indexCount).isEqualTo(5 * 30)
+
+        // 浅色主题光晕走 SRC_OVER，且严格按 (color=0, level=4..7) -> (color=1, level=4..7) 层序提交。
+        val lightRecording = RecordingCanvas()
+        batch.draw(
+            canvas = ComposeCanvas(lightRecording),
+            palette = palette,
+            dark = false,
+            blur = 7.5f,
+            whitenFrom = 6,
+            glowAlpha = 0.7f,
+        )
+        assertThat(lightRecording.verticesCalls).hasSize(2)
+        val lightGlow = lightRecording.verticesCalls[0]
+        assertThat(lightGlow.blendMode).isEqualTo(BlendMode.SRC_OVER)
+        // 前 3 颗属于 color 0（0x33AAFF，按 level 4 -> 5 -> 7 单调递增），后 2 颗属于 color 1（0xFFAA33，level 6 -> 7）。
+        assertThat(lightGlow.firstColors[0] and 0x00FFFFFF).isEqualTo(0x33AAFF)
+        assertThat(lightGlow.firstColors[4] and 0x00FFFFFF).isEqualTo(0x33AAFF)
+        assertThat(lightGlow.firstColors[8] and 0x00FFFFFF).isEqualTo(0x33AAFF)
+        assertThat(lightGlow.firstColors[0] ushr 24).isLessThan(lightGlow.firstColors[4] ushr 24)
+        assertThat(lightGlow.firstColors[4] ushr 24).isLessThan(lightGlow.firstColors[8] ushr 24)
+        assertThat(lightGlow.firstColors[12] and 0x00FFFFFF).isEqualTo(0xFFAA33)
+        assertThat(lightGlow.firstColors[16] and 0x00FFFFFF).isEqualTo(0xFFAA33)
+        assertThat(lightGlow.firstColors[12] ushr 24).isLessThan(lightGlow.firstColors[16] ushr 24)
+
+        // 关闭 useGpuBatch（静态预览/Layoutlib 回退）时回落到原逐精灵路径且零 drawPath。
+        val fallbackRecording = RecordingCanvas()
+        batch.useGpuBatch = false
+        batch.draw(
+            canvas = ComposeCanvas(fallbackRecording),
+            palette = palette,
+            dark = true,
+            blur = 7.5f,
+            whitenFrom = 6,
+            glowAlpha = 0.7f,
+        )
+        assertThat(fallbackRecording.pathDraws).isEqualTo(0)
+        assertThat(fallbackRecording.verticesCalls).isEmpty()
+        assertThat(fallbackRecording.rects).hasSize(5)
+        assertThat(fallbackRecording.bitmapRefs).hasSize(5)
+    }
+
+    @Test
+    fun `SpriteQuadBatch、AaRibbonBatch 与 SolidQuadBatch 超单批上限时自动分片提交且零 Short 溢出`() {
+        val recording = RecordingCanvas()
+        val compose = ComposeCanvas(recording)
+        val atlas = MotionSpriteAtlas.commitTexture()
+
+        // 超过 8,000 Quads：自动拆为 8,000 + 200 两次 drawVertices。
+        val sprites = SpriteQuadBatch()
+        repeat(MAX_SPRITE_QUADS_PER_DRAW + 200) { idx ->
+            sprites.addDisk(idx * 0.1f, 10f, 3f, 0x33AAFF, 0.5f)
+        }
+        sprites.flush(compose, atlas, additive = false)
+        assertThat(recording.verticesCalls).hasSize(2)
+        assertThat(recording.verticesCalls[0].indexCount).isEqualTo(MAX_SPRITE_QUADS_PER_DRAW * 6)
+        assertThat(recording.verticesCalls[1].indexCount).isEqualTo(200 * 6)
+
+        // 超过 4,000 条羽化丝线：自动拆为 4,000 + 15 两次 drawVertices。
+        recording.verticesCalls.clear()
+        val ribbons = AaRibbonBatch()
+        repeat(MAX_RIBBONS_PER_DRAW + 15) { idx ->
+            ribbons.addSegment(0f, idx.toFloat(), 10f, idx.toFloat(), 1.5f, 0x88CCFF, 0.7f, roundCap = true)
+        }
+        ribbons.flush(compose, additive = false)
+        assertThat(recording.verticesCalls).hasSize(2)
+        assertThat(recording.verticesCalls[0].indexCount).isEqualTo(MAX_RIBBONS_PER_DRAW * 18)
+        assertThat(recording.verticesCalls[1].indexCount).isEqualTo(15 * 18)
+
+        // 超过 4,000 颗解析 AA 矩形：自动拆为 4,000 + 25 两次 drawVertices。
+        recording.verticesCalls.clear()
+        val rects = SolidQuadBatch()
+        repeat(MAX_AA_RECTS_PER_DRAW + 25) { idx ->
+            rects.addRect(idx.toFloat(), 0f, idx + 2f, 2f, 0xCC33AAFF.toInt())
+        }
+        rects.flush(compose, additive = false)
+        assertThat(recording.verticesCalls).hasSize(2)
+        assertThat(recording.verticesCalls[0].indexCount).isEqualTo(MAX_AA_RECTS_PER_DRAW * 30)
+        assertThat(recording.verticesCalls[1].indexCount).isEqualTo(25 * 30)
     }
 
     @Test

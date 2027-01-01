@@ -1,14 +1,20 @@
 package com.promenar.infinity.recording
 
+import com.promenar.infinity.recording.contracts.AudioFrameRange
+import com.promenar.infinity.recording.contracts.RecordingAudioRef
+import com.promenar.infinity.recording.contracts.RecordingAudioSourceProvider
+import com.promenar.infinity.recording.contracts.RecordingAudioSourceReader
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
+import java.util.concurrent.atomic.AtomicInteger
 
 class RecordingEnvelopeCacheTest {
     @TempDir
@@ -169,5 +175,111 @@ class RecordingEnvelopeCacheTest {
         assertEquals(1f, archived.first())
         assertTrue(store.audio(session.id).delete())
         assertEquals(archived, RecordingStore(root).playbackEnvelope(session, forDisplay = true))
+    }
+
+    @Test
+    fun displayLevelsPersistedInSchemaV1AndColdRepositoryHitsWithoutOpeningWav() = runBlocking<Unit> {
+        val store = RecordingStore(root)
+        val samples = ShortArray(512 * 16) { idx -> if (idx % 32 == 0) 12_000 else 0 }
+        val session = store.newSession("录音").copy(audioBytes = samples.size * 2L)
+        writeTestRecordingWav(store.audio(session.id), samples)
+
+        val expectedDisplay = store.playbackEnvelope(session, forDisplay = true)
+        val cached = json.decodeFromString<RecordingEnvelopeCacheData>(store.envelopeFile(session.id).readText())
+        assertEquals(1, cached.schemaVersion)
+        assertEquals(96, cached.peakValues.size)
+        assertNotNull(cached.displayLevels)
+        assertEquals(expectedDisplay, cached.displayLevels)
+
+        // 冷启动新建仓库直接命中持久化 displayLevels，零次打开音频源。
+        val openCalls = AtomicInteger(0)
+        val countingProvider = object : RecordingAudioSourceProvider {
+            override suspend fun open(ref: RecordingAudioRef, range: AudioFrameRange?): RecordingAudioSourceReader {
+                openCalls.incrementAndGet()
+                error("命中持久化 displayLevels 不应重扫 WAV")
+            }
+        }
+        val coldRepo = RecordingEnvelopeRepository()
+        val hit = coldRepo.loadOrBuild(
+            file = store.envelopeFile(session.id),
+            ref = RecordingAudioRef(session.id, session.audio.audioRevision),
+            frameCount = samples.size.toLong(),
+            provider = countingProvider,
+            forDisplay = true,
+        )
+        assertEquals(expectedDisplay, hit)
+        assertEquals(0, openCalls.get())
+    }
+
+    @Test
+    fun legacyV1CacheWithoutDisplayLevelsBackfillsDisplayLevelsAndPreservesPeaks() = runBlocking<Unit> {
+        val store = RecordingStore(root)
+        val samples = ShortArray(512 * 8) { idx -> if (idx < 64) 8192 else 0 }
+        val session = store.newSession("旧缓存").copy(audioBytes = samples.size * 2L)
+        writeTestRecordingWav(store.audio(session.id), samples)
+
+        val legacyPeaks = List(96) { if (it == 0) 0.75f else 0.1f }
+        val legacyJson = """{"schemaVersion":1,"audioRevision":0,"frameCount":${samples.size},"barCount":96,"algorithmVersion":1,"peakValues":[${legacyPeaks.joinToString(",")}]}"""
+        store.envelopeFile(session.id).apply {
+            parentFile?.mkdirs()
+            writeText(legacyJson)
+        }
+
+        val display = store.playbackEnvelope(session, forDisplay = true)
+        assertEquals(512, display.size)
+        val updated = json.decodeFromString<RecordingEnvelopeCacheData>(store.envelopeFile(session.id).readText())
+        assertEquals(1, updated.schemaVersion)
+        assertEquals(legacyPeaks, updated.peakValues)
+        assertEquals(display, updated.displayLevels)
+    }
+
+    @Test
+    fun recentLruRetainsUpToSixteenSessions() = runBlocking<Unit> {
+        val repo = RecordingEnvelopeRepository()
+        val store = RecordingStore(root)
+        val samples = ShortArray(20) { 4096 }
+        val sessions = (1..17).map { index ->
+            val session = store.newSession("lru-$index").copy(audioBytes = samples.size * 2L)
+            writeTestRecordingWav(store.audio(session.id), samples)
+            session
+        }
+        val provider = store.asWavAudioSourceProvider()
+        sessions.forEach { session ->
+            val levels = repo.loadOrBuild(
+                file = store.envelopeFile(session.id),
+                ref = RecordingAudioRef(session.id, session.audio.audioRevision),
+                frameCount = samples.size.toLong(),
+                provider = provider,
+                forDisplay = true,
+            )
+            assertEquals(20, levels.size)
+            assertTrue(store.envelopeFile(session.id).delete())
+        }
+        // 删除全部磁盘缓存后，最近 16 条仍在内存 LRU 命中，最早的第 1 条已被淘汰。
+        val openCalls = AtomicInteger(0)
+        val trackingProvider = object : RecordingAudioSourceProvider {
+            override suspend fun open(ref: RecordingAudioRef, range: AudioFrameRange?): RecordingAudioSourceReader {
+                openCalls.incrementAndGet()
+                return provider.open(ref, range)
+            }
+        }
+        sessions.drop(1).forEach { session ->
+            repo.loadOrBuild(
+                file = store.envelopeFile(session.id),
+                ref = RecordingAudioRef(session.id, session.audio.audioRevision),
+                frameCount = samples.size.toLong(),
+                provider = trackingProvider,
+                forDisplay = true,
+            )
+        }
+        assertEquals(0, openCalls.get())
+        repo.loadOrBuild(
+            file = store.envelopeFile(sessions.first().id),
+            ref = RecordingAudioRef(sessions.first().id, sessions.first().audio.audioRevision),
+            frameCount = samples.size.toLong(),
+            provider = trackingProvider,
+            forDisplay = true,
+        )
+        assertEquals(1, openCalls.get())
     }
 }

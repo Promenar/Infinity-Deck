@@ -32,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
@@ -191,7 +192,15 @@ fun ResourceExplorerPage(
         shownWorkspace[0] = boundWorkspace
         if (previous != null && previous != boundWorkspace) viewModel.onWorkspaceBindingChanged()
     }
-    LaunchedEffect(gitRefreshKey) { controller.refresh() }
+    var lastGitRefreshKey by remember(sessionId) { mutableIntStateOf(gitRefreshKey) }
+    LaunchedEffect(sessionId, gitRefreshKey) {
+        if (gitRefreshKey > lastGitRefreshKey) {
+            lastGitRefreshKey = gitRefreshKey
+            controller.refresh()
+        } else {
+            lastGitRefreshKey = gitRefreshKey
+        }
+    }
     val notice = LocalInfinityNoticeController.current
     val unavailable = inspectorWords("原文件已移动或当前工作区不可用", "Source moved or workspace unavailable")
     val repositoryId = remember(sessionId, workspaceMode, fileState.locations) {

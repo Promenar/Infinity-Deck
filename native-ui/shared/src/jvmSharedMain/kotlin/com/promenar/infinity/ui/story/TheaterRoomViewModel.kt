@@ -86,6 +86,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -172,7 +173,7 @@ internal class TheaterRoomViewModel(
     private val snapshotFlow = viewerFlow.flatMapLatest { viewer ->
         if (viewer == null) flowOf(RoomProjectionBundle(StoryReader.Player, null, StoryOrchestratorLiveState(), timelineWindowLimit.value))
         else combine(
-            snapshotService.observeRoomSnapshotWindow(sessionId, viewer, timelineWindowLimit),
+            snapshotService.observeRoomSnapshotWindow(sessionId, viewer, timelineWindowLimit, progressive = true),
             snapshotService.observeLiveState(sessionId, viewer),
         ) { window, live -> RoomProjectionBundle(viewer, window.snapshot, live, window.limit) }
     }
@@ -193,14 +194,14 @@ internal class TheaterRoomViewModel(
     }
 
     private val libraryFlow = combine(
-        catalog.observeCharacters(),
-        catalog.observePersonas(),
-        catalog.observeLorebooks(),
+        catalog.observeCharacters().onStart { emit(emptyList()) },
+        catalog.observePersonas().onStart { emit(emptyList()) },
+        catalog.observeLorebooks().onStart { emit(emptyList()) },
         defaultModelsFlow,
         dailyAgents,
     ) { chars, personas, lorebooks, defaultModels, agents ->
         LibraryInputs(chars, emptyList(), personas, lorebooks, defaultModels, agents)
-    }.combine(catalog.observeScenes()) { lib, scenes ->
+    }.combine(catalog.observeScenes().onStart { emit(emptyList()) }) { lib, scenes ->
         lib.copy(scenes = scenes)
     }
 

@@ -1,6 +1,7 @@
 package com.promenar.infinity.ui.settings
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -21,6 +22,7 @@ import com.promenar.infinity.desktop.DesktopAppGraph
 import com.promenar.infinity.distribution.AppBuildInfo
 import com.promenar.infinity.ui.common.LocalInfinitySettingsPaneRoot
 import com.promenar.infinity.ui.common.SettingsObjectLayout
+import com.promenar.infinity.ui.common.rememberSettingsObjectSplit
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.welcome.saveSharedProviderConfiguration
 
@@ -81,6 +83,8 @@ internal sealed interface ProviderPage {
 
 private val providerPageSaver = listSaver<ProviderPage, String>(save = { it.save() }, restore = { ProviderPage.restore(it) })
 
+private class LastProviderPageHolder(var value: ProviderPage)
+
 /** 对外仍由设置导航图承载旧路由。目录、模型与表单共用原有管理器和设置层视图模型。 */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -97,143 +101,152 @@ internal fun DesktopProviderWorkspace(
     val ids = remember(providers) { providers.map { it.id }.toSet() }
     val allIds = remember(ids, unsupported) { ids + unsupported.map { it.id } }
     val first = providers.firstOrNull()?.id
-    var page by rememberSaveable(stateSaver = providerPageSaver) { mutableStateOf(initial) }
     val holder = rememberSaveableStateHolder()
     val scope = rememberCoroutineScope()
     val requests = remember(scope) { ProviderSyncRequests(scope) }
     val drafts = remember { mutableMapOf<String, ProviderFormDraft>() }
     var previousIds by remember { mutableStateOf(allIds) }
-    var split by remember { mutableStateOf(false) }
 
-    LaunchedEffect(allIds) {
-        for (removed in previousIds - allIds) {
-            requests.remove(removed)
-            holder.removeState(ProviderPage.Models(removed).storageKey)
-            holder.removeState(ProviderPage.Form(removed, ProviderPage.Directory).storageKey)
-            drafts.remove(ProviderPage.Form(removed, ProviderPage.Directory).storageKey)
-            page = page.afterRemoval(removed, first, split)
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        // 宽屏首帧直接按当前可用宽度派生初始分栏与默认选中页，消除首帧 Directory -> Models 二次重组。
+        val initialWide = rememberSettingsObjectSplit(maxWidth) && first != null
+        var page by rememberSaveable(stateSaver = providerPageSaver) {
+            mutableStateOf(initial.withDefault(initialWide, first))
         }
-        previousIds = allIds
-    }
+        var split by remember { mutableStateOf(initialWide) }
 
-    fun backFrom(shown: ProviderPage) {
-        if (shown != page) return
-        if (shown is ProviderPage.Form) drafts.remove(shown.storageKey)
-        when {
-            shown == initial -> onExit()
-            shown is ProviderPage.Form -> page = shown.back
-            initial != ProviderPage.Directory -> onExit()
-            else -> page = ProviderPage.Directory
+        LaunchedEffect(allIds) {
+            for (removed in previousIds - allIds) {
+                requests.remove(removed)
+                holder.removeState(ProviderPage.Models(removed).storageKey)
+                holder.removeState(ProviderPage.Form(removed, ProviderPage.Directory).storageKey)
+                drafts.remove(ProviderPage.Form(removed, ProviderPage.Directory).storageKey)
+                page = page.afterRemoval(removed, first, split)
+            }
+            previousIds = allIds
         }
-    }
 
-    BackHandler(enabled = page != ProviderPage.Directory && (!split || page is ProviderPage.Form || initial != ProviderPage.Directory)) {
-        backFrom(page)
-    }
+        fun backFrom(shown: ProviderPage) {
+            if (shown != page) return
+            if (shown is ProviderPage.Form) drafts.remove(shown.storageKey)
+            when {
+                shown == initial -> onExit()
+                shown is ProviderPage.Form -> page = shown.back
+                initial != ProviderPage.Directory -> onExit()
+                else -> page = ProviderPage.Directory
+            }
+        }
 
-    SettingsObjectLayout(
-        detailVisible = page != ProviderPage.Directory,
-        allowSplit = first != null,
-        directory = { wide ->
-            holder.SaveableStateProvider(ProviderPage.Directory.storageKey) {
-                val visible = page.withDefault(wide, first)
-                val marked = if (wide) when (visible) {
-                    is ProviderPage.Form -> ProviderDirectorySelection(providerId = visible.id)
-                    is ProviderPage.Models -> ProviderDirectorySelection(providerId = visible.id)
-                    ProviderPage.Local -> ProviderDirectorySelection(local = true)
-                    ProviderPage.Directory -> null
-                } else null
-                CompositionLocalProvider(LocalProviderDirectorySelection provides marked) {
-                    ProviderListScreen(
-                        viewModel = viewModel,
-                        onNavigateBack = onExit,
-                        onAddProvider = { page = visible.edit(null, wide) },
-                        onEditProvider = { page = visible.edit(it, wide, supported = it in ids) },
-                        onProviderModels = { page = ProviderPage.Models(it) },
-                        localEntry = localEntry,
-                        onOpenLocalModels = { page = ProviderPage.Local },
-                    )
+        BackHandler(enabled = page != ProviderPage.Directory && (!split || page is ProviderPage.Form || initial != ProviderPage.Directory)) {
+            backFrom(page)
+        }
+
+        SettingsObjectLayout(
+            detailVisible = page != ProviderPage.Directory,
+            allowSplit = first != null,
+            directory = { wide ->
+                holder.SaveableStateProvider(ProviderPage.Directory.storageKey) {
+                    val visible = page.withDefault(wide, first)
+                    val marked = if (wide) when (visible) {
+                        is ProviderPage.Form -> ProviderDirectorySelection(providerId = visible.id)
+                        is ProviderPage.Models -> ProviderDirectorySelection(providerId = visible.id)
+                        ProviderPage.Local -> ProviderDirectorySelection(local = true)
+                        ProviderPage.Directory -> null
+                    } else null
+                    CompositionLocalProvider(LocalProviderDirectorySelection provides marked) {
+                        ProviderListScreen(
+                            viewModel = viewModel,
+                            onNavigateBack = onExit,
+                            onAddProvider = { page = visible.edit(null, wide) },
+                            onEditProvider = { page = visible.edit(it, wide, supported = it in ids) },
+                            onProviderModels = { page = ProviderPage.Models(it) },
+                            localEntry = localEntry,
+                            onOpenLocalModels = { page = ProviderPage.Local },
+                        )
+                    }
                 }
-            }
-        },
-        detail = { wide ->
-            val selected = page.withDefault(wide, first)
-            // 窄窗返回时外层正同时展示目录和退场详情，详情不能抢占目录的保存键。
-            var previous by remember { mutableStateOf(selected) }
-            LaunchedEffect(wide, selected) {
-                split = wide
-                if (selected != ProviderPage.Directory) previous = selected
-                if (page == ProviderPage.Directory && wide) page = selected
-            }
-            AnimatedContent(
-                targetState = selected.duringExit(previous),
-                contentKey = { it.storageKey },
-                modifier = Modifier.fillMaxSize(),
-                transitionSpec = {
-                    if ((initialState is ProviderPage.Form) != (targetState is ProviderPage.Form)) {
-                        InfinityMotion.sharedAxisX(targetState is ProviderPage.Form)
-                    } else InfinityMotion.fadeThrough()
-                },
-                label = "provider-detail",
-            ) { shown ->
-                if (shown == ProviderPage.Directory) return@AnimatedContent
-                holder.SaveableStateProvider(shown.storageKey) {
-                    when (shown) {
-                        ProviderPage.Directory -> Unit
-                        ProviderPage.Local -> CompositionLocalProvider(
-                            LocalInfinitySettingsPaneRoot provides (wide && localEntry != null),
-                        ) {
-                            LocalModelsDesktopEntry(graph = graph, onNavigateBack = { backFrom(shown) })
-                        }
-                        is ProviderPage.Models -> CompositionLocalProvider(LocalProviderSyncRequests provides requests) {
-                            ProviderModelsScreen(
-                                viewModel = viewModel,
-                                providerId = shown.id,
-                                onNavigateBack = { backFrom(shown) },
-                                onEditProvider = { page = shown.edit(shown.id, wide) },
-                                onOpenMediaModel = onOpenMediaModel,
-                            )
-                        }
-                        is ProviderPage.Form -> {
-                            val draft = remember(shown.storageKey) {
-                                drafts.getOrPut(shown.storageKey) { ProviderFormDraft() }
+            },
+            detail = { wide ->
+                val selected = page.withDefault(wide, first)
+                // 窄窗返回时外层正同时展示目录和退场详情，详情不能抢占目录的保存键；非状态引用避免触发额外重组。
+                val previous = remember { LastProviderPageHolder(selected) }
+                if (selected != ProviderPage.Directory) previous.value = selected
+                LaunchedEffect(wide, selected) {
+                    if (split != wide) split = wide
+                    if (page == ProviderPage.Directory && wide && selected != ProviderPage.Directory) {
+                        page = selected
+                    }
+                }
+                AnimatedContent(
+                    targetState = selected.duringExit(previous.value),
+                    contentKey = { it.storageKey },
+                    modifier = Modifier.fillMaxSize(),
+                    transitionSpec = {
+                        if ((initialState is ProviderPage.Form) != (targetState is ProviderPage.Form)) {
+                            InfinityMotion.sharedAxisX(targetState is ProviderPage.Form)
+                        } else InfinityMotion.fadeThrough()
+                    },
+                    label = "provider-detail",
+                ) { shown ->
+                    if (shown == ProviderPage.Directory) return@AnimatedContent
+                    holder.SaveableStateProvider(shown.storageKey) {
+                        when (shown) {
+                            ProviderPage.Directory -> Unit
+                            ProviderPage.Local -> CompositionLocalProvider(
+                                LocalInfinitySettingsPaneRoot provides (wide && localEntry != null),
+                            ) {
+                                LocalModelsDesktopEntry(graph = graph, onNavigateBack = { backFrom(shown) })
                             }
-                            fun finish(destination: ProviderPage) {
-                                if (page == shown) {
-                                    drafts.remove(shown.storageKey)
-                                    page = destination
-                                }
-                            }
-                            CompositionLocalProvider(LocalProviderFormDraft provides draft) {
-                                ProviderFormScreen(
+                            is ProviderPage.Models -> CompositionLocalProvider(LocalProviderSyncRequests provides requests) {
+                                ProviderModelsScreen(
                                     viewModel = viewModel,
                                     providerId = shown.id,
                                     onNavigateBack = { backFrom(shown) },
-                                    onNavigateToModels = { shown.id?.let { finish(ProviderPage.Models(it)) } },
-                                    onNavigateToLocalModels = { finish(ProviderPage.Local) },
-                                    onProviderCreated = { id ->
-                                        if (wide) finish(ProviderPage.Models(id)) else backFrom(shown)
-                                    },
-                                    localInferenceAvailable = AppBuildInfo.localInferenceAvailable,
-                                    onSave = { protocol, url, credential, model, name, _ ->
-                                        saveSharedProviderConfiguration(
-                                            providerManager = graph.providerManager,
-                                            existingProviderId = shown.id,
-                                            protocolType = protocol,
-                                            baseUrl = url,
-                                            credential = credential,
-                                            model = model,
-                                            name = name,
-                                            // 桌面没有内置代理开关，沿用手机上传的值。
-                                            useBuiltInProxy = null,
-                                        )
-                                    },
+                                    onEditProvider = { page = shown.edit(shown.id, wide) },
+                                    onOpenMediaModel = onOpenMediaModel,
                                 )
+                            }
+                            is ProviderPage.Form -> {
+                                val draft = remember(shown.storageKey) {
+                                    drafts.getOrPut(shown.storageKey) { ProviderFormDraft() }
+                                }
+                                fun finish(destination: ProviderPage) {
+                                    if (page == shown) {
+                                        drafts.remove(shown.storageKey)
+                                        page = destination
+                                    }
+                                }
+                                CompositionLocalProvider(LocalProviderFormDraft provides draft) {
+                                    ProviderFormScreen(
+                                        viewModel = viewModel,
+                                        providerId = shown.id,
+                                        onNavigateBack = { backFrom(shown) },
+                                        onNavigateToModels = { shown.id?.let { finish(ProviderPage.Models(it)) } },
+                                        onNavigateToLocalModels = { finish(ProviderPage.Local) },
+                                        onProviderCreated = { id ->
+                                            if (wide) finish(ProviderPage.Models(id)) else backFrom(shown)
+                                        },
+                                        localInferenceAvailable = AppBuildInfo.localInferenceAvailable,
+                                        onSave = { protocol, url, credential, model, name, _ ->
+                                            saveSharedProviderConfiguration(
+                                                providerManager = graph.providerManager,
+                                                existingProviderId = shown.id,
+                                                protocolType = protocol,
+                                                baseUrl = url,
+                                                credential = credential,
+                                                model = model,
+                                                name = name,
+                                                // 桌面没有内置代理开关，沿用手机上传的值。
+                                                useBuiltInProxy = null,
+                                            )
+                                        },
+                                    )
+                                }
                             }
                         }
                     }
                 }
-            }
-        },
-    )
+            },
+        )
+    }
 }

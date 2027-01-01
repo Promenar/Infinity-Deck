@@ -895,6 +895,7 @@ class ChatViewModelTest {
     private val pausedSshOwners = linkedSetOf<String>()
     private var beforeSshClose: suspend () -> Unit = {}
     private var holdSessionUpdates: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+    private var holdSessionGetById: kotlinx.coroutines.CompletableDeferred<Unit>? = null
     private var holdDraftUpdates: kotlinx.coroutines.CompletableDeferred<Unit>? = null
     private var beforeDraftUpdate: suspend (String, String?) -> Unit = { _, _ -> }
 
@@ -944,7 +945,10 @@ class ChatViewModelTest {
         override suspend fun delete(id: String) {
             savedSessions.removeAll { it.id == id }
         }
-        override suspend fun getById(id: String): Session? = savedSessions.find { it.id == id }
+        override suspend fun getById(id: String): Session? {
+            holdSessionGetById?.await()
+            return savedSessions.find { it.id == id }
+        }
         override suspend fun getAll(): List<Session> = savedSessions.toList()
     }
 
@@ -3287,7 +3291,8 @@ class ChatViewModelTest {
         advanceUntilIdle()
         val before = viewModel.uiState.value
         assertThat(before.isGenerating).isTrue()
-        assertThat(before.streamingContent).isEqualTo("partial")
+        assertThat(viewModel.streamingOverlay.value.content).isEqualTo("partial")
+        assertThat(before.streamingContent).isEmpty()
 
         viewModel.loadSession("A")
         advanceUntilIdle()
@@ -3295,7 +3300,8 @@ class ChatViewModelTest {
         val after = viewModel.uiState.value
         assertThat(after.isGenerating).isTrue()
         assertThat(after.status).isEqualTo(before.status)
-        assertThat(after.streamingContent).isEqualTo("partial")
+        assertThat(viewModel.streamingOverlay.value.content).isEqualTo("partial")
+        assertThat(after.streamingContent).isEmpty()
     }
 
     @Test
@@ -3320,7 +3326,8 @@ class ChatViewModelTest {
         val app = ApplicationProvider.getApplicationContext<InfinityApplication>()
         assertThat(app.chatStore.getSession("B")!!.messages).isNotEmpty()
         assertThat(viewModel.uiState.value.isGenerating).isTrue()
-        assertThat(viewModel.uiState.value.streamingContent).isEqualTo("partial-B")
+        assertThat(viewModel.streamingOverlay.value.content).isEqualTo("partial-B")
+        assertThat(viewModel.uiState.value.streamingContent).isEmpty()
         assertThat(protocolRequestCount).isEqualTo(2)
         assertThat(foregroundTrackedTasks.map { it.sessionId }).containsExactly("A", "B")
         assertThat(providerCancelled).isFalse()
@@ -3332,7 +3339,8 @@ class ChatViewModelTest {
         viewModel.loadSession("A")
         advanceUntilIdle()
         assertThat(viewModel.uiState.value.isGenerating).isTrue()
-        assertThat(viewModel.uiState.value.streamingContent).isEqualTo("partial-A")
+        assertThat(viewModel.streamingOverlay.value.content).isEqualTo("partial-A")
+        assertThat(viewModel.uiState.value.streamingContent).isEmpty()
         viewModel.stopGeneration()
         advanceUntilIdle()
         assertThat(viewModel.uiState.value.isGenerating).isFalse()
@@ -4837,7 +4845,7 @@ class ChatViewModelTest {
             viewModel.sendMessage("开始任务")
             awaitReal {
                 protocolRequestCount == 1 &&
-                    viewModel.uiState.value.streamingContent == "已完成素材盘点，正在调用工具。"
+                    viewModel.streamingOverlay.value.content == "已完成素材盘点，正在调用工具。"
             }
 
             fakeStreamChunks = emptyList()
@@ -4861,6 +4869,8 @@ class ChatViewModelTest {
             assertThat(state.isGenerating).isTrue()
             assertThat(assistants.first().content).isEqualTo("已完成素材盘点，正在调用工具。")
             assertThat(assistants.last().content).isEmpty()
+            assertThat(viewModel.streamingOverlay.value.content).isEmpty()
+            assertThat(viewModel.streamingOverlay.value.messageId).isNull()
             assertThat(state.streamingContent).isEmpty()
             assertThat(state.streamingMessageId).isNull()
         } finally {
@@ -4905,6 +4915,8 @@ class ChatViewModelTest {
             awaitReal { presentationStore.observe(sessionId).value?.streamingContent == "已完成盘点" }
             advanceUntilIdle()
 
+            assertThat(viewModel.streamingOverlay.value.content).isEmpty()
+            assertThat(viewModel.streamingOverlay.value.messageId).isNull()
             assertThat(viewModel.uiState.value.streamingContent).isEmpty()
             assertThat(viewModel.uiState.value.streamingMessageId).isNull()
         } finally {
@@ -5067,6 +5079,141 @@ class ChatViewModelTest {
             val job = debouncedVm.viewModelScope.coroutineContext.job
             ViewModelStore().also { it.put("deb", debouncedVm) }.clear()
             job.join()
+        }
+    }
+
+    @Test
+    fun `两段水合首屏输出已知总数且后台补齐后保留阶段一增量并支持等待扩窗`() = runTest {
+        backgroundScope.launch { viewModel.uiState.collect {} }
+        val app = ApplicationProvider.getApplicationContext<InfinityApplication>()
+        val sessionId = "two-stage-long"
+        val fullMessages = List(150) { idx ->
+            Message(
+                id = "ts-$idx",
+                role = if (idx % 2 == 0) MessageRole.USER else MessageRole.ASSISTANT,
+                content = "消息 $idx",
+                createdAt = idx.toLong() + 1L,
+            )
+        }
+        val fullSession = Session(
+            id = sessionId,
+            agentId = "a1",
+            title = "长会话",
+            createdAt = 1L,
+            updatedAt = 200L,
+            messages = fullMessages,
+        )
+        savedSessions.add(fullSession)
+        // 仅放目录摘要，模拟冷进入未水合长会话。
+        app.chatStore.upsertSession(fullSession.copy(messages = emptyList()), hydrated = false)
+
+        val stage2Gate = CompletableDeferred<Unit>()
+        holdSessionGetById = stage2Gate
+        viewModel.windowedSessionLoader = { id, limit ->
+            if (id == sessionId) {
+                fullSession.copy(messages = fullMessages.takeLast(limit)) to fullMessages.size
+            } else null
+        }
+
+        try {
+            viewModel.loadSession(sessionId)
+            awaitReal {
+                viewModel.uiState.value.session?.id == sessionId &&
+                    !viewModel.uiState.value.isLoading &&
+                    viewModel.uiState.value.messages.size == 60
+            }
+
+            val stage1 = viewModel.uiState.value
+            assertThat(stage1.historyWindow.totalCount).isEqualTo(150)
+            assertThat(stage1.historyWindow.loadedCount).isEqualTo(60)
+            assertThat(stage1.historyWindow.hasOlder).isTrue()
+            assertThat(app.chatStore.isPartiallyHydrated(sessionId)).isTrue()
+            assertThat(app.chatStore.getHydratedSession(sessionId)).isNull()
+
+            // Stage 1 期间本地修改尾部消息并新增一条消息，不得在 Stage 2 合入时丢失。
+            val stage1Appended = Message(id = "ts-local-new", role = MessageRole.USER, content = "阶段一新增", createdAt = 999L)
+            app.chatStore.updateSession(sessionId) { current ->
+                current.copy(
+                    messages = current.messages.map {
+                        if (it.id == "ts-149") it.copy(content = "阶段一本地编辑") else it
+                    } + stage1Appended,
+                )
+            }
+
+            // Stage 2 尚未结束时点击加载更早历史，应挂起等待全量水合后安全扩窗。
+            viewModel.loadOlderHistory()
+            runCurrent()
+
+            stage2Gate.complete(Unit)
+            holdSessionGetById = null
+
+            awaitReal {
+                !app.chatStore.isPartiallyHydrated(sessionId) &&
+                    viewModel.uiState.value.historyWindow.loadedCount > 60
+            }
+
+            val hydrated = requireNotNull(app.chatStore.getHydratedSession(sessionId))
+            assertThat(hydrated.messages.size).isEqualTo(151)
+            assertThat(hydrated.messages.first().id).isEqualTo("ts-0")
+            assertThat(hydrated.messages.first { it.id == "ts-149" }.content).isEqualTo("阶段一本地编辑")
+            assertThat(hydrated.messages.last().id).isEqualTo("ts-local-new")
+            assertThat(viewModel.uiState.value.historyWindow.totalCount).isEqualTo(151)
+            // 151 条中取尾窗 120 条起点落在 ts-31（ASSISTANT），按用户轮次边界对齐到 ts-30 得 121 条。
+            assertThat(viewModel.uiState.value.historyWindow.loadedCount).isEqualTo(121)
+        } finally {
+            holdSessionGetById = null
+            if (!stage2Gate.isCompleted) stage2Gate.complete(Unit)
+            viewModel.windowedSessionLoader = null
+        }
+    }
+
+    @Test
+    fun `高频流式增量只驱动streamingOverlay而不触发uiState重复发射`() = runTest {
+        val app = ApplicationProvider.getApplicationContext<InfinityApplication>()
+        val sessionId = "overlay-isolation"
+        val session = Session(
+            id = sessionId,
+            agentId = "a1",
+            createdAt = 1L,
+            updatedAt = 2L,
+            messages = listOf(
+                Message(id = "u-1", role = MessageRole.USER, content = "hi", createdAt = 1L),
+                Message(id = "ai-1", role = MessageRole.ASSISTANT, content = "", createdAt = 2L),
+            ),
+        )
+        savedSessions.add(session)
+        app.chatStore.upsertSession(session)
+
+        val emissions = java.util.concurrent.atomic.AtomicInteger(0)
+        val collector = backgroundScope.launch {
+            viewModel.uiState.collect { emissions.incrementAndGet() }
+        }
+        try {
+            viewModel.loadSession(sessionId)
+            awaitReal { viewModel.uiState.value.session?.id == sessionId && !viewModel.uiState.value.isLoading }
+
+            presentationStore.begin(sessionId, "task-iso", "ai-1")
+            val port = presentationStore.port(sessionId, "task-iso")
+            // 首次非空写入会建立流式目标消息 ID；后续高频增量不再改变 uiState 任何字段。
+            port.setStreamingContent("a", "ai-1")
+            awaitReal { viewModel.streamingOverlay.value.content == "a" }
+            advanceUntilIdle()
+            val baselineCount = emissions.get()
+
+            listOf("ab", "abc", "abcd", "abcde", "abcdef").forEach { chunk ->
+                port.setStreamingContent(chunk, "ai-1")
+                awaitReal { viewModel.streamingOverlay.value.content == chunk }
+            }
+            advanceUntilIdle()
+
+            assertThat(viewModel.streamingOverlay.value).isEqualTo(
+                ChatStreamingOverlay(content = "abcdef", messageId = "ai-1"),
+            )
+            assertThat(viewModel.uiState.value.streamingContent).isEmpty()
+            assertThat(emissions.get()).isEqualTo(baselineCount)
+        } finally {
+            presentationStore.finish(sessionId, "task-iso")
+            collector.cancel()
         }
     }
 }

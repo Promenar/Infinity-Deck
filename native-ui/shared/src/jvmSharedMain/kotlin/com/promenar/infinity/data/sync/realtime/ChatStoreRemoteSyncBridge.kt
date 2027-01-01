@@ -190,22 +190,22 @@ class ChatStoreRemoteSyncBridge(
         }
     }
 
-    private companion object {
-        const val DEFERRED_RETRY_MS = 180L
-        val detailDomains = setOf(SyncDomain.SESSION, SyncDomain.MESSAGE, SyncDomain.TOOL_LEDGER)
-        val chatDomains = detailDomains + SyncDomain.WORKSPACE
+    internal companion object {
+        private const val DEFERRED_RETRY_MS = 180L
+        private val detailDomains = setOf(SyncDomain.SESSION, SyncDomain.MESSAGE, SyncDomain.TOOL_LEDGER)
+        private val chatDomains = detailDomains + SyncDomain.WORKSPACE
 
-        data class RemoteCursor(val epoch: String, val sequence: Long)
-        data class JournalPosition(val epoch: String, val sequence: Long, val prunedThrough: Long)
-        data class ReceiptSnapshot(
+        private data class RemoteCursor(val epoch: String, val sequence: Long)
+        private data class JournalPosition(val epoch: String, val sequence: Long, val prunedThrough: Long)
+        private data class ReceiptSnapshot(
             val cursors: Map<String, RemoteCursor>,
             val journal: JournalPosition?,
             val domains: Set<SyncDomain>,
         )
 
         /** 同一快照读取接收游标和已合并的领域日志，避开发件确认及分批失效通知造成的漏读。 */
-        fun InfinityDatabase.remoteChatChanges(): Flow<Set<SyncDomain>> = flow {
-            var previous = emptyMap<String, RemoteCursor>()
+        internal fun InfinityDatabase.remoteChatChanges(): Flow<Set<SyncDomain>> = flow {
+            var previous: Map<String, RemoteCursor>? = null
             var lastJournal: JournalPosition? = null
             invalidationTracker.createFlow("sync_peer_cursors").collect {
                 val current = withReadSql(
@@ -229,8 +229,15 @@ class ChatStoreRemoteSyncBridge(
                     }
                     ReceiptSnapshot(cursors, journal, domains)
                 }
+                // 首次 Room 发射仅建立游标基线，避免新建 ChatViewModel 后 180ms 必然触发冗余全量重载。
+                val baseline = previous
+                if (baseline == null) {
+                    previous = current.cursors
+                    lastJournal = current.journal
+                    return@collect
+                }
                 val received = current.cursors.any { (peer, cursor) ->
-                    val before = previous[peer]
+                    val before = baseline[peer]
                     before == null || before.epoch != cursor.epoch || cursor.sequence > before.sequence
                 }
                 val priorJournal = lastJournal

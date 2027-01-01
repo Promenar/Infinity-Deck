@@ -56,85 +56,167 @@ internal fun LibraryDashboard(
 ) {
     val motion = rememberAnimationsEnabled()
     val duration = if (motion) 220 else 0
-    val openDocument: (String) -> Unit = { open(LibraryPageKeys.document(it)) }
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        // 折叠内屏在收放侧栏时保持纵向阅读顺序。
-        val wide = desktop && maxWidth >= 730.dp
-        val inset = if (wide) 30.dp else padding.calculateLeftPadding(androidx.compose.ui.unit.LayoutDirection.Ltr)
-        val daily = timeline?.day
-        val summary: @Composable () -> Unit = {
-            Column {
-                if (!latest.isNullOrEmpty()) {
-                    LibraryDigest(latest, wide, phone, now, preview, openDocument)
-                    Spacer(Modifier.height(3.dp))
-                }
-                LibraryMetrics(overview, open)
+    val openDocument: (String) -> Unit = remember(open) { { open(LibraryPageKeys.document(it)) } }
+    if (desktop) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            // 仅桌面端按 730dp 断点切分双列，将主体抽离为独立组合作用域避免过渡帧全树重组。
+            val wide = maxWidth >= 730.dp
+            LibraryDashboardBody(
+                wide = wide,
+                padding = padding,
+                phone = phone,
+                overview = overview,
+                latest = latest,
+                week = week,
+                timeline = timeline,
+                pending = pending,
+                busy = busy,
+                cited = cited,
+                preview = preview,
+                open = open,
+                openDocument = openDocument,
+                selectDay = selectDay,
+                resolve = resolve,
+                pins = pins,
+                locations = locations,
+                remote = remote,
+                now = now,
+                showLocations = showLocations,
+                duration = duration,
+            )
+        }
+    } else {
+        // 折叠内屏与手机始终保持单列纵向顺序，无需 BoxWithConstraints 子组合。
+        LibraryDashboardBody(
+            wide = false,
+            padding = padding,
+            phone = phone,
+            overview = overview,
+            latest = latest,
+            week = week,
+            timeline = timeline,
+            pending = pending,
+            busy = busy,
+            cited = cited,
+            preview = preview,
+            open = open,
+            openDocument = openDocument,
+            selectDay = selectDay,
+            resolve = resolve,
+            pins = pins,
+            locations = locations,
+            remote = remote,
+            now = now,
+            showLocations = showLocations,
+            duration = duration,
+        )
+    }
+}
+
+@Composable
+private fun LibraryDashboardBody(
+    wide: Boolean,
+    padding: PaddingValues,
+    phone: Boolean,
+    overview: LibraryOverview?,
+    latest: List<LibraryDocumentSummary>?,
+    week: List<LibraryDay>,
+    timeline: LibraryTimeline?,
+    pending: List<PendingDocument>,
+    busy: Set<String>,
+    cited: List<CitedDocument>,
+    preview: @Composable (String) -> String?,
+    open: (String) -> Unit,
+    openDocument: (String) -> Unit,
+    selectDay: (LocalDate?) -> Unit,
+    resolve: (PendingDocument) -> Unit,
+    pins: (@Composable () -> Unit)?,
+    locations: (@Composable () -> Unit)?,
+    remote: (@Composable () -> Unit)?,
+    now: Long,
+    showLocations: Boolean,
+    duration: Int,
+) {
+    val paneTransitioning = LocalPaneTransitioning.current
+    val inset = if (wide) 30.dp else padding.calculateLeftPadding(androidx.compose.ui.unit.LayoutDirection.Ltr)
+    val daily = timeline?.day
+    val placesExit = if (paneTransitioning) {
+        ExitTransition.None
+    } else {
+        shrinkVertically(tween(duration)) + fadeOut(tween(duration))
+    }
+    val summary: @Composable () -> Unit = {
+        Column {
+            if (!latest.isNullOrEmpty()) {
+                LibraryDigest(latest, wide, phone, now, preview, openDocument)
+                Spacer(Modifier.height(3.dp))
+            }
+            LibraryMetrics(overview, open)
+        }
+    }
+    val chart: @Composable () -> Unit = { LibraryWeekChart(week, daily, wide, selectDay) }
+    val recent: @Composable () -> Unit = {
+        LibraryTimelineCard(timeline, wide, now, open, onReset = { selectDay(null) })
+    }
+    val citations: @Composable () -> Unit = { LibraryReferences(cited, wide, now, open) }
+    LazyColumn(
+        Modifier.fillMaxSize().testTag("library-dashboard"),
+        contentPadding = PaddingValues(start = inset, end = inset, bottom = padding.calculateBottomPadding()),
+    ) {
+        item("summary") {
+            Box(Modifier.fillMaxWidth().padding(top = if (wide) 8.dp else 3.dp, bottom = 6.dp)) {
+                if (wide) LibrarySummaryColumns(summary, chart) else summary()
             }
         }
-        val chart: @Composable () -> Unit = { LibraryWeekChart(week, daily, wide, selectDay) }
-        val recent: @Composable () -> Unit = {
-            LibraryTimelineCard(timeline, wide, now, open, onReset = { selectDay(null) })
+        if (pins != null) item("pins") {
+            AnimatedVisibility(
+                showLocations,
+                enter = expandVertically(tween(duration)) + fadeIn(tween(duration)),
+                exit = placesExit,
+            ) { pins() }
         }
-        val citations: @Composable () -> Unit = { LibraryReferences(cited, wide, now, open) }
-        LazyColumn(
-            Modifier.fillMaxSize().testTag("library-dashboard"),
-            contentPadding = PaddingValues(start = inset, end = inset, bottom = padding.calculateBottomPadding()),
-        ) {
-            item("summary") {
-                Box(Modifier.fillMaxWidth().padding(top = if (wide) 8.dp else 3.dp, bottom = 6.dp)) {
-                    if (wide) LibrarySummaryColumns(summary, chart) else summary()
+        item("pending") {
+            AnimatedVisibility(
+                pending.isNotEmpty(),
+                enter = expandVertically(tween(duration)) + fadeIn(tween(duration)),
+                exit = shrinkVertically(tween(duration)) + fadeOut(tween(duration)),
+            ) {
+                var last by remember { mutableStateOf(pending) }
+                if (pending.isNotEmpty()) SideEffect { last = pending }
+                val tasks = pending.ifEmpty { last }
+                if (tasks.isNotEmpty()) {
+                    LibraryPendingSummary(tasks, busy, wide, { open(LibraryPageKeys.PENDING) }, resolve)
                 }
             }
-            if (pins != null) item("pins") {
-                AnimatedVisibility(
-                    showLocations,
-                    enter = expandVertically(tween(duration)) + fadeIn(tween(duration)),
-                    exit = shrinkVertically(tween(duration)) + fadeOut(tween(duration)),
-                ) { pins() }
+        }
+        if (wide) {
+            item("activity") {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(22.dp)) {
+                    Box(Modifier.weight(1.13f)) { recent() }
+                    Box(Modifier.weight(1f)) { citations() }
+                }
             }
-            item("pending") {
-                AnimatedVisibility(
-                    pending.isNotEmpty(),
-                    enter = expandVertically(tween(duration)) + fadeIn(tween(duration)),
-                    exit = shrinkVertically(tween(duration)) + fadeOut(tween(duration)),
-                ) {
-                    var last by remember { mutableStateOf(pending) }
-                    if (pending.isNotEmpty()) SideEffect { last = pending }
-                    val tasks = pending.ifEmpty { last }
-                    if (tasks.isNotEmpty()) {
-                        LibraryPendingSummary(tasks, busy, wide, { open(LibraryPageKeys.PENDING) }, resolve)
+        } else {
+            item("trend") {
+                Box(Modifier.padding(top = 5.dp)) {
+                    LibraryPanel(radius = 16) {
+                        Spacer(Modifier.height(6.dp))
+                        chart()
+                        Spacer(Modifier.height(9.dp))
                     }
                 }
             }
-            if (wide) {
-                item("activity") {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(22.dp)) {
-                        Box(Modifier.weight(1.13f)) { recent() }
-                        Box(Modifier.weight(1f)) { citations() }
-                    }
-                }
-            } else {
-                item("trend") {
-                    Box(Modifier.padding(top = 5.dp)) {
-                        LibraryPanel(radius = 16) {
-                            Spacer(Modifier.height(6.dp))
-                            chart()
-                            Spacer(Modifier.height(9.dp))
-                        }
-                    }
-                }
-                item("timeline") { recent() }
-            }
-            if (locations != null) item("locations") {
-                AnimatedVisibility(
-                    showLocations,
-                    enter = expandVertically(tween(duration)) + fadeIn(tween(duration)),
-                    exit = shrinkVertically(tween(duration)) + fadeOut(tween(duration)),
-                ) { Column(Modifier.fillMaxWidth().padding(top = 12.dp)) { locations() } }
-            }
-            if (!wide) item("cited") { citations() }
-            if (remote != null) item("remote") { Box(Modifier.padding(top = 14.dp)) { remote() } }
+            item("timeline") { recent() }
         }
+        if (locations != null) item("locations") {
+            AnimatedVisibility(
+                showLocations,
+                enter = expandVertically(tween(duration)) + fadeIn(tween(duration)),
+                exit = placesExit,
+            ) { Column(Modifier.fillMaxWidth().padding(top = 12.dp)) { locations() } }
+        }
+        if (!wide) item("cited") { citations() }
+        if (remote != null) item("remote") { Box(Modifier.padding(top = 14.dp)) { remote() } }
     }
 }
 

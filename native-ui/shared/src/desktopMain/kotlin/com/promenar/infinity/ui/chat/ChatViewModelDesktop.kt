@@ -14,6 +14,7 @@ import com.promenar.infinity.data.generation.ContextUsageEstimate
 import com.promenar.infinity.data.generation.DraftDocumentBudget
 import com.promenar.infinity.data.generation.GenerationInteractionStore
 import com.promenar.infinity.data.generation.GenerationPresentationStore
+import com.promenar.infinity.data.git.remote.LazyGitCredentialStore
 import com.promenar.infinity.data.git.remote.SecretGitCredentialStore
 import com.promenar.infinity.data.library.ask.RoomKnowledgeCitationRepository
 import com.promenar.infinity.data.media.annotation.ImageAnnotationStore
@@ -159,7 +160,7 @@ internal fun createDesktopChatViewModel(
     val fallbackLlmProvider = LlmProvider.resolving(ProtocolType.OpenAI_ChatCompletions) {
         error("请求缺少已配置的会话模型")
     }
-    val gitCredentials = SecretGitCredentialStore(graph.secretStore)
+    val gitCredentials = LazyGitCredentialStore { SecretGitCredentialStore(graph.secretStore) }
     val vault = overrides.sessionSecretVault ?: wave2.vault
     val destinations = DefaultSecretDestinationWriter(
         git = { gitCredentials },

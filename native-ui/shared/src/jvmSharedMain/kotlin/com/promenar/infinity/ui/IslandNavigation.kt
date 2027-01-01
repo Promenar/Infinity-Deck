@@ -67,7 +67,12 @@ half4 main(float2 p) {
 private fun Through(src: BackdropSource?, mod: Modifier) {
     if (src == null || LocalInspectionMode.current) return
     var extent by remember { mutableStateOf(IntSize.Zero) }
-    var origin by remember { mutableStateOf(Offset.Zero) }
+    val selfOrigin = remember { mutableStateOf(Offset.Zero) }
+    val relativeOrigin = remember(src) {
+        derivedStateOf(FrostedRelativeOffsetPolicy) { src.origin - selfOrigin.value }
+    }
+    val opticsLayer = rememberGraphicsLayer()
+    val cache = remember(src, opticsLayer) { FrostedBlurRecordCache() }
     val kernel = remember { createPlatformRuntimeShader(OPTICS) }
     val effect =
         remember(extent, kernel) {
@@ -85,11 +90,42 @@ private fun Through(src: BackdropSource?, mod: Modifier) {
         }
     Spacer(
         mod.onSizeChanged { extent = it }
-            .onGloballyPositioned { origin = it.positionInRoot() }
+            .onGloballyPositioned { selfOrigin.value = it.positionInRoot() }
             .then(optics)
             .drawWithContent {
-                val diff = src.origin - origin
-                if (src.version > 0) translate(diff.x, diff.y) { drawLayer(src.layer) }
+                val srcVer = src.version
+                val rel = relativeOrigin.value
+                val recW = size.width.roundToInt()
+                val recH = size.height.roundToInt()
+                val effectKey = if (effect != null) 1f else 5f
+                if (
+                    srcVer > 0 &&
+                    recW > 0 &&
+                    recH > 0 &&
+                    cache.needsRecord(
+                        sourceVersion = srcVer,
+                        width = recW,
+                        height = recH,
+                        dx = rel.x,
+                        dy = rel.y,
+                        margin = 0,
+                        effectRadiusPx = effectKey,
+                    )
+                ) {
+                    opticsLayer.record(size = IntSize(recW, recH)) {
+                        translate(rel.x, rel.y) { drawLayer(src.layer) }
+                    }
+                    cache.markRecorded(
+                        sourceVersion = srcVer,
+                        width = recW,
+                        height = recH,
+                        dx = rel.x,
+                        dy = rel.y,
+                        margin = 0,
+                        effectRadiusPx = effectKey,
+                    )
+                }
+                if (cache.recorded && srcVer > 0) drawLayer(opticsLayer)
                 drawContent()
             }
     )

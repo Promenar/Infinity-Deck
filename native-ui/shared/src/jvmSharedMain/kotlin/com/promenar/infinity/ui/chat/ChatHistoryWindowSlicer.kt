@@ -12,11 +12,14 @@ object ChatHistoryWindowSlicer {
     fun slice(
         allVisibleMessages: List<Message>,
         windowLimit: Int = DEFAULT_HISTORY_WINDOW_SIZE,
+        knownTotalCount: Int? = null,
     ): Window {
-        val total = allVisibleMessages.size
+        val loadedTotal = allVisibleMessages.size
         val start = windowStart(allVisibleMessages, windowLimit)
-        val messages = if (start == 0) allVisibleMessages else allVisibleMessages.subList(start, total)
-        return Window(messages, HistoryWindowState(messages.size, total, hasOlder = start > 0))
+        val messages = if (start == 0) allVisibleMessages else allVisibleMessages.subList(start, loadedTotal)
+        val effectiveTotal = maxOf(loadedTotal, knownTotalCount ?: loadedTotal)
+        val hasOlder = start > 0 || effectiveTotal > messages.size
+        return Window(messages, HistoryWindowState(messages.size, effectiveTotal, hasOlder = hasOlder))
     }
 
     fun ensureMessageIncluded(allVisibleMessages: List<Message>, currentLimit: Int, targetMessageId: String): Int {
@@ -60,6 +63,7 @@ internal class StableHistoryWindowSlicer {
     private var lastSliceInput: List<Message>? = null
     private var lastSliceInputSize: Int = -1
     private var lastWindowLimit: Int = -1
+    private var lastKnownTotalCount: Int? = null
     private var lastWindow: ChatHistoryWindowSlicer.Window? = null
 
     fun visibleMessages(rawMessages: List<Message>, replacingIds: Set<String>): List<Message> = synchronized(lock) {
@@ -89,19 +93,22 @@ internal class StableHistoryWindowSlicer {
     fun slice(
         allVisibleMessages: List<Message>,
         windowLimit: Int = DEFAULT_HISTORY_WINDOW_SIZE,
+        knownTotalCount: Int? = null,
     ): ChatHistoryWindowSlicer.Window = synchronized(lock) {
         val cached = lastWindow
         if (cached != null &&
             lastSliceInput === allVisibleMessages &&
             lastSliceInputSize == allVisibleMessages.size &&
-            lastWindowLimit == windowLimit
+            lastWindowLimit == windowLimit &&
+            lastKnownTotalCount == knownTotalCount
         ) {
             return cached
         }
-        val computed = ChatHistoryWindowSlicer.slice(allVisibleMessages, windowLimit)
+        val computed = ChatHistoryWindowSlicer.slice(allVisibleMessages, windowLimit, knownTotalCount)
         lastSliceInput = allVisibleMessages
         lastSliceInputSize = allVisibleMessages.size
         lastWindowLimit = windowLimit
+        lastKnownTotalCount = knownTotalCount
         lastWindow = computed
         computed
     }

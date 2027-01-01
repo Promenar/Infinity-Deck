@@ -31,6 +31,11 @@ import com.promenar.infinity.ui.theme.infinityDomainColors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+
+private val DEVICE_SYNC_TIME_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("MM-dd HH:mm")
 
 internal val LocalRuntimeDevices = staticCompositionLocalOf<RealtimeSyncCoordinator?> { null }
 
@@ -273,7 +278,9 @@ private fun DeviceLine(
             Text(title, fontSize = 14.sp, lineHeight = 20.sp, color = c.onSurface, fontWeight = FontWeight.Medium,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             val last = status.lastSyncedAtByPeer[peer.deviceId]
-            val time = remember(last) { last?.let { java.text.SimpleDateFormat("MM-dd HH:mm").format(java.util.Date(it)) } }
+            val time = remember(last) {
+                last?.let { DEVICE_SYNC_TIME_FORMATTER.format(Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault())) }
+            }
             InfinityMetaLine(listOfNotNull(peer.platform, time?.let { "上次同步 $it" }), color = c.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 17.sp), maxLines = 1)
         }

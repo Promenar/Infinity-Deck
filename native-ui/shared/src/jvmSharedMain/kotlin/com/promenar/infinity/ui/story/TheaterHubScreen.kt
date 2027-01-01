@@ -30,7 +30,6 @@ import com.promenar.infinity.resources.theater_lobby_stage_preview
 import com.promenar.infinity.ui.chat.rememberMergedProviderModels
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
@@ -41,10 +40,8 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.foundation.BorderStroke
@@ -107,6 +104,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -125,18 +123,24 @@ import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.promenar.infinity.data.model.ModelInfo
 import com.promenar.infinity.data.story.catalog.StoryDefaultModels
@@ -192,6 +196,7 @@ import com.promenar.infinity.ui.common.LocalInfinityNoticeController
 import com.promenar.infinity.ui.common.horizontalFadingEdges
 import com.promenar.infinity.ui.common.infinityPointerHand
 import com.promenar.infinity.ui.common.infinitySecondaryClick
+import com.promenar.infinity.ui.common.motion.LocalMotionPaused
 import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import com.promenar.infinity.ui.common.rememberInfinityMenuTouch
 import com.promenar.infinity.ui.theme.InfinityMotion
@@ -716,20 +721,58 @@ internal fun TheaterHubScreen(
                     listOf(basePage)
                 }
             }
+            val listPaneFractionState = animateFloatAsState(
+                targetValue = if (showListPane) 1f else 0f,
+                animationSpec = if (animationsEnabled) {
+                    tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate)
+                } else {
+                    snap()
+                },
+                label = "theater_list_pane_fraction",
+            )
+            val listPaneHidden by remember {
+                derivedStateOf { !showListPane && listPaneFractionState.value <= 0.001f }
+            }
+            val parentMotionPaused = LocalMotionPaused.current
             Row(modifier = Modifier.fillMaxSize()) {
-                AnimatedVisibility(
-                    visible = showListPane,
-                    enter = if (animationsEnabled) expandHorizontally() + fadeIn() else EnterTransition.None,
-                    exit = if (animationsEnabled) shrinkHorizontally() + fadeOut() else ExitTransition.None,
-                ) {
-                    Row(modifier = Modifier.fillMaxHeight()) {
-                        listPane(Modifier.width(shelfWidth), true)
-                        Box(
-                            modifier = Modifier
-                                .width(1.dp)
-                                .fillMaxHeight()
-                                .background(scheme.outlineVariant.copy(alpha = 0.45f)),
-                        )
+                // 固定宽左栏平移收放并在完全隐藏后零尺寸静音保活，避免 expandHorizontally 逐帧重排与销毁列表滚动状态。
+                CompositionLocalProvider(LocalMotionPaused provides (parentMotionPaused || listPaneHidden)) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .clipToBounds()
+                            .focusProperties { canFocus = !listPaneHidden }
+                            .then(
+                                if (listPaneHidden) {
+                                    Modifier.clearAndSetSemantics { hideFromAccessibility() }
+                                } else {
+                                    Modifier
+                                },
+                            )
+                            .layout { measurable, constraints ->
+                                if (listPaneHidden) return@layout layout(0, 0) {}
+                                val fullWidthPx = (shelfWidth + 1.dp).roundToPx().coerceIn(0, constraints.maxWidth)
+                                val placeable = measurable.measure(
+                                    constraints.copy(minWidth = fullWidthPx, maxWidth = fullWidthPx),
+                                )
+                                val fraction = listPaneFractionState.value.coerceIn(0f, 1f)
+                                val visibleWidth = (fullWidthPx * fraction).roundToInt().coerceIn(0, fullWidthPx)
+                                layout(visibleWidth, placeable.height) {
+                                    placeable.placeRelativeWithLayer(x = visibleWidth - fullWidthPx, y = 0) {
+                                        alpha = fraction
+                                    }
+                                }
+                            },
+                    ) {
+                        Row(modifier = Modifier.fillMaxHeight()) {
+                            listPane(Modifier.width(shelfWidth), true)
+                            Box(
+                                modifier = Modifier
+                                    .width(1.dp)
+                                    .fillMaxHeight()
+                                    .background(scheme.outlineVariant.copy(alpha = 0.45f)),
+                            )
+                        }
                     }
                 }
                 InfinityPageStack(
@@ -858,19 +901,15 @@ internal fun TheaterHubScreen(
 
     // SillyTavern Card Import Preview BottomSheet (compact 460dp on wide screens)
     val pending = state.pendingImport
-    val pendingImportTitle = if (pending != null) {
-        stringResource(Res.string.theater_import_preview_title, pending.decoded.card.name)
-    } else {
-        null
-    }
-    InfinityBottomSheet(
-        show = pending != null,
-        onDismiss = vm::dismissImportPreview,
-        title = pendingImportTitle,
-        height = InfinitySheetHeight.Content,
-        centeredMaxWidth = 460.dp,
-    ) {
-        if (pending != null) {
+    if (pending != null) {
+        val pendingImportTitle = stringResource(Res.string.theater_import_preview_title, pending.decoded.card.name)
+        InfinityBottomSheet(
+            show = true,
+            onDismiss = vm::dismissImportPreview,
+            title = pendingImportTitle,
+            height = InfinitySheetHeight.Content,
+            centeredMaxWidth = 460.dp,
+        ) {
             val domain = MaterialTheme.infinityDomainColors
             val card = pending.decoded.card
             val greetingsCount = 1 + card.alternateGreetings.size
@@ -965,77 +1004,87 @@ internal fun TheaterHubScreen(
     }
 
     // Import from Daily Agent Sheet (compact 460dp grouped picker)
-    TheaterCompactOptionSheet(
-        show = showAgentImportSheet,
-        onDismiss = { showAgentImportSheet = false },
-        title = stringResource(Res.string.theater_menu_import_agent),
-        centeredMaxWidth = 460.dp,
-    ) {
-        BettboxListGroup {
-            state.dailyAgents.forEachIndexed { idx, agent ->
-                if (idx > 0) InfinityGroupDivider()
-                TheaterPickerOptionRow(
-                    label = agent.name,
-                    subtitle = agent.description.takeIf(String::isNotBlank),
-                    leadingIcon = Icons.Rounded.SmartToy,
-                    onClick = {
-                        showAgentImportSheet = false
-                        vm.importCharacterFromAgent(
-                            agent = agent,
-                            onSuccess = { importedName ->
-                                pagerScope.launch {
-                                    notice?.show(
-                                        InfinityNoticeSeverity.SUCCESS,
-                                        getString(Res.string.theater_import_success, importedName),
-                                        source = InfinityNoticeSource.THEATER,
-                                    )
-                                }
-                            },
-                            onError = { err ->
-                                notice?.show(InfinityNoticeSeverity.ERROR, err, source = InfinityNoticeSource.THEATER)
-                            },
-                        )
-                    },
-                )
+    if (showAgentImportSheet) {
+        TheaterCompactOptionSheet(
+            show = true,
+            onDismiss = { showAgentImportSheet = false },
+            title = stringResource(Res.string.theater_menu_import_agent),
+            centeredMaxWidth = 460.dp,
+        ) {
+            BettboxListGroup {
+                state.dailyAgents.forEachIndexed { idx, agent ->
+                    if (idx > 0) InfinityGroupDivider()
+                    TheaterPickerOptionRow(
+                        label = agent.name,
+                        subtitle = agent.description.takeIf(String::isNotBlank),
+                        leadingIcon = Icons.Rounded.SmartToy,
+                        onClick = {
+                            showAgentImportSheet = false
+                            vm.importCharacterFromAgent(
+                                agent = agent,
+                                onSuccess = { importedName ->
+                                    pagerScope.launch {
+                                        notice?.show(
+                                            InfinityNoticeSeverity.SUCCESS,
+                                            getString(Res.string.theater_import_success, importedName),
+                                            source = InfinityNoticeSource.THEATER,
+                                        )
+                                    }
+                                },
+                                onError = { err ->
+                                    notice?.show(InfinityNoticeSeverity.ERROR, err, source = InfinityNoticeSource.THEATER)
+                                },
+                            )
+                        },
+                    )
+                }
             }
         }
     }
 
-    TheaterPersonaEditorSheet(
-        show = showPersonaEditorSheet,
-        personaId = editingPersonaId,
-        onDismiss = { showPersonaEditorSheet = false },
-    )
+    if (showPersonaEditorSheet) {
+        TheaterPersonaEditorSheet(
+            show = true,
+            personaId = editingPersonaId,
+            onDismiss = { showPersonaEditorSheet = false },
+        )
+    }
 
-    TheaterModelPickerSheet(
-        show = showGlobalChatModelPicker,
-        title = stringResource(Res.string.theater_global_chat_model),
-        defaultLabel = stringResource(Res.string.theater_follow_system_chat_model),
-        selectedModelId = state.defaultModels.chatModelId,
-        models = chatModels,
-        onSelect = vm::setDefaultChatModel,
-        onDismiss = { showGlobalChatModelPicker = false },
-    )
+    if (showGlobalChatModelPicker) {
+        TheaterModelPickerSheet(
+            show = true,
+            title = stringResource(Res.string.theater_global_chat_model),
+            defaultLabel = stringResource(Res.string.theater_follow_system_chat_model),
+            selectedModelId = state.defaultModels.chatModelId,
+            models = chatModels,
+            onSelect = vm::setDefaultChatModel,
+            onDismiss = { showGlobalChatModelPicker = false },
+        )
+    }
 
-    TheaterModelPickerSheet(
-        show = showGlobalHostModelPicker,
-        title = stringResource(Res.string.theater_global_host_model),
-        defaultLabel = stringResource(Res.string.theater_follow_room_model_plain),
-        selectedModelId = state.defaultModels.hostModelId,
-        models = chatModels,
-        onSelect = vm::setDefaultHostModel,
-        onDismiss = { showGlobalHostModelPicker = false },
-    )
+    if (showGlobalHostModelPicker) {
+        TheaterModelPickerSheet(
+            show = true,
+            title = stringResource(Res.string.theater_global_host_model),
+            defaultLabel = stringResource(Res.string.theater_follow_room_model_plain),
+            selectedModelId = state.defaultModels.hostModelId,
+            models = chatModels,
+            onSelect = vm::setDefaultHostModel,
+            onDismiss = { showGlobalHostModelPicker = false },
+        )
+    }
 
-    TheaterModelPickerSheet(
-        show = showGlobalSpeechModelPicker,
-        title = stringResource(Res.string.theater_global_speech_model),
-        defaultLabel = stringResource(Res.string.theater_follow_system_speech_model),
-        selectedModelId = state.defaultModels.speechModelId,
-        models = speechModels,
-        onSelect = vm::setDefaultSpeechModel,
-        onDismiss = { showGlobalSpeechModelPicker = false },
-    )
+    if (showGlobalSpeechModelPicker) {
+        TheaterModelPickerSheet(
+            show = true,
+            title = stringResource(Res.string.theater_global_speech_model),
+            defaultLabel = stringResource(Res.string.theater_follow_system_speech_model),
+            selectedModelId = state.defaultModels.speechModelId,
+            models = speechModels,
+            onSelect = vm::setDefaultSpeechModel,
+            onDismiss = { showGlobalSpeechModelPicker = false },
+        )
+    }
 
     val activeCloneTarget = cloningRoomTarget
     if (activeCloneTarget != null) {

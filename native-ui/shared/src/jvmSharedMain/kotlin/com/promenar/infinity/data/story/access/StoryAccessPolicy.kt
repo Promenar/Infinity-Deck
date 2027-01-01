@@ -51,15 +51,33 @@ class StoryAccessPolicy(private val db: InfinityDatabase) {
         if (viewer is StoryReader.Character) require(byId[viewer.participantId]?.presence == "PRESENT")
         validateSpeaker(speaker, byId)
 
-        val chain = mutableListOf<MessageEntity>()
+        val chainIds = mutableListOf<String>()
         val visited = hashSetOf<String>()
         var messageId = room.activeHeadMessageId
-        while (messageId != null) {
-            check(visited.add(messageId)) { "剧场消息链存在循环" }
-            val message = checkNotNull(rooms.getMessage(sessionId, messageId)) { "剧场消息链缺失祖先" }
+        if (messageId != null) {
+            val links = rooms.getMessageParentLinks(sessionId)
+            val parentById = HashMap<String, String?>(links.size)
+            for (link in links) {
+                parentById[link.id] = link.parentMessageId
+            }
+            while (messageId != null) {
+                check(visited.add(messageId)) { "剧场消息链存在循环" }
+                check(parentById.containsKey(messageId)) { "剧场消息链缺失祖先" }
+                chainIds += messageId
+                messageId = parentById[messageId]
+            }
+        }
+        val loadedById = HashMap<String, MessageEntity>(chainIds.size)
+        for (batch in chainIds.chunked(900)) {
+            for (msg in rooms.getMessagesByIds(sessionId, batch)) {
+                loadedById[msg.id] = msg
+            }
+        }
+        val chain = ArrayList<MessageEntity>(chainIds.size)
+        for (id in chainIds) {
+            val message = checkNotNull(loadedById[id]) { "剧场消息链缺失祖先" }
             validateStoryAuthor(message.storyAuthorKind, message.storyParticipantId, byId[message.storyParticipantId]?.kind)
             chain += message
-            messageId = message.parentMessageId
         }
         chain.reverse()
         val presence = presence(room, visited, viewer, speaker)
@@ -193,8 +211,9 @@ class StoryAccessPolicy(private val db: InfinityDatabase) {
                 current.playerSnapshot().roomConfig.externalKnowledge == scope.room.playerSnapshot().roomConfig.externalKnowledge)
         ) { "剧场分支或授权已变化，请重建作用域" }
         if (verifyHistory) {
-            val currentChain = rooms.getMessages(scope.sessionId)
-                .filter { it.id in scope.activeAncestorIds }.associateBy { it.id }
+            val currentChain = scope.activeAncestorIds.chunked(900)
+                .flatMap { batch -> rooms.getMessagesByIds(scope.sessionId, batch) }
+                .associateBy { it.id }
             check(scope.activeChain.all { currentChain[it.id] == it }) { "剧场消息已变化，请重建作用域" }
         }
     }

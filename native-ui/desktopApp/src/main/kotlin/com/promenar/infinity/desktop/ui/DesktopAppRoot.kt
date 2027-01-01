@@ -9,6 +9,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import com.promenar.infinity.ui.common.FrostedChromeRole
 import com.promenar.infinity.ui.common.backdropSource
+import com.promenar.infinity.ui.common.motion.LocalOpaqueOcclusionRegistry
+import com.promenar.infinity.ui.common.motion.OpaqueOcclusionRegistry
 import com.promenar.infinity.ui.common.rememberBackdropSource
 import com.promenar.infinity.ui.common.rememberFrostedChromeMaterial
 import com.promenar.infinity.ui.chat.DesktopPanelShortcuts
@@ -401,6 +403,8 @@ internal fun DesktopAppRoot(
         darkTheme = isDark,
         preferences = themePrefs,
     ) {
+        val opaqueOcclusionRegistry = remember { OpaqueOcclusionRegistry() }
+        CompositionLocalProvider(LocalOpaqueOcclusionRegistry provides opaqueOcclusionRegistry) {
         ProvideDesktopAppEnvironment(
             graph = graph,
             themePreferenceStore = themeStore,
@@ -796,6 +800,7 @@ internal fun DesktopAppRoot(
             }
             }
         }
+    }
     }
     }
 }

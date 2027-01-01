@@ -176,8 +176,8 @@ internal class DesktopWave4SysSyncRuntime private constructor(
     }
     private var skillStoreWork: Job? = null
 
-    private fun startSkillStoreWork() {
-        if (skillStoreWork?.isActive == true) return
+    internal fun startSkillStoreWork() {
+        if (closed.get() || !backupRuntime.isWriterGateOpen || skillStoreWork?.isActive == true) return
         skillStoreWork = scope.launch {
             val online = if (enableSkillStoreAutoCheck) {
                 DesktopPublicNetworkMonitor(this).status.map { it != PublicNetworkStatus.OFFLINE }
@@ -431,6 +431,7 @@ internal class DesktopWave4SysSyncRuntime private constructor(
             portraitRoot: File = StoryPortraitStore.directoryIn(paths.filesDir),
             includePetAuthoring: Boolean = true,
             startRealtime: Boolean = true,
+            startSkillStore: Boolean = true,
             onRemoteSessionDeleted: (suspend (String) -> Unit)? = null,
             enableSkillStoreAutoCheck: Boolean = secrets is MacKeychainSecretStore,
         ): DesktopWave4SysSyncRuntime {
@@ -448,7 +449,7 @@ internal class DesktopWave4SysSyncRuntime private constructor(
                     if (runtime.backupRuntime.recoverBeforeWriters() == BackupStartupState.Ready) {
                         if (startSchedules) runtime.startSchedules()
                         if (startRealtime) runtime.startRealtimeWork()
-                        runtime.startSkillStoreWork()
+                        if (startSkillStore) runtime.startSkillStoreWork()
                     }
                     runtime
                 }

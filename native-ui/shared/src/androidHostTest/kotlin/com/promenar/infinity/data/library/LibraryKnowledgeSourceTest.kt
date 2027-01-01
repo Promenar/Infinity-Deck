@@ -577,6 +577,57 @@ class LibraryKnowledgeSourceTest {
         assertThat(source.body("pdf", 100)!!.truncated).isTrue()
     }
 
+    @Test
+    fun `并发多流订阅共享单次ensureRoot并在失效后重建`() = runBlocking {
+        val rootCalls = java.util.concurrent.atomic.AtomicInteger(0)
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val preferences = context.getSharedPreferences("library-shared-root-test", Context.MODE_PRIVATE)
+        preferences.edit().clear().commit()
+        val sharedSource = DefaultLibraryKnowledgeSource(
+            database = db,
+            ensureRoot = {
+                val n = rootCalls.incrementAndGet()
+                if (n == 1) {
+                    started.complete(Unit)
+                    release.await()
+                }
+                root
+            },
+            queueState = queue,
+            readText = { _, _, _ -> LibraryExtractedText("", false) },
+            retryIndex = { _, _ -> true },
+            rebuildIndex = { _, _ -> },
+            preferences = preferences,
+            libraryLabel = { "存储空间" },
+            failedReason = { "索引失败" },
+            actionFailedReason = { "操作失败" },
+            confirmationReason = { "需要确认用量" },
+            memoryBusyReason = { "忙碌" },
+            sessionGate = sessionGate,
+            now = { now },
+        )
+
+        val jobs = listOf(
+            async { sharedSource.observeOverview().first() },
+            async { sharedSource.observePending().first() },
+            async { sharedSource.observeRecent(5).first() },
+            async { sharedSource.observeWeek().first() },
+            async { sharedSource.observeOverview().first() },
+            async { sharedSource.documentIdFor(FileRef("kb", "/missing.txt")) },
+        )
+        withTimeout(5_000) { started.await() }
+        release.complete(Unit)
+        withTimeout(5_000) { jobs.forEach { it.await() } }
+        assertThat(rootCalls.get()).isEqualTo(1)
+
+        // 备份恢复或显式失效后，下次调用重新触发 ensureRoot。
+        sharedSource.invalidateCachedRoot()
+        withTimeout(5_000) { sharedSource.observeOverview().first() }
+        assertThat(rootCalls.get()).isEqualTo(2)
+    }
+
     private fun file(id: String, path: String, directory: Boolean = false) = FileEntry(
         uuid = id, workspaceRootUuid = "root", parentUuid = if (id == "root") null else "root",
         name = path.substringAfterLast('/'), hash = "fixture-hash", mimeType = "text/plain",

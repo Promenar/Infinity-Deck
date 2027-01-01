@@ -52,10 +52,10 @@ internal class RuntimeReader(private val s: RuntimeSources) {
                             it.meter.id.startsWith("traffic:")
                     }
                     emit(page)
-                    delay(180)
+                    delay(400)
                 }
             }
-        }.flowOn(Dispatchers.IO)
+        }.distinctUntilChanged().flowOn(Dispatchers.IO)
     }
 
     suspend fun read(a: ActivityInputs, showProcess: Boolean): RuntimeFrame {
@@ -238,8 +238,10 @@ internal class RuntimeReader(private val s: RuntimeSources) {
         }
         rows.addAll(fileRows)
         val traffic=s.transfers.traffic.snapshot().takeLast(30)
+        val (liveUploads, liveDownloads) = files.filter { it.stage() == RUNNING }
+            .partition { it.direction == RemoteTransferDirection.UPLOAD }
         for (up in listOf(true,false)) {
-            val live=files.filter{(it.direction==RemoteTransferDirection.UPLOAD)==up && it.stage()==RUNNING}
+            val live = if (up) liveUploads else liveDownloads
             val values=traffic.map { (if(up)it.up else it.down)/1048576f }
             if(live.isEmpty() && values.none{it>0})continue
             val direction=if(up)"上传" else "下载"
@@ -286,10 +288,33 @@ internal class RuntimeReader(private val s: RuntimeSources) {
             if(p!=null) channel("sync","跨设备迁移","已确认",decimal(p.confirmedBytes/1048576f),"MiB",text,
                 "设备同步",text,listOf("总计" to mib(p.totalBytes),"已确认" to mib(p.confirmedBytes)),"来自同步会话，不计入远程文件流量。","sync")
         }
-        val sorted=rows.sortedWith(compareBy<RuntimeRow>{ when { it.data.attention->0;it.data.phase==RUNNING->1;it.data.ended->3;else->2 } }.thenByDescending{it.at})
-        val active=rows.count{it.data.phase==RUNNING}
-        val attention=rows.count{it.data.attention}
-        val queued=rows.count{it.data.phase==WAITING}
+        val (endedRows, activeRows) = rows.partition { it.data.ended }
+        var active = 0
+        var attention = 0
+        var queued = 0
+        for (r in activeRows) {
+            val d = r.data
+            if (d.attention) attention++
+            when (d.phase) {
+                RUNNING -> active++
+                WAITING -> queued++
+                else -> Unit
+            }
+        }
+        val sortedActive = activeRows.sortedWith(
+            compareBy<RuntimeRow> {
+                when {
+                    it.data.attention -> 0
+                    it.data.phase == RUNNING -> 1
+                    else -> 2
+                }
+            }.thenByDescending { it.at },
+        )
+        val sortedEnded = endedRows.sortedByDescending { it.at }
+        val sorted = ArrayList<RuntimeRow>(rows.size).apply {
+            addAll(sortedActive)
+            addAll(sortedEnded)
+        }
         if (a.schedules.isNotEmpty()||a.jobs.isNotEmpty()) {
             val running=a.jobs.count{it.state==BackgroundJobState.RUNNING}
             val fields=listOf("后台运行" to "$running 项","启用计划" to "${a.schedules.count{it.enabled}} 项")
@@ -311,7 +336,7 @@ internal class RuntimeReader(private val s: RuntimeSources) {
         }
         val status=when {attention>0->"待处理";active>0->"进行中";queued>0->"等待中";else->"空闲"}
         val overview=RuntimeChannel(RuntimeMeter("overview","全局活动","当前运行",active.toString(),"项",status),
-            "全局活动","运行 $active，等待 $queued，需处理 $attention",listOf("等待中" to "$queued 项","本次可查历史" to "${rows.count{it.data.ended}} 项"),
+            "全局活动","运行 $active，等待 $queued，需处理 $attention",listOf("等待中" to "$queued 项","本次可查历史" to "${endedRows.size} 项"),
             "按在管活动计数。会话、引擎操作和作业是不同对象，不代表并行会话数。")
         val firstLive = channels.indexOfFirst { it.meter.live || it.meter.warning || it.meter.id.startsWith("engine:") }
         if(firstLive>0) channels.add(0,channels.removeAt(firstLive))

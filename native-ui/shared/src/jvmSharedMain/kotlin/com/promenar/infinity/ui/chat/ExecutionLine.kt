@@ -8,8 +8,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
@@ -20,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -103,6 +102,13 @@ internal fun ExecutionLine(
     val turn = row.turn
     val locate = stringResource(Res.string.execution_locate)
     val trigger = row.schedule?.let { triggerText(it.trigger) }
+    val fontScale = LocalDensity.current.fontScale
+    val indexFontSp = executionFixedFontSizeSp(fontScale = fontScale, baseSp = 11f, minSp = 8f)
+    val turnFontSp = executionFixedFontSizeSp(
+        fontScale = fontScale,
+        baseSp = if ((turn ?: 0) >= 1000) 10f else 11f,
+        minSp = 8f,
+    )
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(fill)) {
         Row(
             Modifier.fillMaxWidth().infinityPointerHand().clickable(
@@ -111,12 +117,13 @@ internal fun ExecutionLine(
             ).padding(start = 6.dp, top = 8.dp, bottom = 7.dp, end = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            BasicText(
+            Text(
                 entry.number.toString().padStart(2, '0'),
                 Modifier.width((total.toString().length * 7 + 10).coerceIn(24, 60).dp),
-                style = mono.copy(color = if (running) colors.primary else colors.onSurfaceVariant),
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-                autoSize = TextAutoSize.StepBased(8.sp, 11.sp, .5.sp),
+                style = mono.copy(fontSize = indexFontSp.sp, color = if (running) colors.primary else colors.onSurfaceVariant),
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
             )
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -156,11 +163,17 @@ internal fun ExecutionLine(
                         .padding(horizontal = 3.dp, vertical = 6.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    BasicText(
+                    Text(
                         turn.toString().padStart(2, '0'),
-                        style = mono.copy(fontWeight = FontWeight.SemiBold, lineHeight = 14.sp, color = colors.primary),
-                        autoSize = TextAutoSize.StepBased(8.sp, 11.sp, .5.sp),
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        style = mono.copy(
+                            fontSize = turnFontSp.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            lineHeight = 14.sp,
+                            color = colors.primary,
+                        ),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     Text(stringResource(Res.string.execution_turn_unit), fontSize = 10.sp, lineHeight = 12.sp,
                         color = colors.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)

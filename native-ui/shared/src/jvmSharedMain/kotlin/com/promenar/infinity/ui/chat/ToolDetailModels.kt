@@ -287,7 +287,27 @@ internal fun planCallRecords(messages: List<Message>): List<PlanCallRecord> = me
     }
 }
 
-/** 会话级回放结果；由消息列表一次性计算。 */
+/** 极低成本预判消息列表是否可能含计划工具调用；无计划调用时直接短路跳过后台回放。 */
+internal fun hasPotentialPlanCalls(messages: List<Message>): Boolean {
+    for (message in messages) {
+        if (message.role != MessageRole.ASSISTANT) continue
+        val steps = message.executionSteps
+        if (steps.isNullOrEmpty()) continue
+        if (message.toolCalls.orEmpty().any { it.name in PLAN_REPLAY_TOOLS }) return true
+        for (step in steps) {
+            if (step.toolName in PLAN_REPLAY_TOOLS) return true
+            if (step.data?.contains("_plan") == true ||
+                step.toolArgs?.contains("_plan") == true ||
+                step.content?.contains("_plan") == true
+            ) {
+                return true
+            }
+        }
+    }
+    return false
+}
+
+/** 会话级回放结果；由消息列表一次性计算（调用方应在 Dispatchers.Default 后台执行）。 */
 internal fun planCallSnapshots(messages: List<Message>): Map<String, PlanCallSnapshot> = replayPlanCalls(planCallRecords(messages))
 
 /** 单次调用自身就能确定清单时（初始化、读取）的快照；没有会话级回放结果时使用。 */

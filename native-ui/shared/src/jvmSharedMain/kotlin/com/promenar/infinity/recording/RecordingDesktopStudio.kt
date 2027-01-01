@@ -119,6 +119,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.StateFlow
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.recording_actions
 import com.promenar.infinity.resources.recording_audio_syncing
@@ -337,6 +339,8 @@ internal fun DesktopRecordingMasterDetailLayout(
     onSwitchToLocal: () -> Unit,
     onSpeakerSelect: (RecordingSpeakerSelection) -> Unit,
     editor: RecordingInlineEditor?,
+    historySessions: StateFlow<List<RecordingSession>>? = null,
+    liveDurationMs: StateFlow<Long>? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     val motionEnabled = animationsEnabled && !LocalDesktopReduceMotion.current
@@ -394,6 +398,8 @@ internal fun DesktopRecordingMasterDetailLayout(
                     onDeleteSession = onDeleteSession,
                     onExportSession = onExportSession,
                     onRevealSessionInFinder = onRevealSessionInFinder,
+                    historySessions = historySessions,
+                    liveDurationMs = liveDurationMs,
                 )
                 VerticalDivider(color = scheme.outlineVariant.copy(alpha = 0.65f))
             }
@@ -475,6 +481,8 @@ internal fun RecordingHomeDirectory(
     sidebar: Boolean = true,
     onBack: (() -> Unit)? = null,
     onAddTile: (() -> Unit)? = null,
+    historySessions: StateFlow<List<RecordingSession>>? = null,
+    liveDurationMs: StateFlow<Long>? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     val dark = MaterialTheme.infinityDomainColors.isDark
@@ -508,28 +516,42 @@ internal fun RecordingHomeDirectory(
 
     BackHandler(enabled = searchActive && !selecting, onBack = closeSearch)
     val active = state.sessions.firstOrNull { it.id == state.activeId }
+    // 历史目录订阅不含活跃录音的稳定流，避免活跃录音检查点更新触发历史列表与日期分组重算。
+    val collectedHistory = historySessions?.collectAsStateWithLifecycle()?.value
+    val stableHistory = collectedHistory ?: remember(state.sessions, state.activeId) {
+        state.sessions.filter { it.id != state.activeId }
+    }
     val today = stringResource(Res.string.recording_today)
     val yesterday = stringResource(Res.string.recording_yesterday)
     val locale = rememberRecordingLocale()
     val dayFormat = remember(locale) { DateFormat.getDateInstance(DateFormat.MEDIUM, locale) }
     val timeFormat = remember(locale) { DateFormat.getTimeInstance(DateFormat.SHORT, locale) }
-    val groups = remember(state.sessions, state.activeId, query, filter, today, yesterday, dayFormat) {
-        fun day(date: Long) = Calendar.getInstance().apply { timeInMillis = date }
-            .let { it.get(Calendar.YEAR) to it.get(Calendar.DAY_OF_YEAR) }
-        val now = System.currentTimeMillis()
-        val yesterdayDate = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -1) }.timeInMillis
+    val allDateGroups = remember(stableHistory, today, yesterday, dayFormat) {
+        val cal = Calendar.getInstance()
+        val todayKey = cal.get(Calendar.YEAR) to cal.get(Calendar.DAY_OF_YEAR)
+        cal.add(Calendar.DAY_OF_YEAR, -1)
+        val yesterdayKey = cal.get(Calendar.YEAR) to cal.get(Calendar.DAY_OF_YEAR)
+        stableHistory.groupBy { item ->
+            cal.timeInMillis = item.createdAt
+            when (cal.get(Calendar.YEAR) to cal.get(Calendar.DAY_OF_YEAR)) {
+                todayKey -> today
+                yesterdayKey -> yesterday
+                else -> dayFormat.format(Date(item.createdAt))
+            }
+        }
+    }
+    val groups = remember(allDateGroups, query, filter) {
         val needle = query.trim()
-        val todayKey = day(now)
-        val yesterdayKey = day(yesterdayDate)
-        state.sessions
-            .filter { it.id != state.activeId && filter.matches(it, needle) }
-            .groupBy { item ->
-                when (day(item.createdAt)) {
-                    todayKey -> today
-                    yesterdayKey -> yesterday
-                    else -> dayFormat.format(Date(item.createdAt))
+        if (filter == RecordingHomeFilter.All && needle.isEmpty()) {
+            allDateGroups
+        } else {
+            buildMap {
+                allDateGroups.forEach { (dayLabel, items) ->
+                    val filtered = items.filter { filter.matches(it, needle) }
+                    if (filtered.isNotEmpty()) put(dayLabel, filtered)
                 }
             }
+        }
     }
     val matching = remember(groups, state.activeId) {
         groups.values.flatten().filter { recordingDeletable(it, state.activeId) }.mapTo(mutableSetOf()) { it.id }
@@ -786,16 +808,10 @@ internal fun RecordingHomeDirectory(
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        Text(
-                            text = recordingTimestamp(state.durationMs),
-                            style = InfinityTypography.labelMedium.copy(
-                                fontFamily = InfinityMonospace,
-                                fontFeatureSettings = "tnum",
-                                fontWeight = FontWeight.SemiBold,
-                            ),
-                            color = if (paused) scheme.onSurfaceVariant else scheme.error,
-                            maxLines = 1,
-                            softWrap = false,
+                        RecordingActiveCardDurationText(
+                            liveDurationMs = liveDurationMs,
+                            fallbackMs = state.durationMs,
+                            paused = paused,
                         )
                     }
                 }
@@ -900,6 +916,28 @@ private enum class DesktopSidebarHeaderMode {
     DEFAULT,
     SEARCH,
     SELECTING,
+}
+
+/** 活跃录音卡 1Hz 计时叶子节点，局部订阅时长流避免整条目录侧栏每秒重组。 */
+@Composable
+private fun RecordingActiveCardDurationText(
+    liveDurationMs: StateFlow<Long>?,
+    fallbackMs: Long,
+    paused: Boolean,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val elapsedMs = liveDurationMs?.collectAsStateWithLifecycle()?.value ?: fallbackMs
+    Text(
+        text = recordingTimestamp(elapsedMs),
+        style = InfinityTypography.labelMedium.copy(
+            fontFamily = InfinityMonospace,
+            fontFeatureSettings = "tnum",
+            fontWeight = FontWeight.SemiBold,
+        ),
+        color = if (paused) scheme.onSurfaceVariant else scheme.error,
+        maxLines = 1,
+        softWrap = false,
+    )
 }
 
 @Composable

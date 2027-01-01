@@ -1,5 +1,6 @@
 package com.promenar.infinity.data.story.storage
 
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.Query
@@ -177,6 +178,13 @@ abstract class StoryRoomDao {
     @Query("SELECT * FROM messages WHERE session_id = :sessionId AND session_id IN ($STORY_ROOM_SESSION_IDS) AND id = :id")
     abstract suspend fun getMessage(sessionId: String, id: String): MessageEntity?
 
+    /** 单次轻量查询会话内消息父子链，配合 Kotlin 内存校验与分批回表彻底消除 N+1 逐条查库。 */
+    @Query("SELECT id, parent_message_id FROM messages WHERE session_id = :sessionId AND session_id IN ($STORY_ROOM_SESSION_IDS)")
+    abstract suspend fun getMessageParentLinks(sessionId: String): List<StoryMessageParentLink>
+
+    @Query("SELECT * FROM messages WHERE session_id = :sessionId AND session_id IN ($STORY_ROOM_SESSION_IDS) AND id IN (:ids)")
+    abstract suspend fun getMessagesByIds(sessionId: String, ids: List<String>): List<MessageEntity>
+
     /** 读取原始存储行。展示或提供给模型前须按观看主体执行可见性策略。 */
     @Query("SELECT * FROM messages WHERE session_id = :sessionId AND session_id IN ($STORY_ROOM_SESSION_IDS) ORDER BY created_at, rowid")
     abstract suspend fun getMessages(sessionId: String): List<MessageEntity>
@@ -290,3 +298,8 @@ abstract class StoryRoomDao {
     @Query("SELECT * FROM story_runs WHERE session_id = :sessionId AND status = :status ORDER BY updated_at, id")
     abstract suspend fun getRunsByStatus(sessionId: String, status: String): List<StoryRunEntity>
 }
+
+data class StoryMessageParentLink(
+    val id: String,
+    @ColumnInfo(name = "parent_message_id") val parentMessageId: String?,
+)

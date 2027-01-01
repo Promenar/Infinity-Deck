@@ -136,6 +136,7 @@ private val messageFence = Regex("(?m)^`{3}([^\\n]*)")
 private val diagramLanguages = setOf("echarts", "plantuml", "mermaid")
 private val pendingLink = Regex("""!?\[[^\]\n]{0,256}(?:\]\([^\n)]{0,512}|\])?$""")
 private val tableSeparator = Regex("""^\|(?: *:?-+:? *\|)+ *$""")
+private val pendingTailTokens = setOf("`", "``", "!", "$", "#", "##", "###", ">")
 
 /** 只延迟放出尚未成形的图表、表格和链接。保存、复制和完成态始终使用完整原文。 */
 internal fun stableMessagePrefix(text: String): String {
@@ -149,7 +150,7 @@ internal fun stableMessagePrefix(text: String): String {
             return if (open.range.first == start || language in diagramLanguages) text.take(open.range.first) else text
         }
     }
-    if (tail in listOf("`", "``", "!", "$", "#", "##", "###", ">")) return text.take(start)
+    if (tail in pendingTailTokens) return text.take(start)
     if ('|' in text) {
         val split = text.lastIndexOf("\n\n")
         val paragraph = if (split < 0) 0 else split + 2

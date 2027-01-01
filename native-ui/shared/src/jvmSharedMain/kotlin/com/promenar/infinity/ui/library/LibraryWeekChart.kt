@@ -20,15 +20,20 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.promenar.infinity.domain.library.LibraryDay
 import com.promenar.infinity.resources.*
+import com.promenar.infinity.ui.common.LocalPaneTransitioning
 import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import com.promenar.infinity.ui.theme.InfinityPresetColors
 import org.jetbrains.compose.resources.stringResource
@@ -82,18 +87,43 @@ internal fun LibraryWeekChart(
         withStyle(emphasis) { append(number) }
     }
     val displayTitle = remember(caption, amount, emphasis) { title(caption, amount) }
+    val paneTransitioning = LocalPaneTransitioning.current
+    val reservedCache = remember { LibraryWeekReservedCache() }
+    val dayLabelsCache = remember { LibraryWeekDayLabelsCache() }
     Column(Modifier.fillMaxWidth().padding(horizontal = if (wide) 20.dp else 7.dp)) {
         BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 10.dp).heightIn(min = 30.dp)) {
-            // 为整周和单日共同预留位置，切换日期时峰值不会突然挤到下一行；结果按尺寸与文案缓存。
+            // 为整周和单日共同预留位置，切换日期时峰值不会突然挤到下一行；分栏过渡期复用旧测宽，停稳后按新宽复测。
             val available = (constraints.maxWidth - with(density) { 6.dp.roundToPx() }).coerceAtLeast(1)
-            val reservedDp = remember(available, measurer, weekly, daily, fullAmount, titleStyle, emphasis, density) {
+            val mustMeasureReserved = reservedCache.value == null ||
+                reservedCache.measurer !== measurer ||
+                reservedCache.weekly != weekly ||
+                reservedCache.daily != daily ||
+                reservedCache.fullAmount != fullAmount ||
+                reservedCache.titleStyle != titleStyle ||
+                reservedCache.emphasis != emphasis ||
+                reservedCache.density != density ||
+                (!paneTransitioning && reservedCache.available != available)
+            val reservedDp = if (mustMeasureReserved) {
                 val measured = listOfNotNull(weekly, daily).map {
                     measurer.measure(title(it, fullAmount), titleStyle, constraints = Constraints(maxWidth = available)).size
                 }
-                with(density) {
+                val result = with(density) {
                     measured.maxOf { it.width }.toDp() to measured.maxOf { it.height }.toDp()
                 }
+                reservedCache.available = available
+                reservedCache.measurer = measurer
+                reservedCache.weekly = weekly
+                reservedCache.daily = daily
+                reservedCache.fullAmount = fullAmount
+                reservedCache.titleStyle = titleStyle
+                reservedCache.emphasis = emphasis
+                reservedCache.density = density
+                reservedCache.value = result
+                result
+            } else {
+                reservedCache.value!!
             }
+            val clampedMinWidth = reservedDp.first.coerceAtMost((maxWidth - 6.dp).coerceAtLeast(0.dp))
             FlowRow(
                 Modifier.fillMaxWidth().align(Alignment.Center),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -101,7 +131,7 @@ internal fun LibraryWeekChart(
             ) {
                 Box(
                     Modifier.padding(end = 6.dp).sizeIn(
-                        minWidth = reservedDp.first,
+                        minWidth = clampedMinWidth,
                         minHeight = reservedDp.second,
                     ),
                     contentAlignment = Alignment.CenterStart,
@@ -132,8 +162,17 @@ internal fun LibraryWeekChart(
             val compactLabels = week.map { day ->
                 stringResource(Res.string.library_metric_day, day.date.dayOfMonth.toString())
             }
-            // 批量缓存 7 日坐标轴文案测宽结果，避免首帧与切换日期重组时反复测量。
-            val dayLabels = remember(week, cellWidth, shortDates, todayLabel, yesterdayLabel, compactLabels, style, measurer) {
+            // 分栏过渡期跳过每帧 TextMeasurer 重复测量，仅在跨 shortDates 断点、数据变更或停稳时重新测量。
+            val mustMeasureDays = dayLabelsCache.labels == null ||
+                dayLabelsCache.shortDates != shortDates ||
+                dayLabelsCache.week != week ||
+                dayLabelsCache.todayLabel != todayLabel ||
+                dayLabelsCache.yesterdayLabel != yesterdayLabel ||
+                dayLabelsCache.compactLabels != compactLabels ||
+                dayLabelsCache.style != style ||
+                dayLabelsCache.measurer !== measurer ||
+                (!paneTransitioning && dayLabelsCache.cellWidth != cellWidth)
+            val dayLabels = if (mustMeasureDays) {
                 week.mapIndexed { index, day ->
                     val compact = compactLabels[index]
                     val name = when (index) {
@@ -146,7 +185,19 @@ internal fun LibraryWeekChart(
                         name != compact && measurer.measure(compact, style = style, softWrap = false).size.width <= cellWidth -> compact
                         else -> day.date.dayOfMonth.toString()
                     }
+                }.also { measured ->
+                    dayLabelsCache.week = week
+                    dayLabelsCache.shortDates = shortDates
+                    dayLabelsCache.cellWidth = cellWidth
+                    dayLabelsCache.todayLabel = todayLabel
+                    dayLabelsCache.yesterdayLabel = yesterdayLabel
+                    dayLabelsCache.compactLabels = compactLabels
+                    dayLabelsCache.style = style
+                    dayLabelsCache.measurer = measurer
+                    dayLabelsCache.labels = measured
                 }
+            } else {
+                dayLabelsCache.labels!!
             }
             Row(Modifier.fillMaxSize()) {
                 week.forEachIndexed { index, day ->
@@ -237,4 +288,28 @@ private fun Modifier.weekCurve(
             drawCircle(paper, if (active) 2.dp.toPx() else 1.7.dp.toPx(), point)
         }
     }
+}
+
+private class LibraryWeekReservedCache {
+    var available: Int = -1
+    var measurer: TextMeasurer? = null
+    var weekly: String? = null
+    var daily: String? = null
+    var fullAmount: String? = null
+    var titleStyle: TextStyle? = null
+    var emphasis: SpanStyle? = null
+    var density: Density? = null
+    var value: Pair<Dp, Dp>? = null
+}
+
+private class LibraryWeekDayLabelsCache {
+    var week: List<LibraryDay>? = null
+    var shortDates: Boolean = false
+    var cellWidth: Int = -1
+    var todayLabel: String = ""
+    var yesterdayLabel: String = ""
+    var compactLabels: List<String>? = null
+    var style: TextStyle? = null
+    var measurer: TextMeasurer? = null
+    var labels: List<String>? = null
 }

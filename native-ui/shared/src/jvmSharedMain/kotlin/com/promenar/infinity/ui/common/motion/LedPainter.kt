@@ -66,19 +66,22 @@ internal class QuadList(initialCapacity: Int = 32) {
 }
 
 /**
- * 批量绘制方形灯珠：亮度量化为 [levels] 档，核心灯芯按色与亮度档平铺缓存在 [QuadList] 中，
- * 绘制时直接调用 `Canvas.drawRect` 交由 GPU `FillRectOp` 自动合批；
- * 第 [glowFrom] 档以上通过预卷积 2D 高斯精灵贴图绘制零泄漏柔光晕，深色主题叠加混合，视觉像素与原版等价。
- * 颜色 0 为主色、1 为琥珀/第三色。
+ * 批量绘制方形灯珠：亮度量化为 [levels] 档，核心灯芯与光晕按色与亮度档平铺缓存在 [QuadList] 中。
+ * 运行期走零每帧堆分配 GPU `drawVertices` 合批（[MotionSpriteAtlas] 白精灵图集 + [SpriteQuadBatch] 提交全部高斯光晕，
+ * [SolidQuadBatch] 单次提交全部解析 AA 灯芯矩形）；静态预览/Layoutlib 截图环境（或显式关闭 [useGpuBatch]）保留原参考路径，
+ * 深浅双色层序与像素数学 100% 等价。颜色 0 为主色、1 为琥珀/第三色。
  */
 internal class LedBatch(
     internal val levels: Int,
     internal val glowFrom: Int = 2,
     internal val colors: Int = 2,
+    internal var useGpuBatch: Boolean = true,
 ) {
     internal val core = Array(colors) { Array(levels) { QuadList() } }
     internal val glows = Array(colors) { Array(levels) { QuadList() } }
     internal val off = QuadList()
+    private val spriteBatch = SpriteQuadBatch()
+    private val solidBatch = SolidQuadBatch()
     private val corePaint = Paint().apply {
         isAntiAlias = true
         style = PaintingStyle.Fill
@@ -163,6 +166,151 @@ internal class LedBatch(
         whitenFrom: Int = 0,
         glowAlpha: Float = 0.8f,
         alpha: Float = 1f,
+    ) {
+        if (!useGpuBatch || isInspectionFallbackRenderer()) {
+            drawLegacy(canvas, palette, dark, blur, offColor, whitenFrom, glowAlpha, alpha)
+            return
+        }
+        if (offColor.alpha > 0f && !off.isEmpty) {
+            solidBatch.reset()
+            val offArgb = packVertexArgb(offColor.toArgb(), offColor.alpha * alpha)
+            solidBatch.addQuadList(off, offArgb)
+            solidBatch.flush(canvas, additive = false)
+        }
+        if (blur > 0f) {
+            drawBatchedGlows(canvas, palette, dark, blur, glowAlpha, alpha)
+        }
+        solidBatch.reset()
+        for (c in 0 until colors) {
+            val base = palette[c]
+            val baseRgb = base.toArgb()
+            val whitenedRgb = if (dark) lerp(base, InfinityPureWhite, 0.3f).toArgb() else baseRgb
+            for (l in 0 until levels) {
+                val list = core[c][l]
+                if (list.isEmpty) continue
+                val rgb = if (dark && l >= whitenFrom) whitenedRgb else baseRgb
+                val argb = packVertexArgb(rgb, clamp01((l + 1f) / levels * alpha))
+                solidBatch.addQuadList(list, argb)
+            }
+        }
+        if (!solidBatch.isEmpty) {
+            solidBatch.flush(canvas, additive = false)
+        }
+    }
+
+    private fun drawBatchedGlows(
+        canvas: Canvas,
+        palette: List<Color>,
+        dark: Boolean,
+        blur: Float,
+        glowAlpha: Float,
+        alpha: Float,
+    ) {
+        val blurQ = quantizeBoxSpriteBlur(blur)
+        val atlas = MotionSpriteAtlas
+        // 阶段一：在写入 canvas 之前先预热全部槽位并收敛到单一 atlas epoch，
+        // 防止浅色模式先画超大光晕回退精灵后又因 epoch 复位重画整帧导致双重叠加。
+        var warmAttempt = 0
+        while (warmAttempt < 2) {
+            val startEpoch = atlas.epoch
+            var restarted = false
+            var lastKey = 0L
+            warmOuter@ for (c in 0 until colors) {
+                for (l in glowFrom until levels) {
+                    val list = glows[c][l]
+                    if (list.isEmpty) continue
+                    val layerAlpha = clamp01((l + 1f) / levels * glowAlpha * alpha)
+                    if (layerAlpha <= 0.001f) continue
+                    val data = list.data
+                    val totalFloats = list.count * 4
+                    var i = 0
+                    while (i < totalFloats) {
+                        val gwQ = quantizeBoxSpriteDim(data[i + 2])
+                        val ghQ = quantizeBoxSpriteDim(data[i + 3])
+                        val whiteKey = packWhiteBoxGlowKey(gwQ, ghQ, blurQ)
+                        if (whiteKey != lastKey) {
+                            atlas.getOrInsertBoxGlow(gwQ, ghQ, blurQ, whiteKey)
+                            if (atlas.epoch != startEpoch) {
+                                restarted = true
+                                break@warmOuter
+                            }
+                            lastKey = whiteKey
+                        }
+                        i += 4
+                    }
+                }
+            }
+            if (!restarted) break
+            warmAttempt++
+        }
+        val committedEpoch = atlas.epoch
+        spriteBatch.reset()
+        var lastKey = 0L
+        var lastSlot: AtlasSlot? = null
+        var lastOversized = false
+        // 深色模式 BlendMode.Plus 与浅色模式 BlendMode.SrcOver 均严格按 (color, level) 顺序写入同一白精灵图集批次，
+        // 1 次 GPU drawVertices 完成全部 400–700 颗灯珠光晕提交且 100% 保持浅色层序。
+        for (c in 0 until colors) {
+            val baseRgb = palette[c].toArgb()
+            for (l in glowFrom until levels) {
+                val list = glows[c][l]
+                if (list.isEmpty) continue
+                val layerAlpha = clamp01((l + 1f) / levels * glowAlpha * alpha)
+                if (layerAlpha <= 0.001f) continue
+                val argb = packVertexArgb(baseRgb, layerAlpha)
+                val data = list.data
+                val totalFloats = list.count * 4
+                var i = 0
+                while (i < totalFloats) {
+                    val cx = data[i]
+                    val cy = data[i + 1]
+                    val gwQ = quantizeBoxSpriteDim(data[i + 2])
+                    val ghQ = quantizeBoxSpriteDim(data[i + 3])
+                    val whiteKey = packWhiteBoxGlowKey(gwQ, ghQ, blurQ)
+                    val slot = if (whiteKey == lastKey) {
+                        if (lastOversized) null else lastSlot
+                    } else {
+                        val resolved = atlas.getOrInsertBoxGlow(gwQ, ghQ, blurQ, whiteKey)
+                        val usable = if (atlas.epoch == committedEpoch) resolved else null
+                        lastKey = whiteKey
+                        lastSlot = usable
+                        lastOversized = usable == null
+                        usable
+                    }
+                    if (slot != null) {
+                        spriteBatch.addSlotCentered(slot, cx, cy, argb)
+                    } else {
+                        if (!dark && !spriteBatch.isEmpty) {
+                            spriteBatch.flush(canvas, atlas.commitTexture(), additive = false)
+                            spriteBatch.reset()
+                        }
+                        val fallback = GaussianBoxSpriteCache.getQuantized(
+                            baseRgb,
+                            gwQ,
+                            ghQ,
+                            blurQ,
+                            packBoxSpriteKey(baseRgb, gwQ, ghQ, blurQ),
+                        )
+                        canvas.drawGaussianSpriteHalo(fallback, cx, cy, layerAlpha, dark, haloPaint)
+                    }
+                    i += 4
+                }
+            }
+        }
+        if (!spriteBatch.isEmpty) {
+            spriteBatch.flush(canvas, atlas.commitTexture(), additive = dark)
+        }
+    }
+
+    private fun drawLegacy(
+        canvas: Canvas,
+        palette: List<Color>,
+        dark: Boolean,
+        blur: Float,
+        offColor: Color,
+        whitenFrom: Int,
+        glowAlpha: Float,
+        alpha: Float,
     ) {
         if (offColor.alpha > 0f && !off.isEmpty) {
             corePaint.blendMode = BlendMode.SrcOver
@@ -361,14 +509,21 @@ internal fun rememberMotionClock(
             return@LaunchedEffect
         }
         var last = withInfiniteAnimationFrameNanos { it }
+        var lastWakeNanos = System.nanoTime()
         var rawTime = clock.time
         while (true) {
             val dynamicInterval = frameIntervalState?.invoke(rawTime) ?: 0L
-            val delayMs = motionThrottleDelayMs(maxOf(minFrameIntervalNanos, dynamicInterval))
-            if (delayMs > 0L) {
-                delay(delayMs)
+            val targetInterval = maxOf(minFrameIntervalNanos, dynamicInterval)
+            if (targetInterval > 0L) {
+                // 扣除本帧调度与渲染已消耗时间再挂起，防止 60Hz 屏幕因固定 delay 滑落至 30fps。
+                val spentNanos = (System.nanoTime() - lastWakeNanos).coerceAtLeast(0L)
+                val remainingNanos = targetInterval - spentNanos - 3_000_000L
+                if (remainingNanos >= 1_000_000L) {
+                    delay(remainingNanos / 1_000_000L)
+                }
             }
             withInfiniteAnimationFrameNanos { now ->
+                lastWakeNanos = System.nanoTime()
                 val elapsedNanos = now - last
                 if (elapsedNanos > 0L) {
                     // 切到后台再回来时间隔很大，限制单帧推进量，粒子不会一下飞出去。

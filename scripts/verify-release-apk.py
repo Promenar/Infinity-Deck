@@ -170,6 +170,7 @@ LOCAL_INFERENCE_LIBRARY_PATTERN = re.compile(
     r"(?:libinfinity_llama|libllama.*|libggml.*)\.so\Z",
     re.IGNORECASE,
 )
+BASELINE_PROFILE_ASSET = "assets/dexopt/baseline.prof"
 
 
 class VerificationError(RuntimeError):
@@ -273,6 +274,21 @@ def verify_zip(apk: Path) -> None:
         raise VerificationError("APK 不是有效 ZIP 文件") from error
     if corrupt is not None:
         raise VerificationError(f"APK ZIP 条目损坏：{corrupt}")
+
+
+def verify_baseline_profile(apk: Path) -> None:
+    """确认 Release APK 包含非空 ART 基线配置文件 assets/dexopt/baseline.prof。"""
+    with zipfile.ZipFile(apk) as archive:
+        entries = {
+            info.filename.replace("\\", "/"): info
+            for info in archive.infolist()
+            if not info.is_dir()
+        }
+    info = entries.get(BASELINE_PROFILE_ASSET)
+    if info is None:
+        raise VerificationError(f"APK 缺少 ART 基线配置文件：{BASELINE_PROFILE_ASSET}")
+    if info.file_size <= 0:
+        raise VerificationError(f"APK 中的 ART 基线配置文件为空：{BASELINE_PROFILE_ASSET}")
 
 
 def verify_local_inference_artifacts(apk: Path, distribution: str) -> None:
@@ -876,6 +892,7 @@ def main() -> int:
     size = verify_file_size(apk, args.max_size_bytes)
 
     verify_zip(apk)
+    verify_baseline_profile(apk)
     verify_local_inference_artifacts(apk, args.distribution)
     verify_recording_artifacts(apk)
     verify_packaged_python_bytecode(apk)

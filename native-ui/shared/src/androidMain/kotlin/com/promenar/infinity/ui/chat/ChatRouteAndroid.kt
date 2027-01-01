@@ -39,12 +39,41 @@ import com.promenar.infinity.background.generation.NotificationPermissionPromptS
 import com.promenar.infinity.background.generation.shouldExplainNotificationPermission
 import com.promenar.infinity.background.schedule.canScheduleExact
 import com.promenar.infinity.background.schedule.exactAlarmPermissionIntent
+import com.promenar.infinity.data.artifact.ArtifactBatchResult
+import com.promenar.infinity.data.artifact.ArtifactCandidate
+import com.promenar.infinity.data.artifact.ArtifactFileSnapshot
+import com.promenar.infinity.data.artifact.ArtifactKind
+import com.promenar.infinity.data.artifact.ArtifactOrigin
+import com.promenar.infinity.data.artifact.ArtifactSummary
+import com.promenar.infinity.data.artifact.SessionArtifactRepository
+import com.promenar.infinity.data.artifact.WorkspaceChangedFile
+import com.promenar.infinity.data.canvas.CanvasDocument
+import com.promenar.infinity.data.canvas.CanvasMetadata
+import com.promenar.infinity.data.canvas.CanvasPatch
+import com.promenar.infinity.data.canvas.CanvasPreviewSnapshot
+import com.promenar.infinity.data.canvas.CanvasScreenSource
+import com.promenar.infinity.data.canvas.CanvasStore
+import com.promenar.infinity.data.canvas.PrototypeUpdate
 import com.promenar.infinity.data.local.inference.LocalSessionModelBridge
 import com.promenar.infinity.data.manager.ProviderManager
 import com.promenar.infinity.data.session.SessionRunModeCheck
+import com.promenar.infinity.data.subagent.SubagentControls
 import com.promenar.infinity.distribution.DistributionCapabilities
+import com.promenar.infinity.domain.branch.BranchControls
+import com.promenar.infinity.domain.branch.BranchPlanAnswer
+import com.promenar.infinity.domain.branch.BranchSummary
+import com.promenar.infinity.domain.branch.PendingBranchPlan
+import com.promenar.infinity.domain.branch.WorktreeEntry
 import com.promenar.infinity.domain.generation.GenerationCoordinator
+import com.promenar.infinity.domain.jobs.BackgroundJob
+import com.promenar.infinity.domain.jobs.BackgroundJobController
+import com.promenar.infinity.domain.jobs.BackgroundJobLog
+import com.promenar.infinity.domain.jobs.ClearFinishedJobsResult
 import com.promenar.infinity.domain.repository.ITaskRepository
+import com.promenar.infinity.domain.schedule.ScheduledTask
+import com.promenar.infinity.domain.schedule.ScheduledTaskController
+import com.promenar.infinity.platform.KeyValueEditor
+import com.promenar.infinity.platform.KeyValueStore
 import com.promenar.infinity.ui.chat.runmode.RunModeBadge
 import com.promenar.infinity.ui.chat.runmode.RunModeCheckpointSheet
 import com.promenar.infinity.ui.chat.runmode.RunModeCheckpointStage
@@ -56,8 +85,12 @@ import com.promenar.infinity.ui.testing.UiTags
 import com.promenar.infinity.ui.workspace.DeleteSessionFileSummary
 import com.promenar.infinity.ui.workspace.removeBranchWorktree
 import com.promenar.infinity.ui.workspace.worktreeBranchLoader
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -141,20 +174,22 @@ fun ChatRoute(
                 LocalSessionModelBridge.LOCAL_RUNTIME_PROVIDER_ID to LocalSessionModelBridge.LOCAL_RUNTIME_PROVIDER_NAME,
             readAloudBackend = { application.productionMediaRuntime.geminiAudioBackend },
             executionLedger = application.database.toolExecutionLedgerDao(),
-            executionPreferences = com.promenar.infinity.platform.AndroidKeyValueStoreFactory(application).open("execution_history_local"),
+            executionPreferences = LazyCachedKeyValueStore("execution_history_local") {
+                com.promenar.infinity.platform.AndroidKeyValueStoreFactory(application).open("execution_history_local")
+            },
             chatInspectorPreferenceStore = application.chatInspectorPreferenceStore,
             gitStatusCache = application.gitStatusCache,
             embeddingSetupHint = application.embeddingSetupHint,
             subagentRunStore = application.subagentRunStore,
-            subagentControls = application.subagentControls,
-            canvasStore = application.canvasStore,
-            sessionArtifacts = application.sessionArtifacts,
-            backgroundJobController = application.backgroundJobController,
-            scheduledTaskController = application.scheduledTaskController,
-            agentBrowserSessionIds = application.agentBrowser.sessionIds,
+            subagentControls = LazySubagentControls { application.subagentControls },
+            canvasStore = LazyCanvasStore { application.canvasStore },
+            sessionArtifacts = LazySessionArtifactRepository { application.sessionArtifacts },
+            backgroundJobController = LazyBackgroundJobController { application.backgroundJobController },
+            scheduledTaskController = LazyScheduledTaskController { application.scheduledTaskController },
+            agentBrowserSessionIdsProvider = { application.agentBrowser.sessionIds },
             agentBrowserState = { id -> application.agentBrowser.state(id) },
             observeSessionTitle = { id -> application.database.sessionDao().observeById(id).map { it?.title } },
-            branchControls = application.branchControls,
+            branchControls = LazyBranchControls { application.branchControls },
             toolLiveOutputStore = application.toolLiveOutputStore,
             longTermMemoryRepository = application.longTermMemoryRepository,
             loadDeleteSessionSummary = { id ->
@@ -486,4 +521,176 @@ private fun rememberSnapshotExporter(sessionId: String, host: ChatRouteHost): (A
             }
         }
     }
+}
+
+/** 延迟打开并内存缓存 `execution_history_local`，避免进入会话首帧在主线程触发 SharedPreferences 读盘。 */
+private class LazyCachedKeyValueStore(
+    override val name: String,
+    provider: () -> KeyValueStore,
+) : KeyValueStore {
+    private val delegate = lazy(LazyThreadSafetyMode.SYNCHRONIZED, provider)
+    private val stringSetCache = ConcurrentHashMap<String, Set<String>>()
+    private val missingSentinel = emptySet<String>()
+
+    override fun getString(key: String, defaultValue: String?): String? = delegate.value.getString(key, defaultValue)
+    override fun getInt(key: String, defaultValue: Int): Int = delegate.value.getInt(key, defaultValue)
+    override fun getLong(key: String, defaultValue: Long): Long = delegate.value.getLong(key, defaultValue)
+    override fun getFloat(key: String, defaultValue: Float): Float = delegate.value.getFloat(key, defaultValue)
+    override fun getBoolean(key: String, defaultValue: Boolean): Boolean = delegate.value.getBoolean(key, defaultValue)
+    override fun getStringSet(key: String, defaultValue: Set<String>?): Set<String>? {
+        val cached = stringSetCache[key]
+        if (cached != null) return if (cached === missingSentinel) defaultValue else cached
+        val loaded = delegate.value.getStringSet(key, null)
+        stringSetCache[key] = loaded?.toSet() ?: missingSentinel
+        return loaded ?: defaultValue
+    }
+    override fun contains(key: String): Boolean = delegate.value.contains(key)
+    override fun all(): Map<String, Any?> = delegate.value.all()
+    override fun observeKeys(): Flow<String?> = flow { emitAll(delegate.value.observeKeys()) }
+    override fun edit(): KeyValueEditor {
+        val raw = delegate.value.edit()
+        return object : KeyValueEditor {
+            private val pendingSets = LinkedHashMap<String, Set<String>?>()
+            private var cleared = false
+            override fun putString(key: String, value: String?): KeyValueEditor { raw.putString(key, value); return this }
+            override fun putInt(key: String, value: Int): KeyValueEditor { raw.putInt(key, value); return this }
+            override fun putLong(key: String, value: Long): KeyValueEditor { raw.putLong(key, value); return this }
+            override fun putFloat(key: String, value: Float): KeyValueEditor { raw.putFloat(key, value); return this }
+            override fun putBoolean(key: String, value: Boolean): KeyValueEditor { raw.putBoolean(key, value); return this }
+            override fun putStringSet(key: String, value: Set<String>?): KeyValueEditor {
+                pendingSets[key] = value?.toSet()
+                raw.putStringSet(key, value)
+                return this
+            }
+            override fun remove(key: String): KeyValueEditor {
+                pendingSets[key] = null
+                raw.remove(key)
+                return this
+            }
+            override fun clear(): KeyValueEditor {
+                cleared = true
+                pendingSets.clear()
+                raw.clear()
+                return this
+            }
+            private fun syncCache() {
+                if (cleared) stringSetCache.clear()
+                pendingSets.forEach { (k, v) ->
+                    stringSetCache[k] = v ?: missingSentinel
+                }
+            }
+            override fun apply() {
+                syncCache()
+                raw.apply()
+            }
+            override fun commit(): Boolean {
+                val ok = raw.commit()
+                if (ok) syncCache()
+                return ok
+            }
+        }
+    }
+}
+
+internal class LazyCanvasStore(provider: () -> CanvasStore) : CanvasStore {
+    private val delegate = lazy(LazyThreadSafetyMode.SYNCHRONIZED, provider)
+    override suspend fun list(sessionId: String): List<CanvasMetadata> = delegate.value.list(sessionId)
+    override fun observe(sessionId: String): Flow<List<CanvasMetadata>> = flow { emitAll(delegate.value.observe(sessionId)) }
+    override suspend fun create(sessionId: String, title: String, html: String, createdByMessageId: String): CanvasDocument =
+        delegate.value.create(sessionId, title, html, createdByMessageId)
+    override suspend fun update(
+        sessionId: String,
+        id: String,
+        html: String?,
+        patches: List<CanvasPatch>?,
+        expectedVersion: Int?,
+    ): CanvasDocument = delegate.value.update(sessionId, id, html, patches, expectedVersion)
+    override suspend fun read(sessionId: String, id: String, version: Int?): CanvasDocument? =
+        delegate.value.read(sessionId, id, version)
+    override suspend fun readPreviewHtml(sessionId: String, id: String, version: Int?): CanvasPreviewSnapshot? =
+        delegate.value.readPreviewHtml(sessionId, id, version)
+    override fun cachedMetadata(sessionId: String): List<CanvasMetadata>? =
+        if (delegate.isInitialized()) delegate.value.cachedMetadata(sessionId) else null
+    override suspend fun syncFromWorkspace(sessionId: String, id: String): CanvasDocument? =
+        delegate.value.syncFromWorkspace(sessionId, id)
+    override suspend fun createPrototype(
+        sessionId: String,
+        title: String,
+        screens: List<CanvasScreenSource>,
+        createdByMessageId: String,
+    ): CanvasDocument = delegate.value.createPrototype(sessionId, title, screens, createdByMessageId)
+    override suspend fun updatePrototype(
+        sessionId: String,
+        id: String,
+        update: PrototypeUpdate,
+        expectedVersion: Int?,
+    ): CanvasDocument = delegate.value.updatePrototype(sessionId, id, update, expectedVersion)
+    override suspend fun deleteSession(sessionId: String) = delegate.value.deleteSession(sessionId)
+    override suspend fun copySession(sourceSessionId: String, targetSessionId: String, messageIdMap: Map<String, String>) =
+        delegate.value.copySession(sourceSessionId, targetSessionId, messageIdMap)
+}
+
+private class LazySessionArtifactRepository(provider: () -> SessionArtifactRepository) : SessionArtifactRepository {
+    private val delegate = lazy(LazyThreadSafetyMode.SYNCHRONIZED, provider)
+    override fun observe(sessionId: String): Flow<List<ArtifactSummary>> = flow { emitAll(delegate.value.observe(sessionId)) }
+    override suspend fun publishFile(
+        sessionId: String,
+        path: String,
+        title: String?,
+        kind: ArtifactKind?,
+        origin: ArtifactOrigin,
+        messageId: String?,
+    ): ArtifactSummary = delegate.value.publishFile(sessionId, path, title, kind, origin, messageId)
+    override suspend fun readFile(sessionId: String, id: String, version: Int?): ArtifactFileSnapshot? =
+        delegate.value.readFile(sessionId, id, version)
+    override suspend fun candidates(
+        sessionId: String,
+        changes: List<WorkspaceChangedFile>,
+        excludedPathPrefixes: Set<String>,
+    ): List<ArtifactCandidate> = delegate.value.candidates(sessionId, changes, excludedPathPrefixes)
+    override suspend fun ignoreCandidate(sessionId: String, path: String) = delegate.value.ignoreCandidate(sessionId, path)
+    override suspend fun ignoreCandidates(sessionId: String, paths: List<String>): ArtifactBatchResult =
+        delegate.value.ignoreCandidates(sessionId, paths)
+    override suspend fun claimCandidates(sessionId: String, paths: List<String>): ArtifactBatchResult =
+        delegate.value.claimCandidates(sessionId, paths)
+    override fun cachedArtifacts(sessionId: String): List<ArtifactSummary>? =
+        if (delegate.isInitialized()) delegate.value.cachedArtifacts(sessionId) else null
+}
+
+private class LazyBackgroundJobController(provider: () -> BackgroundJobController) : BackgroundJobController {
+    private val delegate = lazy(LazyThreadSafetyMode.SYNCHRONIZED, provider)
+    override fun observe(sessionId: String?): Flow<List<BackgroundJob>> = flow { emitAll(delegate.value.observe(sessionId)) }
+    override suspend fun readLog(sessionId: String, reference: String): BackgroundJobLog =
+        delegate.value.readLog(sessionId, reference)
+    override suspend fun clearFinished(sessionId: String): ClearFinishedJobsResult =
+        delegate.value.clearFinished(sessionId)
+    override suspend fun stop(jobId: String): Boolean = delegate.value.stop(jobId)
+}
+
+private class LazyScheduledTaskController(provider: () -> ScheduledTaskController) : ScheduledTaskController {
+    private val delegate = lazy(LazyThreadSafetyMode.SYNCHRONIZED, provider)
+    override fun observe(sessionId: String?): Flow<List<ScheduledTask>> = flow { emitAll(delegate.value.observe(sessionId)) }
+    override suspend fun pause(id: String) = delegate.value.pause(id)
+    override suspend fun resume(id: String) = delegate.value.resume(id)
+    override suspend fun delete(id: String) = delegate.value.delete(id)
+}
+
+private class LazyBranchControls(provider: () -> BranchControls) : BranchControls {
+    private val delegate = lazy(LazyThreadSafetyMode.SYNCHRONIZED, provider)
+    override fun observeBranches(parentSessionId: String): Flow<List<BranchSummary>> =
+        flow { emitAll(delegate.value.observeBranches(parentSessionId)) }
+    override fun observePendingPlan(sessionId: String): Flow<PendingBranchPlan?> =
+        flow { emitAll(delegate.value.observePendingPlan(sessionId)) }
+    override suspend fun resolvePlan(pending: PendingBranchPlan, answer: BranchPlanAnswer) =
+        delegate.value.resolvePlan(pending, answer)
+    override suspend fun removeWorktree(branchSessionId: String): Result<Unit> =
+        delegate.value.removeWorktree(branchSessionId)
+    override suspend fun listWorktrees(sessionId: String): Result<List<WorktreeEntry>> =
+        delegate.value.listWorktrees(sessionId)
+}
+
+private class LazySubagentControls(provider: () -> SubagentControls) : SubagentControls {
+    private val delegate = lazy(LazyThreadSafetyMode.SYNCHRONIZED, provider)
+    override fun releaseWait(sessionId: String, stepId: String) = delegate.value.releaseWait(sessionId, stepId)
+    override suspend fun stop(sessionId: String, runId: String) = delegate.value.stop(sessionId, runId)
 }

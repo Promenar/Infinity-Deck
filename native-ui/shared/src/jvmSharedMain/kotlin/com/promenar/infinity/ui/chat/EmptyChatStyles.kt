@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -17,6 +16,7 @@ import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.PaintingStyle
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
@@ -37,6 +37,8 @@ import com.promenar.infinity.ui.common.motion.motionHash
 import com.promenar.infinity.ui.common.motion.pow14
 import com.promenar.infinity.ui.common.motion.rememberMotionClock
 import com.promenar.infinity.ui.common.motion.rememberMotionPalette
+import com.promenar.infinity.ui.common.motion.rememberOcclusionVisibility
+import com.promenar.infinity.ui.common.motion.trackOcclusionVisibility
 import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import com.promenar.infinity.ui.theme.EmptyChatStyle
 import kotlin.math.PI
@@ -101,6 +103,22 @@ private const val FlowParticles = 2000
 private const val MorphParticleCount = 1100
 private const val GlobeBeads = 700
 private const val DustCount = 70
+internal const val EMPTY_CHAT_STEADY_FRAME_INTERVAL_NANOS = 33_333_333L
+internal const val EMPTY_CHAT_ACTIVE_FRAME_INTERVAL_NANOS = 16_666_667L
+
+/** 按样式、交互态与变形阶段解析 30/60fps 帧间隔：稳态慢扫光 30fps，流动粒子/变形/手势交互 60fps，小预览固定 30fps。 */
+internal fun emptyChatStyleFrameIntervalNanos(
+    style: EmptyChatStyle,
+    interacting: Boolean,
+    burstActive: Boolean,
+    morphTransitioning: Boolean,
+    isPreviewScale: Boolean,
+): Long = when {
+    isPreviewScale -> EMPTY_CHAT_STEADY_FRAME_INTERVAL_NANOS
+    interacting || burstActive || morphTransitioning -> EMPTY_CHAT_ACTIVE_FRAME_INTERVAL_NANOS
+    style == EmptyChatStyle.MOBIUS -> EMPTY_CHAT_ACTIVE_FRAME_INTERVAL_NANOS
+    else -> EMPTY_CHAT_STEADY_FRAME_INTERVAL_NANOS
+}
 
 /**
  * 灯语与莫比乌斯类空会话动画：灯珠字标、粒子流环、灯珠环、字标变形、灯珠星球与灯珠变形（交给 [LedMorphWordmark]）。颜色都跟随主题色。
@@ -125,18 +143,34 @@ internal fun LedEmptyChat(
     val inspection = LocalInspectionMode.current
     val animate = rememberAnimationsEnabled() && !inspection
     val palette = rememberMotionPalette()
-    val clock = rememberMotionClock(running = animate)
     val scene = remember(style, particleScale) { EmptyChatScene(style) }
-    val dim by animateFloatAsState(if (dispersed) 0.3f else 1f, tween(500), label = "empty_scene_dim")
+    val visibility = rememberOcclusionVisibility()
+    val clock = rememberMotionClock(
+        running = animate && visibility.visible,
+        frameIntervalNanos = { clockTime ->
+            val interacting = pointer != null && !pointer.root[0].isNaN()
+            val burstActive = (clockTime - scene.burstTime) in 0f..1.8f || scene.ripples.isNotEmpty()
+            val morphTransitioning = style == EmptyChatStyle.MORPH &&
+                (scene.morph?.progress?.let { it > 0.001f && it < 0.999f } == true)
+            emptyChatStyleFrameIntervalNanos(
+                style = style,
+                interacting = interacting,
+                burstActive = burstActive,
+                morphTransitioning = morphTransitioning,
+                isPreviewScale = particleScale < 0.99f,
+            )
+        },
+    )
+    val dimState = animateFloatAsState(if (dispersed) 0.3f else 1f, tween(500), label = "empty_scene_dim")
     val needsMask = style == EmptyChatStyle.LED_WORDMARK || style == EmptyChatStyle.MORPH
 
-    BoxWithConstraints(modifier) {
+    BoxWithConstraints(modifier.trackOcclusionVisibility(visibility)) {
         val widthPx = constraints.maxWidth.toFloat()
         val heightPx = constraints.maxHeight.toFloat()
         val centerY = heightPx * centerFraction
         val mask = rememberWordmarkMask(needsMask, wordmark, widthPx, heightPx, centerY, density)
         val origin = remember { floatArrayOf(0f, 0f) }
-        Canvas(Modifier.fillMaxSize().clearAndSetSemantics {}.trackCanvasOrigin(origin)) {
+        Canvas(Modifier.fillMaxSize().graphicsLayer().clearAndSetSemantics {}.trackCanvasOrigin(origin)) {
             // 静止时停在 1.3 秒，画面固定。
             val time = if (animate) clock.time else 1.3f
             val delta = if (animate) scene.advance(time) else 0f
@@ -153,6 +187,7 @@ internal fun LedEmptyChat(
                     EmptyChatStyle.LED_MORPH, EmptyChatStyle.FLOW -> Unit
                 }
             }
+            val dim = dimState.value
             if (dim >= 0.999f) {
                 // 全不透明稳态跳过离屏 saveLayerAlpha，避免每帧分配全屏离屏 FBO。
                 drawCurrentStyle()

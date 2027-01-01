@@ -34,7 +34,9 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.runtime.withFrameNanos
+import com.promenar.infinity.ui.common.motion.LocalMotionPaused
 import com.promenar.infinity.ui.common.rememberStreamAnimationsEnabled
+import com.promenar.infinity.ui.sync.LocalWorkspaceVisible
 import com.promenar.infinity.ui.theme.InfinityTypography
 import kotlinx.coroutines.flow.collectLatest
 import kotlin.math.roundToInt
@@ -75,7 +77,9 @@ internal fun RowScope.ThinkingPreview(reasoning: String, rate: ThinkingRateHolde
     }
     val latest by rememberUpdatedState(reasoning)
     var tick by remember { mutableIntStateOf(0) }
-    LaunchedEffect(engine) {
+    val motionVisible = LocalWorkspaceVisible.current && !LocalMotionPaused.current
+    LaunchedEffect(engine, motionVisible) {
+        if (!motionVisible) return@LaunchedEffect
         snapshotFlow { latest }.collectLatest {
             do {
                 withFrameNanos { nanos ->

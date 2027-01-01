@@ -14,23 +14,24 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.PaintingStyle
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -41,12 +42,18 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.brand_wordmark
 import com.promenar.infinity.resources.chat_empty_prompt
 import com.promenar.infinity.ui.common.motion.LocalMotionPaused
+import com.promenar.infinity.ui.common.motion.motionThrottleDelayMs
 import com.promenar.infinity.ui.common.motion.rasterizeWordmarkAlpha
 import com.promenar.infinity.ui.common.motion.rememberMotionPalette
+import com.promenar.infinity.ui.common.motion.rememberOcclusionVisibility
+import com.promenar.infinity.ui.common.motion.trackOcclusionVisibility
 import com.promenar.infinity.ui.common.motion.vividAccent as motionVividAccent
 import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import com.promenar.infinity.ui.sync.LocalWorkspaceVisible
@@ -56,6 +63,7 @@ import com.promenar.infinity.ui.theme.LocalInfinityMotionStyles
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import kotlin.math.sin
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.stringResource
 
@@ -109,7 +117,7 @@ internal fun EmptyChatWordmark(dispersed: Boolean, pointer: WordmarkPointer, mod
             LedEmptyChat(style = style, dispersed = dispersed, pointer = pointer, modifier = Modifier.fillMaxSize())
         }
 
-        val promptAlpha by animateFloatAsState(if (dispersed) 0f else 1f, tween(500), label = "empty_prompt_alpha")
+        val promptAlphaState = animateFloatAsState(if (dispersed) 0f else 1f, tween(500), label = "empty_prompt_alpha")
         // 提示语放在图形下方：字标下方 56dp，莫比乌斯带与球体按各自的尺寸往下让。
         val promptGap = emptyChatPromptGapDp(style, maxWidth.value, maxHeight.value).dp
         val promptTop by animateDpAsState(with(LocalDensity.current) { centerY.toDp() } + promptGap, label = "empty_prompt_top")
@@ -118,7 +126,7 @@ internal fun EmptyChatWordmark(dispersed: Boolean, pointer: WordmarkPointer, mod
                 .fillMaxWidth()
                 .offset(y = promptTop)
                 .padding(horizontal = 24.dp)
-                .alpha(promptAlpha),
+                .graphicsLayer { alpha = promptAlphaState.value },
             contentAlignment = Alignment.TopCenter,
         ) {
             Text(
@@ -129,6 +137,19 @@ internal fun EmptyChatWordmark(dispersed: Boolean, pointer: WordmarkPointer, mod
             )
         }
     }
+}
+
+/** 粒子字标帧间隔策略：入场聚拢、散开/复原及手指划动维持 60fps，稳态微呼吸或小预览降为 30fps。 */
+internal fun particleWordmarkFrameIntervalNanos(
+    simTime: Float,
+    lastTransitionTime: Float,
+    dispersed: Boolean,
+    interacting: Boolean,
+    isPreviewScale: Boolean,
+): Long = when {
+    isPreviewScale -> EMPTY_CHAT_STEADY_FRAME_INTERVAL_NANOS
+    interacting || dispersed || (simTime - lastTransitionTime) < 2.5f -> EMPTY_CHAT_ACTIVE_FRAME_INTERVAL_NANOS
+    else -> EMPTY_CHAT_STEADY_FRAME_INTERVAL_NANOS
 }
 
 /**
@@ -149,14 +170,32 @@ internal fun ParticleWordmark(
     val density = LocalDensity.current.density
     val inspection = LocalInspectionMode.current
     val animate = rememberAnimationsEnabled() && !inspection
-    val running = animate && LocalWorkspaceVisible.current && !LocalMotionPaused.current
+    val visibility = rememberOcclusionVisibility()
+    val shouldTrack = animate && LocalWorkspaceVisible.current && !LocalMotionPaused.current && visibility.visible
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var resumed by remember(lifecycle, shouldTrack) {
+        mutableStateOf(shouldTrack && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+    }
+    DisposableEffect(lifecycle, shouldTrack) {
+        if (!shouldTrack) {
+            resumed = false
+            return@DisposableEffect onDispose {}
+        }
+        resumed = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        val observer = LifecycleEventObserver { source, _ ->
+            resumed = source.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    val running = shouldTrack && resumed
     val dark = MaterialTheme.infinityDomainColors.isDark
     val motionPalette = rememberMotionPalette()
     val secondary = MaterialTheme.colorScheme.secondary.let { if (dark) it else motionVividAccent(it) }
     val palette = remember(motionPalette.a, motionPalette.b, secondary) { listOf(motionPalette.a, motionPalette.b, secondary) }
     val shape = remember(maxTextSizeDp, logoLimit, ambientCount) { WordmarkShape(maxTextSizeDp, logoLimit, ambientCount) }
 
-    BoxWithConstraints(modifier) {
+    BoxWithConstraints(modifier.trackOcclusionVisibility(visibility)) {
         val widthPx = constraints.maxWidth.toFloat()
         val heightPx = constraints.maxHeight.toFloat()
         val centerY = heightPx * centerFraction
@@ -172,7 +211,8 @@ internal fun ParticleWordmark(
             }
         }
         var frame by remember { mutableLongStateOf(0L) }
-        var simTime by remember(particles) { mutableFloatStateOf(0f) }
+        // index 0 = 累计模拟秒数；index 1 = 最近一次散开/聚拢切换时刻（仅循环内读写，零快照开销）。
+        val simClock = remember(particles) { floatArrayOf(0f, 0f) }
         val origin = remember { floatArrayOf(0f, 0f) }
 
         LaunchedEffect(particles, centerY, animate) {
@@ -186,23 +226,34 @@ internal fun ParticleWordmark(
 
         LaunchedEffect(particles, dispersed) {
             val system = particles ?: return@LaunchedEffect
+            simClock[1] = simClock[0]
             if (dispersed) system.disperse(widthPx / 2f, centerY) else system.reform()
         }
-        LaunchedEffect(particles, running) {
+        LaunchedEffect(particles, running, logoLimit) {
             val system = particles ?: return@LaunchedEffect
             if (!running) return@LaunchedEffect
-            var last = -1L
+            var last = withInfiniteAnimationFrameNanos { it }
             while (true) {
+                val interacting = pointer != null && !pointer.root[0].isNaN()
+                val intervalNanos = particleWordmarkFrameIntervalNanos(
+                    simTime = simClock[0],
+                    lastTransitionTime = simClock[1],
+                    dispersed = system.dispersed,
+                    interacting = interacting,
+                    isPreviewScale = logoLimit < WordmarkLogoLimit,
+                )
+                val delayMs = motionThrottleDelayMs(intervalNanos)
+                if (delayMs > 0L) delay(delayMs)
                 withInfiniteAnimationFrameNanos { now ->
-                    if (last > 0) {
-                        val delta = ((now - last) / 1_000_000_000f).coerceAtMost(0.1f)
-                        simTime += delta
+                    val delta = ((now - last) / 1_000_000_000f).coerceAtMost(0.1f)
+                    if (delta > 0f) {
+                        simClock[0] += delta
                         val pointerX = pointer?.let { it.root[0] - origin[0] } ?: Float.NaN
                         val pointerY = pointer?.let { it.root[1] - origin[1] } ?: Float.NaN
-                        system.step(delta, simTime, pointerX, pointerY)
+                        system.step(delta, simClock[0], pointerX, pointerY)
+                        frame = now
                     }
                     last = now
-                    frame = now
                 }
             }
         }
@@ -219,6 +270,7 @@ internal fun ParticleWordmark(
         Canvas(
             Modifier
                 .fillMaxSize()
+                .graphicsLayer()
                 .clearAndSetSemantics {}
                 .onGloballyPositioned { coordinates ->
                     val position = coordinates.positionInRoot()

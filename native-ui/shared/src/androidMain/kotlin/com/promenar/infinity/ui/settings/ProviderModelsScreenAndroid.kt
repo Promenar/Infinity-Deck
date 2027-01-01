@@ -58,37 +58,54 @@ fun ProviderModelsScreen(
         models.filter { it.providerId == providerId }
     }
 
-    val state = ProviderModelsScreenState(
-        providerName = effectiveTitle,
-        providerId = providerId,
-        isFetching = isFetching,
-        syncNotice = syncNotice,
-        models = scopedModels,
-        modelTestStates = modelTestStates,
-        catalogStatus = catalogStatus,
-        lastSyncAtMillis = providerStatuses[providerId]?.lastModelSyncAtMillis,
-        providerBaseUrl = provider?.baseUrl,
-        isTailnetProvider = isTailnetProvider,
-    )
+    val lastSyncAtMillis = providerStatuses[providerId]?.lastModelSyncAtMillis
+    val providerBaseUrl = provider?.baseUrl
+    val state = remember(
+        effectiveTitle,
+        providerId,
+        isFetching,
+        syncNotice,
+        scopedModels,
+        modelTestStates,
+        catalogStatus,
+        lastSyncAtMillis,
+        providerBaseUrl,
+        isTailnetProvider,
+    ) {
+        ProviderModelsScreenState(
+            providerName = effectiveTitle,
+            providerId = providerId,
+            isFetching = isFetching,
+            syncNotice = syncNotice,
+            models = scopedModels,
+            modelTestStates = modelTestStates,
+            catalogStatus = catalogStatus,
+            lastSyncAtMillis = lastSyncAtMillis,
+            providerBaseUrl = providerBaseUrl,
+            isTailnetProvider = isTailnetProvider,
+        )
+    }
 
-    val actions = ProviderModelsScreenActions(
-        onRefresh = { viewModel.refreshProviderModels(providerId) },
-        onAdd = { id, name -> viewModel.addCustomModel(providerId, id, name) },
-        onDisableAll = { viewModel.disableAllModels(providerId) },
-        onDeleteAll = { viewModel.deleteAllModels(providerId) },
-        onUpdate = { viewModel.updateUserModel(it) },
-        onToggle = { modelId -> viewModel.toggleModel(modelId) },
-        onTest = { modelId -> viewModel.testModel(modelId) },
-        onCancelTest = { modelId -> viewModel.cancelModelTest(modelId) },
-        onDelete = { modelId -> viewModel.deleteModel(modelId) },
-        onClearNotice = { viewModel.clearSyncNotice() },
-        onRefreshCatalog = { viewModel.refreshModelCatalog() },
-        onEditProvider = { onNavigateToSecondary(NavDestinations.providerForm(providerId)) },
-        onOpenMediaModel = { onNavigateToSecondary(MediaSettingsRoutes.model(it)) },
-        onSetMediaSettings = { modelId, settings -> viewModel.setMediaModelSettings(modelId, settings) },
-        onSetCustomPricing = { modelId, pricing -> viewModel.setCustomModelPricing(modelId, pricing) },
-        onPreviewCatalogMatch = { remoteId -> viewModel.previewModelCatalogMatch(providerId, remoteId) },
-    )
+    val actions = remember(viewModel, providerId, onNavigateToSecondary) {
+        ProviderModelsScreenActions(
+            onRefresh = { viewModel.refreshProviderModels(providerId) },
+            onAdd = { id, name -> viewModel.addCustomModel(providerId, id, name) },
+            onDisableAll = { viewModel.disableAllModels(providerId) },
+            onDeleteAll = { viewModel.deleteAllModels(providerId) },
+            onUpdate = { viewModel.updateUserModel(it) },
+            onToggle = { modelId -> viewModel.toggleModel(modelId) },
+            onTest = { modelId -> viewModel.testModel(modelId) },
+            onCancelTest = { modelId -> viewModel.cancelModelTest(modelId) },
+            onDelete = { modelId -> viewModel.deleteModel(modelId) },
+            onClearNotice = { viewModel.clearSyncNotice() },
+            onRefreshCatalog = { viewModel.refreshModelCatalog() },
+            onEditProvider = { onNavigateToSecondary(NavDestinations.providerForm(providerId)) },
+            onOpenMediaModel = { onNavigateToSecondary(MediaSettingsRoutes.model(it)) },
+            onSetMediaSettings = { modelId, settings -> viewModel.setMediaModelSettings(modelId, settings) },
+            onSetCustomPricing = { modelId, pricing -> viewModel.setCustomModelPricing(modelId, pricing) },
+            onPreviewCatalogMatch = { remoteId -> viewModel.previewModelCatalogMatch(providerId, remoteId) },
+        )
+    }
 
     ProviderModelsScreenContent(
         state = state,

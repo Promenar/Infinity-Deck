@@ -9,9 +9,9 @@ import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.WorkHistory
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -33,7 +33,9 @@ import com.promenar.infinity.navigation.NavDestinations
 import com.promenar.infinity.ui.common.HomeNavigationRow
 import com.promenar.infinity.ui.linux.settings.LinuxEntryRow
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -47,17 +49,27 @@ internal data class EnvironmentConnectionState(
     val builtInProxyState: BuiltInProxyState? = null,
 )
 
-/** 收集各行状态：Termux 在每次回到前台时于 IO 线程重新检测。 */
+/** 收集各行状态：冷单例全部在 IO 线程异步获取后再订阅，Termux 在每次回到前台时于 IO 线程重新检测。 */
 @Composable
 internal fun rememberEnvironmentConnectionState(): EnvironmentConnectionState {
     val application = LocalContext.current.applicationContext as InfinityApplication
-    val linuxState by application.linux.runtime.state.collectAsState()
-    val linuxAgentEnabled by application.linux.runtime.agentEnabled.collectAsState()
-    val sshHosts by remember(application) {
-        application.sshHostStore.observeHosts().flowOn(Dispatchers.IO)
-    }.collectAsState(initial = null)
-    val tailscaleState by application.tailnetManager.state.collectAsState()
-    val builtInProxyState by application.builtInProxyManager.state.collectAsState()
+    val linuxSnapshot by produceState<Pair<LinuxRuntimeState?, Boolean>>(null to true, application) {
+        val runtime = withContext(Dispatchers.IO) { application.linux.runtime }
+        combine(runtime.state, runtime.agentEnabled) { state, enabled -> state to enabled }
+            .collect { value = it }
+    }
+    val sshHostCount by produceState<Int?>(null, application) {
+        val hostsFlow = withContext(Dispatchers.IO) { application.sshHostStore.observeHosts() }
+        hostsFlow.map { it.size }.flowOn(Dispatchers.IO).collect { value = it }
+    }
+    val tailscaleState by produceState<TailnetState?>(null, application) {
+        val stateFlow = withContext(Dispatchers.IO) { application.tailnetManager.state }
+        stateFlow.collect { value = it }
+    }
+    val builtInProxyState by produceState<BuiltInProxyState?>(null, application) {
+        val stateFlow = withContext(Dispatchers.IO) { application.builtInProxyManager.state }
+        stateFlow.collect { value = it }
+    }
     var termuxAvailability by remember { mutableStateOf<TermuxAvailability?>(null) }
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
@@ -70,14 +82,16 @@ internal fun rememberEnvironmentConnectionState(): EnvironmentConnectionState {
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
-    return EnvironmentConnectionState(
-        linuxState = linuxState,
-        linuxAgentEnabled = linuxAgentEnabled,
-        termuxAvailability = termuxAvailability,
-        sshHostCount = sshHosts?.size,
-        tailscaleState = tailscaleState,
-        builtInProxyState = builtInProxyState,
-    )
+    return remember(linuxSnapshot, termuxAvailability, sshHostCount, tailscaleState, builtInProxyState) {
+        EnvironmentConnectionState(
+            linuxState = linuxSnapshot.first,
+            linuxAgentEnabled = linuxSnapshot.second,
+            termuxAvailability = termuxAvailability,
+            sshHostCount = sshHostCount,
+            tailscaleState = tailscaleState,
+            builtInProxyState = builtInProxyState,
+        )
+    }
 }
 
 /** 执行环境与连接：Linux 环境、Termux、SSH 主机、Tailscale、后台与定时（H4）。 */

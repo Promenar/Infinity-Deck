@@ -1383,19 +1383,21 @@ internal class DefaultChatGenerationRuntime(
             tokens = mainAndSummaryUsage(request, snapshot), isError = snapshot.failure != null,
             errorMessage = snapshot.failure?.let(GenerationFailureCodec::encode),
         ))
-        ui.setFailureSurface(snapshot.failure?.let { GenerationFailureSurface.INLINE_MESSAGE })
-        ui.setError(snapshot.failure)
-        ui.setStreamingContent(snapshot.content, assistantMessageId(request))
+        if (snapshot.failure != null) {
+            ui.setFailureSurface(GenerationFailureSurface.INLINE_MESSAGE)
+            ui.setError(snapshot.failure)
+        }
     }
 
     override suspend fun persist(request: GenerationRequest, snapshot: GenerationSnapshot) {
         val calls = snapshot.toolCalls.map { ToolCall(it.id, it.name, it.arguments) }
         val failureEnvelope = snapshot.failure?.let(GenerationFailureCodec::encode)
-        ui.setFailureSurface(
-            snapshot.failure?.let { GenerationFailureSurface.INLINE_MESSAGE },
-        )
-        ui.setError(snapshot.failure)
-        ui.setStreamingContent(snapshot.content, assistantMessageId(request))
+        // 流式正文统一由 ChatGenerationRunner -> GenerationEvent.SnapshotChanged 单通道合批写入 GenerationPresentationStore，
+        // 消除逐 chunk 双写；仅在发生错误时同步回传结构化错误以保留直接调用 persist 的单测契约。
+        if (snapshot.failure != null) {
+            ui.setFailureSurface(GenerationFailureSurface.INLINE_MESSAGE)
+            ui.setError(snapshot.failure)
+        }
         messageManager.updateMessageContent(
             request.sessionId,
             assistantMessageId(request),

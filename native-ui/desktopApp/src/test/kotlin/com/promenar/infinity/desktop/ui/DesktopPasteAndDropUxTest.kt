@@ -222,7 +222,10 @@ class DesktopPasteAndDropUxTest {
                 // 拖入的普通 PNG 正常挂入对话输入框图片条，且不弹出剧场无角色卡文本块错误。
                 val attachedImageRemoveButton = awaitNode(scene, "对话拖入普通PNG后的移除图片按钮") { node ->
                     node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().any { desc ->
-                        desc == "移除图片" || desc.equals("Remove image", ignoreCase = true)
+                        desc == "移除图片" ||
+                            desc.startsWith("移除图片 ") ||
+                            desc.equals("Remove image", ignoreCase = true) ||
+                            desc.startsWith("Remove image ", ignoreCase = true)
                     }
                 }
                 assertThat(attachedImageRemoveButton).isNotNull()

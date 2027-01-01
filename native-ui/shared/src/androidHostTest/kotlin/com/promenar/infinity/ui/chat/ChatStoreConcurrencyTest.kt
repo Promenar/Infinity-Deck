@@ -148,4 +148,76 @@ class ChatStoreConcurrencyTest {
         store.clear()
         assertThat(store.consumePendingAutoStartBranch("branch-cleared", nowMs = 10_100L, ttlMs = 5_000L)).isFalse()
     }
+
+    @Test fun `部分水合态对getHydratedSession返回空且二段合并保留阶段一本地增量`() = runTest {
+        val store = ChatStore()
+        val allMessages = List(150) { idx -> Message("m-$idx", MessageRole.USER, "原文-$idx", createdAt = idx.toLong()) }
+        val full = Session("long", "agent", title = "长会话", messages = allMessages, summary = "远端摘要")
+        store.upsertSession(full.copy(messages = emptyList(), summary = null), hydrated = false)
+
+        val window = full.copy(messages = allMessages.takeLast(60))
+        val fullLoad = kotlinx.coroutines.CompletableDeferred<Unit>()
+        assertThat(store.applyPartialHydration(window, knownTotalCount = 150, fullLoad = fullLoad)).isTrue()
+        assertThat(store.isPartiallyHydrated("long")).isTrue()
+        assertThat(store.getHydratedSession("long")).isNull()
+        assertThat(store.openedSessionIds()).contains("long")
+        assertThat(store.isLoadingSession("long")).isTrue()
+        assertThat(store.partialHydration("long")?.knownTotalCount).isEqualTo(150)
+
+        // Stage 1 期间发生的本地草稿、尾部编辑与新增消息必须完整保留。
+        val localAppended = Message("m-local", MessageRole.ASSISTANT, "阶段一新增", createdAt = 999L)
+        store.updateSession("long") { current ->
+            current.copy(
+                draft = "阶段一草稿",
+                messages = current.messages.map { if (it.id == "m-149") it.copy(content = "阶段一改写") else it } + localAppended,
+            )
+        }
+
+        val merged = store.completeFullHydration("long", full, expectedFullLoad = fullLoad)
+        assertThat(merged).isNotNull()
+        assertThat(fullLoad.isCompleted).isTrue()
+        assertThat(store.isPartiallyHydrated("long")).isFalse()
+        assertThat(store.getHydratedSession("long")).isEqualTo(merged)
+        assertThat(merged!!.draft).isEqualTo("阶段一草稿")
+        assertThat(merged.summary).isEqualTo("远端摘要")
+        assertThat(merged.messages.size).isEqualTo(151)
+        assertThat(merged.messages.first().id).isEqualTo("m-0")
+        assertThat(merged.messages.first { it.id == "m-149" }.content).isEqualTo("阶段一改写")
+        assertThat(merged.messages.last()).isEqualTo(localAppended)
+
+        // 中止部分水合应安全完成 Deferred、清理标记并清掉残缺窗口，使后续 getOrLoadSession 完整拉回全部历史（P0-1）。
+        val other = Session("abort-me", "agent", messages = allMessages.takeLast(60))
+        val abortFullLoad = kotlinx.coroutines.CompletableDeferred<Unit>()
+        assertThat(store.applyPartialHydration(other, knownTotalCount = 150, fullLoad = abortFullLoad)).isTrue()
+        store.abortPartialHydration("abort-me", expectedFullLoad = abortFullLoad)
+        assertThat(abortFullLoad.isCompleted).isTrue()
+        assertThat(store.isPartiallyHydrated("abort-me")).isFalse()
+        assertThat(store.getSession("abort-me")?.messages).isEmpty()
+        val reloaded = store.getOrLoadSession("abort-me") { full.copy(id = "abort-me") }
+        assertThat(reloaded?.messages).hasSize(150)
+
+        // 窗口加载在途若会话被删除，带令牌写回必须被丢弃且绝不复活（P0-2）。
+        store.upsertSession(full.copy(id = "deleted-mid-load", messages = emptyList()), hydrated = false)
+        val loadToken = store.beginLoadToken("deleted-mid-load")
+        store.removeSession("deleted-mid-load")
+        val deadFullLoad = kotlinx.coroutines.CompletableDeferred<Unit>()
+        assertThat(
+            store.applyPartialHydration(
+                windowedSession = full.copy(id = "deleted-mid-load", messages = allMessages.takeLast(60)),
+                knownTotalCount = 150,
+                fullLoad = deadFullLoad,
+                loadToken = loadToken,
+            ),
+        ).isFalse()
+        assertThat(deadFullLoad.isCompleted).isTrue()
+        assertThat(store.getSession("deleted-mid-load")).isNull()
+        assertThat(
+            store.completeFullHydration(
+                id = "deleted-mid-load",
+                fullSession = full.copy(id = "deleted-mid-load"),
+                loadToken = loadToken,
+            ),
+        ).isNull()
+        assertThat(store.getSession("deleted-mid-load")).isNull()
+    }
 }
