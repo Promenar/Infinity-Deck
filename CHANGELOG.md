@@ -19,6 +19,7 @@ All notable changes to this project will be documented in this file.
 - 全面优化双端常驻动效与渲染吞吐（零视觉降级）：`LedMorphWordmark`、`LedMorphFilaments`、`StardustLedClock`、`ComposerGlowStyles` 与 `InfinityPageState` 接入白精灵图集与 GPU `drawVertices` 批处理（保留完整 1,190 灯珠、5 道光丝、85+ 柔光晕与三维纵深），并建立基于真实窗口坐标的不透明几何遮挡注册表（`OpaqueOcclusionRegistry`），全遮盖时自动停帧、露顶可见时保持鲜活，消除设置顶栏、运行中心与待机屏保的 RenderThread 瓶颈。
 - 优化双端大路径交互与冷启动延迟：长会话切换改为按窗口先展示最近 80 条并后台无缝补齐，消息流式输出与目录刷新消除整表重组与重复工具清洗；桌面端冷启动拆分主舞台阻塞任务并收敛钥匙串、模型探测与图像盘缓存复用；折叠屏展开与合盖保持 `HubThreePane` 右齐稳定，模型编辑器与子页返回消除过渡卡顿与闪退。
 - 深化剧场、资料、录音与媒体管线性能：剧场批查询与世界书拓扑快照缓存去除热路径重复扫描，资料纸纹与文档字数计算去主线程重绘，音频波形采样与本地视频缩略图解复用加缓存与并发上限，向量检索与实时同步基线查询减少全表读取并补充 Android `baseline-prof.txt` 预编译热路径。
+- macOS 桌面端（`1.173.3`）外观页「界面特效」实时预览移除既有降级仿画，改为 100% 直调同源生产版 `ComposerIslandSurface` / `FrostedBackdrop` / `ComposerIslandLights` / `RunDockScope` / `ComposerDockStrip`，消除浮岛外背景文字被模糊与网孔背光缺失问题，与移动端保持完全一致的光学质感与 30fps 视口停帧门禁。
 
 ## [0.173.1-beta] - 2027-01-01
 
