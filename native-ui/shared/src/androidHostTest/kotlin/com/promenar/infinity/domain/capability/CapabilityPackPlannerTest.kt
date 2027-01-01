@@ -22,6 +22,86 @@ class CapabilityPackPlannerTest {
     private val planner = CapabilityPackPlanner(catalog, trusted = catalog.toSet())
     private val installed = initial.copy(installed = catalog.toSet())
 
+    @Test fun `全局安装通过探针后可跨项目及无项目使用且不写隐式锁定`() {
+        val plan = planner.planGlobal(wheel.key, initial)
+        assertThat(plan.status).isEqualTo(PackStatus.INSTALL)
+        assertThat(plan.ordered).containsExactly(runtime, native, wheel).inOrder()
+        assertThat(planner.resolve("A", "report", installed)).isNull()
+        assertThat(planner.probe(plan, installed) { it != native }.state).isEqualTo(installed)
+        val state = planner.probe(plan, installed) { true }.state
+        assertThat(state.active.keys).containsExactly(PackBinding(null, "report"))
+        for (project in listOf(null, "A", "B")) {
+            val effective = checkNotNull(planner.resolve(project, "report", state))
+            assertThat(effective.project).isNull()
+            assertThat(effective.status).isEqualTo(PackStatus.PROBE)
+            assertThat(effective.downloadBytes).isEqualTo(0L)
+            assertThat(planner.probe(effective, state) { true }.state).isEqualTo(state)
+        }
+        assertThat(planner.resolve(" ", "report", state)).isNull()
+        assertThat(planner.resolve("A", "python", state)).isNull()
+        assertThat(planner.usage(runtime, state).globallyActive).isTrue()
+        assertThat(planner.usage(runtime, state).removable).isFalse()
+        assertThat(planner.usage(runtime, state).projects).isEmpty()
+    }
+
+    @Test fun `显式锁定当前全局版本后全局升级及回退不改写项目或在途任务`() {
+        val global = planner.probe(planner.planGlobal(runtime.key, installed), installed) { true }.state
+        val pin = planner.plan("A", runtime.key, global)
+        assertThat(pin.status).isEqualTo(PackStatus.ACTIVATE)
+        val pinned = planner.probe(pin, global) { true }.state
+        val busy = pinned.copy(running = mapOf("t" to listOf(runtime)))
+        val update = planner.planGlobal(upgrade.key, busy)
+        assertThat(planner.probe(update, busy) { false }.state).isEqualTo(busy)
+        val changed = planner.probe(update, busy) { true }.state
+        assertThat(planner.resolve("A", "python", changed)?.key).isEqualTo(runtime.key)
+        assertThat(planner.resolve("B", "python", changed)?.key).isEqualTo(upgrade.key)
+        assertThat(planner.usage(runtime, changed).globalRollback).isTrue()
+        assertThat(planner.usage(runtime, changed).projects).containsExactly("A")
+        assertThat(planner.usage(runtime, changed).tasks).containsExactly("t")
+        assertThat(planner.rollbackGlobal("python", changed) { false }.state).isEqualTo(changed)
+        val reverted = planner.rollbackGlobal("python", changed) { true }.state
+        assertThat(planner.resolve("B", "python", reverted)?.key).isEqualTo(runtime.key)
+        assertThat(planner.resolve("A", "python", reverted)?.project).isEqualTo("A")
+        assertThat(planner.usage(upgrade, reverted).removable).isFalse()
+        assertThat(reverted.running).isEqualTo(busy.running)
+    }
+
+    @Test fun `项目锁失效不降级到全局且任务必须匹配授权和精确版本`() {
+        val global = planner.probe(planner.planGlobal(runtime.key, installed), installed) { true }.state
+        val inherited = checkNotNull(planner.resolve("A", "python", global))
+        val pinned = planner.probe(planner.plan("A", upgrade.key, global), global) { true }.state
+        assertThat(planner.probe(inherited, pinned) { error("项目已不再继承") }.status).isEqualTo(PackStatus.CONFLICT)
+        val broken = pinned.copy(installed = pinned.installed - upgrade)
+        assertThat(planner.resolve("A", "python", broken)).isNull()
+        val task = PackTask("t", "A", runtime.key, "builtin", "grant-1", "input", beforeFirstEffect = true)
+        fun waiting(state: PackState, request: PackTask) = state.copy(waiting = mapOf(request.id to request))
+        assertThat(planner.resume(task, waiting(pinned, task)) { error("锁定版本不符") }).isNull()
+        for (project in listOf("B", null)) {
+            val request = task.copy(project = project)
+            val pending = waiting(pinned, request)
+            assertThat(planner.resume(request.copy(authorization = "grant-2"), pending) { true }).isNull()
+            val denied = request.copy(authorization = "")
+            assertThat(planner.resume(denied, waiting(pinned, denied)) { true }).isNull()
+            assertThat(planner.resume(request, pending) { false }).isNull()
+            val resumed = checkNotNull(planner.resume(request, pending) { true })
+            assertThat(resumed.running[task.id]).isEqualTo(listOf(runtime))
+            assertThat(planner.resume(request, resumed) { true }).isNull()
+        }
+    }
+
+    @Test fun `依赖冲突按项目实际继承的全局根检查并在提交时复查`() {
+        val update = planner.planGlobal(upgrade.key, installed)
+        val project = planner.probe(planner.plan("A", wheel.key, installed), installed) { true }.state
+        assertThat(planner.planGlobal(upgrade.key, project).status).isEqualTo(PackStatus.CONFLICT)
+        assertThat(planner.probe(update, project) { error("依赖已变化") }.status).isEqualTo(PackStatus.CONFLICT)
+        val pinned = planner.probe(planner.plan("A", runtime.key, project), project) { true }.state
+        val changed = planner.probe(planner.planGlobal(upgrade.key, pinned), pinned) { true }.state
+        assertThat(planner.resolve("A", "report", changed)?.key).isEqualTo(wheel.key)
+        assertThat(planner.resolve("B", "python", changed)?.key).isEqualTo(upgrade.key)
+        assertThat(planner.plan("B", wheel.key, changed).status).isEqualTo(PackStatus.CONFLICT)
+        assertThat(planner.planGlobal(wheel.key, changed).status).isEqualTo(PackStatus.CONFLICT)
+    }
+
     @Test fun `按依赖顺序去重并计算本次新增下载及安装空间`() {
         val state = initial.copy(cached = setOf(native.sha256))
         val plan = planner.plan("A", wheel.key, state)

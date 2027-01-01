@@ -1,0 +1,113 @@
+package com.promenar.infinity.domain.capability
+
+import com.google.common.truth.Truth.assertThat
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
+
+class PluginDirectoryTest {
+    private val cert = "ab".repeat(32)
+    private val digest = "0".repeat(64)
+    private val directory = PluginDirectory(cert)
+
+    private fun item(id: String, version: Int = 1, lab: Boolean = false): String {
+        val prefix = if (lab) "pluginlab" else "plugin"
+        val url = "https://github.com/Promenar/Infinity-Deck/releases/download/v$version/$id.apk"
+        val location = if (lab) "" else ",\"url\":\"$url\""
+        return """{
+            "id":"$id","packageName":"com.promenar.infinity.$prefix.$id",
+            "versionCode":$version,"versionName":"$version.0.0","minSdk":31,"abis":[],
+            "minHostProtocol":1,"maxHostProtocol":1,"filename":"$id.apk",
+            "certSha256":"$cert","sha256":"$digest","sizeBytes":2048$location
+        }"""
+    }
+
+    private fun index(vararg entries: String, lab: Boolean = false): String {
+        val channel = if (lab) "lab" else "release"
+        return """{"schemaVersion":1,"channel":"$channel","plugins":[${entries.joinToString()}]}"""
+    }
+
+    @Test fun `未预设的新插件可刷新并对比已安装版本`() {
+        directory.refresh(index(item("office")))
+        val source = index(item("office", 2), item("new_tool"), item("another"))
+        val installed = mapOf("office" to 1L, "another" to 1L)
+        val result = directory.refresh(source, installed)
+        assertThat(result.added).containsExactly("new_tool", "another")
+        assertThat(result.available).containsExactly("new_tool")
+        assertThat(result.updates).containsExactly("office")
+        assertThat(result.plugins.getValue("office").versionCode).isEqualTo(2L)
+        assertThat(directory.refresh(source, installed).added).isEmpty()
+    }
+
+    @Test fun `同版替换或版本倒退拒绝整次变更且不污染最高版本`() {
+        val office = item("office", 2)
+        val prior = directory.refresh(index(office))
+        val before = directory.exportHistory()
+        for (invalid in listOf(
+            item("office"), office.replace(digest, "1".repeat(64)),
+            office.replace("2048", "2049"), office.replace("/v2/", "/other/"),
+        )) {
+            assertThrows<IllegalArgumentException> { directory.refresh(index(item("new_tool", 3), invalid)) }
+            assertThat(directory.snapshot).isSameInstanceAs(prior)
+            assertThat(directory.exportHistory()).isEqualTo(before)
+        }
+        assertThrows<IllegalArgumentException> {
+            directory.refresh(index(item("new_tool")), installed = mapOf("new_tool" to 2L))
+        }
+        assertThat(directory.refresh(index(item("new_tool"))).added).containsExactly("new_tool")
+    }
+
+    @Test fun `插件撤下重启后仍记住最高版本及同版内容`() {
+        val office = item("office", 2)
+        directory.refresh(index(office))
+        directory.refresh(index(item("new_tool", 2)))
+        val saved = directory.exportHistory()
+        val fresh = PluginDirectory(cert)
+        val restored = fresh.restoreHistory(saved, mapOf("new_tool" to 1L))
+        assertThat(restored.plugins.keys).containsExactly("new_tool")
+        assertThat(restored.updates).containsExactly("new_tool")
+        assertThat(restored.added).isEmpty()
+        assertThrows<IllegalArgumentException> { fresh.refresh(index(item("office"))) }
+        assertThrows<IllegalArgumentException> { fresh.refresh(index(office.replace(digest, "1".repeat(64)))) }
+        assertThat(fresh.refresh(index(office)).plugins.keys).containsExactly("office")
+        assertThrows<IllegalArgumentException> { fresh.restoreHistory(saved) }
+        assertThrows<IllegalArgumentException> { PluginDirectory(cert, lab = true).restoreHistory(saved) }
+        assertThrows<IllegalArgumentException> { PluginDirectory("2".repeat(64)).restoreHistory(saved) }
+        assertThrows<IllegalArgumentException> { PluginDirectory(cert).restoreHistory(index(office)) }
+    }
+
+    @Test fun `实验源必须显式启用且与正式目录隔离`() {
+        val runtime = item("runtime", lab = true).replace("[]", """["arm64-v8a"]""")
+        val local = index(runtime, lab = true)
+        val lab = PluginDirectory(cert.uppercase(), lab = true)
+        assertThat(lab.refresh(local).plugins.getValue("runtime").url).isNull()
+        assertThrows<IllegalArgumentException> { directory.refresh(local) }
+        assertThrows<IllegalArgumentException> { lab.refresh(index(item("office"))) }
+        assertThrows<IllegalArgumentException> { lab.refresh(local.replace("2048", """2048,"url":null""")) }
+        assertThrows<IllegalArgumentException> { lab.refresh(local.replace(".pluginlab.", ".plugin.")) }
+        assertThrows<IllegalArgumentException> { lab.refresh(local.replace("""["arm64-v8a"]""", "[]")) }
+    }
+
+    @Test fun `拒绝伪造证书越界链接重复字段和不兼容声明`() {
+        val plugin = item("office")
+        val valid = index(plugin)
+        val prior = directory.refresh(index(item("stable")))
+        for (invalid in listOf(
+            index(plugin, plugin), index(item("new_tool"), item("more").replace("more.apk", "new_tool.apk")),
+            valid.replace(cert, "f".repeat(64)), valid.replace(digest, "x".repeat(64)),
+            valid.replace("github.com", "github.com.example"), valid.replace("/v1/", "/../"),
+            valid.replace("/v1/", "/"), valid.replace("/v1/", "/v1/extra/"),
+            valid.replace("/v1/", "/v1%2Fextra/"), valid.replace("/office.apk", "/bogus.apk"),
+            valid.replace("office.apk", "debug.apk"), valid.replace(".plugin.", ".pluginlab."),
+            valid.replace("2048", """1,"sizeBytes":2048"""), valid.replace("2048", "\"2048\""),
+            valid.replace("2048", "1.0"), valid.replace("2048", "-1"),
+            valid.replace("31", "32"), valid.replace("[]", """["arm64-v8a"]"""),
+            valid.replace("minHostProtocol\":1", "minHostProtocol\":2"),
+            valid.replace("schemaVersion\":1", "schemaVersion\":true"),
+            valid.replace("2048", """2048,"extra":true"""), index(item("Invalid")),
+            valid.replace("office", "x.y"), valid.dropLast(1),
+        )) {
+            assertThrows<IllegalArgumentException> { directory.refresh(invalid) }
+            assertThat(directory.snapshot).isSameInstanceAs(prior)
+        }
+    }
+}

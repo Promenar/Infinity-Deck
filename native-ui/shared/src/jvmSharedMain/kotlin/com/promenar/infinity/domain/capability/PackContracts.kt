@@ -16,12 +16,13 @@ data class PackManifest(
     val dependencies: List<PackKey> = emptyList(),
 )
 
-data class PackBinding(val project: String, val rootId: String)
+/** null 表示当前执行环境的全局默认值，项目显式锁定仅覆盖同名根包。 */
+data class PackBinding(val project: String?, val rootId: String)
 
 /** 由任务调度器在首次执行前保存，恢复时从当前任务重新构造，权限标识须包含审批有效期或代次。 */
 data class PackTask(
     val id: String,
-    val project: String,
+    val project: String?,
     val key: PackKey,
     val environment: String,
     val authorization: String,
@@ -31,7 +32,7 @@ data class PackTask(
 
 /**
  * 单个执行环境、单个平台的只读快照。缓存为已验摘要，安装集合为校验完毕并原子发布的包。
- * 每个项目根能力及运行中任务分别保留整条依赖链，最后一项是根包。
+ * 全局默认、项目锁定和运行中任务分别保留整条依赖链，最后一项是根包。
  */
 data class PackState(
     val platform: String,
@@ -52,7 +53,7 @@ enum class PackStatus {
 }
 
 data class PackPlan internal constructor(
-    val project: String,
+    val project: String?,
     val key: PackKey,
     val status: PackStatus,
     val ordered: List<PackManifest> = emptyList(),
@@ -63,10 +64,18 @@ data class PackPlan internal constructor(
     internal val prior: List<PackManifest>? = null,
     internal val platform: String = "",
     internal val environment: String = "",
+    internal val inheritedBy: String? = null,
 )
 
 data class PackTransition(val status: PackStatus, val state: PackState)
 
-data class PackUsage(val projects: Set<String>, val rollbackProjects: Set<String>, val tasks: Set<String>) {
-    val removable: Boolean get() = projects.isEmpty() && rollbackProjects.isEmpty() && tasks.isEmpty()
+data class PackUsage(
+    val projects: Set<String>,
+    val rollbackProjects: Set<String>,
+    val tasks: Set<String>,
+    val globallyActive: Boolean = false,
+    val globalRollback: Boolean = false,
+) {
+    val removable: Boolean
+        get() = !globallyActive && !globalRollback && projects.isEmpty() && rollbackProjects.isEmpty() && tasks.isEmpty()
 }

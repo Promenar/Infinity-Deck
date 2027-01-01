@@ -234,6 +234,21 @@ val buildPackagedFfmpegArm64V8a = tasks.register<BuildPackagedFfmpeg>("buildPack
 // 只影响独立调试身份，正式变体保留全部原生载荷。
 val executionLab = providers.gradleProperty("infinity.executionLab").orNull
 require(executionLab == null || executionLab in setOf("bare", "linux")) { "不支持的执行实验环境" }
+// 两种插件实验只能装到不带 Linux 的独立调试应用，不进入正式变体。
+val pluginLab = providers.gradleProperty("infinity.pluginLab").orNull
+require(pluginLab == null || (
+    providers.gradleProperty("infinity.labFixtures").orNull != "true" &&
+        (executionLab == "bare" && pluginLab in setOf("split", "full") ||
+            executionLab == "linux" && pluginLab == "linux")
+)) { "插件实验要求匹配的独立身份" }
+// 同一个 sideloadDebug 变体切换整合/分离模式时，不能只按已有合并目录判断增量输入。
+if (pluginLab != null) {
+    tasks.configureEach {
+        if (name == "mergeSideloadDebugAssets" || name == "mergeSideloadDebugJniLibFolders") {
+            inputs.property("infinityPluginLayout", pluginLab)
+        }
+    }
+}
 val hostToolsEnabled = providers.gradleProperty("infinity.hostTools").map(String::toBoolean).getOrElse(true)
 val hostToolsCacheDir = providers.gradleProperty("infinity.hostToolsCacheDir")
     .map { File(it) }
@@ -538,6 +553,18 @@ android {
     testBuildType = selectedDeviceE2eBuildType
 
     sourceSets {
+        if (pluginLab != null) {
+            val inputs = layout.buildDirectory.dir("pluginLab").get().asFile
+            maybeCreate("sideloadDebug").apply {
+                val lab = if (pluginLab == "linux") "pluginLinuxLab" else "pluginLab"
+                manifest.srcFile("src/$lab/AndroidManifest.xml")
+                kotlin.directories.add("src/$lab/java")
+                assets.srcDir("src/pluginLab/assets")
+                if (pluginLab != "linux") assets.srcDir(inputs.resolve("host"))
+                if (pluginLab != "split") assets.srcDir(inputs.resolve("assets"))
+                if (pluginLab == "full") jniLibs.srcDir(inputs.resolve("jniLibs"))
+            }
+        }
         if (executionLab == "bare" && providers.gradleProperty("infinity.labFixtures").orNull == "true") {
             val fixtures = layout.buildDirectory.dir("executionLab").get().asFile
             getByName("debug").jniLibs.srcDir(fixtures.resolve("jniLibs"))

@@ -9,11 +9,40 @@ class CapabilityPackPlanner(catalog: List<PackManifest>, trusted: Set<PackManife
     private val approved = trusted.toSet()
     private val digest = Regex("[0-9a-f]{64}")
 
-    fun plan(project: String, key: PackKey, state: PackState): PackPlan {
+    fun planGlobal(key: PackKey, state: PackState): PackPlan = planBinding(null, key, state)
+
+    /** 仅供显式项目锁定。即使当前全局版本相同，也需单独确认锁定。 */
+    fun plan(project: String, key: PackKey, state: PackState): PackPlan = planBinding(project, key, state)
+
+    /**
+     * 返回当前生效、可复检的绑定。无项目时传 null，项目锁定失效时不可绕过锁定。
+     * 查询不授予使用权限，调用方仍须按当前智能体和任务复核权限并执行探针。
+     */
+    fun resolve(project: String?, rootId: String, state: PackState): PackPlan? {
+        if (project?.isBlank() == true || rootId.isBlank()) return null
+        val local = PackBinding(project, rootId)
+        val binding = if (local in state.active) local else PackBinding(null, rootId)
+        val key = state.active[binding]?.lastOrNull()?.key ?: return null
+        if (key.id != rootId) return null
+        val plan = planBinding(binding.project, key, state)
+        if (plan.status != PackStatus.PROBE) return null
+        return if (binding == local) plan else plan.copy(inheritedBy = project)
+    }
+
+    private fun planBinding(project: String?, key: PackKey, state: PackState): PackPlan {
         fun blocked(status: PackStatus, cause: PackKey) = PackPlan(project, key, status, blockedBy = cause)
-        if (project.isBlank() || state.environment.isBlank()) return blocked(PackStatus.CONFLICT, key)
+        if (project?.isBlank() == true || state.environment.isBlank()) return blocked(PackStatus.CONFLICT, key)
         val binding = PackBinding(project, key.id)
-        val pinned = state.active.filterKeys { it.project == project && it != binding }.values.flatten()
+        // 同根按项目覆盖。全局变更还须兼容所有继承该根的项目，项目变更仅核对本项目实际生效的根。
+        val pinned = state.active.filterKeys { other ->
+            when {
+                other.rootId == key.id -> false
+                other.project == project -> true
+                project == null -> PackBinding(other.project, key.id) !in state.active
+                other.project == null -> PackBinding(project, other.rootId) !in state.active
+                else -> false
+            }
+        }.values.flatten()
         val versions = mutableMapOf<String, PackManifest>()
         val visiting = mutableSetOf<PackKey>()
         val ordered = mutableListOf<PackManifest>()
@@ -76,7 +105,7 @@ class CapabilityPackPlanner(catalog: List<PackManifest>, trusted: Set<PackManife
         )
     }
 
-    /** 仅在用户确认后提交。调用方在目标项目及执行环境中逐包实测，失败不得发布新绑定。 */
+    /** 仅在用户确认后提交。调用方在目标范围及执行环境中逐包实测，失败不得发布新绑定。 */
     fun probe(plan: PackPlan, state: PackState, verify: (PackManifest) -> Boolean): PackTransition {
         fun unchanged(status: PackStatus) = PackTransition(status, state)
         when (plan.status) {
@@ -84,7 +113,11 @@ class CapabilityPackPlanner(catalog: List<PackManifest>, trusted: Set<PackManife
             PackStatus.AVAILABLE -> return unchanged(PackStatus.CONFLICT)
             else -> return unchanged(plan.status)
         }
-        val current = this.plan(plan.project, plan.key, state)
+        // 查询后新增了项目锁定时，旧全局版本不再适用于该项目。
+        if (plan.inheritedBy != null && PackBinding(plan.inheritedBy, plan.key.id) in state.active) {
+            return unchanged(PackStatus.CONFLICT)
+        }
+        val current = planBinding(plan.project, plan.key, state)
         if (current.status != PackStatus.ACTIVATE && current.status != PackStatus.PROBE) {
             return unchanged(current.status)
         }
@@ -101,19 +134,30 @@ class CapabilityPackPlanner(catalog: List<PackManifest>, trusted: Set<PackManife
         )
     }
 
+    fun rollbackGlobal(
+        rootId: String,
+        state: PackState,
+        verify: (PackManifest) -> Boolean,
+    ): PackTransition = rollbackBinding(PackBinding(null, rootId), state, verify)
+
     fun rollback(
         project: String,
         rootId: String,
         state: PackState,
         verify: (PackManifest) -> Boolean,
+    ): PackTransition = rollbackBinding(PackBinding(project, rootId), state, verify)
+
+    private fun rollbackBinding(
+        binding: PackBinding,
+        state: PackState,
+        verify: (PackManifest) -> Boolean,
     ): PackTransition {
-        val binding = PackBinding(project, rootId)
         val previous = state.previous[binding]
         val root = previous?.lastOrNull() ?: return PackTransition(PackStatus.MISSING, state)
-        if (root.key.id != rootId || !state.installed.containsAll(previous)) {
+        if (root.key.id != binding.rootId || !state.installed.containsAll(previous)) {
             return PackTransition(PackStatus.MISSING, state)
         }
-        val target = plan(project, root.key, state)
+        val target = planBinding(binding.project, root.key, state)
         if (target.ordered != previous) {
             return PackTransition(if (target.ordered.isEmpty()) target.status else PackStatus.CONFLICT, state)
         }
@@ -121,11 +165,14 @@ class CapabilityPackPlanner(catalog: List<PackManifest>, trusted: Set<PackManife
     }
 
     fun usage(pack: PackManifest, state: PackState): PackUsage {
-        fun projects(bindings: Map<PackBinding, List<PackManifest>>) =
+        fun scopes(bindings: Map<PackBinding, List<PackManifest>>) =
             bindings.filterValues { pack in it }.keys.map { it.project }.toSet()
+        val active = scopes(state.active)
+        val previous = scopes(state.previous)
         return PackUsage(
-            projects(state.active), projects(state.previous),
+            active.filterNotNull().toSet(), previous.filterNotNull().toSet(),
             state.running.filterValues { pack in it }.keys,
+            globallyActive = null in active, globalRollback = null in previous,
         )
     }
 
@@ -138,8 +185,8 @@ class CapabilityPackPlanner(catalog: List<PackManifest>, trusted: Set<PackManife
             task.inputRevision.isBlank() || task.environment != state.environment ||
             task.id in state.running || state.waiting[task.id] != task
         ) return null
-        val current = plan(task.project, task.key, state)
-        if (current.status != PackStatus.PROBE || !current.ordered.all(verify)) return null
+        val current = resolve(task.project, task.key.id, state) ?: return null
+        if (current.key != task.key || !current.ordered.all(verify)) return null
         return state.copy(
             waiting = state.waiting - task.id,
             running = state.running + (task.id to current.ordered),
