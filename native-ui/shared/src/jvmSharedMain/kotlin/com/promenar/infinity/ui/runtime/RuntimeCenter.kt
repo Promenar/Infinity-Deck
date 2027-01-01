@@ -37,11 +37,18 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.promenar.infinity.platform.LocalPlatformCapabilities
+import com.promenar.infinity.data.inference.InferenceSnapshot
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.runtime_inference_title
+import org.jetbrains.compose.resources.stringResource
 import com.promenar.infinity.ui.common.*
 import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import com.promenar.infinity.ui.theme.LocalDesktopReduceMotion
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import kotlinx.coroutines.launch
+
+/** 仅在预览宿主中读取，截图不订阅实际推理账本。 */
+internal val LocalRuntimeInferencePreview = staticCompositionLocalOf { InferenceSnapshot() }
 
 enum class RuntimePage(val title: String) {
     Home("运行中心"), Network("网络监测"), Devices("设备同步"), Inference("推理统计"), History("通知历史"),
@@ -258,7 +265,8 @@ private fun ColumnScope.RuntimeBody(
     val page = state.page
     val history = runtimeHistory()
     val route = LocalRuntimeRoute.current
-    val inference = remember { RuntimeInferenceState() }
+    val preview = if (LocalInspectionMode.current) LocalRuntimeInferencePreview.current else null
+    val inference = remember(preview) { RuntimeInferenceState(preview) }
     SideEffect { if (active) route.track(page) }
     LaunchedEffect(history, active) { if (active) history.prune() }
     // 选中对象在采样间消失时退出该详情，不能悄悄把另一资源显示在原有详情中。
@@ -273,7 +281,8 @@ private fun ColumnScope.RuntimeBody(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (page != RuntimePage.Home) InfinityBackButton(onClick = back)
-        Text(page.title, Modifier.weight(1f), fontSize = 19.sp, fontWeight = FontWeight.SemiBold,
+        val title = if (page == RuntimePage.Inference) stringResource(Res.string.runtime_inference_title) else page.title
+        Text(title, Modifier.weight(1f), fontSize = 19.sp, fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (page == RuntimePage.Home) {
             Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {

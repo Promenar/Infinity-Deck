@@ -1,5 +1,8 @@
 package com.promenar.infinity.ui.settings
 
+import com.promenar.infinity.ui.common.SettingsObjectLayout
+import com.promenar.infinity.ui.common.LocalSettingsObjectId
+import com.promenar.infinity.ui.common.settingsObjectMark
 import com.promenar.infinity.ui.common.InfinityNoticeSource
 import com.promenar.infinity.ui.common.InfinityNoticeSeverity
 import com.promenar.infinity.ui.common.LocalInfinityNoticeController
@@ -321,300 +324,356 @@ fun SkillsScreenHost(
         }
     }
 
-    InfinitySettingsPageLayout(
-        title = stringResource(
-            when (section) {
-                AgentRuntimeSection.Budget -> Res.string.settings_execution_budget
-                AgentRuntimeSection.BuiltinTools -> Res.string.settings_ia_builtin_tools_title
-                AgentRuntimeSection.SkillPacks -> Res.string.settings_ia_skills_title
-                AgentRuntimeSection.Mcp -> Res.string.settings_ia_mcp_title
-            },
-        ),
-        onBack = onNavigateBack,
-    ) { contentPadding ->
-        Box(Modifier.fillMaxSize()) {
-            BoxWithConstraints(Modifier.fillMaxSize()) {
-                val layoutDirection = LocalLayoutDirection.current
-                val density = LocalDensity.current
-                val anchor = LocalSettingsSectionAnchor.current
-                val bodyWidth = (
-                    maxWidth -
-                        contentPadding.calculateStartPadding(layoutDirection) -
-                        contentPadding.calculateEndPadding(layoutDirection)
-                    ).coerceAtLeast(0.dp)
-                val rail = sequenceRailWidth(bodyWidth, density.fontScale, desktopDetail = anchor != null)
-                val compactSeq = bodyWidth - rail < 440.dp * density.fontScale.coerceAtLeast(1f)
-
-                val groupedTools = remember(section, builtinTools) {
-                    if (section == AgentRuntimeSection.BuiltinTools) {
-                        builtinTools.groupedByToolCategory().toMap()
-                    } else {
-                        emptyMap()
-                    }
-                }
-                val toolCategories = remember(section, groupedTools) {
-                    if (section == AgentRuntimeSection.BuiltinTools) {
-                        BuiltinToolCategory.entries.filter { it in groupedTools || it == BuiltinToolCategory.FILES }
-                    } else {
-                        emptyList()
-                    }
-                }
-
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = contentPadding,
-                ) {
+    val desktop = LocalPlatformCapabilities.current.isDesktop
+    val entries = remember(skillGroups) { skillGroups.flatMap { it.skills } }
+    val openedSkill = entries.firstOrNull { it.id == openedSkillId }
+    val selectedSkill = openedSkill ?: entries.firstOrNull()
+    val selectedServer = mcpServers.firstOrNull { it.id == expandedServerId } ?: mcpServers.firstOrNull()
+    LaunchedEffect(openedSkillId, openedSkill) {
+        if (openedSkill == null) openedSkillId = null
+    }
+    val directory: @Composable (Boolean) -> Unit = { wide ->
+        val selected = if (section == AgentRuntimeSection.Mcp) selectedServer?.id else selectedSkill?.id
+        CompositionLocalProvider(LocalSettingsObjectId provides selected.takeIf { wide }) {
+            InfinitySettingsPageLayout(
+                title = stringResource(
                     when (section) {
-                        AgentRuntimeSection.Budget -> item(key = "budget", contentType = "budget") {
-                            AgentRuntimeSettingsCard(
-                                state = budgetState,
-                                actions = SkillsSettingsVisualActions(
-                                    onLoopLimitChange = onLoopLimitChange,
-                                    onTokenLimitChange = onTokenLimitChange,
-                                    onRepeatLimitChange = onRepeatLimitChange,
-                                    onRetryLimitChange = onRetryLimitChange,
-                                    onResetConsent = {
-                                        onResetConsent()
-                                        notices?.show(InfinityNoticeSeverity.SUCCESS, resetMessage, source = InfinityNoticeSource.SKILLS)
-                                    },
-                                ),
-                            )
+                        AgentRuntimeSection.Budget -> Res.string.settings_execution_budget
+                        AgentRuntimeSection.BuiltinTools -> Res.string.settings_ia_builtin_tools_title
+                        AgentRuntimeSection.SkillPacks -> Res.string.settings_ia_skills_title
+                        AgentRuntimeSection.Mcp -> Res.string.settings_ia_mcp_title
+                    },
+                ),
+                onBack = onNavigateBack,
+            ) { contentPadding ->
+                Box(Modifier.fillMaxSize()) {
+                    BoxWithConstraints(Modifier.fillMaxSize()) {
+                        val layoutDirection = LocalLayoutDirection.current
+                        val density = LocalDensity.current
+                        val anchor = LocalSettingsSectionAnchor.current
+                        val bodyWidth = (
+                            maxWidth -
+                                contentPadding.calculateStartPadding(layoutDirection) -
+                                contentPadding.calculateEndPadding(layoutDirection)
+                            ).coerceAtLeast(0.dp)
+                        val rail = sequenceRailWidth(bodyWidth, density.fontScale, desktopDetail = anchor != null)
+                        val compactSeq = bodyWidth - rail < 440.dp * density.fontScale.coerceAtLeast(1f)
+
+                        val groupedTools = remember(section, builtinTools) {
+                            if (section == AgentRuntimeSection.BuiltinTools) {
+                                builtinTools.groupedByToolCategory().toMap()
+                            } else {
+                                emptyMap()
+                            }
                         }
-                        AgentRuntimeSection.BuiltinTools -> {
-                            // 窄屏按条目逐项虚拟化，宽屏保留侧栏同时按分类懒加载，彻底消除一次性组合全部 50+ 工具行。
-                            if (rail == 0.dp) {
-                                toolCategories.forEachIndexed { catIndex, category ->
-                                    val catTools = groupedTools[category].orEmpty()
-                                    item(
-                                        key = "tool-cat-header:${category.name}",
-                                        contentType = "section_header",
-                                    ) {
-                                        InfinitySequenceHeader(
-                                            ordinal = catIndex + 1,
-                                            title = stringResource(category.titleResource),
-                                        )
-                                    }
-                                    items(
-                                        items = catTools,
-                                        key = { "tool:${it.id}" },
-                                        contentType = { "builtin_tool" },
-                                    ) { tool ->
-                                        CompositionLocalProvider(LocalCompactSequence provides compactSeq) {
-                                            InfinitySequenceBody {
-                                                // 统一 64dp 等高，与原分组保持像素一致。
-                                                ProvideUniformRowHeight(twoLine = true) {
-                                                    LazyBuiltinToolRow(
-                                                        tool = tool,
-                                                        onToggle = { onToggleTool(tool.id) },
-                                                        onConfig = if (tool.id == "web_search") ({ showSearchConfig = true }) else null,
-                                                    )
+                        val toolCategories = remember(section, groupedTools) {
+                            if (section == AgentRuntimeSection.BuiltinTools) {
+                                BuiltinToolCategory.entries.filter { it in groupedTools || it == BuiltinToolCategory.FILES }
+                            } else {
+                                emptyList()
+                            }
+                        }
+
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = contentPadding,
+                        ) {
+                            when (section) {
+                                AgentRuntimeSection.Budget -> item(key = "budget", contentType = "budget") {
+                                    AgentRuntimeSettingsCard(
+                                        state = budgetState,
+                                        actions = SkillsSettingsVisualActions(
+                                            onLoopLimitChange = onLoopLimitChange,
+                                            onTokenLimitChange = onTokenLimitChange,
+                                            onRepeatLimitChange = onRepeatLimitChange,
+                                            onRetryLimitChange = onRetryLimitChange,
+                                            onResetConsent = {
+                                                onResetConsent()
+                                                notices?.show(InfinityNoticeSeverity.SUCCESS, resetMessage, source = InfinityNoticeSource.SKILLS)
+                                            },
+                                        ),
+                                    )
+                                }
+                                AgentRuntimeSection.BuiltinTools -> {
+                                    // 窄屏按条目逐项虚拟化，宽屏保留侧栏同时按分类懒加载，彻底消除一次性组合全部 50+ 工具行。
+                                    if (rail == 0.dp) {
+                                        toolCategories.forEachIndexed { catIndex, category ->
+                                            val catTools = groupedTools[category].orEmpty()
+                                            item(
+                                                key = "tool-cat-header:${category.name}",
+                                                contentType = "section_header",
+                                            ) {
+                                                InfinitySequenceHeader(
+                                                    ordinal = catIndex + 1,
+                                                    title = stringResource(category.titleResource),
+                                                )
+                                            }
+                                            items(
+                                                items = catTools,
+                                                key = { "tool:${it.id}" },
+                                                contentType = { "builtin_tool" },
+                                            ) { tool ->
+                                                CompositionLocalProvider(LocalCompactSequence provides compactSeq) {
+                                                    InfinitySequenceBody {
+                                                        // 统一 64dp 等高，与原分组保持像素一致。
+                                                        ProvideUniformRowHeight(twoLine = true) {
+                                                            LazyBuiltinToolRow(
+                                                                tool = tool,
+                                                                onToggle = { onToggleTool(tool.id) },
+                                                                onConfig = if (tool.id == "web_search") ({ showSearchConfig = true }) else null,
+                                                            )
+                                                        }
+                                                    }
                                                 }
                                             }
+                                            if (category == BuiltinToolCategory.FILES) {
+                                                item(
+                                                    key = "tool:knowledge_search",
+                                                    contentType = "builtin_tool_info",
+                                                ) {
+                                                    CompositionLocalProvider(LocalCompactSequence provides compactSeq) {
+                                                        InfinitySequenceBody {
+                                                            ProvideUniformRowHeight(twoLine = true) {
+                                                                LazyKnowledgeSearchInfoRow()
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            item(
+                                                key = "tool-cat-gap:${category.name}",
+                                                contentType = "section_gap",
+                                            ) {
+                                                Spacer(Modifier.height(InfinitySpacing.SequenceGap))
+                                            }
                                         }
-                                    }
-                                    if (category == BuiltinToolCategory.FILES) {
-                                        item(
-                                            key = "tool:knowledge_search",
-                                            contentType = "builtin_tool_info",
-                                        ) {
-                                            CompositionLocalProvider(LocalCompactSequence provides compactSeq) {
-                                                InfinitySequenceBody {
+                                    } else {
+                                        toolCategories.forEachIndexed { catIndex, category ->
+                                            item(
+                                                key = "tool-cat:${category.name}",
+                                                contentType = "tool_category_section",
+                                            ) {
+                                                InfinitySettingsSection(
+                                                    title = stringResource(category.titleResource),
+                                                    ordinal = catIndex + 1,
+                                                ) {
                                                     ProvideUniformRowHeight(twoLine = true) {
-                                                        LazyKnowledgeSearchInfoRow()
+                                                        groupedTools[category].orEmpty().forEach { tool ->
+                                                            LazyBuiltinToolRow(
+                                                                tool = tool,
+                                                                onToggle = { onToggleTool(tool.id) },
+                                                                onConfig = if (tool.id == "web_search") ({ showSearchConfig = true }) else null,
+                                                            )
+                                                        }
+                                                        if (category == BuiltinToolCategory.FILES) LazyKnowledgeSearchInfoRow()
                                                     }
                                                 }
                                             }
                                         }
                                     }
-                                    item(
-                                        key = "tool-cat-gap:${category.name}",
-                                        contentType = "section_gap",
-                                    ) {
-                                        Spacer(Modifier.height(InfinitySpacing.SequenceGap))
-                                    }
                                 }
-                            } else {
-                                toolCategories.forEachIndexed { catIndex, category ->
-                                    item(
-                                        key = "tool-cat:${category.name}",
-                                        contentType = "tool_category_section",
-                                    ) {
-                                        InfinitySettingsSection(
-                                            title = stringResource(category.titleResource),
-                                            ordinal = catIndex + 1,
-                                        ) {
-                                            ProvideUniformRowHeight(twoLine = true) {
-                                                groupedTools[category].orEmpty().forEach { tool ->
-                                                    LazyBuiltinToolRow(
-                                                        tool = tool,
-                                                        onToggle = { onToggleTool(tool.id) },
-                                                        onConfig = if (tool.id == "web_search") ({ showSearchConfig = true }) else null,
-                                                    )
-                                                }
-                                                if (category == BuiltinToolCategory.FILES) LazyKnowledgeSearchInfoRow()
-                                            }
+                                AgentRuntimeSection.SkillPacks -> if (activeAgentSkillsVm != null && skillActions != null) {
+                                    val totalSkills = skillGroups.sumOf { it.skills.size }
+                                    if (rail == 0.dp || totalSkills > 16) {
+                                        val builtinGroup = skillGroups.firstOrNull {
+                                            it.scope == SkillScope.BUILTIN && it.skills.isNotEmpty()
                                         }
-                                    }
-                                }
-                            }
-                        }
-                        AgentRuntimeSection.SkillPacks -> if (activeAgentSkillsVm != null && skillActions != null) {
-                            val totalSkills = skillGroups.sumOf { it.skills.size }
-                            if (rail == 0.dp || totalSkills > 16) {
-                                val builtinGroup = skillGroups.firstOrNull {
-                                    it.scope == SkillScope.BUILTIN && it.skills.isNotEmpty()
-                                }
-                                val userGroup = skillGroups.firstOrNull { it.scope == SkillScope.USER }
-                                val userSkills = userGroup?.skills.orEmpty()
-                                val firstScopeOrdinal = if (onOpenStore != null) 2 else 1
+                                        val userGroup = skillGroups.firstOrNull { it.scope == SkillScope.USER }
+                                        val userSkills = userGroup?.skills.orEmpty()
+                                        val firstScopeOrdinal = if (onOpenStore != null) 2 else 1
 
-                                if (onOpenStore != null) {
-                                    item(key = "skills-store", contentType = "skills_store") {
-                                        InfinitySettingsSection(
-                                            title = stringResource(Res.string.settings_ia_skills_section),
-                                            ordinal = 1,
-                                        ) {
-                                            SkillStoreEntryRow(updateCount = storeUpdateCount, onOpen = onOpenStore)
-                                        }
-                                    }
-                                }
-                                if (builtinGroup != null) {
-                                    item(key = "skills-builtin-header", contentType = "section_header") {
-                                        InfinitySequenceHeader(
-                                            ordinal = firstScopeOrdinal,
-                                            title = stringResource(Res.string.skills_group_builtin),
-                                        )
-                                    }
-                                    items(
-                                        items = builtinGroup.skills,
-                                        key = { "skill:${it.id}" },
-                                        contentType = { "skill_row" },
-                                    ) { skill ->
-                                        CompositionLocalProvider(LocalCompactSequence provides compactSeq) {
-                                            InfinitySequenceBody {
-                                                ProvideUniformRowHeight(twoLine = true) {
-                                                    LazySkillRow(
-                                                        skill = skill,
-                                                        onOpen = { openedSkillId = skill.id },
-                                                        onToggle = { skillActions.onToggle(skill, it) },
-                                                        onTrust = { pendingTrustSkill = skill },
-                                                        builtinTrailingLabel = stringResource(Res.string.skills_group_always_on),
-                                                    )
+                                        if (onOpenStore != null) {
+                                            item(key = "skills-store", contentType = "skills_store") {
+                                                InfinitySettingsSection(
+                                                    title = stringResource(Res.string.settings_ia_skills_section),
+                                                    ordinal = 1,
+                                                ) {
+                                                    SkillStoreEntryRow(updateCount = storeUpdateCount, onOpen = onOpenStore)
                                                 }
                                             }
                                         }
-                                    }
-                                    item(key = "skills-builtin-gap", contentType = "section_gap") {
-                                        Spacer(Modifier.height(InfinitySpacing.SequenceGap))
-                                    }
-                                }
-                                val userOrdinal = firstScopeOrdinal + (if (builtinGroup != null) 1 else 0)
-                                val enabledCount = userGroup?.takeIf { it.canToggle && it.skills.isNotEmpty() }?.enabledCount
-                                item(key = "skills-user-header", contentType = "section_header") {
-                                    InfinitySequenceHeader(
-                                        ordinal = userOrdinal,
-                                        title = stringResource(Res.string.skills_group_user),
-                                        trailingHeader = if (enabledCount != null) {
-                                            stringResource(Res.string.skills_group_enabled_count, enabledCount, userSkills.size)
-                                        } else null,
-                                        headerActions = if (enabledCount != null) {
-                                            {
-                                                SkillGroupToggleActions(
-                                                    onEnableAll = { activeAgentSkillsVm.setGroupEnabled(SkillScope.USER, true) },
-                                                    onDisableAll = { activeAgentSkillsVm.setGroupEnabled(SkillScope.USER, false) },
+                                        if (builtinGroup != null) {
+                                            item(key = "skills-builtin-header", contentType = "section_header") {
+                                                InfinitySequenceHeader(
+                                                    ordinal = firstScopeOrdinal,
+                                                    title = stringResource(Res.string.skills_group_builtin),
                                                 )
                                             }
-                                        } else null,
-                                    )
-                                }
-                                val userTwoLine: Boolean? = if (userSkills.isNotEmpty()) true else null
-                                items(
-                                    items = userSkills,
-                                    key = { "skill:${it.id}" },
-                                    contentType = { "skill_row" },
-                                ) { skill ->
-                                    CompositionLocalProvider(LocalCompactSequence provides compactSeq) {
-                                        InfinitySequenceBody {
-                                            ProvideUniformRowHeight(twoLine = userTwoLine) {
-                                                LazySkillRow(
-                                                    skill = skill,
-                                                    onOpen = { openedSkillId = skill.id },
-                                                    onToggle = { skillActions.onToggle(skill, it) },
-                                                    onTrust = { pendingTrustSkill = skill },
-                                                )
+                                            items(
+                                                items = builtinGroup.skills,
+                                                key = { "skill:${it.id}" },
+                                                contentType = { "skill_row" },
+                                            ) { skill ->
+                                                CompositionLocalProvider(LocalCompactSequence provides compactSeq) {
+                                                    InfinitySequenceBody {
+                                                        ProvideUniformRowHeight(twoLine = true) {
+                                                            LazySkillRow(
+                                                                skill = skill,
+                                                                onOpen = { openedSkillId = skill.id },
+                                                                onToggle = { skillActions.onToggle(skill, it) },
+                                                                onTrust = { pendingTrustSkill = skill },
+                                                                builtinTrailingLabel = stringResource(Res.string.skills_group_always_on),
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            item(key = "skills-builtin-gap", contentType = "section_gap") {
+                                                Spacer(Modifier.height(InfinitySpacing.SequenceGap))
                                             }
                                         }
-                                    }
-                                }
-                                item(key = "skills-user-actions", contentType = "skills_actions") {
-                                    CompositionLocalProvider(LocalCompactSequence provides compactSeq) {
-                                        InfinitySequenceBody {
-                                            ProvideUniformRowHeight(twoLine = userTwoLine) {
-                                                InfinitySettingsItem(
-                                                    icon = Icons.Rounded.FileOpen,
-                                                    title = stringResource(Res.string.tools_skill_import_row),
-                                                    titleColor = MaterialTheme.colorScheme.primary,
-                                                    onClick = importSkill,
-                                                )
-                                                InfinitySettingsItem(
-                                                    icon = Icons.Rounded.Add,
-                                                    title = stringResource(Res.string.agent_skills_create),
-                                                    titleColor = MaterialTheme.colorScheme.primary,
-                                                    onClick = { agentSkillEditor = AgentSkillEditorState(null, "", "", emptyList()) },
-                                                )
+                                        val userOrdinal = firstScopeOrdinal + (if (builtinGroup != null) 1 else 0)
+                                        val enabledCount = userGroup?.takeIf { it.canToggle && it.skills.isNotEmpty() }?.enabledCount
+                                        item(key = "skills-user-header", contentType = "section_header") {
+                                            InfinitySequenceHeader(
+                                                ordinal = userOrdinal,
+                                                title = stringResource(Res.string.skills_group_user),
+                                                trailingHeader = if (enabledCount != null) {
+                                                    stringResource(Res.string.skills_group_enabled_count, enabledCount, userSkills.size)
+                                                } else null,
+                                                headerActions = if (enabledCount != null) {
+                                                    {
+                                                        SkillGroupToggleActions(
+                                                            onEnableAll = { activeAgentSkillsVm.setGroupEnabled(SkillScope.USER, true) },
+                                                            onDisableAll = { activeAgentSkillsVm.setGroupEnabled(SkillScope.USER, false) },
+                                                        )
+                                                    }
+                                                } else null,
+                                            )
+                                        }
+                                        val userTwoLine: Boolean? = if (userSkills.isNotEmpty()) true else null
+                                        items(
+                                            items = userSkills,
+                                            key = { "skill:${it.id}" },
+                                            contentType = { "skill_row" },
+                                        ) { skill ->
+                                            CompositionLocalProvider(LocalCompactSequence provides compactSeq) {
+                                                InfinitySequenceBody {
+                                                    ProvideUniformRowHeight(twoLine = userTwoLine) {
+                                                        LazySkillRow(
+                                                            skill = skill,
+                                                            onOpen = { openedSkillId = skill.id },
+                                                            onToggle = { skillActions.onToggle(skill, it) },
+                                                            onTrust = { pendingTrustSkill = skill },
+                                                        )
+                                                    }
+                                                }
                                             }
                                         }
-                                    }
-                                }
-                                item(key = "skills-user-footer", contentType = "section_footer") {
-                                    val footerText = if (userSkills.isEmpty()) {
-                                        stringResource(Res.string.agent_skills_empty)
+                                        item(key = "skills-user-actions", contentType = "skills_actions") {
+                                            CompositionLocalProvider(LocalCompactSequence provides compactSeq) {
+                                                InfinitySequenceBody {
+                                                    ProvideUniformRowHeight(twoLine = userTwoLine) {
+                                                        InfinitySettingsItem(
+                                                            icon = Icons.Rounded.FileOpen,
+                                                            title = stringResource(Res.string.tools_skill_import_row),
+                                                            titleColor = MaterialTheme.colorScheme.primary,
+                                                            onClick = importSkill,
+                                                        )
+                                                        InfinitySettingsItem(
+                                                            icon = Icons.Rounded.Add,
+                                                            title = stringResource(Res.string.agent_skills_create),
+                                                            titleColor = MaterialTheme.colorScheme.primary,
+                                                            onClick = { agentSkillEditor = AgentSkillEditorState(null, "", "", emptyList()) },
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        item(key = "skills-user-footer", contentType = "section_footer") {
+                                            val footerText = if (userSkills.isEmpty()) {
+                                                stringResource(Res.string.agent_skills_empty)
+                                            } else {
+                                                stringResource(Res.string.skills_runtime_user_footer)
+                                            }
+                                            InfinityTypographicFootnote(
+                                                text = footerText,
+                                                modifier = Modifier.padding(top = 2.dp),
+                                            )
+                                            Spacer(Modifier.height(InfinitySpacing.SequenceGap))
+                                        }
                                     } else {
-                                        stringResource(Res.string.skills_runtime_user_footer)
+                                        item(key = "skill-packs", contentType = "skill_packs") {
+                                            AgentSkillsSection(
+                                                useSequence = true,
+                                                groups = skillGroups,
+                                                onSetGroupEnabled = { skillScope, enabled ->
+                                                    activeAgentSkillsVm.setGroupEnabled(skillScope, enabled)
+                                                },
+                                                actions = skillActions,
+                                                onImport = importSkill,
+                                                onCreate = { agentSkillEditor = AgentSkillEditorState(null, "", "", emptyList()) },
+                                                onOpenStore = onOpenStore,
+                                                storeUpdateCount = storeUpdateCount,
+                                            )
+                                        }
                                     }
-                                    InfinityTypographicFootnote(
-                                        text = footerText,
-                                        modifier = Modifier.padding(top = 2.dp),
-                                    )
-                                    Spacer(Modifier.height(InfinitySpacing.SequenceGap))
                                 }
-                            } else {
-                                item(key = "skill-packs", contentType = "skill_packs") {
-                                    AgentSkillsSection(
-                                        useSequence = true,
-                                        groups = skillGroups,
-                                        onSetGroupEnabled = { skillScope, enabled ->
-                                            activeAgentSkillsVm.setGroupEnabled(skillScope, enabled)
-                                        },
-                                        actions = skillActions,
-                                        onImport = importSkill,
-                                        onCreate = { agentSkillEditor = AgentSkillEditorState(null, "", "", emptyList()) },
-                                        onOpenStore = onOpenStore,
-                                        storeUpdateCount = storeUpdateCount,
+                                AgentRuntimeSection.Mcp -> item(key = "mcp-servers", contentType = "mcp_servers") {
+                                    McpServersSection(
+                                        servers = mcpServers,
+                                        expandedServerId = expandedServerId.takeUnless { wide },
+                                        onToggleExpand = { id -> expandedServerId = if (!wide && expandedServerId == id) null else id },
+                                        onToggleEnabled = onToggleMcpServer,
+                                        onDelete = onDeleteMcpServer,
+                                        onSync = onSyncMcpServer,
+                                        onAdd = { showAddMcp = true },
                                     )
                                 }
                             }
-                        }
-                        AgentRuntimeSection.Mcp -> item(key = "mcp-servers", contentType = "mcp_servers") {
-                            McpServersSection(
-                                servers = mcpServers,
-                                expandedServerId = expandedServerId,
-                                onToggleExpand = { id -> expandedServerId = if (expandedServerId == id) null else id },
-                                onToggleEnabled = onToggleMcpServer,
-                                onDelete = onDeleteMcpServer,
-                                onSync = onSyncMcpServer,
-                                onAdd = { showAddMcp = true },
-                            )
-                        }
-                    }
 
-                    item(key = "bottom-spacer", contentType = "spacer") {
-                        Spacer(modifier = Modifier.height(8.dp))
+                            item(key = "bottom-spacer", contentType = "spacer") {
+                                Spacer(modifier = Modifier.height(8.dp))
+                            }
+                        }
                     }
                 }
             }
         }
+        if (!wide && openedSkill != null && skillActions != null) {
+            LazySkillDetailSheet(
+                skill = openedSkill,
+                actions = skillActions,
+                onRequestTrust = { pendingTrustSkill = openedSkill },
+                onDismiss = { openedSkillId = null },
+            )
+        }
     }
+    val servers = section == AgentRuntimeSection.Mcp
+    if (desktop && (servers || section == AgentRuntimeSection.SkillPacks)) {
+        SettingsObjectLayout(
+            detailVisible = false,
+            allowSplit = if (servers) selectedServer != null else selectedSkill != null && skillActions != null,
+            directory = directory,
+            detail = {
+                if (servers) {
+                    AnimatedContent(selectedServer, contentKey = { it?.id },
+                        transitionSpec = { InfinityMotion.fadeThrough() }, label = "服务器详情") { server ->
+                        if (server != null) {
+                            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+                                var expanded by remember(server.id) { mutableStateOf(true) }
+                                McpServerRow(
+                                    server, isExpanded = expanded, onToggleExpand = { expanded = !expanded },
+                                    onToggleEnabled = { onToggleMcpServer(server.id, it) },
+                                    onDelete = { onDeleteMcpServer(server.id) },
+                                    onSync = { onSyncMcpServer(server.id) },
+                                )
+                            }
+                        }
+                    }
+                } else if (skillActions != null) {
+                    AnimatedContent(selectedSkill, contentKey = { it?.id },
+                        transitionSpec = { InfinityMotion.fadeThrough() }, label = "技能详情") { shown ->
+                        if (shown != null) LazySkillDetailSheet(
+                            skill = shown, actions = skillActions, inline = true,
+                            onRequestTrust = { pendingTrustSkill = shown },
+                            onDismiss = {},
+                        )
+                    }
+                }
+            },
+        )
+    } else directory(false)
 
     if (showAddMcp) {
         val supportsStdio = LocalPlatformCapabilities.current.supportsLocalStdioMcp
@@ -769,20 +828,6 @@ fun SkillsScreenHost(
         val skillBatchResult by activeAgentSkillsVm.batchResult.collectAsState()
         val skillCatalogError by activeSkillCatalogVm.error.collectAsState()
         val agentSkillEvent by activeAgentSkillsVm.event.collectAsState()
-
-        val openedSkill = openedSkillId?.let { targetId ->
-            skillGroups.asSequence().flatMap { it.skills.asSequence() }.firstOrNull { it.id == targetId }
-        }
-        if (openedSkillId != null && openedSkill == null) {
-            openedSkillId = null
-        } else if (openedSkill != null && skillActions != null) {
-            LazySkillDetailSheet(
-                skill = openedSkill,
-                actions = skillActions,
-                onRequestTrust = { pendingTrustSkill = openedSkill },
-                onDismiss = { openedSkillId = null },
-            )
-        }
 
         val trustSkill = pendingTrustSkill
         if (trustSkill != null && skillActions != null) {
@@ -944,7 +989,7 @@ private fun LazySkillRow(
         subtitleMaxLines = 1,
         singleLineTitle = true,
         onClick = onOpen,
-        modifier = Modifier.testTag("skill_row:${skill.id}"),
+        modifier = Modifier.settingsObjectMark(skill.id).testTag("skill_row:${skill.id}"),
         trailingContent = {
             if (skill.scope == SkillScope.BUILTIN) {
                 if (builtinTrailingLabel != null) Text(
@@ -998,6 +1043,7 @@ private fun LazySkillDetailSheet(
     actions: SkillCatalogActions,
     onRequestTrust: () -> Unit,
     onDismiss: () -> Unit,
+    inline: Boolean = false,
 ) {
     var confirmDelete by remember { mutableStateOf(false) }
     var document by remember(skill.id) { mutableStateOf<String?>(null) }
@@ -1007,10 +1053,7 @@ private fun LazySkillDetailSheet(
         document = actions.loadDocument(skill)
         loading = false
     }
-    InfinityModalSheet(
-        onDismissRequest = onDismiss,
-        height = InfinitySheetHeight.Large,
-    ) {
+    val content: @Composable () -> Unit = {
         Column(
             verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier
@@ -1111,6 +1154,10 @@ private fun LazySkillDetailSheet(
             }
         }
     }
+    if (inline) content() else InfinityModalSheet(
+        onDismissRequest = onDismiss,
+        height = InfinitySheetHeight.Large,
+    ) { content() }
     if (confirmDelete) {
         InfinityConfirmDialog(
             onDismissRequest = { confirmDelete = false },

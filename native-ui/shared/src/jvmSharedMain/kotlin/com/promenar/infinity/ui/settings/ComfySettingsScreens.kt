@@ -190,6 +190,7 @@ internal fun ComfyHubScreenContent(
     onAddHost: () -> Unit = {},
     onCheckAll: () -> Unit = {},
     onRetry: () -> Unit = {},
+    selectedHostId: String? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     val hosts = state.snapshot.hosts
@@ -251,6 +252,7 @@ internal fun ComfyHubScreenContent(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .mediaObjectSelection(selectedHostId?.let { it == host.id })
                                 .clickable(role = Role.Button, onClick = { onOpenHost(host.id) })
                                 .padding(horizontal = InfinitySpacing.RowHorizontal, vertical = 12.dp)
                                 .testTag("comfy_hub_host:${host.id}"),

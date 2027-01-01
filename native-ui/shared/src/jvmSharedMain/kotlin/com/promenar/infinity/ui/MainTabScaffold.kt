@@ -98,7 +98,9 @@ import com.promenar.infinity.resources.nav_tab_theater
 import com.promenar.infinity.ui.common.PlatformAdaptiveBackHost
 import com.promenar.infinity.ui.common.ReportInfinityNoticeHorizontalClearance
 import com.promenar.infinity.ui.common.motion.LocalMotionPaused
+import com.promenar.infinity.ui.hub.HubListPaneWidth
 import com.promenar.infinity.ui.hub.HubNavigationRailWidth
+import com.promenar.infinity.ui.library.libraryExpandedInset
 import com.promenar.infinity.ui.hub.HubThreePaneHost
 import com.promenar.infinity.ui.hub.hubPaneGeometry
 import com.promenar.infinity.ui.hub.hubThreePaneAvailable
@@ -268,10 +270,9 @@ class MainTabsState(
     /** 会话列当前的会话。 */
     val hubSessionId: String? get() = hubPaneSessionId(hubStack.firstOrNull())
 
-    /** 切换页签：展开状态只属于对话页，切到其它页签先还原三列。 */
+    /** 会话离开时还原三列。资料保留已挂载的阅读宽度，退出展开或折到单栏时再还原。 */
     fun selectTab(tab: AppTab) {
         if (tab != AppTab.CHAT) collapseHub()
-        if (tab != AppTab.LIBRARY) collapseLibrary()
         selectedTab = tab
     }
 
@@ -368,6 +369,7 @@ fun MainTabScaffold(
     hubPaneGraph: (NavGraphBuilder.(HubPaneNavigator) -> Unit)? = null,
 ) {
     val selectedTab = state.selectedTab
+    PrepareWorkspaceResources(editor = false)
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val windowWidthDp = maxWidth.value.toInt()
         val windowHeightDp = maxHeight.value.toInt()
@@ -438,9 +440,10 @@ fun MainTabScaffold(
         val libraryTwoPaneShown = libraryTwoPane && selectedTab == AppTab.LIBRARY
         val libraryExpansion = remember { Animatable(if (state.libraryExpanded) 1f else 0f) }
         LaunchedEffect(libraryTwoPane) { if (!libraryTwoPane) state.collapseLibrary() }
-        LaunchedEffect(state.libraryExpanded, libraryTwoPaneShown) {
-            val target = if (state.libraryExpanded && libraryTwoPaneShown) 1f else 0f
-            if (libraryTwoPaneShown) {
+        // 切工作区不重置进度，否则退出帧会重建完整目录并让记忆详情退回单栏。
+        LaunchedEffect(state.libraryExpanded, libraryTwoPane) {
+            val target = if (state.libraryExpanded && libraryTwoPane) 1f else 0f
+            if (libraryTwoPane) {
                 libraryExpansion.animateTo(target, tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate))
             } else {
                 libraryExpansion.snapTo(target)
@@ -449,9 +452,12 @@ fun MainTabScaffold(
         val paneShiftPx = with(density) {
             hubPaneGeometry(railWidth, railWidth, expanded = false).shift.toPx()
         }
+        val libraryShiftPx = with(density) {
+            (railWidth + HubListPaneWidth - libraryExpandedInset(desktop = false, railWidth = railWidth)).toPx()
+        }
         val railShift: (() -> Float)? = when {
             hubThreePaneShown -> ({ -paneShiftPx * hubExpansion.value })
-            libraryTwoPaneShown -> ({ -paneShiftPx * libraryExpansion.value })
+            libraryTwoPaneShown -> ({ -libraryShiftPx * libraryExpansion.value })
             else -> null
         }
 

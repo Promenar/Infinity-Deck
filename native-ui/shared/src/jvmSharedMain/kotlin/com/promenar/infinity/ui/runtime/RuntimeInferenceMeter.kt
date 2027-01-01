@@ -1,6 +1,16 @@
 package com.promenar.infinity.ui.runtime
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.material.icons.rounded.Insights
+import androidx.compose.material3.Icon
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.runtime_inference_empty
+import com.promenar.infinity.resources.runtime_inference_action
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -77,26 +87,47 @@ internal fun RuntimeInferenceMeter(
     active: Boolean = true,
 ) {
     val snapshot = state.observeInference(active)
-    if (!mini) {
-        InferenceChart(snapshot, state, motion && active, onStats, short)
-        return
+    val duration = if (motion && active) 175 else 0
+    val stats = stringResource(Res.string.runtime_inference_action)
+    // 按有无记录切换容器。采样更新和新请求仍由原仪表自行过渡。
+    AnimatedContent(
+        targetState = snapshot,
+        contentKey = { it.active.isEmpty() && it.history.isEmpty() },
+        transitionSpec = { fadeIn(tween(duration)) togetherWith fadeOut(tween(duration)) },
+        label = "推理记录",
+    ) { shown ->
+        val call = shown.selected(state.pinned)
+        when {
+            call == null -> Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Rounded.Insights, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+                Text(stringResource(Res.string.runtime_inference_empty), Modifier.weight(1f).padding(start = 10.dp), fontSize = 14.sp)
+                InfinityButton(stats, onStats, size = InfinityButtonSize.Compact, variant = InfinityButtonVariant.Subtle)
+            }
+            mini -> CompactInferenceMeter(call, stats, onStats)
+            else -> InferenceChart(shown, state, motion && active, onStats, short)
+        }
     }
-    val call = snapshot.selected(state.pinned)
+}
+
+@Composable
+private fun CompactInferenceMeter(call: InferenceCall, stats: String, onStats: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(colors.primary.copy(.06f))
-            .clickable(role = Role.Button, onClickLabel = "调用统计", onClick = onStats).padding(10.dp),
+            .clickable(role = Role.Button, onClickLabel = stats, onClick = onStats).padding(10.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            Text(call?.model ?: "暂无调用", Modifier.weight(1f), color = colors.onSurface,
+            Text(call.model, Modifier.weight(1f), color = colors.onSurface,
                 fontWeight = FontWeight.Medium, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val value = when {
-                call == null -> "空闲"
                 call.failed || call.status == InferenceStatus.CANCELLED -> call.statusLabel
                 !call.live -> "上次 · " + call.firstMs.millis()
                 call.trace.lastOrNull() == null -> call.statusLabel
                 else -> decimal(call.trace.last()) + " " + call.unit
             }
-            Text(value, fontFamily = InfinityMonospace, color = if (call?.failed == true) colors.error else colors.primary,
+            Text(value, fontFamily = InfinityMonospace, color = if (call.failed) colors.error else colors.primary,
                 fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         InferenceTokens(call)
@@ -111,14 +142,14 @@ private fun InferencePicker(
 ) {
     val c = MaterialTheme.colorScheme
     var menu by remember { mutableStateOf(false) }
-    val selected = snapshot.selected(state.pinned)
+    val selected = snapshot.selected(state.pinned) ?: return
     Row(Modifier.fillMaxWidth().heightIn(min = 42.dp), horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.weight(1f, fill = false).infinityMenuHost(menu)) {
             val auto = state.pinned == null
             InfinityButton(if (auto) "自动跟随" else "锁定查看", { menu = true },
                 icon = if (auto) Icons.Rounded.GraphicEq else Icons.Rounded.Lock,
-                trailingIcon = Icons.Rounded.ExpandMore, enabled = selected != null,
+                trailingIcon = Icons.Rounded.ExpandMore,
                 variant = InfinityButtonVariant.AccentSurface, size = InfinityButtonSize.Compact)
             InfinityDropdownMenu(menu, { menu = false }, minWidth = 208.dp) {
                 InfinityMenuItem(text = { Text("自动跟随") }, selected = auto,
@@ -126,7 +157,7 @@ private fun InferencePicker(
                 // 固定菜单打开时的选项顺序，避免并发完成恰好改变触摸目标。
                 val options = remember(menu) {
                     val live = (snapshot.active + listOfNotNull(selected)).distinctBy { it.id }
-                    live + snapshot.history.asSequence().filterNot { it.id == selected?.id }
+                    live + snapshot.history.asSequence().filterNot { it.id == selected.id }
                         .take((6 - live.size).coerceAtLeast(0)).toList()
                 }
                 var query by remember(menu) { mutableStateOf("") }
@@ -150,11 +181,10 @@ private fun InferencePicker(
             }
         }
         if (onStats != null) {
-            InfinityButton("调用统计", onStats, trailingIcon = Icons.Rounded.ChevronRight,
+            InfinityButton(stringResource(Res.string.runtime_inference_action), onStats, trailingIcon = Icons.Rounded.ChevronRight,
                 size = InfinityButtonSize.Compact, variant = InfinityButtonVariant.Subtle)
         } else {
             Text(when {
-                selected == null -> "无调用"
                 !selected.live -> if (state.pinned == null) "最近一次" else "已结束"
                 else -> "${snapshot.active.size} 路生成"
             }, color = c.onSurfaceVariant, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -170,23 +200,22 @@ internal fun InferenceChart(
     onStats: (() -> Unit)? = null,
     short: Boolean = false,
 ) {
-    val call = snapshot.selected(state.pinned)
+    val call = snapshot.selected(state.pinned) ?: return
     val meter = remember(call) {
         RuntimeMeter(
-            id = "inference:${call?.id}",
-            title = call?.model ?: "暂无调用",
+            id = "inference:${call.id}",
+            title = call.model,
             label = when {
-                call == null -> "生成速率"
                 !call.live -> "末次速率"
                 call.local -> "解码速率"
                 else -> "出字速率"
             },
-            value = decimal(call?.trace?.lastOrNull()),
-            unit = call?.unit.orEmpty(),
-            state = if (call == null) "空闲" else (if (call.local) "本地" else "云端") + " " + call.statusLabel,
-            trace = call?.trace.orEmpty(), live = call?.live == true, warning = call?.failed == true,
-            notes = listOf("首字耗时" to call?.firstMs.millis(),
-                "输入 / 输出" to (call?.input.digits() + " / " + call?.output.digits())),
+            value = decimal(call.trace.lastOrNull()),
+            unit = call.unit,
+            state = (if (call.local) "本地" else "云端") + " " + call.statusLabel,
+            trace = call.trace, live = call.live, warning = call.failed,
+            notes = listOf("首字耗时" to call.firstMs.millis(),
+                "输入 / 输出" to (call.input.digits() + " / " + call.output.digits())),
         )
     }
     val height = when {

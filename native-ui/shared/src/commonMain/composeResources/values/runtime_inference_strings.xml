@@ -1,0 +1,10 @@
+<resources>
+    <string name="runtime_inference_title">Inference stats</string>
+    <string name="runtime_inference_empty">No inference records</string>
+    <string name="runtime_inference_period_empty">No calls in this period</string>
+    <string name="runtime_inference_action">Call stats</string>
+    <string name="runtime_inference_current">Call</string>
+    <string name="runtime_inference_quarter_hour">15m</string>
+    <string name="runtime_inference_hour">1h</string>
+    <string name="runtime_inference_today">Today</string>
+</resources>

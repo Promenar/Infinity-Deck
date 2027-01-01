@@ -61,6 +61,16 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import com.promenar.infinity.platform.LocalPlatformCapabilities
+import com.promenar.infinity.ui.common.LocalSettingsObjectColumns
+import com.promenar.infinity.ui.common.LocalSettingsObjectSplit
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -203,6 +213,26 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 
+/** 目录内切换对象时沿用各自的同步状态。关闭整个目录后由所属协程作用域取消。 */
+internal class ProviderSyncRequest {
+    val gate = ModelSyncGate()
+    val running = mutableStateOf(false)
+    val notice = mutableStateOf<UiStatusNotice?>(null)
+    var job: Job? = null
+}
+
+internal class ProviderSyncRequests(val scope: CoroutineScope? = null) {
+    private val requests = mutableMapOf<String, ProviderSyncRequest>()
+
+    fun forProvider(id: String): ProviderSyncRequest = requests.getOrPut(id) { ProviderSyncRequest() }
+
+    fun remove(id: String) {
+        requests.remove(id)?.job?.cancel()
+    }
+}
+
+internal val LocalProviderSyncRequests = compositionLocalOf<ProviderSyncRequests?> { null }
+
 internal data class ProviderModelsScreenState(
     val providerName: String,
     val providerId: String,
@@ -255,10 +285,12 @@ fun ProviderModelsScreen(
     val catalogStatus by viewModel.modelCatalogStatus.collectAsState()
     val providerStatuses by viewModel.providerStatuses.collectAsState()
 
-    val scope = rememberCoroutineScope()
-    val syncGate = remember(providerId) { ModelSyncGate() }
-    var isFetching by remember(providerId) { mutableStateOf(false) }
-    var syncNotice by remember(providerId) { mutableStateOf<UiStatusNotice?>(null) }
+    val requests = LocalProviderSyncRequests.current
+    val scope = requests?.scope ?: rememberCoroutineScope()
+    val request = remember(requests, providerId) { requests?.forProvider(providerId) ?: ProviderSyncRequest() }
+    val syncGate = request.gate
+    var isFetching by request.running
+    var syncNotice by request.notice
 
     val provider = remember(providers, providerId) {
         providers.find { it.id == providerId }
@@ -296,7 +328,7 @@ fun ProviderModelsScreen(
             if (syncGate.tryAcquire()) {
                 isFetching = true
                 syncNotice = ModelSyncNotice.loading()
-                scope.launch {
+                request.job = scope.launch {
                     try {
                         syncNotice = when (val result = viewModel.syncProviderModels(providerId)) {
                             ProviderModelSyncOutcome.ProviderNotFound -> ModelSyncNotice.providerNotFound()
@@ -365,10 +397,12 @@ internal fun ProviderModelsScreenContent(
 ) {
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
+    com.promenar.infinity.ui.PrepareWorkspaceResources(editor = true)
     var searchQuery by rememberSaveable(state.providerId) { mutableStateOf("") }
     var selectedFilterKey by rememberSaveable(state.providerId) { mutableStateOf(ProviderModelFilter.All.key) }
     var selectedModelId by rememberSaveable(state.providerId) { mutableStateOf<String?>(null) }
     var autoEnableEditingModelId by rememberSaveable(state.providerId) { mutableStateOf<String?>(null) }
+    var lastFocus by rememberSaveable(state.providerId) { mutableStateOf<String?>(null) }
     var showDeleteAllDialog by remember { mutableStateOf(false) }
     var showAddDialog by remember { mutableStateOf(false) }
     var backProgress by remember { mutableFloatStateOf(0f) }
@@ -472,6 +506,8 @@ internal fun ProviderModelsScreenContent(
             } else {
                 ProviderModelsListPage(
                     state = state,
+                    initialFocus = lastFocus,
+                    onFocus = { lastFocus = it },
                     actions = actions,
                     filteredModels = filteredModels,
                     filterOptions = filterOptions,
@@ -487,12 +523,14 @@ internal fun ProviderModelsScreenContent(
                         focusManager.clearFocus()
                         keyboardController?.hide()
                         autoEnableEditingModelId = null
+                        lastFocus = model.id
                         selectedModelId = model.id
                     },
                     onAdjustUnknown = { model ->
                         focusManager.clearFocus()
                         keyboardController?.hide()
                         autoEnableEditingModelId = model.id
+                        lastFocus = model.id
                         selectedModelId = model.id
                     },
                     specLibrary = specLibrary,
@@ -552,6 +590,8 @@ internal fun ProviderModelsScreenContent(
 
 @Composable
 private fun ProviderModelsListPage(
+    initialFocus: String?,
+    onFocus: (String) -> Unit,
     state: ProviderModelsScreenState,
     actions: ProviderModelsScreenActions,
     filteredModels: List<ModelInfo>,
@@ -568,9 +608,24 @@ private fun ProviderModelsListPage(
     onAdjustUnknown: (ModelInfo) -> Unit,
     specLibrary: SpecLibraryUi?,
 ) {
+    // 只在重返当前对象时恢复焦点。列表滚动后新进入视口的行不能再抢焦点。
+    val desktop = LocalPlatformCapabilities.current.isDesktop
+    val restore = remember { initialFocus.takeIf { desktop } }
+    val requester = remember { FocusRequester() }
+    fun control(id: String) = if (!desktop) Modifier else Modifier
+        .then(if (id == restore) Modifier.focusRequester(requester) else Modifier)
+        .onFocusChanged { if (it.isFocused) onFocus(id) }
+    LaunchedEffect(Unit) {
+        if (restore != null) {
+            withFrameNanos { }
+            if (restore == "@search" || listState.layoutInfo.visibleItemsInfo.any { it.key == restore }) {
+                requester.requestFocus()
+            }
+        }
+    }
     InfinitySettingsPageLayout(
         title = state.providerName,
-        onBack = onNavigateBack,
+        onBack = if (LocalSettingsObjectSplit.current) null else onNavigateBack,
         modifier = Modifier.testTag(UiTags.PROVIDER_MODELS_SCREEN_ROOT),
         titleLeading = {
             ProviderModelsHeaderIcon(
@@ -604,6 +659,7 @@ private fun ProviderModelsListPage(
         ) {
             InfinitySearchBar(
                 value = searchQuery,
+                fieldModifier = control("@search"),
                 onValueChange = onSearchQuery,
                 placeholder = stringResource(Res.string.provider_models_search),
                 borderless = true,
@@ -738,6 +794,7 @@ private fun ProviderModelsListPage(
                             Box(Modifier.animateItem()) {
                                 ProviderModelsModelRow(
                                     model = model,
+                                    modifier = control(model.id),
                                     groupIndex = index,
                                     groupSize = filteredModels.size,
                                     onRowClick = { onRowClick(model) },
@@ -1062,7 +1119,16 @@ internal fun ProviderModelsTopActions(
     onUpdateSpecLibrary: () -> Unit = {},
 ) {
     var overflowExpanded by remember { mutableStateOf(false) }
-    InfinityIconButton(
+    if (LocalSettingsObjectSplit.current) {
+        InfinityButton(
+            text = stringResource(Res.string.provider_models_add_submit_label),
+            icon = Icons.Rounded.Add,
+            variant = InfinityButtonVariant.AccentSurface,
+            size = InfinityButtonSize.Compact,
+            modifier = Modifier.testTag(UiTags.PROVIDER_MODELS_ACTION_ADD),
+            onClick = onAdd,
+        )
+    } else InfinityIconButton(
         icon = Icons.Rounded.Add,
         contentDescription = stringResource(Res.string.provider_models_add),
         onClick = onAdd,
@@ -1274,7 +1340,22 @@ internal fun ProviderModelsModelRow(
 
     val density = LocalDensity.current
     // 按当前字体缩放实算 3 行模型管理行高度，确保无别名 2 行项垂直居中并保持零差值等高、无重复文本。
-    val threeLineMinHeight = 22.dp + with(density) { 20.sp.toDp() + 18.sp.toDp() } + 26.dp
+    val columns = LocalSettingsObjectColumns.current
+    val summary: @Composable () -> Unit = {
+        ModelCapabilityBadges(
+            typeLabel = stringResource(modelTypeLabelRes(model.type)),
+            capabilities = if (isUnknown) emptyList() else badges,
+            contextLabel = contextShort.ifEmpty { null },
+            capabilitiesDescription = capabilitiesDescription,
+            contextDescription = contextShort.takeIf { it.isNotEmpty() }?.let {
+                stringResource(Res.string.provider_models_context_description, it)
+            },
+            typeContainerColor = typeBg,
+            typeContentColor = typeFg,
+            typeLeadingIcon = if (isUnknown) Icons.AutoMirrored.Rounded.HelpOutline else null,
+        )
+    }
+    val threeLineMinHeight = if (columns) 72.dp else 22.dp + with(density) { 20.sp.toDp() + 18.sp.toDp() } + 26.dp
 
     // 全部模型拼成一个连续分组；行间细线从正文起点开始。
     ProvideGroupedPress {
@@ -1297,7 +1378,10 @@ internal fun ProviderModelsModelRow(
                     withHairlineBorder = true,
                 )
                 Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Column(
+                    Modifier.weight(1f).padding(end = if (columns) 12.dp else 0.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -1342,19 +1426,9 @@ internal fun ProviderModelsModelRow(
                                 .semantics { contentDescription = remoteModelId },
                         )
                     }
-                    ModelCapabilityBadges(
-                        typeLabel = stringResource(modelTypeLabelRes(model.type)),
-                        capabilities = if (isUnknown) emptyList() else badges,
-                        contextLabel = contextShort.ifEmpty { null },
-                        capabilitiesDescription = capabilitiesDescription,
-                        contextDescription = contextShort.takeIf { it.isNotEmpty() }?.let {
-                            stringResource(Res.string.provider_models_context_description, it)
-                        },
-                        typeContainerColor = typeBg,
-                        typeContentColor = typeFg,
-                        typeLeadingIcon = if (isUnknown) Icons.AutoMirrored.Rounded.HelpOutline else null,
-                    )
+                    if (!columns) summary()
                 }
+                if (columns) Box(Modifier.weight(.9f)) { summary() }
                 Spacer(Modifier.width(if (isUnknown) 8.dp else 6.dp))
                 if (isUnknown) {
                     InfinityButton(

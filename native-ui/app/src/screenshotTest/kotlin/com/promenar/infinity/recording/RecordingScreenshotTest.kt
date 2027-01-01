@@ -606,3 +606,10 @@ fun recordingExportSheetPdfPreview() = RecordingFrame(InfinityThemeMode.DARK) {
         )
     }
 }
+
+@PreviewTest
+@Preview(name = "暂停保存 英文窄屏大字", widthDp = 320, heightDp = 800, locale = "en", fontScale = 1.3f)
+@Composable
+fun recordingPausedNarrowPreview() = RecordingFrame(InfinityThemeMode.DARK) {
+    RecordingExample(recordingSample(RecordingPhase.Paused))
+}

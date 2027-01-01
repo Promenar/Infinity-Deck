@@ -330,3 +330,15 @@ fun chatTopBarGitDarkEnglishLargeFontPreview() = ChatBatch2Frame {
         git = PreviewGitSummary.copy(branch = "feature/a-very-long-branch-name", changeCount = 1, behind = null),
     )
 }
+
+@PreviewTest
+@Preview(name = "同名文档 引用与全文 深英320 大字", widthDp = 320, heightDp = 240, locale = "en", fontScale = 1.3f)
+@Composable
+fun chatComposerSameNamePreview() = BudgetComposerFrame(
+    "Compare both drafts.",
+    listOf(
+        budgetDocument("linked", "Annual operating review and collection plan.md", inWorkspace = true),
+        budgetDocument("inline", "Annual operating review and collection plan.md"),
+    ),
+    null,
+)

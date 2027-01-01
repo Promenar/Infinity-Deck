@@ -201,10 +201,9 @@ import com.promenar.infinity.ui.settings.McpServerConfigError
 import com.promenar.infinity.ui.settings.McpServerEntry
 import com.promenar.infinity.ui.settings.MediaSettingsRoutes
 import com.promenar.infinity.ui.settings.NetworkAccessSettingsScreen
-import com.promenar.infinity.ui.settings.ProviderFormScreen
-import com.promenar.infinity.ui.settings.ProviderListScreen
+import com.promenar.infinity.ui.settings.DesktopProviderWorkspace
+import com.promenar.infinity.ui.settings.ProviderPage
 import com.promenar.infinity.ui.settings.ProviderLocalEntryState
-import com.promenar.infinity.ui.settings.ProviderModelsScreen
 import com.promenar.infinity.ui.settings.ProviderSettingsViewModel
 import com.promenar.infinity.ui.settings.SearchConfigViewModel
 import com.promenar.infinity.ui.settings.SettingsTwoPane
@@ -224,7 +223,6 @@ import com.promenar.infinity.ui.skills.store.SkillStoreViewModel
 import com.promenar.infinity.ui.sync.CrossDeviceSyncScreen
 import com.promenar.infinity.ui.sync.DesktopSyncQrScannerCard
 import com.promenar.infinity.ui.theme.ThemePreferenceStore
-import com.promenar.infinity.ui.welcome.saveSharedProviderConfiguration
 import java.io.File
 import java.net.URI
 import java.nio.file.AtomicMoveNotSupportedException
@@ -640,18 +638,20 @@ private fun NavGraphBuilder.desktopSettingsDestinations(
         }
     }
 
+    @Composable
+    fun providerWorkspace(initial: ProviderPage) {
+        DesktopProviderWorkspace(
+            graph = graph,
+            viewModel = providerViewModel,
+            initial = initial,
+            localEntry = localProviderEntryState.value,
+            onExit = { navigator.back() },
+            onOpenMediaModel = { modelId -> navigator.open(MediaSettingsRoutes.model(modelId)) },
+        )
+    }
+
     composablePage(NavDestinations.PROVIDER_LIST) { entry ->
-        navigator.Page(entry) {
-            ProviderListScreen(
-                viewModel = providerViewModel,
-                onNavigateBack = { navigator.back() },
-                onAddProvider = { navigator.open(NavDestinations.providerForm()) },
-                onEditProvider = { providerId -> navigator.open(NavDestinations.providerForm(providerId)) },
-                onProviderModels = { providerId -> navigator.open(NavDestinations.providerModels(providerId)) },
-                localEntry = localProviderEntryState.value,
-                onOpenLocalModels = { navigator.open(NavDestinations.LOCAL_MODELS) },
-            )
-        }
+        navigator.Page(entry) { providerWorkspace(ProviderPage.Directory) }
     }
 
     composablePage(
@@ -659,38 +659,8 @@ private fun NavGraphBuilder.desktopSettingsDestinations(
         arguments = listOf(navArgument("providerId") { type = NavType.StringType; nullable = true; defaultValue = null }),
     ) { entry ->
         navigator.Page(entry) {
-            val providerId = entry.arguments?.read { getStringOrNull("providerId") }
-            var savedProviderId by remember(providerId) { mutableStateOf(providerId) }
-            ProviderFormScreen(
-                viewModel = providerViewModel,
-                providerId = providerId,
-                onNavigateBack = { navigator.back() },
-                onNavigateToModels = {
-                    val targetId = savedProviderId ?: providerId.orEmpty()
-                    if (targetId.isNotBlank()) {
-                        navigator.open(NavDestinations.providerModels(targetId)) {
-                            popUpTo(NavDestinations.PROVIDER_FORM) { inclusive = true }
-                            launchSingleTop = true
-                        }
-                    } else {
-                        navigator.back()
-                    }
-                },
-                localInferenceAvailable = AppBuildInfo.localInferenceAvailable,
-                onSave = { protocolType, baseUrl, credential, model, name, _ ->
-                    saveSharedProviderConfiguration(
-                        providerManager = graph.providerManager,
-                        existingProviderId = providerId,
-                        protocolType = protocolType,
-                        baseUrl = baseUrl,
-                        credential = credential,
-                        model = model,
-                        name = name,
-                        // 桌面端不暴露内置代理开关；传 null 保留既有提供商的 useBuiltInProxy，避免编辑后破坏回传手机的配置。
-                        useBuiltInProxy = null,
-                    ).also { savedProviderId = it }
-                },
-            )
+            val id = entry.arguments?.read { getStringOrNull("providerId") }
+            providerWorkspace(ProviderPage.Form(id, ProviderPage.Directory))
         }
     }
 
@@ -699,20 +669,8 @@ private fun NavGraphBuilder.desktopSettingsDestinations(
         arguments = listOf(navArgument("providerId") { type = NavType.StringType }),
     ) { entry ->
         navigator.Page(entry) {
-            val providerId = entry.arguments?.read { getStringOrNull("providerId") }.orEmpty()
-            val providers by providerViewModel.providers.collectAsState()
-            val providerName = remember(providers, providerId) {
-                providers.firstOrNull { it.id == providerId }?.name.orEmpty()
-            }
-            ProviderModelsScreen(
-                viewModel = providerViewModel,
-                providerId = providerId,
-                providerName = providerName,
-                onNavigateBack = { navigator.back() },
-                onEditProvider = { navigator.open(NavDestinations.providerForm(providerId)) },
-                onOpenMediaModel = { modelId -> navigator.open(MediaSettingsRoutes.model(modelId)) },
-                isTailnetProvider = false,
-            )
+            val id = entry.arguments?.read { getStringOrNull("providerId") }.orEmpty()
+            providerWorkspace(ProviderPage.Models(id))
         }
     }
 

@@ -70,6 +70,11 @@ import com.promenar.infinity.data.model.CloudMediaPreset
 import com.promenar.infinity.data.model.MediaModelSettings
 import com.promenar.infinity.data.model.ModelInfo
 import com.promenar.infinity.data.model.ModelPricing
+import com.promenar.infinity.data.model.ResolvedModelPricing
+import com.promenar.infinity.platform.LocalPlatformCapabilities
+import com.promenar.infinity.resources.shared_loading
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.promenar.infinity.data.model.catalog.ModelCatalogRuntime
 import com.promenar.infinity.data.model.cloudMediaPresetsFor
 import com.promenar.infinity.data.model.effectiveMediaSettings
@@ -198,6 +203,27 @@ import com.promenar.infinity.ui.theme.infinityDomainColors
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
+/** 只由计价相关字段决定。编辑名称或切换能力时复用当前结果。 */
+internal data class EditorPricingKey(
+    val remoteId: String,
+    val sourceId: String?,
+    val owner: String?,
+    val custom: ModelPricing?,
+) {
+    constructor(model: ModelInfo) : this(model.remoteModelId, model.sourceProviderId, model.providerOwnedBy, model.customPricing)
+
+    fun resolve(): ResolvedModelPricing? = resolveRemoteModelPricing(remoteId, custom) {
+        ModelCatalogRuntime.resolver.resolve(
+            remoteModelId = remoteId,
+            sourceProviderId = sourceId,
+            ownedBy = owner,
+        ).pricing
+    }
+}
+
+/** 空结果与查询尚未完成需要区分，避免加载期间把目录价误作空值提交。 */
+private data class EditorPrice(val resolved: ResolvedModelPricing?)
+
 /**
  * 模型编辑整页（与模型列表同屏切换）：顶栏一键测速、品牌身份头卡、自适应规格与时间线、
  * 两行均衡零裁切类型选择器、可视化能力胶囊、会话请求头与统一语义红删除操作。
@@ -245,6 +271,15 @@ internal fun ModelEditorScreen(
     var showCapabilities by remember(model.id) { mutableStateOf(false) }
     var showMediaPresetPicker by remember(model.id) { mutableStateOf(false) }
     var showPricingEditor by remember(model.id) { mutableStateOf(false) }
+    val pricingKey = EditorPricingKey(model)
+    val asyncPricing = onSetCustomPricing != null && LocalPlatformCapabilities.current.isDesktop
+    val desktopPrice = remember(pricingKey) { mutableStateOf<EditorPrice?>(null) }
+    if (asyncPricing) {
+        // 目录匹配与静态价格表首次加载放在后台，行和编辑面板共同读取同一份价格。
+        LaunchedEffect(pricingKey) {
+            desktopPrice.value = withContext(Dispatchers.Default) { EditorPrice(pricingKey.resolve()) }
+        }
+    }
 
     // 同步或其它入口改动了模型时，以最新快照为准重置本地编辑态。
     LaunchedEffect(
@@ -558,7 +593,9 @@ internal fun ModelEditorScreen(
                         visibleTypeSpecs.forEach { spec ->
                             val isSelected = normalizedModelFilterType(selectedType) == spec.key
                             val label = stringResource(spec.labelRes)
-                            val classifiedEnabledText = stringResource(Res.string.model_editor_classified_enabled, label)
+                            val classifiedEnabledText = if (isUnknownType && autoEnableOnClassify && !model.enabled) {
+                                stringResource(Res.string.model_editor_classified_enabled, label)
+                            } else null
                             InfinityFilterChip(
                                 selected = isSelected,
                                 onClick = {
@@ -592,7 +629,9 @@ internal fun ModelEditorScreen(
                                             onUpdate(updated.withRecordedUserEdits(model))
                                             onToggle()
                                             onAutoEnableConsumed()
-                                            noticeHost?.show(InfinityNoticeSeverity.SUCCESS, classifiedEnabledText, source = InfinityNoticeSource.MODEL)
+                                            classifiedEnabledText?.let {
+                                                noticeHost?.show(InfinityNoticeSeverity.SUCCESS, it, source = InfinityNoticeSource.MODEL)
+                                            }
                                         }
                                     }
                                 },
@@ -835,18 +874,8 @@ internal fun ModelEditorScreen(
             }
             if (onSetCustomPricing != null) {
                 item("pricing") {
-                    val resolvedPricing = remember(model.id, model.remoteModelId, model.sourceProviderId, model.providerOwnedBy, model.customPricing) {
-                        resolveRemoteModelPricing(
-                            remoteModelId = model.remoteModelId,
-                            customPricing = model.customPricing,
-                        ) {
-                            ModelCatalogRuntime.resolver.resolve(
-                                remoteModelId = model.remoteModelId,
-                                sourceProviderId = model.sourceProviderId,
-                                ownedBy = model.providerOwnedBy,
-                            ).pricing
-                        }
-                    }
+                    val price = if (asyncPricing) desktopPrice.value else remember(pricingKey) { EditorPrice(pricingKey.resolve()) }
+                    val resolvedPricing = price?.resolved
                     val pricing = resolvedPricing?.pricing
                     InfinitySettingsSection(
                         title = stringResource(Res.string.model_editor_pricing_section),
@@ -896,7 +925,7 @@ internal fun ModelEditorScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = stringResource(
+                                text = if (price == null) stringResource(Res.string.shared_loading) else stringResource(
                                     Res.string.model_editor_pricing_source_row,
                                     pricingSourceLabel(resolvedPricing?.source),
                                 ),
@@ -909,6 +938,7 @@ internal fun ModelEditorScreen(
                             InfinityButton(
                                 text = stringResource(Res.string.model_editor_pricing_customize),
                                 onClick = { showPricingEditor = true },
+                                enabled = price != null,
                                 variant = InfinityButtonVariant.Surface,
                                 size = InfinityButtonSize.Compact,
                                 icon = Icons.Rounded.Edit,
@@ -1038,38 +1068,23 @@ internal fun ModelEditorScreen(
         }
     }
 
-    ModelTokenLimitSheet(
-        show = editingLimit == ModelSpecField.Context,
-        title = stringResource(Res.string.model_spec_context_label),
-        value = contextTokens,
-        quickValues = ContextQuickValues,
-        onValueChange = { editContext = it.toString() },
-        onDismiss = { editingLimit = null },
-        fieldTag = UiTags.providerModelsContextField(model.id),
-    )
-    ModelTokenLimitSheet(
-        show = editingLimit == ModelSpecField.Output,
-        title = stringResource(Res.string.provider_models_editor_output_limit),
-        value = editOutput,
-        quickValues = OutputQuickValues,
-        onValueChange = { editOutput = it },
-        onDismiss = { editingLimit = null },
-        fieldTag = UiTags.providerModelsOutputField(model.id),
-    )
+    // 首次点开限制项才创建面板，关闭时保留原实例完成退场。
+    val lastLimit = com.promenar.infinity.ui.theme.rememberLastNonNull(editingLimit, model.id)
+    if (lastLimit != null) {
+        val context = lastLimit == ModelSpecField.Context
+        ModelTokenLimitSheet(
+            show = editingLimit != null,
+            title = stringResource(if (context) Res.string.model_spec_context_label else Res.string.provider_models_editor_output_limit),
+            value = if (context) contextTokens else editOutput,
+            quickValues = if (context) ContextQuickValues else OutputQuickValues,
+            onValueChange = { if (context) editContext = it.toString() else editOutput = it },
+            onDismiss = { editingLimit = null },
+            fieldTag = if (context) UiTags.providerModelsContextField(model.id) else UiTags.providerModelsOutputField(model.id),
+        )
+    }
 
-    if (showPricingEditor && onSetCustomPricing != null) {
-        val resolvedPricing = remember(model.id, model.remoteModelId, model.sourceProviderId, model.providerOwnedBy, model.customPricing) {
-            resolveRemoteModelPricing(
-                remoteModelId = model.remoteModelId,
-                customPricing = model.customPricing,
-            ) {
-                ModelCatalogRuntime.resolver.resolve(
-                    remoteModelId = model.remoteModelId,
-                    sourceProviderId = model.sourceProviderId,
-                    ownedBy = model.providerOwnedBy,
-                ).pricing
-            }
-        }
+    if (showPricingEditor && onSetCustomPricing != null && (!asyncPricing || desktopPrice.value != null)) {
+        val resolvedPricing = if (asyncPricing) desktopPrice.value?.resolved else remember(pricingKey) { pricingKey.resolve() }
         val savedMsg = stringResource(Res.string.token_pricing_saved)
         val resetMsg = stringResource(Res.string.token_pricing_reset_done)
         ModelPricingEditorSheet(

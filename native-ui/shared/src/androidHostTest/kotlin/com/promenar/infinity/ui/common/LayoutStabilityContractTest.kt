@@ -31,6 +31,7 @@ class LayoutStabilityContractTest {
         listOf(
             "recording/RecordingAsrControls.kt",
             "recording/RecordingContent.kt",
+            "recording/RecordingFooter.kt",
             "ui/library/KgCollectionSheets.kt",
             "ui/library/LibraryAskPage.kt",
             "ui/settings/LocalModelsScreen.kt",
@@ -49,7 +50,10 @@ class LayoutStabilityContractTest {
 
         val recordingContent = source("recording/RecordingContent.kt")
         assertThat(recordingContent).contains("private val PaneHeaderHeight = 48.dp")
-        assertThat(recordingContent).contains("InfinityPillTone.DANGER")
+        assertThat(recordingContent).contains("RecordingActiveActions(")
+        val footer = source("recording/RecordingFooter.kt")
+        assertThat(footer).contains("InfinityPillTone.DANGER")
+        assertThat(footer).contains("InfinityIconButtonVariant.DestructiveSurface")
     }
 
     @Test

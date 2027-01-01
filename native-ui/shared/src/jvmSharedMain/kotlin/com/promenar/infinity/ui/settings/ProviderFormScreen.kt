@@ -51,6 +51,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -790,6 +791,23 @@ internal val CUSTOM_PROTOCOL_OPTIONS = listOf(
     ProtocolType.Google_Gemini,
 )
 
+/** 只在桌面当前目录的内存中保留输入，不保存密钥、授权状态或连接测试结果。 */
+internal class ProviderFormDraft {
+    var input: ProviderFormInput? = null
+}
+
+internal data class ProviderFormInput(
+    val name: String,
+    val preset: ProviderPreset,
+    val baseUrl: String,
+    val localProtocol: ProtocolType,
+    val variant: ProtocolType?,
+    val headersEnabled: Boolean,
+    val headerName: String,
+)
+
+internal val LocalProviderFormDraft = compositionLocalOf<ProviderFormDraft?> { null }
+
 internal const val PROVIDER_FORM_LIST_TAG = "provider_form_list"
 
 /** 跨端提供商新增/编辑页主入口：直接绑定 [ProviderSettingsViewModel]，桌面端隐藏 Tailscale/BuiltInProxy。 */
@@ -805,6 +823,7 @@ fun ProviderFormScreen(
     apiSourceSection: (@Composable () -> Unit)? = null,
     tailnetPeerSection: (@Composable () -> Unit)? = null,
     addressHintSection: (@Composable () -> Unit)? = null,
+    onProviderCreated: ((String) -> Unit)? = null,
 ) {
     val platformUiActions = LocalPlatformUiActions.current
     val availableProviderPresets = remember(localInferenceAvailable) {
@@ -895,6 +914,18 @@ fun ProviderFormScreen(
         onDispose { openRouterOAuth.cancel() }
     }
     val connectionProbe = ProviderConnectionProbe.processScoped
+    val draft = LocalProviderFormDraft.current
+    var hydrated by remember(providerId) { mutableStateOf(false) }
+    DisposableEffect(draft, providerId) {
+        onDispose {
+            if (draft != null && hydrated) {
+                draft.input = ProviderFormInput(
+                    name, selectedPreset, baseUrl, localProtocol, variantProtocol,
+                    sessionHeadersEnabled, sessionHeaderName,
+                )
+            }
+        }
+    }
 
     LaunchedEffect(providerId) {
         if (providerId != null) {
@@ -949,6 +980,16 @@ fun ProviderFormScreen(
                 }
             }
         }
+        draft?.input?.let { previous ->
+            name = previous.name
+            selectedPreset = previous.preset
+            baseUrl = previous.baseUrl
+            localProtocol = previous.localProtocol
+            variantProtocol = previous.variant
+            sessionHeadersEnabled = previous.headersEnabled
+            sessionHeaderName = previous.headerName
+        }
+        hydrated = true
     }
 
     val effectiveProtocol = when {
@@ -1004,6 +1045,8 @@ fun ProviderFormScreen(
                     }
                     if (providerId != null) {
                         onNavigateToModels()
+                    } else if (onProviderCreated != null) {
+                        onProviderCreated(savedId)
                     } else {
                         onNavigateBack()
                     }

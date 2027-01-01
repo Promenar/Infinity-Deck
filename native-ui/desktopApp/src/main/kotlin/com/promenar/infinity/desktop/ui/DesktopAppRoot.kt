@@ -295,6 +295,12 @@ internal fun DesktopAppRoot(
     var handledExternalSessionSeq by remember { mutableIntStateOf(0) }
     var handledExternalSettingsSeq by remember { mutableIntStateOf(0) }
 
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(950L)
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            com.promenar.infinity.ui.prepareRecordingResources()
+        }
+    }
     LaunchedEffect(toggleDarkTrigger) {
         if (toggleDarkTrigger != handledToggleDarkTrigger) {
             handledToggleDarkTrigger = toggleDarkTrigger

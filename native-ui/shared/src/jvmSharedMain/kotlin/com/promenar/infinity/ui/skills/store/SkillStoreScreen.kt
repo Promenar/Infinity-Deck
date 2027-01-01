@@ -1,5 +1,11 @@
 package com.promenar.infinity.ui.skills.store
 
+import com.promenar.infinity.ui.common.SettingsObjectLayout
+import com.promenar.infinity.ui.common.LocalSettingsObjectId
+import com.promenar.infinity.ui.common.settingsObjectMark
+import com.promenar.infinity.ui.theme.InfinityMotion
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.runtime.CompositionLocalProvider
 import com.promenar.infinity.ui.common.FilterActionDivider
 import com.promenar.infinity.ui.common.sequenceFilterSurface
 import androidx.compose.foundation.layout.PaddingValues
@@ -182,47 +188,65 @@ fun SkillStoreScreen(
     // 列表滚动位置放在页面栈外，进出详情时列表页重新组合也保持原位。
     val listState = rememberLazyListState()
     Box(Modifier.fillMaxSize()) {
-        // 详情与设置二级页同为视差推入，系统返回手势跟手。
-        InfinityPageStack(
-            pages = listOfNotNull(openedKey),
-            popped = openedKey?.let { emptyList() },
-            onPop = { openedKey = null },
-            modifier = Modifier.fillMaxSize(),
-        ) { pages ->
-            val opened = pages.lastOrNull()
-            if (opened == null) {
-                SkillStoreListContent(
-                    state = state,
-                    listState = listState,
-                    actions = SkillStoreListActions(
-                        onBack = onBack,
-                        onRefresh = viewModel::refresh,
-                        onOpenSources = onOpenSources,
-                        onQueryChange = viewModel::setQuery,
-                        onFilterChange = viewModel::setFilter,
-                        onCategoryChange = viewModel::setCategory,
-                        onOpen = { openedKey = it },
-                        onInstall = { viewModel.install(it) },
-                        onCancel = viewModel::cancel,
-                    ),
-                )
+        val directory: @Composable () -> Unit = {
+            SkillStoreListContent(
+                state = state,
+                listState = listState,
+                actions = SkillStoreListActions(
+                    onBack = onBack,
+                    onRefresh = viewModel::refresh,
+                    onOpenSources = onOpenSources,
+                    onQueryChange = viewModel::setQuery,
+                    onFilterChange = viewModel::setFilter,
+                    onCategoryChange = viewModel::setCategory,
+                    onOpen = { openedKey = it },
+                    onInstall = { viewModel.install(it) },
+                    onCancel = viewModel::cancel,
+                ),
+            )
+        }
+        val detail: @Composable (String) -> Unit = { opened ->
+            val item by remember(opened) { viewModel.item(opened) }.collectAsState()
+            val current = item
+            if (current == null) {
+                // 条目已从全部来源中消失（例如目录被移除）：回到列表。
+                LaunchedEffect(opened) { if (openedKey == opened) openedKey = null }
             } else {
-                val item by remember(opened) { viewModel.item(opened) }.collectAsState()
-                val current = item
-                if (current == null) {
-                    // 条目已从全部来源中消失（例如目录被移除）：回到列表。
-                    LaunchedEffect(opened) { if (openedKey == opened) openedKey = null }
-                } else {
-                    SkillStoreDetailScreen(
-                        item = current,
-                        operation = state.operations[current.key],
-                        onBack = { openedKey = null },
-                        onInstall = { viewModel.install(current.key) },
-                        onCancel = { viewModel.cancel(current.key) },
-                        onUninstall = { viewModel.uninstall(current.key) },
-                        loadSkillMarkdown = { viewModel.loadSkillMarkdown(current.key) },
-                    )
-                }
+                SkillStoreDetailScreen(
+                    item = current,
+                    operation = state.operations[current.key],
+                    onBack = { openedKey = null },
+                    onInstall = { viewModel.install(current.key) },
+                    onCancel = { viewModel.cancel(current.key) },
+                    onUninstall = { viewModel.uninstall(current.key) },
+                    loadSkillMarkdown = { viewModel.loadSkillMarkdown(current.key) },
+                )
+            }
+        }
+        if (LocalPlatformCapabilities.current.isDesktop) {
+            // 只在用户选取后请求说明文件。退出期间保留上一项，避免正文提前清空。
+            var last by remember { mutableStateOf(openedKey) }
+            androidx.compose.runtime.SideEffect { if (openedKey != null) last = openedKey }
+            SettingsObjectLayout(
+                detailVisible = openedKey != null,
+                allowSplit = openedKey != null,
+                directory = { wide ->
+                    CompositionLocalProvider(LocalSettingsObjectId provides openedKey.takeIf { wide }) { directory() }
+                },
+                detail = {
+                    AnimatedContent(openedKey ?: last, transitionSpec = { InfinityMotion.fadeThrough() },
+                        label = "商店详情") { key -> if (key != null) detail(key) }
+                },
+            )
+        } else {
+            InfinityPageStack(
+                pages = listOfNotNull(openedKey),
+                popped = openedKey?.let { emptyList() },
+                onPop = { openedKey = null },
+                modifier = Modifier.fillMaxSize(),
+            ) { pages ->
+                val opened = pages.lastOrNull()
+                if (opened == null) directory() else detail(opened)
             }
         }
         if (noticeController == null) {
@@ -497,7 +521,7 @@ private fun StoreSkillRow(
     InfinitySettingsItem(
         title = entry.title,
         onClick = onOpen,
-        modifier = modifier.testTag("skill_store_row:${entry.name}"),
+        modifier = modifier.settingsObjectMark(item.key).testTag("skill_store_row:${entry.name}"),
         subtitleContent = {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (entry.summary.isNotBlank()) {

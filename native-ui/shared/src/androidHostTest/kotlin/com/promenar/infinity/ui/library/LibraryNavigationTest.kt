@@ -101,7 +101,7 @@ class LibraryNavigationTest {
     }
 
     @Test
-    fun `展开时系统返回先弹出页内层级再还原两列，切换页签也还原`() {
+    fun `展开时系统返回先弹出页内层级再还原两列`() {
         val state = state()
         val navigator = LibraryNavigator(state, twoPane = true)
         navigator.push(LibraryPageKeys.document("d1"))
@@ -114,13 +114,44 @@ class LibraryNavigationTest {
         navigator.handleBack()
         assertThat(navigator.expanded).isFalse()
 
-        navigator.toggleExpanded()
-        state.selectTab(AppTab.CHAT)
-        assertThat(state.libraryExpanded).isFalse()
-        // 外屏不存在展开态。
+        assertThat(navigator.handlesBack).isFalse()
+    }
+
+    @Test
+    fun `全展开资料切到其他工作区后回来仍保留原文件路径和阅读宽度`() {
+        val state = state()
+        val inner = LibraryNavigator(state, twoPane = true)
+        val folder = LibraryPageKeys.browse(FileRef("remote:2", "/归档"))
+        val file = LibraryPageKeys.document("2027")
+        inner.openRoot(folder)
+        inner.push(file)
+        inner.toggleExpanded()
+
+        inner.selectWorkspace(AppTab.CHAT)
+        state.selectTab(AppTab.SETTINGS)
         state.selectTab(AppTab.LIBRARY)
-        state.toggleLibraryExpanded()
+        assertThat(inner.stack).containsExactly(folder, file).inOrder()
+        assertThat(inner.expanded).isTrue()
+        inner.selectWorkspace(AppTab.LIBRARY)
+        assertThat(inner.stack).containsExactly(folder, file).inOrder()
+        assertThat(inner.expanded).isTrue()
         assertThat(LibraryNavigator(state, twoPane = false).expanded).isFalse()
+        state.collapseLibrary()
+        assertThat(inner.expanded).isFalse()
+        assertThat(inner.stack).containsExactly(folder, file).inOrder()
+    }
+
+    @Test
+    fun `内屏展开后问资料直接使用页内输入框，桌面仍沿用目录输入框`() {
+        val state = state()
+        val inner = LibraryNavigator(state, twoPane = true, combinedRail = true)
+        val desktop = LibraryNavigator(state, twoPane = true)
+        assertThat(inner.inlineSearch).isFalse()
+        inner.toggleExpanded()
+        assertThat(inner.inlineSearch).isTrue()
+        assertThat(desktop.inlineSearch).isFalse()
+        assertThat(LibraryNavigator(state, twoPane = false).inlineSearch).isTrue()
+        assertThat(libraryAskNavigation(!inner.inlineSearch, "", true)).isEqualTo(LibraryAskNavigation.STAY)
     }
 
     @Test

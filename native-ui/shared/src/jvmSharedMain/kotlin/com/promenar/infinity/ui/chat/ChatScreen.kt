@@ -111,11 +111,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.material3.RichTooltip
-import androidx.compose.material3.TooltipAnchorPosition
-import androidx.compose.material3.TooltipBox
-import androidx.compose.material3.TooltipDefaults
-import androidx.compose.material3.rememberTooltipState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithCache
@@ -348,6 +343,8 @@ import com.promenar.infinity.resources.chat_dialog_rename_placeholder
 import com.promenar.infinity.resources.chat_dialog_rename_title
 import com.promenar.infinity.resources.chat_document_only_prompt
 import com.promenar.infinity.resources.chat_document_inline_badge
+import com.promenar.infinity.resources.chat_document_reference_mode
+import com.promenar.infinity.resources.chat_document_view_details
 import com.promenar.infinity.resources.chat_document_workspace_badge
 import com.promenar.infinity.resources.chat_draft_budget_combined
 import com.promenar.infinity.resources.chat_draft_budget_compactable
@@ -423,6 +420,10 @@ import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.common.InfinityTextField
 import com.promenar.infinity.data.model.Message
 import com.promenar.infinity.data.model.MessageDocumentAttachment
+import com.promenar.infinity.data.model.Session
+import com.promenar.infinity.data.model.shouldInlineDocument
+import com.promenar.infinity.ui.common.FileIdentityTitle
+import com.promenar.infinity.ui.common.FileIdentityDetails
 import com.promenar.infinity.data.model.MessageRole
 import com.promenar.infinity.data.model.PhaseStatus
 import com.promenar.infinity.data.model.PostProcessTask
@@ -2923,6 +2924,7 @@ private fun ChatScreenContentBody(
                                 ChatComposerAttachments(
                                     imageUris = selectedImageUris,
                                     documents = draftDocuments,
+                                    session = uiState.session,
                                     isImporting = state.isImportingDocument,
                                     onRemoveImage = actions.onRemoveImage,
                                     onRemoveDocument = actions.onRemoveDocument,
@@ -4581,10 +4583,11 @@ internal fun ChatComposerAttachments(
     onSwitchModel: () -> Unit = {},
     imageAnnotationKinds: List<com.promenar.infinity.domain.media.ImageAnnotationKind?> = emptyList(),
     onEditImage: ((Int) -> Unit)? = null,
+    session: Session? = null,
 ) {
     val animated = rememberAnimationsEnabled()
     val duration = if (animated) 205 else 0
-    val pieces = remember(imageUris, imageAnnotationKinds, documents) {
+    val pieces = remember(imageUris, imageAnnotationKinds, documents, session) {
         // 同一张图可多次选入。横带按出现序号区分，回调仍走原列表的下标。
         val seen = HashMap<String, Int>()
         buildList<ComposerPiece> {
@@ -4592,7 +4595,12 @@ internal fun ChatComposerAttachments(
                 val source = uri.toString()
                 add(ComposerPiece.Image("image:$source#${seen.merge(source, 1, Int::plus)}", index, uri, imageAnnotationKinds.getOrNull(index)))
             }
-            documents.forEach { add(ComposerPiece.Document(it)) }
+            documents.forEach { document ->
+                val inline = document.shouldInlineDocument(
+                    session, isCurrentTurn = true, canUseWorkspaceTools = session?.options?.toolsEnabled != false,
+                )
+                add(ComposerPiece.Document(document, inline))
+            }
         }
     }
     val visible = pieces.isNotEmpty() || isImporting
@@ -4669,7 +4677,7 @@ private sealed interface ComposerPiece {
         val annotation: ImageAnnotationKind?,
     ) : ComposerPiece
 
-    data class Document(val value: MessageDocumentAttachment) : ComposerPiece {
+    data class Document(val value: MessageDocumentAttachment, val inline: Boolean) : ComposerPiece {
         override val key = "document:${value.id}"
     }
 }
@@ -4690,59 +4698,110 @@ private fun ComposerPieceStrip(
     val edges = if (state.canScrollBackward || state.canScrollForward) {
         Modifier.horizontalFadingEdges(state.canScrollBackward, state.canScrollForward, 15.dp)
     } else Modifier
-    LazyRow(
-        modifier.height(68.dp).then(edges).railWheel(com.promenar.infinity.platform.LocalPlatformCapabilities.current.isDesktop, state),
-        state = state,
-        contentPadding = PaddingValues(horizontal = 3.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        itemsIndexed(pieces, key = { _, piece -> piece.key }) { index, piece ->
-            val diameter by animateDpAsState(
-                targetValue = if (index == 0) 56.dp else 43.dp,
-                animationSpec = tween(duration),
-                label = "待发附件直径",
-            )
-            val moving = if (animated) Modifier.animateItem(
-                fadeInSpec = tween(duration),
-                placementSpec = tween(duration),
-                fadeOutSpec = tween(duration / 2),
-            ) else Modifier
-            ComposerPieceOrb(
-                piece = piece,
-                modifier = moving.width(diameter + 12.dp).height(68.dp),
-                diameter = diameter,
-                position = index + 1,
-                count = pieces.size,
-                flags = flags,
-                enabled = enabled,
-                onEditImage = onEditImage,
-                onRemove = { onRemove(piece) },
-            )
+    BoxWithConstraints(modifier.height(68.dp)) {
+        val cell = if (pieces.size == 1) maxWidth.coerceAtMost(286.dp)
+            else ((maxWidth - 6.dp) / 2).coerceIn(130.dp, 234.dp)
+        LazyRow(
+            Modifier.fillMaxSize().then(edges).railWheel(com.promenar.infinity.platform.LocalPlatformCapabilities.current.isDesktop, state),
+            state = state,
+            contentPadding = PaddingValues(horizontal = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            itemsIndexed(pieces, key = { _, piece -> piece.key }) { index, piece ->
+                val moving = if (animated) Modifier.animateItem(
+                    fadeInSpec = tween(duration),
+                    placementSpec = tween(duration),
+                    fadeOutSpec = tween(duration / 2),
+                ) else Modifier
+                when (piece) {
+                    is ComposerPiece.Document -> ComposerDocumentLabel(
+                        piece, moving.width(cell).height(68.dp), flags, enabled, index + 1, pieces.size,
+                    ) { onRemove(piece) }
+                    is ComposerPiece.Image -> {
+                        val diameter by animateDpAsState(
+                            targetValue = if (index == 0) 56.dp else 43.dp,
+                            animationSpec = tween(duration), label = "待发附件直径",
+                        )
+                        ComposerImageOrb(
+                            piece, moving.width(diameter + 12.dp).height(68.dp), diameter,
+                            index + 1, pieces.size, enabled, onEditImage,
+                        ) { onRemove(piece) }
+                    }
+                }
+            }
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ComposerPieceOrb(
-    piece: ComposerPiece,
+private fun ComposerDocumentLabel(
+    piece: ComposerPiece.Document,
+    modifier: Modifier,
+    flags: Set<String>,
+    enabled: Boolean,
+    position: Int,
+    count: Int,
+    onRemove: () -> Unit,
+) {
+    val doc = piece.value
+    val palette = MaterialTheme.colorScheme
+    val mode = stringResource(if (piece.inline) Res.string.chat_document_inline_badge else Res.string.chat_document_reference_mode)
+    val source = stringResource(if (piece.inline) Res.string.chat_document_inline_badge else Res.string.chat_document_workspace_badge)
+    var opened by remember(doc.id) { mutableStateOf(false) }
+    val remove = stringResource(Res.string.chat_cd_remove_document)
+    Box(modifier) {
+        FileIdentityDetails(
+            opened && enabled, { opened = false }, doc.name, "$source  ·  ${formatCompactAttachmentSize(doc.sizeBytes)}",
+            Modifier.testTag(UiTags.chatDocumentDetails(doc.id)),
+        )
+        Row(
+            Modifier.fillMaxSize().clip(RoundedCornerShape(14.dp))
+                .testTag(UiTags.chatDocumentChip(doc.id)).infinityPointerHand()
+                .semantics {
+                    stateDescription = "$position / $count"
+                    customActions = listOf(CustomAccessibilityAction(remove) {
+                        if (enabled) onRemove()
+                        enabled
+                    })
+                }
+                .clickable(enabled = enabled, role = Role.Button, onClickLabel = stringResource(Res.string.chat_document_view_details)) {
+                    opened = true
+                }.padding(start = 2.dp, end = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ComposerPieceArt(piece, flags, 42.dp)
+            Spacer(Modifier.width(9.dp))
+            Column(Modifier.weight(1f)) {
+                FileIdentityTitle(doc.name, MaterialTheme.typography.labelMedium, palette.onSurface)
+                Text(
+                    mode, style = MaterialTheme.typography.labelSmall, color = palette.onSurfaceVariant,
+                    maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        ComposerRemoveButton(
+            onRemove, enabled, "$remove ${doc.name}",
+            Modifier.offset(x = 23.dp, y = 1.dp).size(32.dp).testTag(UiTags.chatDocumentRemove(doc.id)),
+        )
+    }
+}
+
+@Composable
+private fun ComposerImageOrb(
+    piece: ComposerPiece.Image,
     modifier: Modifier,
     diameter: Dp,
     position: Int,
     count: Int,
-    flags: Set<String>,
     enabled: Boolean,
     onEditImage: ((Int) -> Unit)?,
     onRemove: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val document = (piece as? ComposerPiece.Document)?.value
-    val remove = stringResource(if (document == null) Res.string.chat_cd_remove_image else Res.string.chat_cd_remove_document)
-    val border = if (document != null && document.id in flags) MaterialTheme.infinityDomainColors.warning
-        else scheme.outlineVariant.copy(alpha = .66f)
+    val remove = stringResource(Res.string.chat_cd_remove_image)
     Box(modifier, contentAlignment = Alignment.Center) {
         val art = Modifier.size(diameter).clip(CircleShape).background(scheme.surface)
-            .border(.75.dp, border, CircleShape)
+            .border(.75.dp, scheme.outlineVariant.copy(alpha = .66f), CircleShape)
             .semantics {
                 stateDescription = "$position / $count"
                 customActions = listOf(CustomAccessibilityAction(remove) {
@@ -4750,61 +4809,37 @@ private fun ComposerPieceOrb(
                     enabled
                 })
             }
-        when (piece) {
-            is ComposerPiece.Image -> {
-                var preview by remember(piece.uri) { mutableStateOf(false) }
-                val label = stringResource(if (onEditImage != null) Res.string.annotation_cd_edit_image else Res.string.chat_cd_selected_image)
-                Box(art.infinityPointerHand().clickable(enabled = enabled, role = Role.Button, onClickLabel = label) {
-                    if (onEditImage != null) onEditImage(piece.index) else preview = true
-                }.padding(1.dp)) {
-                    ComposerPieceArt(piece, flags, diameter - 2.dp)
-                }
-                if (preview) {
-                    com.promenar.infinity.ui.renderer.ImageLightbox(
-                        imageUrl = piece.uri.toString(),
-                        model = piece.uri.toImageModel(),
-                        onDismiss = { preview = false },
-                    )
-                }
-            }
-            is ComposerPiece.Document -> {
-                val detail = rememberTooltipState()
-                val scope = rememberCoroutineScope()
-                val value = piece.value
-                val badge = stringResource(if (value.workspaceReference != null) Res.string.chat_document_workspace_badge
-                    else Res.string.chat_document_inline_badge)
-                TooltipBox(
-                    state = detail,
-                    positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
-                    tooltip = {
-                        RichTooltip(title = { Text(value.name, maxLines = 2, overflow = TextOverflow.MiddleEllipsis) }) {
-                            Text("$badge  ·  ${formatCompactAttachmentSize(value.sizeBytes)}")
-                        }
-                    },
-                ) {
-                    Box(art.testTag(UiTags.chatDocumentChip(value.id)).infinityPointerHand()
-                        .clickable(enabled = enabled, role = Role.Button, onClickLabel = if (count == 1) remove else null) {
-                            // 单份文档沿用点按移除，多份文档点按核对文件名和来源。
-                            if (count == 1) onRemove() else scope.launch { detail.show() }
-                        }.padding(1.dp)) {
-                        ComposerPieceArt(piece, flags, diameter - 2.dp)
-                    }
-                }
-            }
+        var preview by remember(piece.uri) { mutableStateOf(false) }
+        val label = stringResource(if (onEditImage != null) Res.string.annotation_cd_edit_image else Res.string.chat_cd_selected_image)
+        Box(art.infinityPointerHand().clickable(enabled = enabled, role = Role.Button, onClickLabel = label) {
+            if (onEditImage != null) onEditImage(piece.index) else preview = true
+        }.padding(1.dp)) {
+            ComposerPieceArt(piece, emptySet(), diameter - 2.dp)
+        }
+        if (preview) {
+            com.promenar.infinity.ui.renderer.ImageLightbox(
+                imageUrl = piece.uri.toString(),
+                model = piece.uri.toImageModel(),
+                onDismiss = { preview = false },
+            )
         }
         val offset = diameter * .36f
-        InfinityIconButton(
-            onClick = onRemove,
-            enabled = enabled,
-            size = InfinityIconButtonSize.Compact,
-            contentDescription = "$remove ${document?.name ?: position}",
-            modifier = Modifier.offset(x = offset, y = -offset).size(32.dp)
-                .then(if (document != null) Modifier.testTag(UiTags.chatDocumentRemove(document.id)) else Modifier),
-        ) {
-            Icon(Icons.Rounded.Close, null, Modifier.size(19.dp).clip(CircleShape)
+        ComposerRemoveButton(onRemove, enabled, "$remove $position", Modifier.offset(x = offset, y = -offset).size(32.dp))
+    }
+}
+
+@Composable
+private fun ComposerRemoveButton(onRemove: () -> Unit, enabled: Boolean, label: String, modifier: Modifier) {
+    val scheme = MaterialTheme.colorScheme
+    InfinityIconButton(
+        onClick = onRemove, enabled = enabled, size = InfinityIconButtonSize.Compact,
+        contentDescription = label, modifier = modifier,
+    ) {
+        Icon(
+            Icons.Rounded.Close, null, Modifier.size(19.dp).clip(CircleShape)
                 .background(scheme.surface).border(.8.dp, scheme.outlineVariant, CircleShape)
-                .padding(3.dp), tint = scheme.onSurface)
-        }
+                .padding(3.dp), tint = scheme.onSurface,
+        )
     }
 }
 
@@ -4844,8 +4879,7 @@ private fun ComposerPieceArt(piece: ComposerPiece, flags: Set<String>, size: Dp)
         is ComposerPiece.Document -> {
             val document = piece.value
             val visual = draftDocumentIconVisual(document, document.id in flags, scheme, MaterialTheme.infinityDomainColors)
-            val workspace = document.workspaceReference != null
-            val label = stringResource(if (workspace) Res.string.chat_document_workspace_badge else Res.string.chat_document_inline_badge)
+            val workspace = !piece.inline
             Box(
                 Modifier.size(size).background(visual.container, CircleShape)
                     .then(if (workspace) Modifier.testTag(UiTags.chatDocumentWorkspaceBadge(document.id)) else Modifier),
@@ -4853,7 +4887,7 @@ private fun ComposerPieceArt(piece: ComposerPiece, flags: Set<String>, size: Dp)
             ) {
                 Icon(
                     visual.icon,
-                    contentDescription = "${document.name}, $label, ${formatCompactAttachmentSize(document.sizeBytes)}",
+                    contentDescription = formatCompactAttachmentSize(document.sizeBytes),
                     modifier = Modifier.size(22.dp),
                     tint = visual.tint,
                 )

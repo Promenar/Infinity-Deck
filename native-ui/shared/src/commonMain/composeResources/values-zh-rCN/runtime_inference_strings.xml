@@ -1,0 +1,10 @@
+<resources>
+    <string name="runtime_inference_title">推理统计</string>
+    <string name="runtime_inference_empty">暂无推理记录</string>
+    <string name="runtime_inference_period_empty">所选时段没有调用</string>
+    <string name="runtime_inference_action">调用统计</string>
+    <string name="runtime_inference_current">本次</string>
+    <string name="runtime_inference_quarter_hour">15 分</string>
+    <string name="runtime_inference_hour">1 小时</string>
+    <string name="runtime_inference_today">今日</string>
+</resources>

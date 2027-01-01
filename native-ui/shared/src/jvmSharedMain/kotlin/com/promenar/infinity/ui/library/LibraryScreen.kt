@@ -85,6 +85,8 @@ import com.promenar.infinity.resources.library_workspace_referenced_agents
 import com.promenar.infinity.resources.library_workspace_referenced_sessions
 import com.promenar.infinity.resources.library_workspace_referenced_sessions_agents
 import com.promenar.infinity.resources.sftp_mount_notice_permission_updated
+import com.promenar.infinity.platform.LocalPlatformCapabilities
+import com.promenar.infinity.ui.AppTab
 import com.promenar.infinity.ui.MainTabsState
 import com.promenar.infinity.ui.common.FocusDismissArea
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
@@ -93,7 +95,6 @@ import com.promenar.infinity.ui.common.InfinityTextField
 import com.promenar.infinity.ui.common.LocalInfinityNoticeController
 import com.promenar.infinity.ui.common.ReportInfinityNoticeHorizontalClearance
 import com.promenar.infinity.ui.hub.HubListPaneWidth
-import com.promenar.infinity.ui.hub.HubStripWidth
 import com.promenar.infinity.ui.theme.forInput
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.StateFlow
@@ -106,6 +107,8 @@ object LibraryTags {
     const val SCREEN = "library_screen"
     const val NAV_COLUMN = "library_nav_column"
     const val STRIP = "library_strip"
+    const val DIRECTORY = "library_directory"
+    const val WORKSPACES = "library_merged_navigation"
     const val ASK_FIELD = "library_ask_field"
     const val CRUMB = "library_crumb"
     const val EXPAND = "library_expand"
@@ -126,9 +129,17 @@ sealed interface LibraryLayout {
 
 /** 资料页的页面层级操作：内屏两列时根页面由左列决定，页内推入；外屏单列时空栈即资料首页。 */
 @Stable
-internal class LibraryNavigator(private val state: MainTabsState, val twoPane: Boolean) {
+internal class LibraryNavigator(
+    private val state: MainTabsState,
+    val twoPane: Boolean,
+    val combinedRail: Boolean = false,
+) {
     val stack: List<String> get() = if (twoPane) twoPaneStack(state.libraryStack) else state.libraryStack
     val expanded: Boolean get() = twoPane && state.libraryExpanded
+
+    val inlineSearch: Boolean get() = !twoPane || (combinedRail && expanded)
+
+    fun selectWorkspace(tab: AppTab) = state.selectTab(tab)
 
     fun openRoot(key: String) = state.openLibraryRoot(key)
 
@@ -343,7 +354,8 @@ internal fun LibraryScreenContent(
     linuxFilesSlot: (@Composable () -> Unit)? = null,
 ) {
     val twoPane = layout is LibraryLayout.TwoPane
-    val navigator = remember(state, twoPane) { LibraryNavigator(state, twoPane) }
+    val combinedRail = twoPane && !LocalPlatformCapabilities.current.isDesktop
+    val navigator = remember(state, twoPane, combinedRail) { LibraryNavigator(state, twoPane, combinedRail) }
     val locationActions = rememberLibraryLocationActions(viewModel, navigator, onEditSftpMount = onEditSftpMount)
     val askState by askViewModel.state.collectAsStateWithLifecycle()
     var noteOpen by rememberSaveable { mutableStateOf(false) }
@@ -370,7 +382,7 @@ internal fun LibraryScreenContent(
         LibraryAsk(
             onQueryChange = { text ->
                 askViewModel.onQueryChange(text)
-                when (libraryAskNavigation(navigator.twoPane, text, LibraryPageKeys.ASK in navigator.stack)) {
+                when (libraryAskNavigation(!navigator.inlineSearch, text, LibraryPageKeys.ASK in navigator.stack)) {
                     LibraryAskNavigation.OPEN -> navigator.push(LibraryPageKeys.ASK)
                     LibraryAskNavigation.CLOSE -> navigator.dropAsk()
                     LibraryAskNavigation.STAY -> Unit
@@ -383,13 +395,16 @@ internal fun LibraryScreenContent(
                 }
             },
             onOpen = {
-                // 宽屏始终复用左列的输入框，展开阅读时先恢复该列。
-                if (navigator.twoPane) {
+                // 手机与合并栏在结果页内输入，桌面沿用常驻目录输入框。
+                if (!navigator.inlineSearch) {
                     state.collapseLibrary()
                     focusOnEnter.value = true
                 } else if (LibraryPageKeys.ASK !in navigator.stack) {
                     focusOnEnter.value = true
                     navigator.push(LibraryPageKeys.ASK)
+                } else if (navigator.combinedRail) {
+                    navigator.backTo(navigator.stack.indexOf(LibraryPageKeys.ASK))
+                    focusOnEnter.value = true
                 }
             },
             focusOnEnter = focusOnEnter,
@@ -479,7 +494,7 @@ internal class LibraryAsk(
 internal enum class LibraryAskNavigation { OPEN, CLOSE, STAY }
 
 /**
- * 输入变化时结果页是否开合。两列时输入框常驻左列，结果页随输入在右列开合；
+ * 输入变化时结果页是否开合。[twoPane] 表示输入框常驻左列，结果页随输入在右列开合；
  * 外屏的输入框就在结果页里，输入期间换页会让输入框离开组合、键盘收起并打断输入法组字，
  * 所以外屏只在输入框获得焦点时进入结果页，清空文字也留在结果页，返回才离开。
  */
@@ -572,7 +587,8 @@ private fun LibraryTwoPaneLayout(host: LibraryPageHost, layout: LibraryLayout.Tw
         val windowWidth = maxWidth
         val listStart = layout.railWidth
         val twoPaneContentStart = layout.railWidth + HubListPaneWidth
-        val shift = twoPaneContentStart - HubStripWidth
+        val stripWidth = libraryExpandedInset(desktop = !navigator.combinedRail, railWidth = layout.railWidth)
+        val shift = twoPaneContentStart - stripWidth
 
         // 左列：随导航轨一起左移推出，展开后不再参与布局与无障碍。
         if (expansion.value < 1f) {
@@ -590,14 +606,14 @@ private fun LibraryTwoPaneLayout(host: LibraryPageHost, layout: LibraryLayout.Tw
         if (expansion.value > 0f) {
             Box(
                 Modifier
-                    .width(HubStripWidth)
+                    .width(stripWidth)
                     .fillMaxHeight()
                     .graphicsLayer { alpha = expansion.value },
             ) {
-                LibraryStrip(host)
+                if (navigator.combinedRail) LibraryMergedStrip(host) else LibraryStrip(host)
             }
         }
-        val contentStart = lerp(twoPaneContentStart.value, HubStripWidth.value, expansion.value).dp
+        val contentStart = lerp(twoPaneContentStart.value, stripWidth.value, expansion.value).dp
         ReportInfinityNoticeHorizontalClearance(startOffset = contentStart, enabled = true)
         val divider = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
         Box(

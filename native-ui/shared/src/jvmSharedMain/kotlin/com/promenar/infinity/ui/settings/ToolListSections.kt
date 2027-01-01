@@ -1,5 +1,7 @@
 package com.promenar.infinity.ui.settings
 
+import com.promenar.infinity.ui.common.LocalSettingsObjectId
+import com.promenar.infinity.ui.common.settingsObjectMark
 import com.promenar.infinity.ui.common.InfinityNoticeSource
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
@@ -181,7 +183,7 @@ internal fun McpServersSection(
 }
 
 @Composable
-private fun McpServerRow(
+internal fun McpServerRow(
     server: McpServerEntry,
     isExpanded: Boolean,
     onToggleExpand: () -> Unit,
@@ -210,7 +212,8 @@ private fun McpServerRow(
     }
     val copiedToast = stringResource(Res.string.desktop_mcp_url_copied)
 
-    Column(Modifier.fillMaxWidth()) {
+    val compact = LocalSettingsObjectId.current != null
+    Column(Modifier.fillMaxWidth().settingsObjectMark(server.id)) {
         InfinitySettingsItem(
             icon = if (isStdio) Icons.Rounded.Terminal else Icons.Rounded.Hub,
             title = server.name,
@@ -220,7 +223,7 @@ private fun McpServerRow(
             subtitleMaxLines = 1,
             onClick = onToggleExpand,
             trailingContent = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                if (!compact) Row(verticalAlignment = Alignment.CenterVertically) {
                     InfinityIconButton(
                         icon = Icons.Rounded.Sync,
                         contentDescription = stringResource(Res.string.common_cd_sync),
@@ -244,7 +247,7 @@ private fun McpServerRow(
             },
         )
         val helperUrl = server.helperUrl
-        if (helperUrl != null) {
+        if (!compact && helperUrl != null) {
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()

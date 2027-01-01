@@ -35,6 +35,9 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.Bookmarks
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Update
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.Icon
@@ -80,6 +83,9 @@ import com.promenar.infinity.resources.fm_sort_descending
 import com.promenar.infinity.resources.fm_sort_folders_first
 import com.promenar.infinity.resources.fm_sort_title
 import com.promenar.infinity.resources.fm_up_level
+import com.promenar.infinity.ui.common.FileIdentityDetails
+import com.promenar.infinity.ui.common.FileIdentityTitle
+import com.promenar.infinity.ui.common.InfinityIconButtonSize
 import com.promenar.infinity.ui.common.IndexingIndicator
 import com.promenar.infinity.ui.common.InfinityDropdownMenu
 import com.promenar.infinity.ui.common.InfinityIconButton
@@ -476,7 +482,7 @@ internal fun FileRow(
             StandardFileLabel(item, location, selecting, checked, toggleLabel, onToggleSelection)
         }
         if (!selecting) itemStatus?.invoke(item)
-        if (treeRow == null) FileStatusBadge(item.knowledge)
+        if (treeRow == null) FileStatusAction(item)
         if (menu != null) {
             RowMenuButton(item, enabled = !selecting, menu = menu)
         } else {
@@ -522,11 +528,10 @@ private fun RowScope.StandardFileLabel(
     }
     Spacer(Modifier.width(InfinitySpacing.Small))
     Column(Modifier.weight(1f).padding(vertical = InfinitySpacing.Small), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        val tag = item.knowledge?.collectionTag
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            FileNameText(item.name, checked, Modifier.weight(1f, fill = false))
-            if (tag != null) FileCollectionTagChip(tag)
-        }
+        FileIdentityTitle(
+            name = item.name, style = MaterialTheme.typography.bodyLarge,
+            color = if (checked) scheme.primary else scheme.onSurface, modifier = Modifier.fillMaxWidth(),
+        )
         if (location != null) {
             InfinityScrollingLine(Modifier.fillMaxWidth(), alignEnd = true) {
                 Text(
@@ -742,15 +747,41 @@ internal val FileItemMenuWidth = 248.dp
 /** 多选时“..”保留占位但不可点，以减淡表示。 */
 private const val DisabledUpEntryAlpha = 0.38f
 
-/** 列表行文件名：单行，放不下时省略中间，保留开头与扩展名。 */
+/** 状态、失败原因与合集归属归入同一个入口，正常与多选状态共用名称列。 */
 @Composable
-private fun FileNameText(name: String, checked: Boolean, modifier: Modifier = Modifier) {
-    Text(
-        text = name,
-        style = MaterialTheme.typography.bodyLarge,
-        color = if (checked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-        maxLines = 1,
-        overflow = TextOverflow.MiddleEllipsis,
-        modifier = modifier,
-    )
+private fun FileStatusAction(item: FileItem) {
+    val info = item.knowledge ?: return
+    val state = info.rowStatus()
+    val resource = when (state) {
+        is FileRowStatus.Index -> knowledgeBadgeLabelResource(state.state)
+        is FileRowStatus.Graph -> graphStatusLabelResource(state.state)
+        null -> null
+    }
+    val details = listOfNotNull(
+        resource?.let { stringResource(it) }, info.failureReason, info.collectionTag?.labelText(),
+    ).filter { it.isNotBlank() }.joinToString("\n")
+    if (details.isEmpty()) return
+    var opened by remember(item.ref) { mutableStateOf(false) }
+    val motion = info.indexMotionState()
+    val color = when (state) {
+        is FileRowStatus.Index -> knowledgeStateColor(state.state)
+        is FileRowStatus.Graph -> if (state.state == FileGraphState.EXTRACTED) MaterialTheme.colorScheme.tertiary
+            else MaterialTheme.infinityDomainColors.warning
+        null -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    val icon = when (state) {
+        is FileRowStatus.Graph -> Icons.Rounded.Hub
+        is FileRowStatus.Index -> if (state.state == KnowledgeIndexState.STALE) Icons.Rounded.Update else Icons.Rounded.ErrorOutline
+        null -> Icons.Rounded.Bookmarks
+    }
+    Box {
+        FileIdentityDetails(opened, { opened = false }, item.name, details)
+        InfinityIconButton(
+            onClick = { opened = true }, size = InfinityIconButtonSize.Compact,
+            modifier = Modifier.size(40.dp), contentDescription = "${item.name}, $details",
+        ) {
+            if (motion != null) IndexingIndicator(motion)
+            else Icon(icon, null, Modifier.size(19.dp), tint = color)
+        }
+    }
 }

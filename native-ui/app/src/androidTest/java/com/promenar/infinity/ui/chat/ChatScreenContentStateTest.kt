@@ -24,6 +24,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
 import com.promenar.infinity.data.model.Message
+import androidx.test.espresso.Espresso.pressBack
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.common.truth.Truth.assertThat
 import com.promenar.infinity.R
@@ -475,6 +476,10 @@ class ChatScreenContentStateTest {
             .performScrollTo()
             .assertIsDisplayed()
         rule.onNodeWithTag(UiTags.chatDocumentChip(document.id)).assertIsDisplayed().performClick()
+        rule.runOnIdle { assertThat(removedId).isNull() }
+        rule.onNodeWithTag(UiTags.chatDocumentDetails(document.id)).assertIsDisplayed()
+        pressBack()
+        rule.onNodeWithTag(UiTags.chatDocumentRemove(document.id)).assertIsDisplayed().performClick()
         rule.runOnIdle { assertThat(removedId).isEqualTo(document.id) }
 
         rule.onNodeWithTag(UiTags.CHAT_ADD_ATTACHMENT).performClick()

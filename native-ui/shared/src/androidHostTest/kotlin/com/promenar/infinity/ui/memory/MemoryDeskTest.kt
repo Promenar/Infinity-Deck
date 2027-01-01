@@ -1,6 +1,9 @@
 package com.promenar.infinity.ui.memory
 
 import com.google.common.truth.Truth.assertThat
+import com.promenar.infinity.ui.AppTab
+import com.promenar.infinity.ui.library.LibraryNavigator
+import com.promenar.infinity.ui.library.LibraryPageKeys
 import com.promenar.infinity.data.memory.*
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.runCurrent
@@ -37,6 +40,27 @@ class MemoryDeskTest {
         MemorySession("x","同名","乙",MemoryVisibility(true,"x",true)),
         MemorySession("y","关闭","乙",MemoryVisibility(false,null,false)),
     )
+
+    @Test fun `资料全展开时打开第二条记忆经录音返回保留阅读对象与来源排序`() = runTest {
+        val tabs = com.promenar.infinity.ui.MainTabsState(AppTab.LIBRARY, emptyList(), "")
+        val nav = LibraryNavigator(tabs, twoPane = true)
+        nav.openRoot(LibraryPageKeys.MEMORY)
+        nav.toggleExpanded()
+        val desk = Desk(this, true)
+        desk.bind(listOf(first, other), sessions, emptyMap(), emptySet(), true)
+        desk.switchOrder()
+        desk.pick(desk.visible[1])
+        nav.selectWorkspace(AppTab.RECORDING)
+        assertThat(tabs.selectedTab).isEqualTo(AppTab.RECORDING)
+        // 已挂载工作区保留同一个管理对象。后台有更新时仍须按标识定位。
+        desk.bind(listOf(first.copy(updatedAt = 9), other), sessions, emptyMap(), emptySet(), true)
+        tabs.selectTab(AppTab.LIBRARY)
+        assertThat(nav.expanded).isTrue()
+        assertThat(nav.stack).containsExactly(LibraryPageKeys.MEMORY)
+        assertThat(desk.order).isEqualTo(1)
+        assertThat(desk.detail).isTrue()
+        assertThat(desk.selected?.m?.id).isEqualTo(other.id)
+    }
 
     @Test fun `同名会话按稳定编号隔离且切换后搜索不含来源和正文`() = runTest {
         val d = Desk(this, true, resolve = { id -> sessions.first { it.id == id }.visibility })

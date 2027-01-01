@@ -1,6 +1,11 @@
 package com.promenar.infinity.ui.settings
 
 import androidx.compose.animation.animateContentSize
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.semantics.selected
+import com.promenar.infinity.resources.settings_tab_provider
+import com.promenar.infinity.ui.common.FloatingList
+import com.promenar.infinity.ui.common.floatingSelection
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -248,6 +253,18 @@ data class ProviderLocalEntryState(
     val engineLabel: String = "llama.cpp",
 )
 
+/** 仅同屏目录提供选择上下文，窄窗和独立目录保留逐级进入的语义。 */
+internal data class ProviderDirectorySelection(val providerId: String? = null, val local: Boolean = false)
+
+internal val LocalProviderDirectorySelection = compositionLocalOf<ProviderDirectorySelection?> { null }
+
+@Composable
+private fun Modifier.providerSelection(id: String? = null): Modifier {
+    val active = LocalProviderDirectorySelection.current ?: return this
+    val chosen = if (id == null) active.local else id == active.providerId
+    return floatingSelection(chosen).semantics { selected = chosen }
+}
+
 internal data class ProviderListScreenState(
     val providers: List<ProviderListItem> = emptyList(),
     val unsupportedProviders: List<UnsupportedProviderListItem> = emptyList(),
@@ -277,6 +294,7 @@ internal fun ProviderListScreenContent(
 ) {
     var searching by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
+    val inDirectory = LocalProviderDirectorySelection.current != null
     val keyword = query.trim()
     val list = rememberLazyListState()
     val animate = rememberAnimationsEnabled()
@@ -294,7 +312,7 @@ internal fun ProviderListScreenContent(
     val total = providerListSummary(providers, unsupported.size).total
     val enabled = providers.sumOf { state.modelCounts[it.id]?.enabled ?: 0 }
     InfinitySettingsPageLayout(
-        title = stringResource(Res.string.settings_provider_management),
+        title = stringResource(if (inDirectory) Res.string.settings_tab_provider else Res.string.settings_provider_management),
         onBack = actions.onNavigateBack,
         modifier = Modifier.testTag(UiTags.SETTINGS_PROVIDER_LIST),
         search = InfinityPageSearch(
@@ -344,26 +362,101 @@ internal fun ProviderListScreenContent(
             val rail = sequenceRailWidth(bodyWidth, scale, desktopDetail = anchor != null)
             val compactSeq = bodyWidth - rail < 440.dp * scale.coerceAtLeast(1f)
             // 窄屏与长提供商列表拆出单 item 逐条惰性渲染；宽屏小列表保留侧栏排布以维持像素基线一致。
-            val virtualizeProviders = rail == 0.dp || total > 8
-            LazyColumn(
-                state = list,
-                verticalArrangement = Arrangement.spacedBy(0.dp),
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = contentPadding,
-            ) {
-                if (local != null) item("provider-local-section") {
-                    InfinitySettingsSection(
-                        ordinal = 1,
-                        title = stringResource(Res.string.provider_local_section_title),
-                        modifier = if (animate) Modifier.animateItem() else Modifier,
-                    ) {
-                        LocalInferenceProviderCard(local, actions.onOpenLocalModels)
+            // 搜索不改变分组结构，避免结果在 8 和 9 之间切换时横向跳动。
+            val virtualizeProviders = rail == 0.dp || state.providers.size + state.unsupportedProviders.size > 8
+            val directory: @Composable () -> Unit = {
+                LazyColumn(
+                    state = list,
+                    verticalArrangement = Arrangement.spacedBy(0.dp),
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = contentPadding,
+                ) {
+                    if (local != null) item("provider-local-section") {
+                        InfinitySettingsSection(
+                            ordinal = 1,
+                            title = stringResource(Res.string.provider_local_section_title),
+                            modifier = if (animate) Modifier.animateItem() else Modifier,
+                        ) {
+                            LocalInferenceProviderCard(local, actions.onOpenLocalModels)
+                        }
                     }
-                }
-                if (total > 0) {
-                    if (virtualizeProviders) {
-                        item(key = "provider-group-header", contentType = "section_header") {
-                            InfinitySequenceHeader(
+                    if (total > 0) {
+                        if (virtualizeProviders) {
+                            item(key = "provider-group-header", contentType = "section_header") {
+                                InfinitySequenceHeader(
+                                    ordinal = if (local == null) 1 else 2,
+                                    title = stringResource(Res.string.provider_cloud_section_title),
+                                    headerActions = {
+                                        InfinityMetaLine(
+                                            segments = listOf(
+                                                stringResource(
+                                                    if (compact) Res.string.provider_list_short_count else Res.string.provider_list_providers_count,
+                                                    total,
+                                                ),
+                                                stringResource(
+                                                    if (compact) Res.string.provider_list_short_enabled else Res.string.provider_list_enabled_models_count,
+                                                    enabled,
+                                                ),
+                                            ),
+                                            modifier = Modifier.widthIn(max = 184.dp).padding(top = 2.dp),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    },
+                                    modifier = Modifier.testTag(UiTags.PROVIDER_LIST_SUMMARY).then(
+                                        if (animate) Modifier.animateItem().animateContentSize(
+                                            tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate),
+                                        ) else Modifier,
+                                    ),
+                                )
+                            }
+                            itemsIndexed(
+                                items = providers,
+                                key = { _, provider -> "provider:${provider.id}" },
+                                contentType = { _, _ -> "provider" },
+                            ) { index, provider ->
+                                CompositionLocalProvider(LocalCompactSequence provides compactSeq) {
+                                    InfinitySequenceBody(
+                                        modifier = if (animate) Modifier.animateItem() else Modifier,
+                                    ) {
+                                        if (index > 0) InfinityGroupDivider(startInset = ProviderDividerInset)
+                                        ProviderCard(
+                                            provider = provider,
+                                            counts = state.modelCounts[provider.id] ?: ProviderModelCount(0, 0),
+                                            status = state.statuses[provider.id],
+                                            onTailnet = provider.id in state.tailnetProviderIds,
+                                            onClick = { actions.onProviderModels(provider.id) },
+                                            onEdit = { actions.onEditProvider(provider.id) },
+                                            onDelete = { actions.onRequestDeleteProvider(provider.id) },
+                                        )
+                                    }
+                                }
+                            }
+                            itemsIndexed(
+                                items = unsupported,
+                                key = { _, provider -> "unsupported:${provider.id}" },
+                                contentType = { _, _ -> "unsupported_provider" },
+                            ) { index, provider ->
+                                CompositionLocalProvider(LocalCompactSequence provides compactSeq) {
+                                    InfinitySequenceBody(
+                                        modifier = if (animate) Modifier.animateItem() else Modifier,
+                                    ) {
+                                        if (providers.isNotEmpty() || index > 0) {
+                                            InfinityGroupDivider(startInset = ProviderDividerInset)
+                                        }
+                                        UnsupportedProviderCard(
+                                            provider = provider,
+                                            onEdit = { actions.onEditProvider(provider.id) },
+                                            onDelete = { actions.onRequestDeleteProvider(provider.id) },
+                                        )
+                                    }
+                                }
+                            }
+                            item(key = "provider-group-gap", contentType = "section_gap") {
+                                Spacer(Modifier.height(InfinitySpacing.SequenceGap))
+                            }
+                        } else item("provider-group") {
+                            InfinitySettingsSection(
                                 ordinal = if (local == null) 1 else 2,
                                 title = stringResource(Res.string.provider_cloud_section_title),
                                 headerActions = {
@@ -388,126 +481,55 @@ internal fun ProviderListScreenContent(
                                         tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate),
                                     ) else Modifier,
                                 ),
+                            ) {
+                                providers.forEachIndexed { index, provider ->
+                                    key(provider.id) {
+                                        if (index > 0) InfinityGroupDivider(startInset = ProviderDividerInset)
+                                        ProviderCard(
+                                            provider = provider,
+                                            counts = state.modelCounts[provider.id] ?: ProviderModelCount(0, 0),
+                                            status = state.statuses[provider.id],
+                                            onTailnet = provider.id in state.tailnetProviderIds,
+                                            onClick = { actions.onProviderModels(provider.id) },
+                                            onEdit = { actions.onEditProvider(provider.id) },
+                                            onDelete = { actions.onRequestDeleteProvider(provider.id) },
+                                        )
+                                    }
+                                }
+                                unsupported.forEachIndexed { index, provider ->
+                                    key(provider.id) {
+                                        if (providers.isNotEmpty() || index > 0) InfinityGroupDivider(startInset = ProviderDividerInset)
+                                        UnsupportedProviderCard(
+                                            provider = provider,
+                                            onEdit = { actions.onEditProvider(provider.id) },
+                                            onDelete = { actions.onRequestDeleteProvider(provider.id) },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    } else if (keyword.isEmpty()) item("provider-empty") {
+                        Box(if (animate) Modifier.animateItem() else Modifier) {
+                            ProviderEmptyState(compactHeightEmptyState, actions.onAddProvider)
+                        }
+                    } else if (local == null) item("provider-no-results") {
+                        InfinityPageState(
+                            scene = PageStateScene.Providers,
+                            kind = PageStateKind.NoResults,
+                            title = stringResource(Res.string.common_search_no_results),
+                            compact = compactHeightEmptyState,
+                            modifier = if (animate) Modifier.animateItem() else Modifier,
+                        ) {
+                            InfinityButton(
+                                text = stringResource(Res.string.fm_search_clear),
+                                onClick = { query = "" },
+                                variant = InfinityButtonVariant.AccentSurface,
                             )
                         }
-                        itemsIndexed(
-                            items = providers,
-                            key = { _, provider -> "provider:${provider.id}" },
-                            contentType = { _, _ -> "provider" },
-                        ) { index, provider ->
-                            CompositionLocalProvider(LocalCompactSequence provides compactSeq) {
-                                InfinitySequenceBody(
-                                    modifier = if (animate) Modifier.animateItem() else Modifier,
-                                ) {
-                                    if (index > 0) InfinityGroupDivider(startInset = ProviderDividerInset)
-                                    ProviderCard(
-                                        provider = provider,
-                                        counts = state.modelCounts[provider.id] ?: ProviderModelCount(0, 0),
-                                        status = state.statuses[provider.id],
-                                        onTailnet = provider.id in state.tailnetProviderIds,
-                                        onClick = { actions.onProviderModels(provider.id) },
-                                        onEdit = { actions.onEditProvider(provider.id) },
-                                        onDelete = { actions.onRequestDeleteProvider(provider.id) },
-                                    )
-                                }
-                            }
-                        }
-                        itemsIndexed(
-                            items = unsupported,
-                            key = { _, provider -> "unsupported:${provider.id}" },
-                            contentType = { _, _ -> "unsupported_provider" },
-                        ) { index, provider ->
-                            CompositionLocalProvider(LocalCompactSequence provides compactSeq) {
-                                InfinitySequenceBody(
-                                    modifier = if (animate) Modifier.animateItem() else Modifier,
-                                ) {
-                                    if (providers.isNotEmpty() || index > 0) {
-                                        InfinityGroupDivider(startInset = ProviderDividerInset)
-                                    }
-                                    UnsupportedProviderCard(
-                                        provider = provider,
-                                        onEdit = { actions.onEditProvider(provider.id) },
-                                        onDelete = { actions.onRequestDeleteProvider(provider.id) },
-                                    )
-                                }
-                            }
-                        }
-                        item(key = "provider-group-gap", contentType = "section_gap") {
-                            Spacer(Modifier.height(InfinitySpacing.SequenceGap))
-                        }
-                    } else item("provider-group") {
-                        InfinitySettingsSection(
-                            ordinal = if (local == null) 1 else 2,
-                            title = stringResource(Res.string.provider_cloud_section_title),
-                            headerActions = {
-                                InfinityMetaLine(
-                                    segments = listOf(
-                                        stringResource(
-                                            if (compact) Res.string.provider_list_short_count else Res.string.provider_list_providers_count,
-                                            total,
-                                        ),
-                                        stringResource(
-                                            if (compact) Res.string.provider_list_short_enabled else Res.string.provider_list_enabled_models_count,
-                                            enabled,
-                                        ),
-                                    ),
-                                    modifier = Modifier.widthIn(max = 184.dp).padding(top = 2.dp),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            },
-                            modifier = Modifier.testTag(UiTags.PROVIDER_LIST_SUMMARY).then(
-                                if (animate) Modifier.animateItem().animateContentSize(
-                                    tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate),
-                                ) else Modifier,
-                            ),
-                        ) {
-                            providers.forEachIndexed { index, provider ->
-                                key(provider.id) {
-                                    if (index > 0) InfinityGroupDivider(startInset = ProviderDividerInset)
-                                    ProviderCard(
-                                        provider = provider,
-                                        counts = state.modelCounts[provider.id] ?: ProviderModelCount(0, 0),
-                                        status = state.statuses[provider.id],
-                                        onTailnet = provider.id in state.tailnetProviderIds,
-                                        onClick = { actions.onProviderModels(provider.id) },
-                                        onEdit = { actions.onEditProvider(provider.id) },
-                                        onDelete = { actions.onRequestDeleteProvider(provider.id) },
-                                    )
-                                }
-                            }
-                            unsupported.forEachIndexed { index, provider ->
-                                key(provider.id) {
-                                    if (providers.isNotEmpty() || index > 0) InfinityGroupDivider(startInset = ProviderDividerInset)
-                                    UnsupportedProviderCard(
-                                        provider = provider,
-                                        onEdit = { actions.onEditProvider(provider.id) },
-                                        onDelete = { actions.onRequestDeleteProvider(provider.id) },
-                                    )
-                                }
-                            }
-                        }
-                    }
-                } else if (keyword.isEmpty()) item("provider-empty") {
-                    Box(if (animate) Modifier.animateItem() else Modifier) {
-                        ProviderEmptyState(compactHeightEmptyState, actions.onAddProvider)
-                    }
-                } else if (local == null) item("provider-no-results") {
-                    InfinityPageState(
-                        scene = PageStateScene.Providers,
-                        kind = PageStateKind.NoResults,
-                        title = stringResource(Res.string.common_search_no_results),
-                        compact = compactHeightEmptyState,
-                        modifier = if (animate) Modifier.animateItem() else Modifier,
-                    ) {
-                        InfinityButton(
-                            text = stringResource(Res.string.fm_search_clear),
-                            onClick = { query = "" },
-                            variant = InfinityButtonVariant.AccentSurface,
-                        )
                     }
                 }
             }
+            if (inDirectory) FloatingList(content = directory) else directory()
         }
     }
 }
@@ -524,7 +546,7 @@ private fun LocalInferenceProviderCard(
     val scheme = MaterialTheme.colorScheme
     val title = stringResource(Res.string.provider_local_entry_title)
     ProviderRowFrame(
-        modifier = Modifier.testTag("settings_provider_local_entry"),
+        modifier = Modifier.providerSelection().testTag("settings_provider_local_entry"),
         onClick = onClick,
         onClickLabel = title,
         leading = {
@@ -559,7 +581,7 @@ private fun LocalInferenceProviderCard(
                         )
                     }
                 }
-                Icon(
+                if (LocalProviderDirectorySelection.current == null) Icon(
                     imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                     contentDescription = null,
                     tint = scheme.onSurfaceVariant,
@@ -602,6 +624,7 @@ private fun UnsupportedProviderCard(
     ProviderRowFrame(
         modifier = Modifier
             .infinityMenuHost(menuExpanded)
+            .providerSelection(provider.id)
             .testTag(UiTags.settingsProviderCard(provider.id))
             .semantics { stateDescription = unsupportedDescription },
         onClick = onEdit,
@@ -748,6 +771,7 @@ private fun ProviderCard(
     ProviderRowFrame(
         modifier = Modifier
             .infinityMenuHost(menuExpanded)
+            .providerSelection(provider.id)
             .testTag(UiTags.settingsProviderCard(provider.id))
             .semantics { stateDescription = providerStateDescription },
         onClick = onClick,
@@ -785,7 +809,7 @@ private fun ProviderCard(
                         modifier = Modifier.padding(horizontal = if(enlarged) 4.dp else 8.dp, vertical = 3.dp),
                     )
                 }
-                if (!crowded) Icon(
+                if (!crowded && LocalProviderDirectorySelection.current == null) Icon(
                     imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                     contentDescription = null,
                     tint = scheme.onSurfaceVariant.copy(alpha = 0.55f),

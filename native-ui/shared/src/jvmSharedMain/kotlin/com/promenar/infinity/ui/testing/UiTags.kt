@@ -111,6 +111,7 @@ object UiTags {
     private const val CHAT_DOCUMENT_REMOVE_PREFIX = "chat_document_remove:"
 
     fun chatDocumentChip(documentId: String): String = CHAT_DOCUMENT_CHIP_PREFIX + documentId
+    fun chatDocumentDetails(documentId: String): String = "chat_document_details:$documentId"
     fun chatDocumentRemove(documentId: String): String = CHAT_DOCUMENT_REMOVE_PREFIX + documentId
     fun chatDocumentWorkspaceBadge(documentId: String): String = "chat_document_workspace_badge:$documentId"
     const val PROMPT_EDITOR_INPUT = "prompt_editor_input"

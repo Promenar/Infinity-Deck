@@ -74,12 +74,12 @@ internal fun MediaModelDetailScreenContent(
     onSaveVoice: (String, () -> Unit) -> Unit = { _, _ -> },
     onSaveTariff: (MediaTariffDraft, () -> Unit) -> Unit = { _, _ -> },
     onRetry: () -> Unit = {},
+    drafts: MediaModelDrafts? = null,
 ) {
     val settings = model.effectiveMediaSettings() ?: return
     val caps = settings.capabilities
-    var editing by remember(model.id) { mutableStateOf(false) }
-    var draft by remember(model.id, settings.tariff) { mutableStateOf(MediaTariffDraft.from(settings.tariff)) }
-    var voiceDraft by remember(model.id, settings.options.voiceId) { mutableStateOf(settings.options.voiceId) }
+    val cache = drafts ?: remember(model.id) { MediaModelDrafts() }
+    val editor = cache.forModel(model.id, settings.tariff, settings.options.voiceId)
     MediaSettingsPage(model.name, onBack) {
         MediaOperationState(state, onRetry)
         MediaValue(stringResource(Res.string.media_settings_providers), model.providerName)
@@ -92,9 +92,9 @@ internal fun MediaModelDetailScreenContent(
                 if (settings.api == CloudMediaApi.GEMINI_TTS) {
                     InfinitySegmentedControl(
                         segments = GEMINI_TTS_PREBUILT_VOICES.map { InfinitySegment(it, it) },
-                        selected = voiceDraft.trim().takeIf { it in GEMINI_TTS_PREBUILT_VOICES },
+                        selected = editor.voice.trim().takeIf { it in GEMINI_TTS_PREBUILT_VOICES },
                         onSelect = { selectedVoice ->
-                            voiceDraft = selectedVoice
+                            editor.voice = selectedVoice
                             onSaveVoice(selectedVoice) {}
                         },
                         enabled = !state.busy,
@@ -106,14 +106,14 @@ internal fun MediaModelDetailScreenContent(
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     MediaFormField(
                         label = stringResource(Res.string.media_settings_voice_label),
-                        value = voiceDraft,
-                        onChange = { voiceDraft = it },
+                        value = editor.voice,
+                        onChange = { editor.voice = it },
                         enabled = !state.busy,
                     )
-                    if (voiceDraft.trim() != settings.options.voiceId.trim()) {
+                    if (editor.voice.trim() != settings.options.voiceId.trim()) {
                         MediaAction(
                             text = stringResource(Res.string.media_settings_save),
-                            onClick = { onSaveVoice(voiceDraft.trim()) {} },
+                            onClick = { onSaveVoice(editor.voice.trim()) {} },
                             enabled = !state.busy,
                             primary = true,
                         )
@@ -152,15 +152,15 @@ internal fun MediaModelDetailScreenContent(
         }
         InfinitySettingsSection(title = stringResource(Res.string.media_settings_billing)) {
             AnimatedContent(
-                targetState = editing,
+                targetState = editor.editing,
                 transitionSpec = { InfinityMotion.fadeThrough() },
                 label = "media_model_tariff_mode",
             ) { isEditing ->
                 Column(Modifier.animateContentSize(InfinityMotion.contentSizeSpec())) {
                     if (isEditing) {
-                        val validationError = draft.validationError()
+                        val validationError = editor.tariff.validationError()
                         val lastValidationError = rememberLastNonNull(validationError, model.id)
-                        MediaTariffEditor(draft, !state.busy, { draft = it })
+                        MediaTariffEditor(editor.tariff, !state.busy, { editor.tariff = it })
                         AnimatedVisibility(
                             visible = validationError != null,
                             enter = InfinityMotion.expandIn,
@@ -172,16 +172,16 @@ internal fun MediaModelDetailScreenContent(
                         }
                         MediaAction(
                             stringResource(Res.string.media_settings_save),
-                            onClick = { onSaveTariff(draft) { editing = false } },
+                            onClick = { onSaveTariff(editor.tariff) { editor.editing = false } },
                             enabled = !state.busy && validationError == null,
                             primary = true,
                         )
-                        MediaAction(stringResource(Res.string.media_settings_cancel), { editing = false }, !state.busy)
+                        MediaAction(stringResource(Res.string.media_settings_cancel), { editor.editing = false }, !state.busy)
                     } else {
                         MediaTariffValues(settings.tariff)
                         MediaAction(
                             stringResource(Res.string.media_settings_edit),
-                            { draft = MediaTariffDraft.from(settings.tariff); editing = true },
+                            { editor.tariff = MediaTariffDraft.from(settings.tariff); editor.editing = true },
                             !state.busy,
                         )
                     }

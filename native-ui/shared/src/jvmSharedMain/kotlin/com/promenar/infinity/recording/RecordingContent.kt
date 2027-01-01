@@ -1428,7 +1428,6 @@ internal fun RecordingPageContent(
     BackHandler(enabled = historySelecting, onBack = pageBack)
     val historyList = rememberLazyListState()
     val animationsEnabled = rememberAnimationsEnabled()
-    val haptics = LocalInfinityHaptics.current
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val desktopMetrics = if (desktopMasterDetail) {
             resolveDesktopRecordingLayout(maxWidth.value, maxHeight.value, desktopSidebarCollapsed)
@@ -1676,9 +1675,6 @@ internal fun RecordingPageContent(
                             }
                         }
                     }
-                    val buttons: @Composable (Boolean) -> Unit = { compact ->
-                        RecordingActionButtons(view, compact, onPauseResume, onFinish, onContinue, onReturnActive)
-                    }
                     Box(if (foreground) Modifier.fillMaxSize() else Modifier.fillMaxSize().clearAndSetSemantics {}) {
                         Column(Modifier.fillMaxSize()) {
                             Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -1745,28 +1741,25 @@ internal fun RecordingPageContent(
                             ) {
                                 Column(Modifier.fillMaxWidth()) {
                                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                                    Row(
-                                        Modifier.fillMaxWidth().padding(horizontal = if (outerWide) 20.dp else 16.dp, vertical = 9.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        AnimatedVisibility(
-                                            visible = view.active,
-                                            enter = expandHorizontally(tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate)) + fadeIn(tween(InfinityMotion.DurationMedium)),
-                                            exit = shrinkHorizontally(tween(InfinityMotion.DurationShort + InfinityMotion.DurationFadeOut, easing = InfinityMotion.EmphasizedAccelerate)) + fadeOut(tween(InfinityMotion.DurationShort)),
-                                        ) {
-                                            InfinityPillButton(
-                                                text = stringResource(Res.string.recording_discard),
-                                                onClick = {
-                                                    haptics.perform(InfinityHapticEvent.DESTRUCTIVE)
-                                                    onDiscard()
-                                                },
-                                                tone = InfinityPillTone.DANGER,
-                                                compact = true,
-                                            )
+                                    AnimatedContent(
+                                        targetState = view.active,
+                                        transitionSpec = {
+                                            if (animationsEnabled) InfinityMotion.fadeThrough()
+                                            else EnterTransition.None togetherWith ExitTransition.None
+                                        },
+                                        label = "录音操作区",
+                                    ) { recording ->
+                                        if (recording) {
+                                            RecordingActiveActions(view.paused, onPauseResume, onFinish, onDiscard)
+                                        } else {
+                                            Row(
+                                                Modifier.fillMaxWidth().padding(horizontal = if (outerWide) 20.dp else 16.dp, vertical = 9.dp),
+                                                horizontalArrangement = Arrangement.End,
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                RecordingActionButtons(view, false, onPauseResume, onFinish, onContinue, onReturnActive)
+                                            }
                                         }
-                                        Spacer(Modifier.weight(1f))
-                                        buttons(false)
                                     }
                                 }
                             }

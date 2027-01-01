@@ -176,7 +176,7 @@ internal fun LibraryAskContent(host: LibraryPageHost, padding: PaddingValues) {
         )
     }
     Column(Modifier.fillMaxSize().padding(top = padding.calculateTopPadding())) {
-        if (!host.navigator.twoPane) {
+        if (host.navigator.inlineSearch) {
             LibraryAskField(
                 query = state.query,
                 onQueryChange = host.ask.onQueryChange,

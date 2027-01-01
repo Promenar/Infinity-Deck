@@ -13,6 +13,7 @@ import com.promenar.infinity.navigation.NavDestinations
 import com.promenar.infinity.navigation.SettingsNavigator
 import com.promenar.infinity.navigation.composablePage
 import com.promenar.infinity.navigation.encodeRouteComponent
+import com.promenar.infinity.platform.LocalPlatformCapabilities
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.media_settings_missing
 import com.promenar.infinity.resources.media_settings_title
@@ -55,18 +56,28 @@ internal fun mediaSettingsViewModel(): MediaSettingsViewModel {
     return viewModel(factory = factory)
 }
 
-fun NavGraphBuilder.mediaSettingsDestinations(navigator: SettingsNavigator) {
-    composablePage(MediaSettingsRoutes.MODELS) { entry ->
-        navigator.Page(entry) {
-            val vm = mediaSettingsViewModel()
-            val state by vm.state.collectAsStateWithLifecycle()
+@Composable
+private fun MediaModelsDestination(navigator: SettingsNavigator, initialId: String? = null) {
+    val vm = mediaSettingsViewModel()
+    val state by vm.state.collectAsStateWithLifecycle()
+    val drafts = remember(vm) { MediaModelDrafts() }
+    val modelIds = remember(state.snapshot) {
+        state.groups.values.flatten().mapNotNull { it.modelId }.distinct()
+    }
+    MediaObjectLayout(
+        ids = modelIds,
+        deepLink = initialId,
+        onBack = navigator::back,
+        openMobile = { navigator.open(MediaSettingsRoutes.model(it)) },
+        directory = { selected, select ->
             MediaModelsScreenContent(
-                state,
-                onBack = { navigator.back() },
+                state = state,
+                selectedModelId = selected,
+                onBack = navigator::back,
                 onMoveUp = vm::moveChannelUp,
                 onOpen = { row ->
                     when {
-                        row.modelId != null -> navigator.open(MediaSettingsRoutes.model(row.modelId))
+                        row.modelId != null -> select(row.modelId)
                         row.workflowHostId != null && row.workflowId != null && row.templateId == null ->
                             navigator.open(MediaSettingsRoutes.workflowEditor(row.workflowHostId, row.workflowId))
                         row.templateId != null -> navigator.open(MediaSettingsRoutes.template(row.templateId))
@@ -75,61 +86,60 @@ fun NavGraphBuilder.mediaSettingsDestinations(navigator: SettingsNavigator) {
                 onProviders = { navigator.open(NavDestinations.PROVIDER_LIST) },
                 onRetry = vm::reload,
             )
-        }
-    }
-    composablePage(MediaSettingsRoutes.COMFY_HUB) { entry ->
-        navigator.Page(entry) {
-            val vm = mediaSettingsViewModel()
-            val state by vm.state.collectAsStateWithLifecycle()
-            MediaSettingsResumeEffect(vm) {
-                vm.checkConnections()
-            }
-            ComfyHubScreenContent(
-                state = state,
-                onBack = { navigator.back() },
-                onOpenHost = { hostId -> navigator.open(MediaSettingsRoutes.host(hostId)) },
-                onAddHost = { navigator.open(MediaSettingsRoutes.hostForm()) },
-                onCheckAll = vm::checkConnections,
-                onRetry = vm::reload,
-            )
-        }
-    }
-    composablePage(MediaSettingsRoutes.MODEL, arguments = listOf(navArgument("modelId") { type = NavType.StringType })) { entry ->
-        navigator.Page(entry) {
-            val vm = mediaSettingsViewModel()
-            val state by vm.state.collectAsStateWithLifecycle()
-            val id = entry.arguments?.read { getStringOrNull("modelId") }.orEmpty()
+        },
+        detail = { id, back ->
             val model = state.snapshot.models.firstOrNull { it.id == id && it.effectiveMediaSettings() != null }
-            if (model == null) MediaMissingScreen(state, { navigator.back() }, vm::reload) else {
+            if (model == null) MediaMissingScreen(state, back, vm::reload) else {
                 MediaModelDetailScreenContent(
                     model,
                     state,
-                    onBack = { navigator.back() },
+                    onBack = back,
                     onMode = { vm.setReferenceMode(id, it) },
                     onReferenceUp = { vm.moveReferenceUp(id, it) },
                     onSaveVoice = { voice, saved -> vm.saveVoiceId(id, voice, saved) },
                     onSaveTariff = { draft, saved -> vm.saveTariff(id, draft, saved) },
                     onRetry = vm::reload,
+                    drafts = drafts,
                 )
             }
-        }
+        },
+    )
+}
+
+@Composable
+private fun ComfyHostsDestination(navigator: SettingsNavigator, initialId: String? = null) {
+    val vm = mediaSettingsViewModel()
+    val state by vm.state.collectAsStateWithLifecycle()
+    val desktop = LocalPlatformCapabilities.current.isDesktop
+    if (mediaProbeOnEntry(desktop, state.loaded, directHost = initialId != null)) {
+        MediaSettingsResumeEffect(vm, vm::checkConnections)
     }
-    composablePage(MediaSettingsRoutes.HOST, arguments = listOf(navArgument("hostId") { type = NavType.StringType })) { entry ->
-        navigator.Page(entry) {
-            val vm = mediaSettingsViewModel()
-            val state by vm.state.collectAsStateWithLifecycle()
-            val id = entry.arguments?.read { getStringOrNull("hostId") }.orEmpty()
+    MediaObjectLayout(
+        ids = remember(state.snapshot.hosts) { state.snapshot.hosts.map { it.id } },
+        deepLink = initialId,
+        onBack = navigator::back,
+        openMobile = { navigator.open(MediaSettingsRoutes.host(it)) },
+        directory = { selected, select ->
+            ComfyHubScreenContent(
+                state = state,
+                selectedHostId = selected,
+                onBack = navigator::back,
+                onOpenHost = select,
+                onAddHost = { navigator.open(MediaSettingsRoutes.hostForm()) },
+                onCheckAll = vm::checkConnections,
+                onRetry = vm::reload,
+            )
+        },
+        detail = { id, back ->
             val host = state.snapshot.hosts.firstOrNull { it.id == id }
-            if (host == null) MediaMissingScreen(state, { navigator.back() }, vm::reload) else {
-                MediaSettingsResumeEffect(host) {
-                    vm.checkConnections()
-                }
+            if (host == null) MediaMissingScreen(state, back, vm::reload) else {
+                if (!desktop) MediaSettingsResumeEffect(host, vm::checkConnections)
                 ComfyHostScreenContent(
                     host = host,
                     state = state,
-                    onBack = { navigator.back() },
+                    onBack = back,
                     onEdit = { navigator.open(MediaSettingsRoutes.hostForm(id)) },
-                    onDelete = { vm.removeHost(id) { navigator.back() } },
+                    onDelete = { vm.removeHost(id, back) },
                     onOpenTemplate = { navigator.open(MediaSettingsRoutes.template(it)) },
                     onOpenWorkflowEditor = { wfId -> navigator.open(MediaSettingsRoutes.workflowEditor(id, wfId)) },
                     onNewWorkflow = { navigator.open(MediaSettingsRoutes.workflowEditor(id)) },
@@ -159,6 +169,25 @@ fun NavGraphBuilder.mediaSettingsDestinations(navigator: SettingsNavigator) {
                     onRetry = vm::reload,
                 )
             }
+        },
+    )
+}
+
+fun NavGraphBuilder.mediaSettingsDestinations(navigator: SettingsNavigator) {
+    composablePage(MediaSettingsRoutes.MODELS) { entry ->
+        navigator.Page(entry) { MediaModelsDestination(navigator) }
+    }
+    composablePage(MediaSettingsRoutes.COMFY_HUB) { entry ->
+        navigator.Page(entry) { ComfyHostsDestination(navigator) }
+    }
+    composablePage(MediaSettingsRoutes.MODEL, arguments = listOf(navArgument("modelId") { type = NavType.StringType })) { entry ->
+        navigator.Page(entry) {
+            MediaModelsDestination(navigator, entry.arguments?.read { getStringOrNull("modelId") }.orEmpty())
+        }
+    }
+    composablePage(MediaSettingsRoutes.HOST, arguments = listOf(navArgument("hostId") { type = NavType.StringType })) { entry ->
+        navigator.Page(entry) {
+            ComfyHostsDestination(navigator, entry.arguments?.read { getStringOrNull("hostId") }.orEmpty())
         }
     }
     composablePage(

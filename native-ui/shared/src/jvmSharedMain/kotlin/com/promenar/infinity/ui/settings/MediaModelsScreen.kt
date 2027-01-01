@@ -3,6 +3,7 @@ package com.promenar.infinity.ui.settings
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import com.promenar.infinity.domain.mediagen.MediaGroup
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.media_settings_default
@@ -24,6 +25,7 @@ internal fun MediaModelsScreenContent(
     onOpen: (MediaChannelRow) -> Unit = {},
     onProviders: () -> Unit = {},
     onRetry: () -> Unit = {},
+    selectedModelId: String? = null,
 ) {
     MediaSettingsPage(stringResource(Res.string.media_settings_title), onBack) {
         MediaOperationState(state, onRetry)
@@ -42,7 +44,8 @@ internal fun MediaModelsScreenContent(
                         subtitleSegments = channelDescriptionSegments(row),
                         singleLineTitle = true,
                         subtitleMaxLines = 1,
-                        showChevron = canOpen,
+                        modifier = Modifier.mediaObjectSelection(selectedModelId?.let { it == row.modelId }),
+                        showChevron = canOpen && (selectedModelId == null || row.modelId == null),
                         enabled = canOpen,
                         onClick = { onOpen(row) },
                         trailingContent = if (row.isDefault) ({

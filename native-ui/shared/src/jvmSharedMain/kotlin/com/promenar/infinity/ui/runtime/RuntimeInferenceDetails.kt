@@ -12,6 +12,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Insights
+import com.promenar.infinity.resources.Res
+import com.promenar.infinity.resources.runtime_inference_empty
+import com.promenar.infinity.resources.runtime_inference_period_empty
+import com.promenar.infinity.resources.runtime_inference_current
+import com.promenar.infinity.resources.runtime_inference_quarter_hour
+import com.promenar.infinity.resources.runtime_inference_hour
+import com.promenar.infinity.resources.runtime_inference_today
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -159,7 +168,20 @@ private fun InferenceRow(call: InferenceCall, expanded: Boolean, duration: Int, 
     }
 }
 
-private val periods = listOf("本次", "15 分", "1 小时", "今日").mapIndexed { i, label -> InfinitySegment(i, label) }
+@Composable
+private fun EmptyInferencePeriod(current: Boolean) {
+    Column(
+        Modifier.fillMaxWidth().padding(top = 44.dp, bottom = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(Icons.Rounded.Insights, null, Modifier.size(32.dp), tint = MaterialTheme.colorScheme.primary)
+        Spacer(Modifier.height(12.dp))
+        Text(
+            stringResource(if (current) Res.string.runtime_inference_empty else Res.string.runtime_inference_period_empty),
+            style = MaterialTheme.typography.titleSmall,
+        )
+    }
+}
 
 /** 仅在下一次有记录移出统计区间时唤醒，空闲时没有逐秒刷新。 */
 @Composable
@@ -189,8 +211,20 @@ internal fun RuntimeInferenceDetails(state: RuntimeInferenceState, motion: Boole
     val c = MaterialTheme.colorScheme
     val period = state.period.coerceIn(0, 3)
     val fontScale = LocalDensity.current.fontScale
+    val periods = listOf(
+        InfinitySegment(0, stringResource(Res.string.runtime_inference_current)),
+        InfinitySegment(1, stringResource(Res.string.runtime_inference_quarter_hour)),
+        InfinitySegment(2, stringResource(Res.string.runtime_inference_hour)),
+        InfinitySegment(3, stringResource(Res.string.runtime_inference_today)),
+    )
     @Composable fun header() {
-        InferenceChart(snapshot, state, motion && active)
+        Column(Modifier.fillMaxWidth().animateContentSize(tween(duration))) {
+            if (snapshot.selected(state.pinned) != null) {
+                InferenceChart(snapshot, state, motion && active)
+            } else {
+                Spacer(Modifier.height(12.dp))
+            }
+        }
         InfinitySegmentedControl(periods, period, onSelect = { state.period = it },
             fillWidth = true, compact = true, contentPadding = PaddingValues(horizontal = 16.dp))
     }
@@ -216,8 +250,7 @@ internal fun RuntimeInferenceDetails(state: RuntimeInferenceState, motion: Boole
                     item("totals") {
                         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
                             if (totals.calls == 0) {
-                                Text(if (index == 0) "本次暂无调用" else "这段时间暂无调用",
-                                    Modifier.padding(vertical = 28.dp), color = c.onSurfaceVariant, fontSize = 14.sp)
+                                EmptyInferencePeriod(current = index == 0)
                             } else {
                                 InferenceSummary(totals)
                                 HorizontalDivider(color = c.outlineVariant.copy(alpha = .48f))

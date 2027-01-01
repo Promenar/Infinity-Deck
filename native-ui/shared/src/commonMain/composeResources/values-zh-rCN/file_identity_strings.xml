@@ -1,0 +1,4 @@
+<resources>
+    <string name="chat_document_reference_mode">引用</string>
+    <string name="chat_document_view_details">查看详情</string>
+</resources>
