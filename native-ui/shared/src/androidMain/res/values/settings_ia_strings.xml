@@ -168,4 +168,6 @@
     <string name="settings_ia_param_frequency_penalty">Frequency penalty</string>
 
     <!-- 智能体可达范围 -->
+    <string name="settings_ia_plugins_title">Plugins</string>
+    <string name="settings_ia_plugins_desc">Built-in tools and modules</string>
 </resources>

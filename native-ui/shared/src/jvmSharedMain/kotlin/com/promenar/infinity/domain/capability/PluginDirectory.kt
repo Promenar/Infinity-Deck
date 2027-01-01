@@ -9,6 +9,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
+@kotlinx.serialization.Serializable
 data class PluginEntry(
     val id: String,
     val packageName: String,
@@ -23,6 +24,8 @@ data class PluginEntry(
     val sizeBytes: Long,
     val filename: String,
     val url: String?,
+    val title: String? = null,
+    val summary: String? = null,
 )
 
 /** 均以插件 ID 为键。新增相对于上次目录，可安装和可更新则相对于本机安装快照。 */
@@ -77,7 +80,7 @@ class PluginDirectory(trustedCertSha256: String, private val lab: Boolean = fals
         require(root.positive("schemaVersion") == 1L && root.text("channel") == channel)
         if (restoring) require(root.text("certSha256") == certificate)
         val rows = root["plugins"] as? JsonArray ?: invalid()
-        require(fieldCount == root.size + rows.size * fields.size) { "目录字段缺失或重复。" }
+        require(fieldCount == root.size + rows.sumOf { (it as? JsonObject)?.size ?: invalid() }) { "目录字段缺失或重复。" }
         val next = highest.toMutableMap()
         val parsed = linkedMapOf<String, PluginEntry>()
         for (row in rows) {
@@ -115,7 +118,13 @@ class PluginDirectory(trustedCertSha256: String, private val lab: Boolean = fals
     }
 
     private fun parse(row: JsonObject): PluginEntry {
-        require(row.keys == fields)
+        val listing = !lab && row.keys == fields + setOf("title", "summary")
+        require(row.keys == fields || listing)
+        fun display(key: String, limit: Int): String? = if (!listing) null else row.text(key).also { value ->
+            require(value.isNotBlank() && value == value.trim() && value.codePointCount(0, value.length) <= limit)
+            require(value.none { it.isISOControl() || it.category in setOf(CharCategory.FORMAT,
+                CharCategory.LINE_SEPARATOR, CharCategory.PARAGRAPH_SEPARATOR) })
+        }
         val id = row.text("id")
         require(ID.matches(id) && row.text("packageName") == prefix + id)
         val code = row.positive("versionCode")
@@ -137,7 +146,7 @@ class PluginDirectory(trustedCertSha256: String, private val lab: Boolean = fals
         }
         return PluginEntry(
             id, prefix + id, code, version, 31, Collections.unmodifiableList(abis), 1, maximum.toInt(),
-            certificate, sha, row.positive("sizeBytes"), filename, url,
+            certificate, sha, row.positive("sizeBytes"), filename, url, display("title", 32), display("summary", 96),
         )
     }
 

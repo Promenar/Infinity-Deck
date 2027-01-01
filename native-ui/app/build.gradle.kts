@@ -243,9 +243,19 @@ require(pluginLab == null || (
 )) { "插件实验要求匹配的独立身份" }
 // 同一个 sideloadDebug 变体切换整合/分离模式时，不能只按已有合并目录判断增量输入。
 if (pluginLab != null) {
+    val labHostAssets = layout.buildDirectory.dir("pluginLab/host")
+    val labOfficeAssets = layout.buildDirectory.dir("pluginLab/assets")
+    val labNativeLibs = layout.buildDirectory.dir("pluginLab/jniLibs")
     tasks.configureEach {
         if (name == "mergeSideloadDebugAssets" || name == "mergeSideloadDebugJniLibFolders") {
             inputs.property("infinityPluginLayout", pluginLab)
+            // 显式追踪构建目录内的实验素材，防止更换测试签名后仍取上一次的目录证书。
+            if (name == "mergeSideloadDebugAssets") {
+                if (pluginLab != "linux") inputs.dir(labHostAssets).withPathSensitivity(PathSensitivity.RELATIVE)
+                if (pluginLab != "split") inputs.dir(labOfficeAssets).withPathSensitivity(PathSensitivity.RELATIVE)
+            } else if (pluginLab == "full") {
+                inputs.dir(labNativeLibs).withPathSensitivity(PathSensitivity.RELATIVE)
+            }
         }
     }
 }

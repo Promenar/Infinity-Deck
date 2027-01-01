@@ -776,6 +776,14 @@ internal fun NavGraphBuilder.settingsDestinations(
     agentRuntimeDestination(navigator, NavDestinations.SKILLS_CONFIG, AgentRuntimeSection.SkillPacks)
     agentRuntimeDestination(navigator, NavDestinations.MCP_SERVERS, AgentRuntimeSection.Mcp)
 
+    if (com.promenar.infinity.distribution.AppBuildInfo.distribution == "sideload") {
+        composablePage(NavDestinations.PLUGIN_MANAGER) { entry ->
+            navigator.Page(entry) {
+                com.promenar.infinity.ui.settings.PluginManagerScreen(onBack = { navigator.back() })
+            }
+        }
+    }
+
     composablePage(NavDestinations.SKILL_STORE) { entry ->
         navigator.Page(entry) {
             com.promenar.infinity.ui.skills.store.SkillStoreScreen(

@@ -1,5 +1,6 @@
 package com.promenar.infinity.data.exec
 
+import com.promenar.infinity.domain.capability.PluginPayload
 import com.promenar.infinity.data.secret.SessionSecretVault
 import com.promenar.infinity.data.secret.SecretOutputRedactor
 import com.promenar.infinity.data.secret.SecretCapture
@@ -123,13 +124,17 @@ private class AndroidBuiltinExecService(
     }
 
     private suspend fun builtinEnvironment(base: Map<String, String>, root: File, sessionId: String?, job: HostToolJob, secrets: Map<String, String>): Map<String, String> {
-        val merged = base + job.git.environment + secrets.filterKeys { !it.startsWith("INFINITY_TOOL_BRIDGE_") }
+        val builtin = withContext(Dispatchers.IO) {
+            job.plugins = environment.openPlugins()
+            job.plugins.fold(base) { paths, plugin -> plugin.environment(paths) }
+        }
+        val merged = builtin + job.git.environment + secrets.filterKeys { !it.startsWith("INFINITY_TOOL_BRIDGE_") }
         if (hostBridge?.available != true || !environment.gitAvailable) return merged
         val roots = builtinGitRoots(root, sessionId)
         val bridge = hostBridge.tryOpenJobLease({ HostToolPathTranslator.forHost(roots) }, job.git.environment,
             LinuxResourceGovernor.system.budget(), builtin = true) ?: return merged
         job.bridge = bridge
-        return merged + bridge.environment + ("PATH" to "${checkNotNull(bridge.builtinBin).absolutePath}:${base.getValue("PATH")}")
+        return merged + bridge.environment + ("PATH" to "${checkNotNull(bridge.builtinBin).absolutePath}:${builtin.getValue("PATH")}")
     }
 
     private suspend fun builtinGitRoots(root: File, sessionId: String?): List<File> {
@@ -141,10 +146,16 @@ private class AndroidBuiltinExecService(
 
     private class HostToolJob(val git: GitRemoteLease) : Closeable {
         var bridge: HostToolBridgeServer.JobLease? = null
+        var plugins: List<PluginPayload> = emptyList()
         private val closed = AtomicBoolean()
 
         override fun close() {
-            if (closed.compareAndSet(false, true)) try { bridge?.close() } finally { git.close() }
+            if (!closed.compareAndSet(false, true)) return
+            try {
+                plugins.forEach { it.close() }
+            } finally {
+                try { bridge?.close() } finally { git.close() }
+            }
         }
     }
 

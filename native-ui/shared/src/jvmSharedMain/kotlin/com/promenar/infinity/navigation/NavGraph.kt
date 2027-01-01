@@ -56,6 +56,7 @@ object NavDestinations {
     const val RAG_DEBUG = "rag_debug"
     const val RAG_VECTOR_STATS = "rag_vector_stats"
     const val TOKEN_USAGE = "token_usage"
+    const val PLUGIN_MANAGER = "plugin_manager"
     const val SKILLS_CONFIG = "skills_config"
     const val SKILL_STORE = "skill_store"
     const val SKILL_STORE_SOURCES = "skill_store_sources"

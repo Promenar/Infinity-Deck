@@ -28,6 +28,7 @@ class BuiltinExecEnvironment(
     private val tailnetEnvironment: () -> Map<String, String> = { InstalledTailnetRouting.routing.subprocessEnvironment() },
     private val skillsDirectory: File = File(homeDirectory.parentFile, "agent_skills"),
     private val binDirectory: File = File(tempDirectory.parentFile ?: tempDirectory, "exec-bin"),
+    private val pluginContext: Context? = null,
 ) {
     private val hostTools = PackagedHostTools(python.nativeLibraryDir)
 
@@ -38,6 +39,8 @@ class BuiltinExecEnvironment(
 
     /** 侧载渠道开放 pip；Play 渠道 `pip` 返回 PIP_UNSUPPORTED。 */
     val pipAvailable: Boolean get() = userPackages != null
+
+    internal fun openPlugins() = pluginContext?.let(PluginRuntime::open).orEmpty()
 
     /** [kind] 写入 `INFINITY_WORKSPACE_KIND`（private、project、shared），供内置 git 判断提示与兼容配置。 */
     fun forWorkspace(workspace: File, kind: String = SessionWorkspaceResolver.KIND_PRIVATE): Map<String, String> {
@@ -180,6 +183,7 @@ class BuiltinExecEnvironment(
                 skillsDirectory = skillsDirectory,
                 binDirectory = File(context.cacheDir, "exec-bin"),
                 caBundle = bundle::ensure,
+                pluginContext = if (pipEnabled) context.applicationContext else null,
                 userPackages = if (pipEnabled) {
                     PythonUserPackages(
                         userBase = File(context.filesDir, "python-user"),

@@ -31,11 +31,24 @@ class DistributionManifestTest(unittest.TestCase):
             items += '<uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />'
         if permission:
             items += '<uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />'
+            items += '<uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />'
         if special_use:
             items += '<uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />'
         if service:
             items += f'<application><service android:name="{check.SIDELOAD_ONLY_SERVICE}" /></application>'
         path.write_text(f'<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="{package}">{items}</manifest>')
+
+    def test_plugin_install_exclusive_to_sideload(self):
+        self.write(self.play)
+        self.write(self.sideload, True)
+        permission = '<uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />'
+        self.sideload.write_text(self.sideload.read_text().replace(permission, ""))
+        with self.assertRaisesRegex(ValueError, "REQUEST_INSTALL_PACKAGES"):
+            check.check_manifests(self.play, self.sideload)
+        self.write(self.sideload, True)
+        self.play.write_text(self.play.read_text().replace("</manifest>", permission + "</manifest>"))
+        with self.assertRaisesRegex(ValueError, "REQUEST_INSTALL_PACKAGES"):
+            check.check_manifests(self.play, self.sideload)
 
     def test_permission_is_exclusive_to_sideload(self):
         self.write(self.play)

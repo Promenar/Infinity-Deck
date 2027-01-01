@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="plugin_manager_title">插件管理</string>
+    <string name="plugin_manager_all">全部</string>
+    <string name="plugin_manager_installed">已安装</string>
+    <string name="plugin_manager_available">可安装</string>
+    <string name="plugin_manager_search">搜索插件</string>
+    <string name="plugin_manager_refresh">刷新目录</string>
+    <string name="plugin_manager_loading">正在加载插件</string>
+    <string name="plugin_manager_error">插件目录加载失败</string>
+    <string name="plugin_manager_unconfigured">官方插件目录暂未开放</string>
+    <string name="plugin_manager_empty">暂无插件</string>
+    <string name="plugin_manager_no_results">没有匹配的插件</string>
+    <string name="plugin_manager_not_installed">尚未安装插件</string>
+    <string name="plugin_manager_none_available">暂无可安装的插件</string>
+    <string name="plugin_manager_untrusted">未通过验证</string>
+    <string name="plugin_manager_incompatible">不兼容</string>
+    <string name="plugin_manager_updatable">可更新</string>
+    <string name="plugin_manager_enabled">已启用</string>
+    <string name="plugin_manager_disabled">未启用</string>
+    <string name="plugin_manager_scope">使用范围</string>
+    <string name="plugin_manager_enable">全局启用</string>
+    <string name="plugin_manager_global">本机全局</string>
+    <string name="plugin_manager_source">安装包</string>
+    <string name="plugin_manager_official">官方插件目录</string>
+    <string name="plugin_manager_trust_warning">本机插件未通过验证，可在系统设置中管理。</string>
+    <string name="plugin_manager_manage">系统管理</string>
+    <string name="plugin_manager_update">更新</string>
+    <string name="plugin_manager_install">安装</string>
+    <string name="plugin_manager_download">正在下载</string>
+</resources>

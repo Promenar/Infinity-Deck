@@ -102,6 +102,7 @@ internal val SettingsPaneRoots: List<String> = listOf(
     NavDestinations.AGENT_BUDGET,
     NavDestinations.BUILTIN_TOOLS,
     NavDestinations.SKILLS_CONFIG,
+    NavDestinations.PLUGIN_MANAGER,
     NavDestinations.MCP_SERVERS,
     NavDestinations.RAG_GLOBAL_CONFIG,
     NavDestinations.RAG_ADVANCED_KG,

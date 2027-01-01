@@ -144,6 +144,9 @@ import com.promenar.infinity.resources.settings_ia_section_knowledge
 import com.promenar.infinity.resources.settings_ia_section_models
 import com.promenar.infinity.resources.settings_ia_skills_desc
 import com.promenar.infinity.resources.settings_ia_skills_title
+import com.promenar.infinity.resources.settings_ia_plugins_title
+import com.promenar.infinity.resources.settings_ia_plugins_desc
+import androidx.compose.material.icons.rounded.Extension
 import com.promenar.infinity.resources.settings_language
 import com.promenar.infinity.resources.settings_language_en
 import com.promenar.infinity.resources.settings_language_zh
@@ -718,6 +721,15 @@ internal fun UserSettingsHomeScreenContent(
                         onClick = { actions.onNavigateToSecondary(NavDestinations.SKILLS_CONFIG) },
                         selected = state.selectedRoute == NavDestinations.SKILLS_CONFIG,
                     )
+                    if (AppVersionInfo.current().isSideload && !capabilities.isDesktop) {
+                        UserSettingsNavigationItem(
+                            icon = Icons.Rounded.Extension,
+                            title = stringResource(Res.string.settings_ia_plugins_title),
+                            subtitle = stringResource(Res.string.settings_ia_plugins_desc),
+                            onClick = { actions.onNavigateToSecondary(NavDestinations.PLUGIN_MANAGER) },
+                            selected = state.selectedRoute == NavDestinations.PLUGIN_MANAGER,
+                        )
+                    }
                     UserSettingsNavigationItem(
                         icon = Icons.Rounded.Hub,
                         title = stringResource(Res.string.settings_ia_mcp_title),

@@ -8,4 +8,5 @@
     <cache-path name="session_export" path="session-export/" />
     <!-- 录音文档导出的全分辨率长图、自适应 PDF 与富文本页面。 -->
     <cache-path name="recording_export" path="recording-export/" />
+    <cache-path name="plugin_install" path="plugin-install/" />
 </paths>

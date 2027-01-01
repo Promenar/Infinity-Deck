@@ -1,0 +1,7 @@
+<resources>
+    <string name="plugin_expired">Plugin catalog expired. Refresh to continue.</string>
+    <string name="plugin_system_error">Unable to open the system installer or settings</string>
+    <string name="plugin_io_error">Connection or storage unavailable</string>
+    <string name="plugin_invalid">Unable to verify the plugin or catalog</string>
+    <string name="plugin_in_use">This plugin is in use. Try again when the task finishes.</string>
+</resources>

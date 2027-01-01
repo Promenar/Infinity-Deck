@@ -26,6 +26,17 @@ class PluginDirectoryTest {
         return """{"schemaVersion":1,"channel":"$channel","plugins":[${entries.joinToString()}]}"""
     }
 
+    @Test fun `签名目录支持未知插件名称与用途并拒绝不完整文案`() {
+        val row = item("sheets").trimEnd().dropLast(1)
+        val listing = row + ""","title":"电子表格","summary":"读写工作簿"}"""
+        val entry = directory.refresh(index(listing)).plugins.getValue("sheets")
+        assertThat(entry.title).isEqualTo("电子表格")
+        assertThat(entry.summary).isEqualTo("读写工作簿")
+        for (broken in listOf(listing.replace("读写工作簿", " "), row + ""","title":"标题"}""")) {
+            assertThrows<IllegalArgumentException> { PluginDirectory(cert).refresh(index(broken)) }
+        }
+    }
+
     @Test fun `未预设的新插件可刷新并对比已安装版本`() {
         directory.refresh(index(item("office")))
         val source = index(item("office", 2), item("new_tool"), item("another"))

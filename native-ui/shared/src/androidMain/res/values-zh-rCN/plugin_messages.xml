@@ -1,0 +1,7 @@
+<resources>
+    <string name="plugin_expired">目录已过期，请刷新</string>
+    <string name="plugin_system_error">请检查系统安装权限</string>
+    <string name="plugin_io_error">请检查网络与可用空间</string>
+    <string name="plugin_invalid">插件或目录未通过验证</string>
+    <string name="plugin_in_use">任务正在使用此插件，请稍后再试</string>
+</resources>

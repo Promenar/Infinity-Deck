@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="plugin_manager_title">Plugins</string>
+    <string name="plugin_manager_all">All</string>
+    <string name="plugin_manager_installed">Installed</string>
+    <string name="plugin_manager_available">Available</string>
+    <string name="plugin_manager_search">Search plugins</string>
+    <string name="plugin_manager_refresh">Refresh catalog</string>
+    <string name="plugin_manager_loading">Loading plugins</string>
+    <string name="plugin_manager_error">Could not load plugins</string>
+    <string name="plugin_manager_unconfigured">The official catalog is not open yet</string>
+    <string name="plugin_manager_empty">No plugins yet</string>
+    <string name="plugin_manager_no_results">No matching plugins</string>
+    <string name="plugin_manager_not_installed">No installed plugins</string>
+    <string name="plugin_manager_none_available">No plugins available to install</string>
+    <string name="plugin_manager_untrusted">Unverified</string>
+    <string name="plugin_manager_incompatible">Incompatible</string>
+    <string name="plugin_manager_updatable">Update available</string>
+    <string name="plugin_manager_enabled">Enabled</string>
+    <string name="plugin_manager_disabled">Disabled</string>
+    <string name="plugin_manager_scope">Scope</string>
+    <string name="plugin_manager_enable">Enable globally</string>
+    <string name="plugin_manager_global">Device-wide</string>
+    <string name="plugin_manager_source">Download</string>
+    <string name="plugin_manager_official">Official catalog</string>
+    <string name="plugin_manager_trust_warning">The installed plugin could not be verified. You can manage it in system settings.</string>
+    <string name="plugin_manager_manage">App info</string>
+    <string name="plugin_manager_update">Update</string>
+    <string name="plugin_manager_install">Install</string>
+    <string name="plugin_manager_download">Downloading</string>
+</resources>

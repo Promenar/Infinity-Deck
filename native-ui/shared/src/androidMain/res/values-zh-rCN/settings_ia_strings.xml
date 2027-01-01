@@ -161,4 +161,6 @@
     <string name="settings_ia_param_frequency_penalty">词频惩罚</string>
 
     <!-- 智能体可达范围 -->
+    <string name="settings_ia_plugins_title">插件管理</string>
+    <string name="settings_ia_plugins_desc">扩展内置执行环境</string>
 </resources>

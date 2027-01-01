@@ -6,8 +6,9 @@ import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-# 侧载独有权限：所有文件访问、命令保活与定时触发。
+# 侧载专有权限涵盖安装来源、文件访问、命令保活与定时触发。
 SIDELOAD_ONLY_PERMISSIONS = (
+    "android.permission.REQUEST_INSTALL_PACKAGES",
     "android.permission.MANAGE_EXTERNAL_STORAGE",
     "android.permission.FOREGROUND_SERVICE_SPECIAL_USE",
     "android.permission.SCHEDULE_EXACT_ALARM",
@@ -59,7 +60,7 @@ def main() -> int:
     except (OSError, ValueError, ET.ParseError) as error:
         print(f"发行清单检查失败：{error}", file=sys.stderr)
         return 1
-    print(f"发行清单检查通过（{args.build_type}）：play 无所有文件访问、命令前台服务与精确闹钟权限，sideload 包含；包身份一致")
+    print(f"发行清单检查通过（{args.build_type}）：play 无安装来源、所有文件访问、命令前台服务与精确闹钟权限，sideload 包含；包身份一致")
     return 0
 
 

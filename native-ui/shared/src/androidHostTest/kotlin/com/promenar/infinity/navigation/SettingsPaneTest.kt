@@ -143,7 +143,7 @@ class SettingsPaneTest {
     fun `首页智能体运行与知识库条目按决定顺序成为右列根页面`() {
         val runtime = listOf(
             NavDestinations.AGENT_BUDGET, NavDestinations.BUILTIN_TOOLS,
-            NavDestinations.SKILLS_CONFIG, NavDestinations.MCP_SERVERS,
+            NavDestinations.SKILLS_CONFIG, NavDestinations.PLUGIN_MANAGER, NavDestinations.MCP_SERVERS,
         )
         val knowledge = listOf(
             NavDestinations.RAG_GLOBAL_CONFIG, NavDestinations.RAG_ADVANCED_KG,

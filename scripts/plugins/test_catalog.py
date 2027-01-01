@@ -71,6 +71,16 @@ class CatalogTest(unittest.TestCase):
         catalog.main(["verify", "--index", str(self.output), "--cert-sha256", cert,
                       "--apk", f"office={self.apk}"])
 
+    def test_signed_listing(self):
+        row = self.build(more=("--listing", "office", "电子表格", "读取与保存工作簿"))["plugins"][0]
+        self.assertEqual(row["title"], "电子表格")
+        self.assertEqual(row["summary"], "读取与保存工作簿")
+        self.verify()
+        with self.assertRaises(ValueError):
+            self.build(more=("--listing", "office", "不合法\n标题", "简介"))
+        with self.assertRaises(ValueError):
+            self.build(more=("--listing", "missing", "未收录", "简介"))
+
     def test_release_and_local_verification(self):
         data = self.build(cert=CERT.upper())
         self.assertEqual(data, {"schemaVersion": 1, "channel": "release", "plugins": [{

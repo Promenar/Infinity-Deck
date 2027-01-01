@@ -132,6 +132,12 @@ def check_item(item, lab, cert):
             "minHostProtocol", "maxHostProtocol", "certSha256", "sha256", "sizeBytes", "filename"}
     if not lab:
         keys.add("url")
+    if isinstance(item, dict) and "title" in item and not lab:
+        keys.update({"title", "summary"})
+        for key, limit in (("title", 32), ("summary", 96)):
+            value = item.get(key)
+            require(isinstance(value, str) and value.strip() == value and 0 < len(value) <= limit
+                    and value.isprintable(), "插件名称或简介不合规")
     require(isinstance(item, dict) and set(item) == keys, "插件字段不完整或未知")
     for key in keys - {"abis", "versionCode", "minSdk", "minHostProtocol", "maxHostProtocol", "sizeBytes"}:
         require(type(item[key]) is str, "插件文本字段格式有误")
@@ -215,6 +221,8 @@ def main(argv=None):
     cli = argparse.ArgumentParser(description=__doc__)
     commands = cli.add_subparsers(dest="mode", required=True)
     build = commands.add_parser("build", help="生成本地目录，不上传 APK")
+    build.add_argument("--listing", action="append", nargs=3, metavar=("ID", "TITLE", "SUMMARY"),
+                       default=[], help="可选的官方目录名称与单行简介")
     build.add_argument("--output", type=Path, required=True)
     build.add_argument("--tag", help="GitHub Release 标签，仅正式目录使用")
     verify = commands.add_parser("verify", help="按目录和本机信任输入复核已下载 APK")
@@ -237,6 +245,10 @@ def main(argv=None):
                     "正式目录须保留仓库既有基线")
             require(args.tag and re.fullmatch(SEGMENT, args.tag), "发布标签不合规")
     records = {} if writing and args.lab and not path.exists() else load_index(path, args.lab, args.cert_sha256)
+    listings = {}
+    for identifier, title, summary in getattr(args, "listing", []):
+        require(not args.lab and identifier not in listings, "目录文案重复或渠道错误")
+        listings[identifier] = dict(title=title, summary=summary)
     seen = set()
     for spec in args.apk:
         plugin, delimiter, filename = spec.partition("=")
@@ -249,12 +261,18 @@ def main(argv=None):
             require(old, "插件未收录")
             tag = None if args.lab else old["url"].split("/")[-2]
         item = inspect_apk(plugin, Path(filename), args, tag)
+        if plugin in listings:
+            item.update(listings[plugin])
+        elif old and "title" in old:
+            item.update(title=old["title"], summary=old["summary"])
+        check_item(item, args.lab, args.cert_sha256)
         if not writing:
             require(item == old, "本地 APK 与目录不符")
         elif old:
             require(item["versionCode"] > old["versionCode"] or item == old, "禁止版本回退或同版本替换")
         records[plugin] = item
     if writing:
+        require(listings.keys() <= seen, "目录文案缺少对应 APK")
         entries = [records[key] for key in sorted(records)]
         if not args.lab:
             require(len({item["url"] for item in entries}) == len(entries), "重复的发布资产地址")
