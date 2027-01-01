@@ -231,6 +231,9 @@ val buildPackagedFfmpegArm64V8a = tasks.register<BuildPackagedFfmpeg>("buildPack
 }
 
 // 仅 arm64-v8a 侧载版生成宿主工具。-Pinfinity.hostTools=false 可跳过本地打包。
+// 只影响独立调试身份，正式变体保留全部原生载荷。
+val executionLab = providers.gradleProperty("infinity.executionLab").orNull
+require(executionLab == null || executionLab in setOf("bare", "linux")) { "不支持的执行实验环境" }
 val hostToolsEnabled = providers.gradleProperty("infinity.hostTools").map(String::toBoolean).getOrElse(true)
 val hostToolsCacheDir = providers.gradleProperty("infinity.hostToolsCacheDir")
     .map { File(it) }
@@ -356,8 +359,10 @@ androidComponents.onVariants { variant ->
     val variantAbis = android.defaultConfig.ndk.abiFilters + android.buildTypes.getByName(variant.buildType!!).ndk.abiFilters
     val pythonAbis = variantAbis.ifEmpty { setOf("arm64-v8a") }
     if (variant.productFlavors.any { it.first == "distribution" && it.second == "sideload" } && "arm64-v8a" in pythonAbis) {
-        variant.sources.jniLibs?.addGeneratedSourceDirectory(buildLinuxRuntime, BuildLinuxRuntime::getOutputDirectory)
-        variant.sources.assets?.addGeneratedSourceDirectory(prepareLinuxRuntimeAssets, PrepareLinuxRuntimeAssets::getOutputDirectory)
+        if (variant.buildType != "debug" || executionLab != "bare") {
+            variant.sources.jniLibs?.addGeneratedSourceDirectory(buildLinuxRuntime, BuildLinuxRuntime::getOutputDirectory)
+            variant.sources.assets?.addGeneratedSourceDirectory(prepareLinuxRuntimeAssets, PrepareLinuxRuntimeAssets::getOutputDirectory)
+        }
         if (hostToolsEnabled) {
             variant.sources.jniLibs?.addGeneratedSourceDirectory(
                 buildPackagedHostToolsArm64V8a, BuildPackagedHostTools::getOutputDirectory
@@ -463,7 +468,7 @@ android {
 
     buildTypes {
         debug {
-            applicationIdSuffix = ".debug"
+            applicationIdSuffix = executionLab?.let { ".debug.${it}lab" } ?: ".debug"
             resValue("string", "app_name", "Infinity Deck (Dev)")
             buildConfigField("boolean", "LOCAL_INFERENCE_AVAILABLE", "true")
             ndk {
@@ -533,6 +538,12 @@ android {
     testBuildType = selectedDeviceE2eBuildType
 
     sourceSets {
+        if (executionLab == "bare" && providers.gradleProperty("infinity.labFixtures").orNull == "true") {
+            val fixtures = layout.buildDirectory.dir("executionLab").get().asFile
+            getByName("debug").jniLibs.srcDir(fixtures.resolve("jniLibs"))
+            getByName("debug").assets.srcDir(fixtures.resolve("assets"))
+            getByName("androidTest").kotlin.directories.add(fixtures.resolve("test").path)
+        }
         getByName("debug") {
             java.directories.add("src/testSupport/java")
             kotlin.directories.add("src/testSupport/java")

@@ -31,6 +31,8 @@ class BuiltinExecEnvironment(
 ) {
     private val hostTools = PackagedHostTools(python.nativeLibraryDir)
 
+    /** 仅检查本机终端库，不依赖 Linux 根文件系统或解释器。 */
+    internal val builtinPtyAvailable: Boolean by lazy { File(python.nativeLibraryDir, "libtermux.so").isFile }
     val pythonAvailable: Boolean get() = python.isAvailable
     internal val gitAvailable: Boolean get() = hostTools.isGitAvailable
 

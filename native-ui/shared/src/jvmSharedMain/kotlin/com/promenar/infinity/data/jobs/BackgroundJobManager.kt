@@ -27,7 +27,7 @@ import kotlinx.coroutines.sync.withLock
 class JobAccessException(val code: String, override val message: String) : IllegalArgumentException(message)
 data class BackgroundJobLocation(val commandDirectory: File, val workspaceDirectory: File, val isolated: Boolean, val termuxShared: Boolean, val sessionId: String? = null, val workspaceKindOverride: String? = null,
     /** 执行器类型和原始代码分别传递，避免把发送用 shell 包装记为命令来源。 */
-    val pythonSource: Boolean = false) {
+    val pythonSource: Boolean = false, val interactive: Boolean = false) {
     val workspaceKind: String get() = workspaceKindOverride ?: if (isolated) "private" else if (termuxShared) "shared" else "project"
 }
 class PreparedBackgroundCommand(
@@ -419,10 +419,11 @@ class BackgroundJobManager(
     suspend fun startBuiltin(
         sessionId: String, workspaceRootUuid: String, kind: BackgroundJobRunner, source: String, stdin: String?,
         minutes: Int, action: BackgroundJobExitAction, expectedMode: com.promenar.infinity.domain.model.SessionRunMode? = null,
-        title: String? = null, desktopSandboxMode: String? = null,
+        title: String? = null, desktopSandboxMode: String? = null, interactive: Boolean = false,
     ): BackgroundJobRecord = scope.async(Dispatchers.IO + currentCoroutineContext().desktopCommandAccessContext() + callOrigin()) { admitted(sessionId) {
         initialize()
         require(kind in setOf(BackgroundJobRunner.SHELL, BackgroundJobRunner.PYTHON, BackgroundJobRunner.LINUX))
+        require(!interactive || kind == BackgroundJobRunner.SHELL && stdin == null) { "交互模式仅支持未传 stdin 的 shell 命令。" }
         val mode = sessionMode(sessionId) ?: throw JobAccessException("EXEC_RUN_MODE_REQUIRED", messages(RunModeMessage.MODE_REQUIRED))
         if (expectedMode != null && mode != expectedMode) throw JobAccessException("EXEC_MODE_CHANGED", messages(RunModeMessage.MODE_CHANGED))
         val linux = mode == com.promenar.infinity.domain.model.SessionRunMode.LINUX
@@ -458,7 +459,7 @@ class BackgroundJobManager(
                             try { redactor?.registerJobInput(sessionId, record.id, bytes) } finally { bytes.fill(0) }
                         }
                         if (!environment.keys.containsAll(record.secretNames)) throw JobAccessException("JOB_SECRET_UNAVAILABLE", "引用的保密槽位已销毁，任务未执行。")
-                        val original = prepareCommand(actualKind,source,stdin,location.copy(sessionId=record.sessionId, pythonSource = kind == BackgroundJobRunner.PYTHON),minutes)
+                        val original = prepareCommand(actualKind,source,stdin,location.copy(sessionId=record.sessionId, pythonSource = kind == BackgroundJobRunner.PYTHON, interactive = interactive),minutes)
                         command = original
                         val linux = actualKind == BackgroundJobRunner.LINUX
                         val protected = original.request.environment.filterKeys {
@@ -555,6 +556,7 @@ class BackgroundJobManager(
         action: BackgroundJobExitAction, live: ToolLiveOutputSink, title: String? = null,
         kind: BackgroundJobRunner = BackgroundJobRunner.LINUX,
         startInBackground: Boolean = false,
+        interactive: Boolean = false,
         block: suspend (CommandAttachment, ToolLiveOutputSink) -> com.promenar.infinity.domain.tool.CommandToolResult,
     ): com.promenar.infinity.domain.tool.CommandToolResult {
         require(kind in setOf(BackgroundJobRunner.LINUX, BackgroundJobRunner.SHELL, BackgroundJobRunner.PYTHON))
@@ -568,7 +570,11 @@ class BackgroundJobManager(
             withContext(NonCancellable) {
                 initialize()
                 val record = admitted(sessionId) { reserve(sessionId, root, kind, source, minutes, action, title = title) }
-                    .copy(directWorkspace = true)
+                    .copy(
+                        directWorkspace = true,
+                        // 复用结果元数据，异常退出或重启中断后仍能说明输出流归属。
+                        commandResult = if (interactive) JsonObject(mapOf("stderr_merged" to JsonPrimitive(true))) else null,
+                    )
                 ownedRecord = record
                 val handle = active.getValue(record.id)
                 ownedHandle = handle
@@ -610,7 +616,7 @@ class BackgroundJobManager(
                                         runtime.state.first { it !is com.promenar.infinity.domain.linux.LinuxRuntimeState.Ready }
                                         runtimeRemoved = true; handle.control.requestStop()
                                     } }
-                                    val attachment = CommandAttachment(handle.control, File(record.runDirectory, "pgid"), logFile(record), foreground) { ready ->
+                                    val attachment = CommandAttachment(handle.control, File(record.runDirectory, "pgid"), logFile(record), foreground, interactive = interactive) { ready ->
                                         directory = ready
                                         store.updateIfPresent(record.id) { latest -> if (latest.running) latest.copy(workspaceDirectory = ready.path) else latest }
                                     }
@@ -704,15 +710,16 @@ class BackgroundJobManager(
             val rawTail = if (output == null) withContext(Dispatchers.IO) { readJobLogTail(logFile(record)) } else null
             val fields = kotlinx.serialization.json.buildJsonObject {
                 put("runtime", kotlinx.serialization.json.JsonPrimitive(if (kind == BackgroundJobRunner.LINUX) "linux" else "system"))
-                put("stderr_merged", kotlinx.serialization.json.JsonPrimitive(kind == BackgroundJobRunner.LINUX ||
-                    com.promenar.infinity.platform.defaultPlatformCapabilities().isDesktop && handle.control.terminalText != null))
+                put("stderr_merged", kotlinx.serialization.json.JsonPrimitive(interactive || kind == BackgroundJobRunner.LINUX ||
+                    handle.control.terminalText != null))
                 put("state", kotlinx.serialization.json.JsonPrimitive("running")); put("job_id", kotlinx.serialization.json.JsonPrimitive(record.id))
                 put("yielded_after_seconds", kotlinx.serialization.json.JsonPrimitive(((now() - record.startedAtMillis).coerceAtLeast(0) / 1000)))
                 put("workspace_mode", kotlinx.serialization.json.JsonPrimitive("direct_reconcile_on_exit"))
             }
             return com.promenar.infinity.domain.tool.CommandToolResult(
                 guidance = listOfNotNull(
-                    "命令仍在运行；用 job_status/job_wait 查看，用 job_input 回答提示，用 job_stop 结束。",
+                    if (handle.control.input != null) "命令仍在运行；用 job_status/job_wait 查看，用 job_input 回答提示，用 job_stop 结束。"
+                    else "命令仍在运行；用 job_status/job_wait 查看，用 job_stop 结束。",
                     foregroundWarning.get(),
                 ).joinToString(" "),
                 stdout = output?.stdout ?: rawTail?.text.orEmpty(),
@@ -1104,6 +1111,9 @@ class BackgroundJobManager(
             val record = owned(sessionId, id)
             if (!record.running) throw JobAccessException("JOB_NOT_RUNNING", "任务已经结束，不能写入输入。")
             if (record.runnerKind == BackgroundJobRunner.SSH) throw JobAccessException("JOB_INPUT_UNSUPPORTED", "SSH 后台命令不支持输入。")
+            if (record.runnerKind == BackgroundJobRunner.SHELL && !com.promenar.infinity.platform.defaultPlatformCapabilities().isDesktop) {
+                throw JobAccessException("JOB_INPUT_UNSUPPORTED", "内置终端仅支持普通文本，不接受保密输入。")
+            }
             val handle = active[id] ?: throw JobAccessException("JOB_INPUT_UNAVAILABLE", "任务输入不可用。")
             val redact = redactor ?: throw JobAccessException("JOB_SECRET_REDACTOR_UNAVAILABLE", "保密输出遮蔽不可用，输入未发送。")
             handle.inputGate.withLock {
@@ -1138,7 +1148,7 @@ class BackgroundJobManager(
         if (record.runnerKind == BackgroundJobRunner.SSH) throw JobAccessException("JOB_INPUT_UNSUPPORTED", "SSH 后台命令不支持输入；交互式程序请使用 ssh_session_*。")
         if (!record.running) throw JobAccessException("JOB_NOT_RUNNING", "任务已经结束，不能写入输入。")
         val handle = active[id] ?: throw JobAccessException("JOB_INPUT_UNAVAILABLE", "任务输入不可用，请查询任务状态。")
-        if (handle.control.input == null) throw JobAccessException("JOB_INPUT_UNAVAILABLE", "该任务没有交互输入；需要交互的 Linux shell 命令不要传 stdin。")
+        if (handle.control.input == null) throw JobAccessException("JOB_INPUT_UNAVAILABLE", "该任务没有可写的终端。交互命令请省略 stdin。")
         handle.inputGate.withLock {
             val before = status(sessionId, id).tail.text
             try {
@@ -1398,6 +1408,9 @@ class BackgroundJobManager(
                 redactCommandJson(record.sessionId, value, redact)
             })
     }
+    internal fun hasTerminal(record: BackgroundJobRecord): Boolean =
+        record.running && active[record.id]?.control?.terminalText != null
+
     suspend fun status(sessionId:String,id:String, refreshRemote: Boolean = true):BackgroundJobStatus = withContext(Dispatchers.IO) {
         initialize()
         var record=owned(sessionId,id, initializeStore = false)

@@ -79,7 +79,7 @@ class AdbExecutionBenchTest(TestCase):
             self.assertIn("com.example.debug/", command[-1])
 
     def test_success_requires_verified_outputs(self):
-        for key in ("runtimeOk", "verifiedClones", "occupiedProtected", "branchOk"):
+        for key in ("ptyOk", "runtimeOk", "verifiedClones", "occupiedProtected", "branchOk"):
             with self.subTest(key=key):
                 self.result[key] = 0
                 code, _ = self.invoke("--modes", "builtin")

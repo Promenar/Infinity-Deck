@@ -133,6 +133,34 @@ python3 scripts/dev/adb_execution_bench.py --suite standard
 - 协议为诊断 Provider 的 `--bench`，仅接受 arm、start、status、cancel、close 和固定样本枚举。保留 DUMP 权限和现有开关要求，未导出 Provider，未增加端口。每个进程同时只允许一份有效期 15 分钟的测试授权、一个活动任务，最多登记 32 个任务号。宿主脚本在退出时关闭授权，关闭任一应用开关也会撤销授权。重复提交同一任务号只读取已有状态。取消后应等执行器退出再开始下一轮。
 - 所有样本都在应用缓存下新建临时工作区，复用生产执行器，不挂载用户会话、技能目录或密钥，不接收外部命令、项目路径和自定义脚本。正常结束或取消会清理临时目录。应用进程被系统强制终止时，任务状态不跨进程保留，残留测试文件可能留在缓存中。不要在实际任务执行或设备过热时比较耗时。
 
+### Android 内置交互终端与独立运行实验
+
+内置模式的 `shell_exec` 默认使用管道。交互命令显式指定 `interactive: true`，不能同时给出 `stdin` 或 `capture_secret`。可配合 `background: true` 获取任务号，或等前台让出后用 `job_input` 输入普通文本。审批沿用会话的命令授权，禁止输入密码与密钥。终端合并输出，启动失败不会重新执行命令。内置与 Linux 共享包内终端库，内置不需要 Linux 根目录或外部终端应用。
+
+执行基准的 `standard` 在内置模式额外验证一次交互输入与回显。共同耗时 `elapsedMs` 不含 `ptyMs`，新样本要求 `ptyOk=1`。旧版本没有终端指标，不能据此认定支持交互。Linux 的宿主工具路径与小文件读写路径不同，单项结果要分开看。
+
+在 `native-ui/` 下运行以下命令创建两个独立的侧载调试身份。每次构建后先安装对应的调试与测试 APK，再运行准备测试。设备需要充足空间，Linux 组会在实验应用内配置独立运行环境并下载可选依赖。
+
+```sh
+for mode in bare linux; do
+  ./gradlew -Pinfinity.executionLab="$mode" :app:assembleSideloadDebug :app:assembleSideloadDebugAndroidTest
+  adb install -r app/build/outputs/apk/sideload/debug/app-sideload-debug.apk
+  adb install -r app/build/outputs/apk/androidTest/sideload/debug/app-sideload-debug-androidTest.apk
+  id="com.promenar.infinity.debug.${mode}lab"
+  adb shell am instrument -w -e class com.promenar.infinity.data.exec.ExecutionLabDeviceTest "$id.test/androidx.test.runner.AndroidJUnitRunner"
+  adb shell am start -W -n "$id/com.promenar.infinity.MainActivity"
+  target=linux
+  if [ "$mode" = bare ]; then target=builtin; fi
+  python3 ../scripts/dev/adb_execution_bench.py --app-id "$id" --modes "$target" "$target"
+done
+```
+
+仅上述两种测试身份的准备测试会开启各自的开发者选项和诊断桥。无 Linux 组构建时排除 proot 及 Alpine，测试核对原生目录、安装包和根目录。可选 `-Pinfinity.labFixtures=true` 仅随 bare 调试身份引入开发者自行准备的 `app/build/executionLab/{jniLibs,assets,test}`，默认关闭。只使用已核验的本地测试文件。实验结束移除本次使用的实验应用及测试组件。常规包的开发者开关、签名和原生载荷不变。
+
+### 能力包规划边界
+
+共享层 `domain/capability` 只接收指定环境的平台、可信清单集合、项目绑定和任务快照。依赖锁定精确版本，按安装顺序去重，检查下载缓存、可用空间与项目冲突。调用方须独立验签、核对内容摘要并原子发布安装目录。探针成功后才提交项目绑定。恢复任务先复核任务、环境、授权、输入版本及首次副作用条件，交由调度器比对并原子领取。规划器本身不下载、安装或执行网络清单，也不改变当前项目环境。
+
 ---
 
 ## 技术栈概览

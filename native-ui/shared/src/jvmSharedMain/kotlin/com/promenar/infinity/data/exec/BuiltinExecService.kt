@@ -19,6 +19,7 @@ private const val MAX_WARNING_PATHS = 20
 
 interface BuiltinExecService {
     val pipAvailable: Boolean
+    val builtinPtyAvailable: Boolean get() = false
 
     suspend fun runModeForSession(sessionId: String?): SessionRunMode?
 

@@ -43,6 +43,65 @@ class BuiltinCommandRunnerTest {
         BuiltinCommandRequest(listOf("/bin/sh", "-c", command), work, env, stdin, timeout)
 
     @Test
+    fun unavailablePtyFailsOnceWithoutRerunningCommand() = runBlocking {
+        var calls = 0
+        val broken = BuiltinCommandRunner(
+            groupLauncher = emptyList(), shell = "/bin/sh", signaller = HostSignaller,
+            scratchDirectory = { work }, terminalFactory = { _, _, _ -> calls++; throw UnsatisfiedLinkError() },
+        )
+        val failure = runCatching { broken.run(request("exit 0").copy(terminal = true)) }.exceptionOrNull()
+        assertThat(failure).isInstanceOf(java.io.IOException::class.java)
+        assertThat(calls).isEqualTo(1)
+    }
+
+    @Test
+    fun `进程退出立即唤醒且不使用限时轮询或将输出关闭当作退出`() = runBlocking<Unit> {
+        val finished = java.util.concurrent.atomic.AtomicBoolean()
+        val timedWaits = java.util.concurrent.atomic.AtomicInteger()
+        val process = object : Process() {
+            override fun getOutputStream() = java.io.ByteArrayOutputStream()
+            override fun getInputStream() = java.io.ByteArrayInputStream(byteArrayOf())
+            override fun getErrorStream() = java.io.ByteArrayInputStream(byteArrayOf())
+            override fun destroy() { finished.set(true) }
+            override fun isAlive() = !finished.get()
+            override fun exitValue(): Int = if (finished.get()) 17 else throw IllegalThreadStateException()
+            override fun waitFor(): Int { finished.set(true); return 17 }
+            override fun waitFor(timeout: Long, unit: java.util.concurrent.TimeUnit): Boolean {
+                timedWaits.incrementAndGet()
+                finished.set(true)
+                return true
+            }
+        }
+        val result = BuiltinCommandRunner(
+            groupLauncher = emptyList(), shell = "/bin/sh", signaller = HostSignaller,
+            scratchDirectory = { work }, terminalFactory = { _, _, _ -> process },
+        ).run(request("exit 17").copy(terminal = true))
+        assertThat(result.exitCode).isEqualTo(17)
+        assertThat(timedWaits.get()).isEqualTo(0)
+    }
+
+    @Test
+    fun `后台命令退出无须等待下一次看护检查`() = runBlocking<Unit> {
+        val job = File(work, "exit-job").apply { mkdirs() }
+        val control = BuiltinCommandControl()
+        val slowMonitor = BuiltinCommandRunner(
+            groupLauncher = listOf(PERL, "-e", "setpgrp(0, 0); exec @ARGV or exit 127"),
+            shell = "/bin/sh", signaller = HostSignaller, scratchDirectory = { work },
+            pollMillis = 15_000, killGraceMillis = 100,
+        )
+        val pending = async {
+            slowMonitor.runBackground(request("while [ ! -f release ]; do sleep 0.05; done; exit 19"),
+                control, File(job, "log"), File(job, "pgid"))
+        }
+        withTimeout(5_000) {
+            control.started.await()
+            delay(100)
+            File(work, "release").createNewFile()
+            assertThat(pending.await().exitCode).isEqualTo(19)
+        }
+    }
+
+    @Test
     fun `普通命令没有资源采样且意外信号保留既有错误码`() = runBlocking<Unit> {
         val output = runner().run(request("kill -KILL $$"))
         assertThat(output.killedExternally).isTrue()

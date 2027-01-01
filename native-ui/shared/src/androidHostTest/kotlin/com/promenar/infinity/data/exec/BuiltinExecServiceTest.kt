@@ -118,6 +118,78 @@ class BuiltinExecServiceTest {
         redactor = vault?.let(::SecretOutputRedactor),
     )
 
+    @Test fun `无 Linux 运行时的内置 shell 可在前台让出和显式后台接收输入`() = runBlocking<Unit> {
+        val libs = File(work, "native").apply { mkdirs() }
+        File(libs, "libtermux.so").createNewFile()
+        val launcher = listOf("/usr/bin/perl", "-e", "setpgrp(0, 0); exec @ARGV or exit 127")
+        val launches = mutableListOf<String?>()
+        val runner = BuiltinCommandRunner(launcher, "/bin/sh",
+            { group, signal -> ProcessBuilder("/bin/kill", "-$signal", "-$group").start().waitFor() },
+            { File(work, "scratch") }, killGraceMillis = 50, pollMillis = 20,
+            // 宿主管道仅模拟终端收发，真实 PTY 由设备验证。
+            terminalFactory = { argv, directory, env ->
+                launches += env["INFINITY_BACKEND"]
+                ProcessBuilder(launcher + argv).directory(directory).redirectErrorStream(true)
+                    .apply { environment().clear(); environment().putAll(env) }.start()
+            })
+        val exec = service(pythonDir = libs, commandRunner = runner)
+        val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
+        val jobs = com.promenar.infinity.data.jobs.BackgroundJobManager(scope,
+            com.promenar.infinity.data.jobs.BackgroundJobStore(File(work, "store")), File(work, "runs"), runner,
+            prepareWorkspace = { com.promenar.infinity.data.jobs.BackgroundJobLocation(workspace, workspace, false, false) },
+            prepareCommand = { kind, source, stdin, location, minutes ->
+                exec.prepareBackgroundCommand(kind, source, stdin, location, minutes)
+            })
+        try {
+            val skill = ShellExecSkill(exec, jobs)
+            val tools = com.promenar.infinity.ui.chat.manager.skills.backgroundJobTools(jobs).associateBy { it.id }
+            val inputTool = tools.getValue("job_input")
+            assertThat(inputTool.description).contains("限时授权")
+            assertThat(inputTool.description).doesNotContain("逐次审批")
+            val unsupported = ShellExecSkill(service(), jobs)
+            assertThat(unsupported.parametersSchema).doesNotContain("interactive")
+            assertThat(unsupported.execute(args("command" to "touch unexpected", "interactive" to true), context).status).isEqualTo("error")
+            val capture = json("""{"command":"touch unexpected","interactive":true,"capture_secret":{"name":"VALUE","label":"测试","from":"stdout"}}""")
+            assertThat(skill.execute(capture, context).status).isEqualTo("error")
+            for (background in listOf(false, true)) {
+                val invalid = args("command" to "touch unexpected", "interactive" to true, "stdin" to "", "background" to background)
+                assertThat(skill.execute(invalid, context).status).isEqualTo("error")
+                val input = args("command" to "printf prompt; read -r line; echo got:\$line >&2", "interactive" to true,
+                    "yield_after_seconds" to 1, "background" to background, "on_exit" to "none")
+                val started = json(withTimeout(5_000) { skill.execute(input, context) }.content)
+                assertThat(started["runtime"]?.jsonPrimitive?.content).isEqualTo("system")
+                assertThat(started["stderr_merged"]?.jsonPrimitive?.boolean).isTrue()
+                val id = started.getValue("job_id").jsonPrimitive.content
+                val status = tools.getValue("job_status").execute(args("job_id" to id), context)
+                assertThat(json(status.content)["stderr_merged"]?.jsonPrimitive?.boolean).isTrue()
+                assertThat(runCatching { jobs.input("other", id, "bad") }.isFailure).isTrue()
+                val bytes = byteArrayOf(1, 2, 3)
+                val denied = runCatching { jobs.input("session", id, bytes) }.exceptionOrNull()
+                assertThat((denied as? com.promenar.infinity.data.jobs.JobAccessException)?.code).isEqualTo("JOB_INPUT_UNSUPPORTED")
+                assertThat(bytes).isEqualTo(ByteArray(3))
+                val sent = inputTool.execute(args("job_id" to id, "text" to "answer\n", "newline" to false), context)
+                assertThat(sent.status).isEqualTo("success")
+                val waited = tools.getValue("job_wait").execute(args("job_id" to id, "timeout_seconds" to 5), context)
+                val done = json(waited.content)
+                assertThat(done["exit_code"]?.jsonPrimitive?.int).isEqualTo(0)
+                assertThat(done["log_tail"]?.jsonPrimitive?.content).contains("got:answer")
+                assertThat(done["stderr_merged"]?.jsonPrimitive?.boolean).isTrue()
+                assertThat(runCatching { jobs.input("session", id, "late") }.isFailure).isTrue()
+            }
+            val plain = json(skill.execute(args("command" to "read -r line; echo \$line; echo err >&2", "stdin" to "pipe\n"), context).content)
+            assertThat(plain["stdout"]?.jsonPrimitive?.content).isEqualTo("pipe\n")
+            assertThat(plain["stderr"]?.jsonPrimitive?.content).isEqualTo("err\n")
+            val background = json(skill.execute(args("command" to "echo err >&2", "background" to true, "on_exit" to "none"), context).content)
+            assertThat(background["stderr_merged"]?.jsonPrimitive?.boolean).isTrue()
+            val jobId = background.getValue("job_id").jsonPrimitive.content
+            val finished = json(tools.getValue("job_wait").execute(args("job_id" to jobId, "timeout_seconds" to 5), context).content)
+            assertThat(finished["stderr_merged"]?.jsonPrimitive?.boolean).isTrue()
+            assertThat(finished["log_tail"]?.jsonPrimitive?.content).contains("err")
+            assertThat(launches).containsExactly("builtin", "builtin")
+            assertThat(File(workspace, "unexpected").exists()).isFalse()
+        } finally { scope.coroutineContext[kotlinx.coroutines.Job]?.let { it.cancel(); it.join() } }
+    }
+
     @Test fun `系统shell插队转后台后原进程完成且日志身份可恢复`() = verifyForegroundTransfer(python = false)
     @Test fun `Python插队转后台后持久身份可停止原进程`() = verifyForegroundTransfer(python = true)
 

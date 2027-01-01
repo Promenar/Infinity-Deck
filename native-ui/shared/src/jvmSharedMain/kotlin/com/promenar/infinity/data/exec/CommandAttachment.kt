@@ -8,5 +8,6 @@ class CommandAttachment(
     val processGroupFile: File,
     val logFile: File,
     internal val foregroundState: ExecForegroundState? = null,
+    val interactive: Boolean = false,
     val onDirectory: suspend (File) -> Unit = {},
 )

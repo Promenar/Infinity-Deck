@@ -12,6 +12,15 @@ import kotlinx.serialization.json.*
 
 internal const val BACKGROUND_EXEC_SCHEMA = """"background":{"type":"boolean","description":"后台立即返回任务号；shell 使用会话固定运行模式，环境不可用时返回错误；默认 false"},"on_exit":{"type":"string","enum":["none","notify","wake"],"description":"后台结束处理，默认 notify；长任务优先 wake"},"max_runtime_minutes":{"type":"integer","description":"仅后台模式：最长运行 1–1440 分钟，默认 120；后台模式不使用 timeout_seconds"}"""
 internal fun JsonObject.backgroundRequested() = (this["background"] as? JsonPrimitive)?.booleanOrNull == true
+
+/** 显式后台的内置管道和终端都合流，前台让出则以终端状态和已存回执为准。 */
+private fun BackgroundJobRecord.mergesBackgroundStreams(): Boolean = when (runnerKind) {
+    BackgroundJobRunner.LINUX -> true
+    BackgroundJobRunner.SHELL -> !directWorkspace
+    BackgroundJobRunner.PYTHON -> !directWorkspace && !defaultPlatformCapabilities().isDesktop
+    else -> false
+}
+
 internal fun backgroundStartJson(record: BackgroundJobRecord): JsonObject = buildJsonObject {
     if(record.runnerKind!=BackgroundJobRunner.TERMUX) put("runtime", when(record.runnerKind) { BackgroundJobRunner.SSH -> "ssh"; BackgroundJobRunner.LINUX -> "linux"; BackgroundJobRunner.IN_APP -> "in_app"; else -> "system" })
     put("runner",record.runnerKind.name.lowercase())
@@ -21,8 +30,7 @@ internal fun backgroundStartJson(record: BackgroundJobRecord): JsonObject = buil
     put("launch_confirmed",confirmed)
     put("guidance",if(record.runnerKind==BackgroundJobRunner.SSH) "SSH 后台任务已登记；连接与启动结果通过 job_status/job_wait 查看，job_stop 只断开通道，远端进程可能仍在运行。" else if(confirmed) "后台任务已启动；可以继续其它工作，需要结果时用 job_status 或 job_wait；不要循环轮询。" else record.guidance ?: "启动结果尚未确认；请用 job_status 查询或 job_stop 撤销，避免重复执行。")
     record.guidance?.let { put("warning",it) }
-    if (record.runnerKind == BackgroundJobRunner.LINUX ||
-        defaultPlatformCapabilities().isDesktop && record.runnerKind == BackgroundJobRunner.SHELL) put("stderr_merged", true)
+    if (record.mergesBackgroundStreams()) put("stderr_merged", true)
     if(record.isolatedWorkspace) put("workspace_mode","snapshot_merge_on_exit")
 }
 internal suspend fun runBackgroundExec(
@@ -41,10 +49,12 @@ internal suspend fun runBackgroundExec(
     val action=BackgroundJobExitAction.fromWire((args["on_exit"] as? JsonPrimitive)?.content ?: "notify") ?: throw IllegalArgumentException("on_exit 必须为 none、notify 或 wake")
     val manager=jobs ?: throw JobAccessException("JOB_UNAVAILABLE","后台任务服务不可用，请重新打开应用。")
     val stdin=(args["stdin"] as? JsonPrimitive)?.content
+    val interactive = (args["interactive"] as? JsonPrimitive)?.booleanOrNull == true
+    require(!interactive || stdin == null) { "interactive:true 与 stdin 互斥。" }
     val title=ExecToolArguments.title(args)
     val record=if(kind==BackgroundJobRunner.TERMUX) manager.startTermux(context.sessionId,context.workspaceRootUuid,source,(args["workdir"] as? JsonPrimitive)?.content?.trim()?.takeUnless{it.isEmpty() || it=="~" || it=="\$HOME"},stdin,minutes,action,title)
         else manager.startBuiltin(context.sessionId, context.workspaceRootUuid, kind, source, stdin, minutes, action,
-            expectedMode = context.runMode, title = title, desktopSandboxMode = desktopSandboxMode)
+            expectedMode = context.runMode, title = title, desktopSandboxMode = desktopSandboxMode, interactive = interactive)
     normalized.result(backgroundStartJson(record))
 }
 internal suspend fun jobToolResult(id:String, body:suspend()->JsonObject):ToolResult = try {
@@ -70,7 +80,7 @@ private class JobSkill(private val jobs:BackgroundJobManager,private val operati
         } else "停止本会话后台任务：进程内任务取消请求；命令任务停止整个进程组（TERM，2 秒后 KILL）；SSH 任务断开通道，远端进程可能仍在运行。"
         "input" -> if (defaultPlatformCapabilities().isDesktop) {
             "向本会话运行中的 macOS PTY 写入文本。交互式前台命令请省略 stdin；newline 默认追加回车，eof 发送 Ctrl-D。按风险审批档需审批，免批准档免批。"
-        } else "向本会话运行中的 Linux 任务输入文本；工作区档逐次审批，完全访问档免批。需要交互的命令不要传 stdin；newline 默认 true 追加回车，eof 默认 false；返回写入后1秒的输出尾部。"
+        } else "向本会话运行中的终端输入文本。内置 shell_exec 需启动时指定 interactive:true，Linux 默认使用终端。交互命令请省略 stdin。按风险审批档需审批，已有有效的命令限时授权时免批。免批准档免批。newline 默认追加回车，eof 发送 Ctrl-D；返回写入后 1 秒的新增输出。job_input 仅限普通文本，禁止输入密码、令牌等秘密。"
         else -> "列出本会话后台任务，不包含日志。"
     }
     override val parametersSchema=if(operation=="input") """{"type":"object","properties":{"job_id":{"type":"string"},"text":{"type":"string","description":"要写入的文本，可为空，最多32000字符"},"newline":{"type":"boolean"},"eof":{"type":"boolean"}},"required":["job_id","text"],"additionalProperties":false}""" else if(operation=="list") """{"type":"object","properties":{},"additionalProperties":false}""" else """{"type":"object","properties":{"job_id":{"type":"string"}${if(operation=="wait") ",\"timeout_seconds\":{\"type\":\"integer\",\"description\":\"1–600 秒，默认 60\"},\"until_output\":{\"type\":\"string\",\"description\":\"匹配后续新输出的正则，返回匹配所在行\"},\"until_file\":{\"type\":\"string\",\"description\":\"工作区相对路径或 /workspace 路径，文件或目录出现即返回；SSH 任务不支持\"}" else ""}},"required":["job_id"],"additionalProperties":false}"""
@@ -100,7 +110,7 @@ private class JobSkill(private val jobs:BackgroundJobManager,private val operati
     put("job_id",record.id);put("state",record.state.lowercase());put("exit_code",record.exitCode?.let(::JsonPrimitive) ?: JsonNull)
         put("summary",record.summary);put("elapsed_seconds",BackgroundJobCompletion.elapsedSeconds(record));put("started_at",java.time.Instant.ofEpochMilli(record.startedAtMillis).toString())
         put("log_reference",BackgroundJobLogs.reference(record.id));put("keep_alive",if(record.runnerKind==BackgroundJobRunner.SSH) "service" else jobs.keepAliveMode)
-        if (record.runnerKind == BackgroundJobRunner.LINUX) put("stderr_merged", true)
+        if (record.mergesBackgroundStreams() || record.runnerKind == BackgroundJobRunner.SHELL && jobs.hasTerminal(record)) put("stderr_merged", true)
         if (record.directWorkspace && record.runnerKind != BackgroundJobRunner.SSH) put("workspace_mode", "direct_reconcile_on_exit")
         record.transfer?.let { put("transfer", transferJson(it)) }
         record.guidance?.let{put("guidance",it)}

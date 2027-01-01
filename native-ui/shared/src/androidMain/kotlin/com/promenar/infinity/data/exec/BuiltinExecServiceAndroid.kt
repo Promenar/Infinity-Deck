@@ -83,6 +83,7 @@ private class AndroidBuiltinExecService(
     private val redactor = redactor ?: vault?.let(::SecretOutputRedactor)
     override suspend fun runModeForSession(sessionId: String?): SessionRunMode? = sessionMode(sessionId)
 
+    override val builtinPtyAvailable: Boolean get() = environment.builtinPtyAvailable
     override val pipAvailable: Boolean get() = environment.pipAvailable
     private val packageProvenance = LinuxExecProvenance(linuxProvenance)
 
@@ -195,6 +196,11 @@ private class AndroidBuiltinExecService(
     ): CommandToolResult {
         val mode = sessionMode(sessionId) ?: return modeRequired()
         if (expectedMode != null && mode != expectedMode) return modeChanged()
+        val interactive = attachment?.interactive == true
+        if (interactive && (stdin != null || capture != null)) return CommandToolResult(
+            errorCode = "EXEC_INVALID_ARGUMENTS", guidance = "交互命令不能同时传 stdin 或 capture_secret。")
+        if (interactive && mode == SessionRunMode.BUILTIN && !builtinPtyAvailable) return CommandToolResult(
+            errorCode = "EXEC_PTY_UNAVAILABLE", guidance = "当前安装包没有可用的本机交互终端。")
         val decision = com.promenar.infinity.domain.tool.ShellCommandSafetyClassifier.classifyShell(
             command,
             appDataDir = runtimeDataMonitor?.dataDirectoryPath,
@@ -210,6 +216,7 @@ private class AndroidBuiltinExecService(
                 environment = environment.forWorkspace(root, kind),
                 stdin = stdin,
                 timeoutSeconds = timeoutSeconds,
+                terminal = interactive,
             )
         }
     }
@@ -272,6 +279,12 @@ private class AndroidBuiltinExecService(
         val resolvedSessionId = sessionId ?: location.sessionId
         val linux = kind == com.promenar.infinity.domain.jobs.BackgroundJobRunner.LINUX ||
             kind == com.promenar.infinity.domain.jobs.BackgroundJobRunner.PYTHON && sessionMode(resolvedSessionId) == SessionRunMode.LINUX
+        if (location.interactive) {
+            require(!location.pythonSource && kind != com.promenar.infinity.domain.jobs.BackgroundJobRunner.PYTHON && stdin == null) {
+                "交互模式仅支持未传 stdin 的 shell 命令。"
+            }
+            require(linux || builtinPtyAvailable) { "当前安装包没有可用的本机交互终端。" }
+        }
         val bgDecision = if (kind == com.promenar.infinity.domain.jobs.BackgroundJobRunner.PYTHON || location.pythonSource) {
             com.promenar.infinity.domain.tool.ShellCommandSafetyClassifier.classifyPython(source, appDataDir = runtimeDataMonitor?.dataDirectoryPath)
         } else {
@@ -325,7 +338,7 @@ private class AndroidBuiltinExecService(
                 BuiltinCommandRequest(argv, root, builtinEnvironment(
                     if (python) environment.forPython(root, workspaceKind) else environment.forWorkspace(root, workspaceKind),
                     root, resolvedSessionId, job, secrets,
-                ), stdin, minutes * 60),
+                ), stdin, minutes * 60, terminal = location.interactive),
                 job::close,
                 afterRun = job::close,
             )
@@ -370,7 +383,7 @@ private class AndroidBuiltinExecService(
         var releaseBridgeSecrets: () -> Unit = {}
         try {
         val safeLive = if (capture != null) ToolLiveOutputSink.None else live
-        fun executionFields() = buildJsonObject { put("runtime", runtime); if (kind == ExecRunKind.LINUX) put("stderr_merged", capture == null) }
+        fun executionFields() = buildJsonObject { put("runtime", runtime); if (kind == ExecRunKind.LINUX || attachment?.interactive == true) put("stderr_merged", capture == null) }
         if (kind == ExecRunKind.LINUX && linuxRuntime?.state?.value !is com.promenar.infinity.domain.linux.LinuxRuntimeState.Ready) {
             return linuxUnavailable()
         }
@@ -421,8 +434,8 @@ private class AndroidBuiltinExecService(
             val finishMutation = if (linux) beginLinuxMutation(root, home, sessionId, longRunning = false) else null
             try {
                 before = runtimeDataMonitor?.capture()
-                if (linux && commandRequest.terminal) return runner.runTerminal(commandRequest, control,
-                    onTerminalOutput = { safeLive.replace(ToolOutputStream.STDOUT, redactLinuxHostRoot(it, root)) },
+                if (commandRequest.terminal) return runner.runTerminal(commandRequest, control,
+                    onTerminalOutput = { safeLive.replace(ToolOutputStream.STDOUT, if (linux) redactLinuxHostRoot(it, root) else it) },
                     processGroupFile = attachment?.processGroupFile, terminalLog = attachment?.logFile)
                 if (attachment != null && capture == null) {
                     return com.promenar.infinity.data.jobs.RotatingJobLog(attachment.logFile,

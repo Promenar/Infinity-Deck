@@ -34,6 +34,7 @@ import java.security.SecureRandom
 import java.util.Base64
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.logging.Logger
 import java.util.concurrent.atomic.AtomicBoolean
@@ -350,8 +351,10 @@ class HostToolBridgeServer internal constructor(
             }
         }
         val start = System.nanoTime()
+        val exited = CountDownLatch(1)
+        val waiter = process.notifyOnCommandExit(exited::countDown)
         try {
-            while (!process.waitFor(100, TimeUnit.MILLISECONDS)) {
+            while (!exited.await(100, TimeUnit.MILLISECONDS) && process.isAlive) {
                 if (revoked()) return
                 if (disconnected.get() || child.memoryExceeded() ||
                     System.nanoTime() - start >= TimeUnit.SECONDS.toNanos(timeoutSeconds.toLong())) {
@@ -373,6 +376,7 @@ class HostToolBridgeServer internal constructor(
                 if (!revoked()) send(3, ByteBuffer.allocate(4).putInt(exit).array())
             }
         } finally {
+            waiter?.interrupt()
             inputPipe.interrupt()
             incoming.interrupt()
         }

@@ -2,12 +2,14 @@ package com.promenar.infinity.data.exec
 
 import com.promenar.infinity.domain.tool.ToolOutputStream
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.io.InputStream
 import java.io.InputStreamReader
@@ -25,7 +27,7 @@ fun interface ProcessGroupSignaller {
  * 包装 sh 把自身 pid（即进程组号）写入临时文件后 exec 目标程序。超时或取消时先 SIGTERM 整个进程组，
  * [killGraceMillis] 后 SIGKILL；命令正常结束后同组残留的后台进程也会被 SIGKILL，避免在释放工作区写锁后继续改动文件。
  *
- * 等待以 [pollMillis] 为步长轮询，期间响应用户停止。相邻两次轮询的间隔超出步长 [pauseThresholdMillis] 以上，
+ * 进程退出时立即唤醒，以 [pollMillis] 为步长检查停止、内存与超时。相邻两次轮询的间隔超出步长 [pauseThresholdMillis] 以上，
  * 说明本进程被系统暂停（ColorOS 等后台冻结、无唤醒锁时的深度休眠），超出部分计入 [BuiltinCommandOutput.pausedMillis]
  * 而不消耗超时；[clockNanos] 在 Android 上应包含深度休眠时间（`SystemClock.elapsedRealtimeNanos`）。
  */
@@ -139,10 +141,16 @@ class BuiltinCommandRunner(
                 .redirectErrorStream(logFile != null)
             builder.environment().clear()
             builder.environment().putAll(request.environment)
-            val process = if (request.terminal) startCommandPty(terminalFactory,
-                launchCommand(request, pidFile, persistentIdentity && requireBackgroundIdentity).drop(groupLauncher.size),
-                request.workingDirectory, request.environment + ("TERM" to "xterm-256color"),
-            ) else builder.start()
+            val process = if (request.terminal) {
+                try {
+                    startCommandPty(
+                        terminalFactory, builder.command().drop(groupLauncher.size),
+                        request.workingDirectory, request.environment + ("TERM" to "xterm-256color"),
+                    )
+                } catch (failure: LinkageError) {
+                    throw java.io.IOException("本机交互终端不可用", failure)
+                }
+            } else builder.start()
             var settled=false
             try {
             if (persistentIdentity) {
@@ -272,9 +280,11 @@ class BuiltinCommandRunner(
             }
             onStarted()
             control.started.complete(Unit)
+            val exited = CompletableDeferred<Unit>()
+            val waiter = process.notifyOnCommandExit { exited.complete(Unit) }
             val wait = try {
                 var pgid: Int? = null
-                await(process, request.timeoutSeconds, control, logFile == null || request.terminal, persistentIdentity,
+                await(process, request.timeoutSeconds, control, logFile == null || request.terminal, exited,
                     memoryWatch?.let { watch ->
                         { millis ->
                             if (pgid == null) pgid = readProcessGroup(pidFile)
@@ -285,6 +295,8 @@ class BuiltinCommandRunner(
             } catch (cancelled: CancellationException) {
                 withContext(NonCancellable) { if(request.terminal) process.destroy(); terminate(process, pidFile, logFile != null); settled=true }
                 throw cancelled
+            } finally {
+                waiter?.interrupt()
             }
             val signalled = wait.outcome != WaitOutcome.EXITED
             if (signalled) {
@@ -397,10 +409,10 @@ class BuiltinCommandRunner(
     private enum class WaitOutcome { EXITED, TIMED_OUT, STOPPED, MEMORY_CANCELLED }
     private class WaitResult(val outcome: WaitOutcome, val pausedNanos: Long)
 
-    /** 监视进程结束、超时或停止。可转入后台的进程用挂起轮询，等待期间归还共享 IO 线程。 */
+    /** 监视进程结束、超时或停止。等待退出通知期间归还共享 IO 线程。 */
     private suspend fun await(
         process: Process, timeoutSeconds: Int, control: BuiltinCommandControl,
-        excludePauses: Boolean, suspendPolling: Boolean,
+        excludePauses: Boolean, exitSignal: CompletableDeferred<Unit>,
         memoryExceeded: ((Long) -> Boolean)?,
     ): WaitResult {
         val step = TimeUnit.MILLISECONDS.toNanos(pollMillis)
@@ -418,13 +430,11 @@ class BuiltinCommandRunner(
                 return WaitResult(WaitOutcome.MEMORY_CANCELLED, paused)
             }
             val interval = minOf(step, remaining.coerceAtLeast(1))
-            val exited = if (suspendPolling) {
-                if (process.isAlive) delay(TimeUnit.NANOSECONDS.toMillis(interval).coerceAtLeast(1))
-                !process.isAlive
-            } else {
-                runInterruptible { process.waitFor(interval, TimeUnit.NANOSECONDS) }
+            if (!process.isAlive || withTimeoutOrNull(TimeUnit.NANOSECONDS.toMillis(interval).coerceAtLeast(1)) {
+                    exitSignal.await()
+                } != null || !process.isAlive) {
+                return WaitResult(WaitOutcome.EXITED, paused)
             }
-            if (exited) return WaitResult(WaitOutcome.EXITED, paused)
             val now = clockNanos()
             val elapsed = (now - last).coerceAtLeast(0)
             last = now
@@ -512,6 +522,25 @@ class BuiltinCommandRunner(
             "{ [ -z \"\$2\" ] || \"\$6\" '%s\\n' \"\$2\"; \"\$4\" \"\$1.start\"; } > \"\$1.identity.tmp\" && \"\$5\" \"\$1.identity.tmp\" \"\$1.identity\" || exit 125; " +
             "elif [ \"\$3\" = 1 ]; then exit 125; fi; shift 6; exec \"\$@\""
     }
+}
+
+/**
+ * Android libcore 的限时 waitFor 最多按 100 ms 睡眠轮询。普通 waitFor 由进程回收线程直接唤醒，
+ * 无须依赖输出管道关闭（进程可提前关管道，或让后代持有管道）。调用方结束看护时中断等待线程。
+ */
+internal fun Process.notifyOnCommandExit(onExit: () -> Unit): Thread? {
+    if (!isAlive) {
+        onExit()
+        return null
+    }
+    return Thread({
+        try {
+            waitFor()
+            onExit()
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+        }
+    }, "infinity-command-exit").apply { isDaemon = true; start() }
 }
 
 /** 保留匹配所需的短尾部，跨读取块识别错误，避免受公开输出截断影响。 */

@@ -16,6 +16,7 @@ import com.promenar.infinity.ui.chat.manager.registry.SkillExecutionContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.intOrNull
 import java.util.UUID
 
@@ -40,6 +41,10 @@ class ShellExecSkill(
     private val jobs: com.promenar.infinity.data.jobs.BackgroundJobManager? = null,
     private val isDesktop: Boolean = defaultPlatformCapabilities().isDesktop,
 ) : SkillDefinition {
+    private val supportsInteractive = !isDesktop && jobs != null && service.builtinPtyAvailable
+    private val interactiveSchema = if (supportsInteractive)
+        """"interactive":{"type":"boolean","description":"内置模式需要终端输入时传 true，默认 false。与 stdin、capture_secret 互斥。Linux 已默认使用终端。"},"""
+    else ""
     override val id = "shell_exec"
     override val name = id
     override val risk = ToolRisk.PROCESS
@@ -51,6 +56,7 @@ class ShellExecSkill(
             "使用 macOS 本机 SSH 别名时，通过 /usr/bin/ssh -o BatchMode=yes 沿用本机配置与免密认证。" +
             workspaceNote(isDesktop = isDesktop)
     } else "在本机用系统 /system/bin/sh 执行命令（POSIX sh 与系统 toybox，可用命令随设备不同），无需 Termux；" +
+        (if (supportsInteractive) "内置命令默认使用管道。需要交互时传 interactive:true，使用本机 PTY 合并标准输出和错误，省略 stdin 和 capture_secret。可同时传 background:true 立即取得任务号，或等待前台自动让出，再用 job_input 回答提示。job_input 仅限普通文本，禁止输入密码、令牌等秘密。" else "") +
         "python3/python 调用内置 Python 3.14（仅 arm64 设备）；git 为内置 dulwich 包装，支持 clone/status/add/commit/log/diff/branch/checkout/pull/push 等常用子命令，" +
         "HTTPS 可使用应用保存的 Git 凭据，SSH 可使用已保存且固定主机密钥的 SSH 主机。提交前需 git config user.name 与 user.email，不支持的子命令返回 GIT_UNSUPPORTED。" +
         (if (service.pipAvailable) "pip install 可安装纯 Python 包到应用用户目录（含原生扩展的包即使装上也无法导入），安装后可直接 import。" else "") +
@@ -66,7 +72,7 @@ class ShellExecSkill(
         "sandbox_mode":{"type":"string","enum":["auto","workspace_write","unrestricted"],"description":"auto 随会话审批档，风险档使用 Seatbelt，免批准档直接在宿主执行。workspace_write 显式使用 Seatbelt，unrestricted 请求宿主执行"},
         "escalation_reason":{"type":"string","description":"风险档请求 unrestricted 时，说明所需权限的范围与用途，供逐次审批"},
         ${BACKGROUND_EXEC_SCHEMA},${SecretCapture.schema}},"required":["command"],"additionalProperties":false}
-    """.trimIndent() else """{"type":"object","properties":{"command":{"type":"string","description":"在 sh -c 中执行的命令"},${ExecToolArguments.TITLE_SCHEMA},"timeout_seconds":{"type":"integer","description":"1–600 秒，默认 60"},"stdin":{"type":"string","description":"可选标准输入；Linux 交互命令请省略"},"yield_after_seconds":{"type":"integer","description":"Linux 前台自动让出阈值，0 关闭自动让出，用户和插队仍可让出；默认 min(15,timeout_seconds)，不得超过 timeout_seconds"},${BACKGROUND_EXEC_SCHEMA},${SecretCapture.schema}},"required":["command"],"additionalProperties":false}"""
+    """.trimIndent() else """{"type":"object","properties":{"command":{"type":"string","description":"在 sh -c 中执行的命令"},${ExecToolArguments.TITLE_SCHEMA},"timeout_seconds":{"type":"integer","description":"1–600 秒，默认 60"},"stdin":{"type":"string","description":"可选标准输入；交互命令请省略"},${interactiveSchema}"yield_after_seconds":{"type":"integer","description":"终端前台自动让出阈值，0 关闭自动让出，用户和插队仍可让出；默认 min(15,timeout_seconds)，不得超过 timeout_seconds"},${BACKGROUND_EXEC_SCHEMA},${SecretCapture.schema}},"required":["command"],"additionalProperties":false}"""
     private val validator = ToolSchemaValidator()
 
     override suspend fun execute(args: JsonObject, context: SkillExecutionContext): ToolResult {
@@ -80,6 +86,10 @@ class ShellExecSkill(
             desktopSandboxMode = sandboxMode,
         )
         val result = runBuiltin(id, validator, parametersSchema, values, ::invalid) { timeout, stdin ->
+            val interactive = (values["interactive"] as? JsonPrimitive)?.booleanOrNull == true
+            if (interactive && (stdin != null || "capture_secret" in values)) {
+                return@runBuiltin invalid("interactive:true 与 stdin、capture_secret 互斥")
+            }
             val capture = SecretCapture.parse(values)
             val command = (values.getValue("command") as JsonPrimitive).content
             if (command.isBlank()) return@runBuiltin invalid("command 不能为空")
@@ -96,9 +106,10 @@ class ShellExecSkill(
                 val minutes = ExecToolArguments.integer(values, "max_runtime_minutes", 120, 1..1440)
                 val action = com.promenar.infinity.domain.jobs.BackgroundJobExitAction.fromWire((values["on_exit"] as? JsonPrimitive)?.content ?: "notify")!!
                 jobs.runForeground(context.sessionId, context.workspaceRootUuid, command,
-                    if ((mode == com.promenar.infinity.domain.model.SessionRunMode.LINUX || isDesktop) && capture == null) threshold else 0,
+                    if ((mode == com.promenar.infinity.domain.model.SessionRunMode.LINUX || isDesktop || interactive) && capture == null) threshold else 0,
                     minutes, action, context.liveOutput, ExecToolArguments.title(values),
-                    if (mode == com.promenar.infinity.domain.model.SessionRunMode.LINUX) com.promenar.infinity.domain.jobs.BackgroundJobRunner.LINUX else com.promenar.infinity.domain.jobs.BackgroundJobRunner.SHELL) { attachment, live ->
+                    if (mode == com.promenar.infinity.domain.model.SessionRunMode.LINUX) com.promenar.infinity.domain.jobs.BackgroundJobRunner.LINUX else com.promenar.infinity.domain.jobs.BackgroundJobRunner.SHELL,
+                    interactive = interactive) { attachment, live ->
                     run(live, attachment)
                 }
             } else com.promenar.infinity.data.exec.ToolExecutionControls.controlled(com.promenar.infinity.data.exec.ToolExecutionControls.Kind.FOREGROUND) {

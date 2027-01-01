@@ -42,6 +42,28 @@ class HostToolBridgeServerTest {
     @get:Rule val temp = TemporaryFolder(File("/tmp"))
 
     @Test(timeout = 15_000)
+    fun cancellingExitNotificationDoesNotSignalTheChildOrReportFalseExit() = fixture("""
+        printf 'ready'
+        /bin/cat
+        exit 21
+    """.trimIndent()) { server, launches, _ ->
+        server.openJobLease(mounts(), emptyMap(), budget).use { lease ->
+            connect(lease.socket).use { client ->
+                client.start(lease)
+                val notified = CountDownLatch(1)
+                val waiter = checkNotNull(launches.single().notifyOnCommandExit { notified.countDown() })
+                waiter.interrupt()
+                waiter.join(2_000)
+                assertFalse(waiter.isAlive)
+                assertEquals(1L, notified.count)
+                assertTrue(launches.single().isAlive)
+                client.send(4)
+                assertEquals(21, client.frame().exit())
+            }
+        }
+    }
+
+    @Test(timeout = 15_000)
     fun duplexHeaderAndFramesPreserveBytesAndExitCode() = fixture("""
         printf 'warn' >&2
         /bin/cat

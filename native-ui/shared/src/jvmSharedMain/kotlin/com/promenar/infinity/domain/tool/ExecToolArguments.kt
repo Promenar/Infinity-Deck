@@ -23,13 +23,13 @@ object ExecToolArguments {
             val text = (value as? JsonPrimitive)?.takeIf { it.isString }?.content
             val replacement = when {
                 text == null -> null
-                key in setOf("background", "newline", "eof") -> when (text.lowercase()) {
+                key in setOf("background", "interactive", "newline", "eof") -> when (text.lowercase()) {
                     "true" -> JsonPrimitive(true); "false" -> JsonPrimitive(false); else -> null
                 }
                 key in setOf("timeout_seconds", "max_runtime_minutes", "yield_after_seconds") && text.matches(Regex("[0-9]+")) -> text.toLongOrNull()?.let(::JsonPrimitive)
                 else -> null
             }
-            replacement?.also { notes += "$key 已从字符串转换为${if (key in setOf("background", "newline", "eof")) "布尔值" else "整数"}。" } ?: value
+            replacement?.also { notes += "$key 已从字符串转换为${if (key in setOf("background", "interactive", "newline", "eof")) "布尔值" else "整数"}。" } ?: value
         }
         return Normalized(JsonObject(converted), notes)
     }

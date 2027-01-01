@@ -70,6 +70,8 @@ def measurement(result, suite, lease):
                 or type(value) not in (int, float) or (isinstance(value, float) and not math.isfinite(value))):
             raise BenchError("invalid_result")
     checks = ("gitOk", "sampleOk") if suite == "standard" or "sampleOk" in result else ("gitOk",)
+    if "ptyOk" in result:
+        checks += ("ptyOk",)
     if result.get("elapsedMs", -1) < 0 or any(result.get(key) not in (0, 1) for key in checks):
         raise BenchError("invalid_result")
     if result["gitOk"] and (result.get("branchOk") != 1 or result.get("occupiedProtected") != 1

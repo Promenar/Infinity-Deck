@@ -80,7 +80,7 @@ object ToolExecutionTargets {
         if (tool.function.name == "job_input" && tool.sourceId == "builtin") {
             val job = args.string("job_id") ?: return null
             val text = args.string("text") ?: return null
-            return JsonArray(listOf(JsonPrimitive("process"), JsonPrimitive("linux"),
+            return JsonArray(listOf(JsonPrimitive("process"), JsonPrimitive(if (usesLinux) "linux" else "builtin"),
                 JsonPrimitive("$job: $text"), JsonObject(mapOf("oneShot" to JsonPrimitive(true))))).toString()
         }
         if (tool.risk == ToolRisk.PROCESS && tool.function.name == "python_exec" && tool.sourceId == "builtin") {

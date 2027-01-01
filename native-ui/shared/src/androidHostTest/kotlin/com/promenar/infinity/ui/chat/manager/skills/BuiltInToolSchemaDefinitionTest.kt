@@ -149,7 +149,7 @@ class BuiltInToolSchemaDefinitionTest {
 
         val jobs = mockk<BackgroundJobManager>()
         val scripts = mockk<ScriptToolRunner>()
-        val exec = mockk<BuiltinExecService> { every { pipAvailable } returns true }
+        val exec = mockk<BuiltinExecService> { every { pipAvailable } returns true; every { builtinPtyAvailable } returns true }
         val production = mockk<ProductionRepository>()
         val knowledge = KnowledgeTurnState()
         fun unused(): Nothing = error("Schema 预检无需运行工具")

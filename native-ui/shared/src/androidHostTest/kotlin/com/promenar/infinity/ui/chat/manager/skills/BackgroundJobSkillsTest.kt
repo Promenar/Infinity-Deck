@@ -28,6 +28,9 @@ class BackgroundJobSkillsTest {
             val result=runBackgroundExec("shell_exec","""{"type":"object","properties":{"command":{"type":"string"},$BACKGROUND_EXEC_SCHEMA},"required":["command"],"additionalProperties":false}""",buildJsonObject{put("command","printf changed >> '${skill.path}'");put("background",true)},own,manager,com.promenar.infinity.domain.jobs.BackgroundJobRunner.SHELL,"command")
             assertThat(result.status).isEqualTo("success")
             val id=Json.parseToJsonElement(result.content).jsonObject.getValue("job_id").jsonPrimitive.content
+            val python = manager.status("own", id).record.copy(runner = "PYTHON")
+            assertThat(backgroundStartJson(python)["stderr_merged"]?.jsonPrimitive?.boolean).isTrue()
+            assertThat(backgroundStartJson(python.copy(directWorkspace = true))).doesNotContainKey("stderr_merged")
             val rejected=tools.getValue("job_status").execute(buildJsonObject{put("job_id",id)},other)
             assertThat(rejected.content).contains("JOB_NOT_FOUND")
             val listed=tools.getValue("job_list").execute(buildJsonObject{},own)
@@ -43,6 +46,31 @@ class BackgroundJobSkillsTest {
             assertThat(Json.parseToJsonElement(waited.content).jsonObject.getValue("wait_reason").jsonPrimitive.content).isEqualTo("terminal")
         } finally{scope.cancel();root.deleteRecursively()}
     }
+    @Test fun `前台交互命令让出后异常中断仍可查询合流标记`() = runBlocking<Unit> {
+        val root = Files.createTempDirectory("job-pty-interrupted").toFile()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val manager = BackgroundJobManager(scope, BackgroundJobStore(File(root, "store")), File(root, "runs"),
+            BuiltinCommandRunner(emptyList(), "/bin/sh", { _, _ -> }, { root }),
+            prepareWorkspace = { error("不创建快照") }, prepareCommand = { _, _, _, _, _ -> error("不启动后台命令") })
+        try {
+            val release = CompletableDeferred<Unit>()
+            val started = manager.runForeground("own", "root", "read x", 0, 1,
+                com.promenar.infinity.domain.jobs.BackgroundJobExitAction.NONE, com.promenar.infinity.domain.tool.ToolLiveOutputSink.None,
+                kind = com.promenar.infinity.domain.jobs.BackgroundJobRunner.SHELL, interactive = true) { attachment, _ ->
+                attachment.control.requestYield()
+                release.await()
+                throw java.io.IOException("模拟终端断开")
+            }
+            val id = started.backendFields.getValue("job_id").jsonPrimitive.content
+            release.complete(Unit)
+            val wait = backgroundJobTools(manager).single { it.id == "job_wait" }
+            val result = wait.execute(buildJsonObject { put("job_id", id); put("timeout_seconds", 5) }, context("own"))
+            val body = Json.parseToJsonElement(result.content).jsonObject
+            assertThat(body["state"]?.jsonPrimitive?.content).isEqualTo("failed")
+            assertThat(body["stderr_merged"]?.jsonPrimitive?.boolean).isTrue()
+        } finally { scope.coroutineContext[Job]?.cancelAndJoin(); root.deleteRecursively() }
+    }
+
     @Test fun `后台布尔字符串可转换且错误指出具体字段`() = runBlocking<Unit> {
         val schema = """{"type":"object","properties":{"command":{"type":"string"},$BACKGROUND_EXEC_SCHEMA},"required":["command"],"additionalProperties":false}"""
         val converted = runBackgroundExec("shell_exec", schema, buildJsonObject { put("command", "true"); put("background", "True") }, context("own"), null, com.promenar.infinity.domain.jobs.BackgroundJobRunner.SHELL, "command")

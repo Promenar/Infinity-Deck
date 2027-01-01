@@ -4,6 +4,12 @@ import com.promenar.infinity.data.exec.BuiltinExecService
 import com.promenar.infinity.domain.model.SessionRunMode
 import com.promenar.infinity.domain.tool.CommandToolResult
 import com.promenar.infinity.domain.tool.GitExecArguments
+import com.promenar.infinity.data.exec.BuiltinCommandControl
+import com.promenar.infinity.data.exec.CommandAttachment
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.nio.file.Files
 import java.util.UUID
@@ -55,7 +61,40 @@ internal class ExecutionSamples(
             })
         }
         metric("elapsedMs", ms(start))
+        if (suite == "standard" && mode == SessionRunMode.BUILTIN) {
+            val terminalStart = System.nanoTime()
+            val ok = terminalProbe()
+            metric("ptyMs", ms(terminalStart))
+            flag("ptyOk", ok)
+            if (!ok) flag("sampleOk", false)
+        }
         return JsonObject(metrics.toMap())
+    }
+
+    /** 固定往返样本，调用者不能提供命令、工作目录或输入文本。 */
+    private suspend fun terminalProbe(): Boolean = coroutineScope {
+        val control = BuiltinCommandControl()
+        val attachment = CommandAttachment(
+            control, root.resolve("pty.group"), root.resolve("pty.log"), interactive = true,
+        )
+        val process = async(Dispatchers.IO) {
+            service.runShell(
+                session, session, "test -t 0 && test -t 1 && read -r x && echo got:\$x",
+                null, 10, expectedMode = mode, attachment = attachment,
+            )
+        }
+        withTimeoutOrNull(5_000) {
+            control.started.await()
+            try {
+                control.writeInput("answer\r", false)
+            } catch (_: java.io.IOException) {
+                return@withTimeoutOrNull
+            }
+        }
+        val result = process.await()
+        result.succeeded && "got:answer" in result.stdout &&
+            result.backendFields["runtime"]?.jsonPrimitive?.content == "system" &&
+            result.backendFields["stderr_merged"]?.jsonPrimitive?.booleanOrNull == true
     }
 
     private suspend fun shell(command: String) = service.runShell(
