@@ -4,13 +4,11 @@ import androidx.annotation.StringRes
 import com.promenar.infinity.R
 import com.promenar.infinity.data.ssh.SshAuthType
 import com.promenar.infinity.data.tailnet.TailnetPhase
-import com.promenar.infinity.ui.theme.InfinityThemeMode
 import org.jetbrains.compose.resources.StringResource
 
 @StringRes
 private fun UnavailableReasonKey.toAndroidStringRes(): Int = when (this) {
     UnavailableReasonKey.TEXT_SCALE_OFF -> R.string.ux2_unavailable_text_scale_off
-    UnavailableReasonKey.PURE_BLACK_MODE -> R.string.ux2_unavailable_pure_black_mode
     UnavailableReasonKey.SSH_PUBLIC_KEY -> R.string.ux2_unavailable_ssh_public_key
     UnavailableReasonKey.SSH_FORWARD -> R.string.ux2_unavailable_ssh_forward
     UnavailableReasonKey.TAILSCALE_LOGOUT -> R.string.ux2_unavailable_tailscale_logout
@@ -37,9 +35,6 @@ internal actual object UnavailableReasons {
 
     actual fun textScaleValueResource(textScaleEnabled: Boolean): StringResource? =
         UnavailableReasonRules.textScaleValue(textScaleEnabled)?.toStringResource()
-
-    actual fun pureBlackResource(mode: InfinityThemeMode): StringResource? =
-        UnavailableReasonRules.pureBlack(mode)?.toStringResource()
 
     actual fun sshCopyPublicKeyResource(authType: SshAuthType): StringResource? =
         UnavailableReasonRules.sshCopyPublicKey(authType)?.toStringResource()
@@ -76,10 +71,6 @@ internal actual object UnavailableReasons {
     @StringRes
     fun textScaleValue(textScaleEnabled: Boolean): Int? =
         UnavailableReasonRules.textScaleValue(textScaleEnabled)?.toAndroidStringRes()
-
-    @StringRes
-    fun pureBlack(mode: InfinityThemeMode): Int? =
-        UnavailableReasonRules.pureBlack(mode)?.toAndroidStringRes()
 
     @StringRes
     fun sshCopyPublicKey(authType: SshAuthType): Int? =

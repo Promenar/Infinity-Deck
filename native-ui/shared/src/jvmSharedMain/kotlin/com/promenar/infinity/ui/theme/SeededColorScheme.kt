@@ -116,9 +116,24 @@ private fun brightColorScheme(seed: Color, hct: Hct, dark: Boolean): ColorScheme
     }
 }
 
+// 画布和承载内容的底面保持纯黑。内嵌控件使用中性的微小明度差，保留文字和交互色。
+internal val ColorScheme.isPureBlack: Boolean
+    get() = background == InfinityPureBlack && surface == InfinityPureBlack && surfaceContainer == InfinityPureBlack
+
+internal val PureBlackInset = Color(0xFF090909)
+internal val PureBlackRaised = Color(0xFF121212)
+
 fun ColorScheme.withPureBlackSurface(enabled: Boolean): ColorScheme =
     if (!enabled) this else copy(
         background = InfinityPureBlack,
         surface = InfinityPureBlack,
         surfaceDim = InfinityPureBlack,
+        surfaceContainerLowest = InfinityPureBlack,
+        surfaceContainerLow = InfinityPureBlack,
+        surfaceContainer = InfinityPureBlack,
+        surfaceContainerHigh = PureBlackInset,
+        surfaceContainerHighest = PureBlackRaised,
+        surfaceVariant = PureBlackRaised,
+        surfaceBright = Color(0xFF1C1C1C),
+        surfaceTint = InfinityPureBlack,
     )

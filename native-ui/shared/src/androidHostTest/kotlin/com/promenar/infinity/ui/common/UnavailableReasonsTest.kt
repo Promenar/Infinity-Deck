@@ -5,7 +5,6 @@ import com.promenar.infinity.R
 import com.promenar.infinity.data.ssh.SshAuthType
 import com.promenar.infinity.data.tailnet.TailnetPhase
 import com.promenar.infinity.ui.common.UnavailableReasons.ProviderDeleteEntry
-import com.promenar.infinity.ui.theme.InfinityThemeMode
 import java.nio.file.Files
 import java.nio.file.Path
 import org.junit.jupiter.api.Test
@@ -25,12 +24,9 @@ class UnavailableReasonsTest {
     }
 
     @Test
-    fun `外观页只在前置开关满足时可用`() {
+    fun `自定义字号启用后方可调节`() {
         assertThat(UnavailableReasons.textScaleValue(true)).isNull()
         assertThat(UnavailableReasons.textScaleValue(false)).isEqualTo(R.string.ux2_unavailable_text_scale_off)
-        assertThat(UnavailableReasons.pureBlack(InfinityThemeMode.DARK)).isNull()
-        assertThat(UnavailableReasons.pureBlack(InfinityThemeMode.LIGHT)).isEqualTo(R.string.ux2_unavailable_pure_black_mode)
-        assertThat(UnavailableReasons.pureBlack(InfinityThemeMode.SYSTEM)).isEqualTo(R.string.ux2_unavailable_pure_black_mode)
     }
 
     @Test

@@ -122,6 +122,7 @@ import com.promenar.infinity.resources.theme_dark_mode
 import com.promenar.infinity.resources.theme_dynamic_color
 import com.promenar.infinity.resources.theme_mode
 import com.promenar.infinity.resources.theme_pure_black
+import com.promenar.infinity.resources.theme_pure_black_desc
 import com.promenar.infinity.resources.theme_scheme_bright
 import com.promenar.infinity.resources.theme_scheme_fidelity
 import com.promenar.infinity.resources.theme_scheme_style
@@ -368,18 +369,11 @@ fun ThemeScreenContent(
             }
 
             item("pure-black") {
-                val pureBlackReason = UnavailableReasons.pureBlackResource(preferences.mode)
                 InfinitySettingsSection(
                     ordinal = 4,
                     title = stringResource(Res.string.theme_dark_mode),
                 ) {
-                    SettingsToggle(
-                        title = stringResource(Res.string.theme_pure_black),
-                        description = pureBlackReason?.let { stringResource(it) },
-                        checked = preferences.pureBlack,
-                        onCheckedChange = onPureBlackChange,
-                        enabled = pureBlackReason == null,
-                    )
+                    PureBlackToggle(preferences.pureBlack, onPureBlackChange)
                 }
             }
 
@@ -1142,4 +1136,14 @@ private fun ColorChoice(color: Color, selected: Boolean, onClick: () -> Unit) {
             }
         }
     }
+}
+
+@Composable
+internal fun PureBlackToggle(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    SettingsToggle(
+        title = stringResource(Res.string.theme_pure_black),
+        description = stringResource(Res.string.theme_pure_black_desc),
+        checked = checked,
+        onCheckedChange = onCheckedChange,
+    )
 }

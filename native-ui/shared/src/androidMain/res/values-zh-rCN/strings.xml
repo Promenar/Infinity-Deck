@@ -1058,7 +1058,7 @@
     <string name="theme_dynamic_color_unavailable">当前 Android 版本不支持动态取色</string>
     <string name="theme_dark_mode">深色外观</string>
     <string name="theme_pure_black">纯黑背景</string>
-    <string name="theme_pure_black_desc">在深色模式下使用纯黑色界面背景</string>
+    <string name="theme_pure_black_desc">仅在深色外观下生效</string>
     <string name="theme_text">文字</string>
     <string name="theme_text_scale">自定义文字大小</string>
     <string name="theme_text_scale_desc">只放大文字，不改变布局</string>

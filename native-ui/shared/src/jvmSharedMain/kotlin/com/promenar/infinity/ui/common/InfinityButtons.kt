@@ -59,6 +59,7 @@ import com.promenar.infinity.ui.theme.InfinityIndication
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinityPureBlack
 import com.promenar.infinity.ui.theme.InfinityPureWhite
+import com.promenar.infinity.ui.theme.isPureBlack
 import com.promenar.infinity.ui.theme.infinityDomainColors
 
 /**
@@ -185,7 +186,11 @@ internal fun resolveInfinityButtonSpec(
         )
 
         InfinityButtonVariant.Surface -> flatButtonSpec(
-            fill = if (dark) InfinityPureWhite.copy(alpha = if (frosted) 0.10f else 0.08f) else scheme.surfaceContainerHigh,
+            fill = when {
+                scheme.isPureBlack -> scheme.surface
+                dark -> InfinityPureWhite.copy(alpha = if (frosted) 0.10f else 0.08f)
+                else -> scheme.surfaceContainerHigh
+            },
             content = accentOverride ?: scheme.onSurface,
             borderColor = if (dark) InfinityPureWhite.copy(alpha = if (frosted) 0.14f else 0.12f) else scheme.outlineVariant.copy(alpha = 0.65f),
             borderWidth = 0.6.dp,
@@ -200,7 +205,7 @@ internal fun resolveInfinityButtonSpec(
         )
 
         InfinityButtonVariant.Subtle -> flatButtonSpec(
-            fill = if (dark) InfinityPureWhite.copy(alpha = 0.05f) else scheme.onSurface.copy(alpha = 0.045f),
+            fill = if (scheme.isPureBlack) scheme.surface else if (dark) InfinityPureWhite.copy(alpha = 0.05f) else scheme.onSurface.copy(alpha = 0.045f),
             content = accentOverride ?: scheme.onSurface.copy(alpha = 0.88f),
             borderColor = accentOverride?.copy(alpha = 0.22f)
                 ?: if (dark) InfinityPureWhite.copy(alpha = 0.09f) else scheme.outlineVariant.copy(alpha = 0.45f),
@@ -265,12 +270,12 @@ private fun textActionSpec(
     if (LocalPrecisionActions.current) {
         if (colored) return resolveInfinityButtonSpec(variant, true, accentOverride)
         return flatButtonSpec(
-            if (dark) c.onSurface.copy(.075f) else c.surfaceContainerLowest.copy(.78f),
+            if (c.isPureBlack) c.surface else if (dark) c.onSurface.copy(.075f) else c.surfaceContainerLowest.copy(.78f),
             accentOverride ?: c.onSurface, c.outline.copy(if (dark) .44f else .36f), .8.dp,
         )
     }
     if (!colored) return flatButtonSpec(
-        c.onSurface.copy(if (dark) .07f else .045f),
+        if (c.isPureBlack) c.surface else c.onSurface.copy(if (dark) .07f else .045f),
         accentOverride ?: c.onSurfaceVariant, c.outline.copy(.16f), .5.dp,
     )
     val ink = if (danger) c.error else accentOverride ?: c.primary

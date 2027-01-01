@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.promenar.infinity.ui.theme.InfinityPureWhite
+import com.promenar.infinity.ui.theme.isPureBlack
 import com.promenar.infinity.ui.theme.InfinityTypography
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import kotlin.math.abs
@@ -108,7 +109,11 @@ fun <T> InfinitySegmentedControl(
     // 轨道横向不内缩，滑块四边均严格距轨道边界 SegmentThumbGap（3dp），确保上下左右完全等距同心。
     val horizontalGap = SegmentThumbGap
     val horizontalGapPx = with(density) { horizontalGap.toPx() }
-    val trackBg = if (dark) InfinityPureWhite.copy(alpha = 0.055f) else scheme.onSurface.copy(alpha = 0.068f)
+    val trackBg = when {
+        scheme.isPureBlack -> scheme.surface
+        dark -> InfinityPureWhite.copy(alpha = 0.055f)
+        else -> scheme.onSurface.copy(alpha = 0.068f)
+    }
     val trackBorder = if (dark) InfinityPureWhite.copy(alpha = 0.085f) else scheme.onSurface.copy(alpha = 0.075f)
     // 各段在行内的位置与宽度（像素），用来摆放滑块。
     val bounds = remember { mutableStateMapOf<Int, Pair<Float, Float>>() }

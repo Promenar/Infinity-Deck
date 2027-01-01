@@ -104,6 +104,22 @@ internal val SilverSurfaces = DeckSurfaces(
     menuSelected = Color(0xFF24374F),
     lightGlassTint = Color(0xFFF5F9FF),
 )
+private val PureBlackSurfaces = DeckSurfaces(
+    glassTint = InfinityPureBlack,
+    solidContainer = InfinityPureBlack,
+    solidChip = PureBlackInset,
+    dialogContainer = InfinityPureBlack,
+    dialogChip = PureBlackInset,
+    menuContainer = InfinityPureBlack,
+    menuSelected = Color(0xFF202020),
+)
+
+internal fun resolveDeckSurfaces(appearance: InfinityAppearance?, scheme: ColorScheme): DeckSurfaces = when {
+    scheme.isPureBlack -> PureBlackSurfaces
+    appearance == InfinityAppearance.SILVER -> SilverSurfaces
+    else -> ClassicSurfaces
+}
+
 internal val LocalDeckSurfaces = staticCompositionLocalOf { ClassicSurfaces }
 
 internal val MaterialTheme.isSilver: Boolean
@@ -223,7 +239,7 @@ fun InfinityTheme(
 
     CompositionLocalProvider(
         LocalInfinityThemePreferences provides preferences,
-        LocalDeckSurfaces provides if (preferences?.appearance == InfinityAppearance.SILVER) SilverSurfaces else ClassicSurfaces,
+        LocalDeckSurfaces provides resolveDeckSurfaces(preferences?.appearance, colorScheme),
         LocalInfinityDomainColors provides domainColors,
         LocalInfinityMotionStyles provides (preferences?.motion ?: InfinityMotionStyles()),
         LocalChatWallpaperConfig provides (preferences?.wallpaper ?: ChatWallpaperConfig()),
@@ -302,7 +318,10 @@ fun InfinityPureDarkTheme(content: @Composable () -> Unit) {
         if (dynamicActive) dynamicDomainColors(colorScheme, true) else InfinityDarkDomainColors
     }
     PlatformSystemBarEffect(darkTheme = true)
-    CompositionLocalProvider(LocalInfinityDomainColors provides domainColors) {
+    CompositionLocalProvider(
+        LocalInfinityDomainColors provides domainColors,
+        LocalDeckSurfaces provides resolveDeckSurfaces(preferences?.appearance, colorScheme),
+    ) {
         MaterialTheme(colorScheme = colorScheme, typography = InfinityTypography, shapes = InfinityShapes) {
             CompositionLocalProvider(
                 LocalIndication provides InfinityContentIndication(capabilities.isDesktop, rememberAnimationsEnabled()),

@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.sp
 import com.promenar.infinity.ui.theme.LocalDeckSurfaces
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinityPureWhite
+import com.promenar.infinity.ui.theme.isPureBlack
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.forInput
 import com.promenar.infinity.ui.theme.infinityDomainColors
@@ -96,6 +97,8 @@ internal fun resolveInfinityTextFieldSpec(
 
     val accent = if (isError) scheme.error else scheme.primary
     val topFill = when {
+        scheme.isPureBlack && focused -> lerp(scheme.surface, accent, 0.08f)
+        scheme.isPureBlack -> scheme.surface
         dark && frosted && focused -> accent.copy(alpha = 0.12f)
         dark && frosted -> InfinityPureWhite.copy(alpha = 0.06f)
         dark && obsidian && focused -> lerp(LocalDeckSurfaces.current.solidContainer, accent, 0.08f)
@@ -105,6 +108,7 @@ internal fun resolveInfinityTextFieldSpec(
         else -> scheme.surfaceContainerLow
     }
     val bottomFill = when {
+        scheme.isPureBlack -> scheme.surface
         dark && frosted -> InfinityPureWhite.copy(alpha = 0.035f)
         dark && obsidian -> LocalDeckSurfaces.current.dialogChip
         dark -> scheme.surfaceContainerLow

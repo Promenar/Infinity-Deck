@@ -39,7 +39,7 @@ class ThemeAppearanceTest {
     }
 
     @Test
-    fun `标准云银保留浅色和暗夜原型，纯黑只覆盖暗色基底`() {
+    fun `标准云银保留浅色和暗夜原型，纯黑覆盖暗色交互底面`() {
         val prefs = InfinityThemePreferences(appearance = InfinityAppearance.SILVER, pureBlack = false)
         val day = desktopInfinityColorScheme(false, prefs)
         val night = desktopInfinityColorScheme(true, prefs)
@@ -48,7 +48,7 @@ class ThemeAppearanceTest {
         val black = desktopInfinityColorScheme(true, prefs.copy(pureBlack = true))
         assertThat(black.surface).isEqualTo(Color.Black)
         assertThat(black.background).isEqualTo(Color.Black)
-        assertThat(black.surfaceContainer).isEqualTo(night.surfaceContainer)
+        assertThat(black.surfaceContainer).isEqualTo(Color.Black)
         assertThat(desktopInfinityColorScheme(false, prefs.copy(pureBlack = true)).background).isEqualTo(day.background)
         for (palette in listOf(day, night, black)) {
             val a = palette.onSurfaceVariant.luminance()
@@ -74,6 +74,36 @@ class ThemeAppearanceTest {
             assertThat(dynamic.secondaryContainer).isEqualTo(classic.secondaryContainer)
             assertThat(dynamic.error).isEqualTo(classic.error)
             assertThat(classic.withAppearance(prefs, dark)).isSameInstanceAs(classic)
+        }
+    }
+
+    @Test
+    fun `系统明暗切换保留纯黑偏好和品牌色，暗色浮层统一`() {
+        for (appearance in InfinityAppearance.entries) for (style in InfinitySchemeStyle.entries) {
+            val prefs = InfinityThemePreferences(mode = InfinityThemeMode.SYSTEM, appearance = appearance,
+                schemeStyle = style, pureBlack = true)
+            val ordinary = prefs.copy(pureBlack = false)
+            val day = desktopInfinityColorScheme(false, prefs)
+            val night = desktopInfinityColorScheme(true, prefs)
+            val regular = desktopInfinityColorScheme(true, ordinary)
+            assertThat(day.surfaceContainer).isEqualTo(desktopInfinityColorScheme(false, ordinary).surfaceContainer)
+            assertThat(night.primary).isEqualTo(regular.primary)
+            assertThat(night.error).isEqualTo(regular.error)
+            assertThat(night.onSurface).isEqualTo(regular.onSurface)
+            assertThat(night.surfaceContainer).isEqualTo(Color.Black)
+            assertThat(night.surfaceContainerLow).isEqualTo(Color.Black)
+            assertThat(night.surfaceContainerLowest).isEqualTo(Color.Black)
+            assertThat(night.surfaceContainerHighest.luminance()).isLessThan(regular.surfaceContainerHighest.luminance())
+            assertThat(night.surfaceContainerHighest.luminance()).isGreaterThan(night.surfaceContainerHigh.luminance())
+            val surfaces = resolveDeckSurfaces(prefs.appearance, night)
+            assertThat(surfaces.solidContainer).isEqualTo(Color.Black)
+            assertThat(surfaces.dialogContainer).isEqualTo(Color.Black)
+            assertThat(surfaces.menuContainer).isEqualTo(Color.Black)
+            assertThat(surfaces.glassTint).isEqualTo(Color.Black)
+            assertThat(surfaces.menuSelected).isNotEqualTo(Color.Black)
+            val expected = if (appearance == InfinityAppearance.SILVER) SilverSurfaces else ClassicSurfaces
+            assertThat(resolveDeckSurfaces(appearance, regular)).isSameInstanceAs(expected)
+            assertThat(resolveDeckSurfaces(appearance, day)).isSameInstanceAs(expected)
         }
     }
 }

@@ -2,7 +2,6 @@ package com.promenar.infinity.ui.common
 
 import com.promenar.infinity.data.ssh.SshAuthType
 import com.promenar.infinity.data.tailnet.TailnetPhase
-import com.promenar.infinity.ui.theme.InfinityThemeMode
 import org.jetbrains.compose.resources.StringResource
 
 internal actual object UnavailableReasons {
@@ -18,9 +17,6 @@ internal actual object UnavailableReasons {
 
     actual fun textScaleValueResource(textScaleEnabled: Boolean): StringResource? =
         UnavailableReasonRules.textScaleValue(textScaleEnabled)?.toStringResource()
-
-    actual fun pureBlackResource(mode: InfinityThemeMode): StringResource? =
-        UnavailableReasonRules.pureBlack(mode)?.toStringResource()
 
     actual fun sshCopyPublicKeyResource(authType: SshAuthType): StringResource? =
         UnavailableReasonRules.sshCopyPublicKey(authType)?.toStringResource()

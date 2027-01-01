@@ -576,4 +576,24 @@ class ThemePreferenceStoreTest {
         val reloaded = ThemePreferenceStore(contextFor(prefs)).state.value.oledScreensaver
         assertThat(reloaded.displayScope).isEqualTo(DesktopScreensaverDisplayScope.EXTERNAL_ONLY)
     }
+
+    @Test
+    fun `跟随系统时独立写入纯黑开关，切换模式不重置偏好`() {
+        val editor = mockk<SharedPreferences.Editor>(relaxed = true)
+        every { editor.putBoolean(any(), any()) } returns editor
+        every { editor.putString(any(), any()) } returns editor
+        val prefs = mockk<SharedPreferences>(relaxed = true) { every { edit() } returns editor }
+        val store = ThemePreferenceStore(contextFor(prefs))
+        store.setMode(InfinityThemeMode.SYSTEM)
+        store.setPureBlack(false)
+        assertThat(store.state.value.mode).isEqualTo(InfinityThemeMode.SYSTEM)
+        store.setMode(InfinityThemeMode.DARK)
+        assertThat(store.state.value.pureBlack).isFalse()
+        store.setMode(InfinityThemeMode.LIGHT)
+        store.setPureBlack(true)
+        store.setMode(InfinityThemeMode.SYSTEM)
+        assertThat(store.state.value.pureBlack).isTrue()
+        verify { editor.putBoolean("theme_pure_black", false) }
+        verify { editor.putBoolean("theme_pure_black", true) }
+    }
 }

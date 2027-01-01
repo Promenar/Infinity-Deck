@@ -5,7 +5,6 @@ import com.promenar.infinity.data.tailnet.TailnetPhase
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.ux2_unavailable_cloud_restore_none
 import com.promenar.infinity.resources.ux2_unavailable_linux_channel
-import com.promenar.infinity.resources.ux2_unavailable_pure_black_mode
 import com.promenar.infinity.resources.ux2_unavailable_reasoning_no_model
 import com.promenar.infinity.resources.ux2_unavailable_reasoning_unsupported
 import com.promenar.infinity.resources.ux2_unavailable_ssh_forward
@@ -16,13 +15,11 @@ import com.promenar.infinity.resources.ux2_unavailable_text_scale_off
 import com.promenar.infinity.resources.ux2_unavailable_tool_calling
 import com.promenar.infinity.resources.ux2_unavailable_tools_off
 import com.promenar.infinity.resources.ux2_unavailable_webdav_off
-import com.promenar.infinity.ui.theme.InfinityThemeMode
 import org.jetbrains.compose.resources.StringResource
 
 /** 不生效原因的纯跨端语义键，作为双端文案映射的单一事实源。 */
 internal enum class UnavailableReasonKey {
     TEXT_SCALE_OFF,
-    PURE_BLACK_MODE,
     SSH_PUBLIC_KEY,
     SSH_FORWARD,
     TAILSCALE_LOGOUT,
@@ -38,7 +35,6 @@ internal enum class UnavailableReasonKey {
 
 internal fun UnavailableReasonKey.toStringResource(): StringResource = when (this) {
     UnavailableReasonKey.TEXT_SCALE_OFF -> Res.string.ux2_unavailable_text_scale_off
-    UnavailableReasonKey.PURE_BLACK_MODE -> Res.string.ux2_unavailable_pure_black_mode
     UnavailableReasonKey.SSH_PUBLIC_KEY -> Res.string.ux2_unavailable_ssh_public_key
     UnavailableReasonKey.SSH_FORWARD -> Res.string.ux2_unavailable_ssh_forward
     UnavailableReasonKey.TAILSCALE_LOGOUT -> Res.string.ux2_unavailable_tailscale_logout
@@ -55,9 +51,6 @@ internal fun UnavailableReasonKey.toStringResource(): StringResource = when (thi
 internal object UnavailableReasonRules {
     fun textScaleValue(textScaleEnabled: Boolean): UnavailableReasonKey? =
         if (textScaleEnabled) null else UnavailableReasonKey.TEXT_SCALE_OFF
-
-    fun pureBlack(mode: InfinityThemeMode): UnavailableReasonKey? =
-        if (mode == InfinityThemeMode.DARK) null else UnavailableReasonKey.PURE_BLACK_MODE
 
     fun sshCopyPublicKey(authType: SshAuthType): UnavailableReasonKey? =
         if (authType == SshAuthType.KEY) null else UnavailableReasonKey.SSH_PUBLIC_KEY
@@ -108,7 +101,6 @@ internal expect object UnavailableReasons {
 
     fun providerDeleteEntry(providerId: String?): ProviderDeleteEntry
     fun textScaleValueResource(textScaleEnabled: Boolean): StringResource?
-    fun pureBlackResource(mode: InfinityThemeMode): StringResource?
     fun sshCopyPublicKeyResource(authType: SshAuthType): StringResource?
     fun sshForwardResource(localForwardPort: Int?): StringResource?
     fun tailscaleLogoutResource(phase: TailnetPhase): StringResource?

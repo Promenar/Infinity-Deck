@@ -1,7 +1,10 @@
 package com.promenar.infinity.ui.common
 
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import com.promenar.infinity.ui.theme.isPureBlack
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -31,7 +34,7 @@ fun SettingsToggle(
             onCheckedChange(it)
         }),
     ) {
-        Switch(checked = checked, onCheckedChange = null, enabled = enabled, modifier = switchModifier)
+        Switch(checked = checked, onCheckedChange = null, enabled = enabled, modifier = switchModifier, colors = toggleColors())
     }
 }
 
@@ -46,6 +49,7 @@ fun InfinitySwitch(
     val haptics = LocalInfinityHaptics.current
     Switch(
         checked = checked,
+        colors = toggleColors(),
         onCheckedChange = onCheckedChange?.let { change ->
             { value: Boolean ->
                 haptics.toggle(value)
@@ -56,3 +60,8 @@ fun InfinitySwitch(
         enabled = enabled,
     )
 }
+
+@Composable
+private fun toggleColors() = if (MaterialTheme.colorScheme.isPureBlack) {
+    SwitchDefaults.colors(uncheckedTrackColor = MaterialTheme.colorScheme.surface)
+} else SwitchDefaults.colors()

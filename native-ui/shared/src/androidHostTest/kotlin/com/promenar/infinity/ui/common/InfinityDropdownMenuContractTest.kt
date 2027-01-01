@@ -30,7 +30,7 @@ class InfinityDropdownMenuContractTest {
         assertThat(source).contains("MenuInnerPadding = 5.dp")
         assertThat(source).contains("RoundedCornerShape(MenuCornerRadius - MenuInnerPadding)")
         assertThat(source).contains("MenuAxis = 37.dp")
-        assertThat(source).contains("if (dark) scheme.surfaceContainerHigh else scheme.surfaceContainerLowest")
+        assertThat(source).contains("if (dark && !scheme.isPureBlack) scheme.surfaceContainerHigh else scheme.surfaceContainerLowest")
         assertThat(source).contains("LocalDeckSurfaces.current.menuContainer")
         assertThat(source).contains("minWidth: Dp = 212.dp")
         assertThat(source).contains("MenuMaxWidth = 316.dp")

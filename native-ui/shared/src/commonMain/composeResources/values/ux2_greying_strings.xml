@@ -2,7 +2,6 @@
 <resources>
     <!-- 不生效即灰显：原因写在副标题，说明怎样才会生效 -->
     <string name="ux2_unavailable_text_scale_off">Turn on custom text size to adjust</string>
-    <string name="ux2_unavailable_pure_black_mode">Only applies in dark mode</string>
     <string name="ux2_unavailable_ssh_public_key">Only available for hosts using key authentication</string>
     <string name="ux2_unavailable_ssh_forward">No forwarding port set</string>
     <string name="ux2_unavailable_tailscale_logout">Not signed in to a tailnet</string>

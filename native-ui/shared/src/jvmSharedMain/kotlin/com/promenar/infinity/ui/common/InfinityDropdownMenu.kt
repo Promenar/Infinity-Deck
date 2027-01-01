@@ -93,6 +93,7 @@ import androidx.compose.ui.window.PopupProperties
 import com.promenar.infinity.ui.theme.InfinityMonospace
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinityPureWhite
+import com.promenar.infinity.ui.theme.isPureBlack
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.InfinityTypography
 import com.promenar.infinity.ui.theme.LocalDeckSurfaces
@@ -209,7 +210,7 @@ fun Modifier.infinityMenuHost(active: Boolean): Modifier {
 /**
  * Infinity Deck 全站统一悬浮菜单：
  * - 同心圆角：外圆角 10dp = 内衬 5dp + 菜单项 5dp；
- * - 浅色用最亮的容器色，深色用 surfaceContainerHigh并加 0.5dp 顶部高光；0.5dp 描边与两层阴影；
+ * - 浅色用最亮的容器色，常规深色用 surfaceContainerHigh，纯黑用黑底，保留顶部高光、描边和两层阴影。
  * - 菜单项用 [InfinityMenuItem]，分组用 [InfinityMenuDivider]，可选分组小标题 [InfinityMenuHeader]；默认宽度 212–316dp；
  * - 放在触发控件所在的 Box 内，贴着控件弹出；长按触发时传 [touch]，从按住的位置长出；
  * - 入场：弹出窗口画出 [InfinityMotion.MenuEnterWaitFrames] 帧后开始，透明度 90ms 先到位，缩放 0.92→1 交给弹簧，
@@ -399,7 +400,7 @@ internal fun InfinityActionMenuSurface(
     val scroll = rememberScrollState()
     Surface(
         shape = MenuShape,
-        color = if (dark) scheme.surfaceContainerHigh else scheme.surfaceContainerLowest,
+        color = if (dark && !scheme.isPureBlack) scheme.surfaceContainerHigh else scheme.surfaceContainerLowest,
         contentColor = MaterialTheme.colorScheme.onSurface,
         border = BorderStroke(if (obsidian) 0.75.dp else 0.5.dp, scheme.onSurface.copy(alpha = 0.18f)),
         modifier = modifier.infinityPopupDropShadow(shape = MenuShape, dark = dark, obsidian = obsidian),
@@ -447,7 +448,7 @@ internal fun infinityMenuColors(): InfinityMenuColors {
     val dark = scheme.surface.luminance() < 0.5f
     val obsidian = LocalInfinitySurfaceMood.current == InfinitySurfaceMood.Obsidian
     return when {
-        dark && obsidian -> InfinityMenuColors(
+        dark && (obsidian || scheme.isPureBlack) -> InfinityMenuColors(
             container = LocalDeckSurfaces.current.menuContainer,
             edge = InfinityPureWhite.copy(alpha = 0.14f),
             highlight = InfinityPureWhite.copy(alpha = 0.16f),
