@@ -57,8 +57,8 @@ class SingleLineAndMarqueeContractTest {
 
         val dialogSrc = source("ui/common/InfinityConfirmDialog.kt")
         assertThat(dialogSrc).contains("DialogProperties(usePlatformDefaultWidth = false)")
-        assertThat(dialogSrc).contains(".padding(horizontal = 24.dp)")
-        assertThat(dialogSrc).contains(".widthIn(max = 360.dp)")
+        assertThat(dialogSrc).contains(".padding(horizontal = if (narrow) 16.dp else 24.dp)")
+        assertThat(dialogSrc).contains(".widthIn(max = 396.dp)")
 
         val choiceCardSrc = source("ui/common/InfinityChoiceOptionCard.kt")
         assertThat(choiceCardSrc).contains("fun InfinityChoiceOptionCard(")

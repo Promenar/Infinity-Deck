@@ -482,7 +482,7 @@ class DefaultFileManagerController(
     override fun toggleSelection(item: FileItem) {
         mutableState.update { current ->
             // 汇总根的条目都是各会话的根（路径同为 "/"），只能进入，不能选择。
-            if (current.search != null || current.location?.id == SESSIONS_ID || current.items.none { it.ref == item.ref }) current
+            if (!current.canSelectEntries || current.items.none { it.ref == item.ref }) current
             else current.copy(selection = if (item.ref.path in current.selection) current.selection - item.ref.path else current.selection + item.ref.path)
         }
     }
@@ -490,7 +490,7 @@ class DefaultFileManagerController(
     @Synchronized
     override fun selectAll() {
         mutableState.update { current ->
-            if (current.search != null || current.location?.id == SESSIONS_ID) current
+            if (!current.canSelectEntries) current
             else current.copy(selection = current.items.mapTo(mutableSetOf()) { it.ref.path })
         }
     }

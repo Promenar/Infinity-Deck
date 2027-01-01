@@ -3,7 +3,6 @@ package com.promenar.infinity.ui.common
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ComposeFoundationFlags
 import androidx.compose.foundation.ContextMenuItem
 import androidx.compose.foundation.ContextMenuRepresentation
@@ -11,23 +10,13 @@ import androidx.compose.foundation.ContextMenuState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalContextMenuRepresentation
 import androidx.compose.foundation.MutatorMutex
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.contextmenu.builder.item
 import androidx.compose.foundation.text.contextmenu.data.TextContextMenuComponent
 import androidx.compose.foundation.text.contextmenu.data.TextContextMenuKeys
@@ -37,7 +26,6 @@ import androidx.compose.foundation.text.contextmenu.modifier.appendTextContextMe
 import androidx.compose.foundation.text.contextmenu.provider.LocalTextContextMenuDropdownProvider
 import androidx.compose.foundation.text.contextmenu.provider.TextContextMenuDataProvider
 import androidx.compose.foundation.text.contextmenu.provider.TextContextMenuProvider
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -51,8 +39,6 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material.icons.rounded.StopCircle
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -65,17 +51,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.neverEqualPolicy
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -88,15 +68,12 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.intl.Locale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
@@ -118,9 +95,7 @@ import com.promenar.infinity.ui.chat.PlatformChatUri
 import com.promenar.infinity.ui.chat.readPlatformClipboardImages
 import com.promenar.infinity.ui.chat.quote.QuoteMenuItemKey
 import com.promenar.infinity.ui.theme.InfinityMotion
-import com.promenar.infinity.ui.theme.InfinityPureWhite
 import com.promenar.infinity.ui.theme.InfinitySpacing
-import com.promenar.infinity.ui.theme.InfinityTypography
 import com.promenar.infinity.ui.theme.LocalDesktopReduceMotion
 import kotlin.math.roundToInt
 import kotlinx.coroutines.channels.Channel
@@ -815,6 +790,11 @@ private fun DesktopThemedContextMenuPopupSurface(
         }
     }
     var highlightedEntryIndex by remember(entries) { mutableIntStateOf(-1) }
+    val rowAnchors = remember(entries) { List(entries.size) { BringIntoViewRequester() } }
+    var keyboardNavigation by remember(entries) { mutableStateOf(false) }
+    LaunchedEffect(keyboardNavigation, highlightedEntryIndex) {
+        if (keyboardNavigation) rowAnchors.getOrNull(highlightedEntryIndex)?.bringIntoView()
+    }
     val focusRequester = remember { FocusRequester() }
 
     Popup(
@@ -825,14 +805,6 @@ private fun DesktopThemedContextMenuPopupSurface(
         LaunchedEffect(Unit) {
             runCatching { focusRequester.requestFocus() }
         }
-        val scheme = MaterialTheme.colorScheme
-        val colors = infinityMenuColors()
-        val dark = scheme.surface.luminance() < 0.5f
-        val obsidian = LocalInfinitySurfaceMood.current == InfinitySurfaceMood.Obsidian
-        val shape = RoundedCornerShape(14.dp)
-        val hoverBg = if (dark) InfinityPureWhite.copy(alpha = 0.08f) else scheme.onSurface.copy(alpha = 0.06f)
-        val destructiveHoverBg = scheme.error.copy(alpha = if (dark) 0.14f else 0.10f)
-
         Box(
             modifier = Modifier
                 .graphicsLayer {
@@ -848,13 +820,9 @@ private fun DesktopThemedContextMenuPopupSurface(
                 }
                 .padding(InfinityPopupHaloPadding),
         ) {
-            Surface(
-                shape = shape,
-                color = colors.container,
-                contentColor = scheme.onSurface,
-                border = BorderStroke(if (dark && obsidian) 0.75.dp else 0.5.dp, colors.edge),
-                shadowElevation = 0.dp,
+            InfinityActionMenuSurface(
                 modifier = Modifier
+                    .heightIn(max = with(density) { limits.maxHeightPx.toDp() })
                     .focusRequester(focusRequester)
                     .focusable()
                     .onPreviewKeyEvent { event ->
@@ -866,6 +834,7 @@ private fun DesktopThemedContextMenuPopupSurface(
                             }
                             Key.DirectionDown -> {
                                 if (enabledIndices.isNotEmpty()) {
+                                    keyboardNavigation = true
                                     val pos = enabledIndices.indexOf(highlightedEntryIndex)
                                     highlightedEntryIndex = enabledIndices[(pos + 1).mod(enabledIndices.size)]
                                 }
@@ -873,6 +842,7 @@ private fun DesktopThemedContextMenuPopupSurface(
                             }
                             Key.DirectionUp -> {
                                 if (enabledIndices.isNotEmpty()) {
+                                    keyboardNavigation = true
                                     val pos = enabledIndices.indexOf(highlightedEntryIndex)
                                     highlightedEntryIndex = if (pos <= 0) enabledIndices.last() else enabledIndices[pos - 1]
                                 }
@@ -890,105 +860,37 @@ private fun DesktopThemedContextMenuPopupSurface(
                             else -> false
                         }
                     }
-                    .infinityPopupDropShadow(shape = shape, dark = dark, obsidian = obsidian)
                     .testTag(DESKTOP_TEXT_CONTEXT_MENU_TAG),
             ) {
-                Column(
-                    modifier = Modifier
-                        .drawWithContent {
-                            drawContent()
-                            if (colors.highlight.alpha > 0f) {
-                                val stroke = 0.5.dp.toPx()
-                                val inset = 14.dp.toPx()
-                                drawLine(
-                                    color = colors.highlight,
-                                    start = Offset(inset, stroke / 2f),
-                                    end = Offset(size.width - inset, stroke / 2f),
-                                    strokeWidth = stroke,
-                                )
-                            }
-                        }
-                        .width(IntrinsicSize.Max)
-                        .widthIn(min = 198.dp, max = 256.dp)
-                        .verticalScroll(rememberScrollState())
-                        .padding(6.dp),
-                ) {
-                    entries.forEachIndexed { index, entry ->
-                        when (entry) {
-                            ResolvedDesktopContextEntry.Divider -> InfinityMenuDivider()
-                            is ResolvedDesktopContextEntry.Action -> {
-                                val isHighlighted = entry.enabled && highlightedEntryIndex == index
-                                val textColor = when {
-                                    !entry.enabled -> scheme.onSurface.copy(alpha = 0.36f)
-                                    entry.destructive -> scheme.error
-                                    else -> scheme.onSurface
+                entries.forEachIndexed { index, entry ->
+                    when (entry) {
+                        ResolvedDesktopContextEntry.Divider -> InfinityMenuDivider()
+                        is ResolvedDesktopContextEntry.Action -> InfinityActionMenuRow(
+                            modifier = Modifier
+                                .bringIntoViewRequester(rowAnchors[index])
+                                .onPointerEvent(PointerEventType.Move) {
+                                    keyboardNavigation = false
+                                    highlightedEntryIndex = if (entry.enabled) index else -1
                                 }
-                                val iconTint = when {
-                                    !entry.enabled -> scheme.onSurface.copy(alpha = 0.36f)
-                                    entry.destructive -> scheme.error
-                                    entry.accentIcon -> scheme.primary
-                                    else -> scheme.onSurfaceVariant
+                                .onPointerEvent(PointerEventType.Enter) {
+                                    if (!keyboardNavigation && entry.enabled) highlightedEntryIndex = index
                                 }
-                                val rowBg = when {
-                                    !isHighlighted -> Color.Transparent
-                                    entry.destructive -> destructiveHoverBg
-                                    else -> hoverBg
-                                }
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(34.dp)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(rowBg)
-                                        .onPointerEvent(PointerEventType.Enter) {
-                                            if (entry.enabled) highlightedEntryIndex = index
-                                        }
-                                        .onPointerEvent(PointerEventType.Exit) {
-                                            if (highlightedEntryIndex == index) highlightedEntryIndex = -1
-                                        }
-                                        .infinityPointerHand(entry.enabled)
-                                        .clickable(
-                                            enabled = entry.enabled,
-                                            role = Role.Button,
-                                            onClick = entry.onClick,
-                                        )
-                                        .padding(horizontal = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                ) {
-                                    if (entry.icon != null) {
-                                        Icon(
-                                            imageVector = entry.icon,
-                                            contentDescription = null,
-                                            tint = iconTint,
-                                            modifier = Modifier.size(17.dp),
-                                        )
-                                    }
-                                    Text(
-                                        text = entry.label,
-                                        style = InfinityTypography.bodyMedium.copy(fontSize = 13.5.sp),
-                                        color = textColor,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    if (!entry.shortcut.isNullOrBlank()) {
-                                        Text(
-                                            text = entry.shortcut,
-                                            style = InfinityTypography.labelSmall.copy(fontSize = 11.5.sp),
-                                            color = if (entry.enabled) {
-                                                scheme.onSurfaceVariant.copy(alpha = 0.72f)
-                                            } else {
-                                                scheme.onSurface.copy(alpha = 0.28f)
-                                            },
-                                            maxLines = 1,
-                                            softWrap = false,
-                                        )
-                                    }
-                                }
-                            }
-                        }
+                                .onPointerEvent(PointerEventType.Exit) {
+                                    if (!keyboardNavigation && highlightedEntryIndex == index) highlightedEntryIndex = -1
+                                },
+                            highlighted = highlightedEntryIndex == index,
+                            text = {
+                                Text(entry.label, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                            },
+                            leadingIcon = if (entry.icon == null) null else {
+                                { Icon(entry.icon, contentDescription = null) }
+                            },
+                            shortcut = entry.shortcut,
+                            accentIcon = entry.accentIcon,
+                            enabled = entry.enabled,
+                            destructive = entry.destructive,
+                            onClick = entry.onClick,
+                        )
                     }
                 }
             }

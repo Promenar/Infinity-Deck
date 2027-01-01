@@ -1,5 +1,7 @@
 package com.promenar.infinity.ui.chat.components
 
+import androidx.compose.foundation.layout.Box
+import com.promenar.infinity.ui.common.floatingBatchSurface
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -70,12 +72,13 @@ internal fun DirectorySelectionBar(
     modifier: Modifier = Modifier,
     topActions: @Composable RowScope.() -> Unit = {},
     extraActions: @Composable RowScope.() -> Unit = {},
-) = Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = MaterialTheme.shapes.large, modifier = modifier.fillMaxWidth()) {
+) = Box(modifier.fillMaxWidth().floatingBatchSurface()) {
     Column(Modifier.padding(vertical = InfinitySpacing.XSmall)) {
         Row(Modifier.fillMaxWidth().padding(start = InfinitySpacing.Large, end = InfinitySpacing.XSmall), verticalAlignment = Alignment.CenterVertically) {
             InfinityScrollingLine(Modifier.weight(1f)) {
                 Text(
                     pluralStringResource(Res.plurals.directory_selected_count, count, count),
+                    color = MaterialTheme.colorScheme.primary,
                     style = MaterialTheme.typography.titleSmall,
                     maxLines = 1,
                     softWrap = false,

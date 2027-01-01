@@ -1,47 +1,37 @@
 package com.promenar.infinity.ui.common
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.only
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.BottomSheetDefaults
-import androidx.compose.material3.Surface
-import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
-import androidx.compose.material3.SheetState
-import androidx.compose.ui.graphics.Color
-import com.promenar.infinity.ui.theme.LocalDeckSurfaces
-import com.promenar.infinity.ui.theme.InfinityPureBlack
-import com.promenar.infinity.ui.theme.InfinityPureWhite
-import androidx.compose.foundation.background
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalBottomSheetProperties
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SheetState
 import androidx.compose.material3.SheetValue
+import androidx.compose.material3.Surface
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -49,16 +39,27 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.promenar.infinity.ui.theme.InfinityPureBlack
+import com.promenar.infinity.ui.theme.InfinityPureWhite
+import com.promenar.infinity.ui.theme.LocalDeckSurfaces
 
 /**
  * 全站上滑面板的高度策略：
@@ -131,6 +132,39 @@ fun InfinityModalSheet(
     centeredMaxWidth: Dp = 640.dp,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    InfinitySheetHost(
+        onDismissRequest = onDismissRequest,
+        height = height,
+        modifier = modifier,
+        sheetState = sheetState,
+        sheetGesturesEnabled = sheetGesturesEnabled,
+        contentDragsSheet = contentDragsSheet,
+        properties = properties,
+        containerColor = containerColor,
+        popover = popover,
+        centeredMaxWidth = centeredMaxWidth,
+        standardPanel = false,
+        content = content,
+    )
+}
+
+/** 标准面板和自绘内容的专用面板共享手势与窗口策略，只有标准面板使用统一标题与光影。 */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun InfinitySheetHost(
+    onDismissRequest: () -> Unit,
+    height: InfinitySheetHeight,
+    modifier: Modifier,
+    sheetState: SheetState,
+    sheetGesturesEnabled: Boolean,
+    contentDragsSheet: Boolean,
+    properties: ModalBottomSheetProperties,
+    containerColor: Color,
+    popover: InfinityPopoverSpec?,
+    centeredMaxWidth: Dp,
+    standardPanel: Boolean,
+    content: @Composable ColumnScope.() -> Unit,
+) {
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val obsidian = LocalInfinitySurfaceMood.current == InfinitySurfaceMood.Obsidian
     when (infinitySheetPresentation(rememberInfinityWideWindow(), popover?.anchor?.bounds != null)) {
@@ -161,6 +195,7 @@ fun InfinityModalSheet(
                 properties = properties,
                 containerColor = containerColor,
                 centeredMaxWidth = centeredMaxWidth,
+                standardPanel = standardPanel,
                 content = content,
             )
             return
@@ -182,15 +217,17 @@ fun InfinityModalSheet(
         bottomInsetDp = bottomInsetDp,
         topInsetDp = topInsetDp,
     )
-    val sheetTopCorner = if (obsidian) 24.dp else 28.dp
+    val sheetTopCorner = if (standardPanel) InfinityPanelCorner else if (obsidian) 24.dp else 28.dp
+    val sheetShape = RoundedCornerShape(topStart = sheetTopCorner, topEnd = sheetTopCorner)
     val boundaryNestedScroll = remember { SheetBoundaryNestedScrollConnection() }
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
         modifier = modifier
+            .then(if (standardPanel) Modifier.border(infinityPanelBorder(), sheetShape) else Modifier)
             .infinityDismissOnEscape(enabled = properties.shouldDismissOnBackPress, onDismiss = onDismissRequest),
         sheetState = sheetState,
         sheetGesturesEnabled = sheetGesturesEnabled,
-        shape = RoundedCornerShape(topStart = sheetTopCorner, topEnd = sheetTopCorner),
+        shape = sheetShape,
         containerColor = containerColor,
         contentColor = MaterialTheme.colorScheme.onSurface,
         scrimColor = InfinityPureBlack.copy(alpha = if (dark && obsidian) 0.60f else if (dark) 0.48f else 0.32f),
@@ -204,7 +241,9 @@ fun InfinityModalSheet(
                 Modifier
                     .fillMaxWidth()
                     .then(
-                        if (dark && obsidian) {
+                        if (standardPanel) {
+                            Modifier.infinityPanelLight(MaterialTheme.colorScheme.primary, dark, handle = true)
+                        } else if (dark && obsidian) {
                             Modifier.obsidianTopGlint(
                                 color = InfinityPureWhite.copy(alpha = 0.14f),
                                 cornerRadius = sheetTopCorner,
@@ -315,6 +354,7 @@ private fun InfinityCenteredSheet(
     properties: ModalBottomSheetProperties,
     containerColor: Color,
     centeredMaxWidth: Dp = 640.dp,
+    standardPanel: Boolean,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val windowHeightPx = LocalWindowInfo.current.containerSize.height
@@ -350,20 +390,17 @@ private fun InfinityCenteredSheet(
                     val scheme = MaterialTheme.colorScheme
                     val dark = scheme.surface.luminance() < 0.5f
                     val obsidian = LocalInfinitySurfaceMood.current == InfinitySurfaceMood.Obsidian
-                    val centeredCorner = if (obsidian) 26.dp else 28.dp
+                    val centeredCorner = if (standardPanel) InfinityPanelCorner else if (obsidian) 26.dp else 28.dp
                     Surface(
                         shape = RoundedCornerShape(centeredCorner),
                         color = containerColor,
                         contentColor = scheme.onSurface,
-                        border = if (obsidian && dark) {
+                        border = if (!standardPanel && obsidian && dark) {
                             BorderStroke(1.dp, InfinityPureWhite.copy(alpha = 0.12f))
                         } else {
-                            BorderStroke(
-                                0.5.dp,
-                                scheme.outlineVariant.copy(alpha = if (dark) 0.45f else 0.56f),
-                            )
+                            infinityPanelBorder()
                         },
-                        shadowElevation = if (obsidian) 12.dp else 4.dp,
+                        shadowElevation = if (!standardPanel && obsidian) 12.dp else 4.dp,
                         modifier = modifier
                             .padding(horizontal = 32.dp)
                             .widthIn(max = centeredMaxWidth)
@@ -376,7 +413,9 @@ private fun InfinityCenteredSheet(
                                 .fillMaxWidth()
                                 .then(if (height == InfinitySheetHeight.Large) Modifier.fillMaxHeight() else Modifier)
                                 .then(
-                                    if (dark && obsidian) {
+                                    if (standardPanel) {
+                                        Modifier.infinityPanelLight(scheme.primary, dark)
+                                    } else if (dark && obsidian) {
                                         Modifier.obsidianTopGlint(
                                             color = InfinityPureWhite.copy(alpha = 0.14f),
                                             cornerRadius = centeredCorner,
@@ -457,7 +496,7 @@ fun InfinityBottomSheet(
                     .padding(horizontal = 16.dp, vertical = 12.dp)
             ) {
                 if (title != null) {
-                    InfinityBottomSheetTitle(title, titleTrailing, MaterialTheme.typography.titleMedium)
+                    InfinityPanelHeading(title, titleTrailing, Icons.Rounded.Tune, MaterialTheme.colorScheme.primary, singleLine = true)
                     Spacer(modifier = Modifier.height(8.dp))
                 }
                 content()
@@ -489,9 +528,20 @@ fun InfinityBottomSheet(
     }
     if (!show && !composed) return
 
-    InfinityModalSheet(
+    val scheme = MaterialTheme.colorScheme
+    val dark = scheme.surface.luminance() < 0.5f
+    val inset = when {
+        isNarrowPanelWindow() -> 16.dp
+        wide -> 24.dp
+        else -> 20.dp
+    }
+    InfinitySheetHost(
         onDismissRequest = { if (currentDismissEnabled) onDismiss() },
         height = height,
+        standardPanel = true,
+        popover = null,
+        containerColor = if (dark) scheme.surfaceContainer else scheme.surfaceContainerLowest,
+        modifier = Modifier,
         sheetState = sheetState,
         sheetGesturesEnabled = dismissEnabled,
         contentDragsSheet = dragGesturesEnabled,
@@ -505,46 +555,18 @@ fun InfinityBottomSheet(
             modifier = modifier
                 .fillMaxWidth()
                 .then(if (height == InfinitySheetHeight.Large) Modifier.weight(1f) else Modifier)
+                .then(if (!wide) Modifier.infinityPanelLight(scheme.primary, dark) else Modifier)
                 .then(if (scrollContent) Modifier.verticalScroll(rememberScrollState()) else Modifier)
-                .padding(horizontal = 24.dp)
-                .padding(bottom = 32.dp)
+                .padding(horizontal = inset)
+                .padding(bottom = if (wide) 16.dp else 24.dp)
         ) {
             if (title != null) {
-                InfinityBottomSheetTitle(title, titleTrailing, MaterialTheme.typography.titleLarge)
+                InfinityPanelHeading(title, titleTrailing, Icons.Rounded.Tune, scheme.primary, singleLine = true)
                 Spacer(modifier = Modifier.height(16.dp))
             }
 
             content()
         }
-    }
-}
-
-@Composable
-private fun InfinityBottomSheetTitle(
-    title: String,
-    titleTrailing: (@Composable () -> Unit)?,
-    style: androidx.compose.ui.text.TextStyle,
-) {
-    if (titleTrailing != null) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            InfinityHeaderTitle(
-                text = title,
-                style = style,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.weight(1f),
-            )
-            titleTrailing()
-        }
-    } else {
-        InfinityHeaderTitle(
-            text = title,
-            style = style,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
     }
 }
 

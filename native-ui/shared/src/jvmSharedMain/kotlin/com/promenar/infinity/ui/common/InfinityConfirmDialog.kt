@@ -4,19 +4,23 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -28,26 +32,29 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.promenar.infinity.ui.theme.LocalDeckSurfaces
 import com.promenar.infinity.platform.LocalPlatformCapabilities
 import com.promenar.infinity.platform.PlatformDialogWindowEffect
 import com.promenar.infinity.platform.platformConfirmDialogProperties
 import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.common_btn_cancel
 import com.promenar.infinity.ui.theme.InfinityMotion
-import com.promenar.infinity.ui.theme.InfinityPureWhite
-import com.promenar.infinity.ui.theme.InfinityShapeTokens
-import com.promenar.infinity.ui.theme.InfinityShapes
 import com.promenar.infinity.ui.theme.InfinityTypography
 import com.promenar.infinity.ui.theme.LocalDesktopReduceMotion
 import com.promenar.infinity.ui.theme.keepCjkTailTogether
@@ -59,7 +66,7 @@ import org.jetbrains.compose.resources.stringResource
  *
  * 点外部与返回调用 [onDismissRequest]（默认同取消）；[content] 放在正文与按钮之间，用于输入框或补充说明。
  * [cancelText] 为 null 时只有确认按钮（纯提示）；[title] 为空时只显示正文。
- * [icon] 显示在标题上方；危险操作未指定时用警示图标。选择列表不放进对话框，用贴着触发行的 [InfinityDropdownMenu]。
+ * [icon] 显示在标题起始侧；危险操作未指定时用警示图标。选择列表不放进对话框，用贴着触发行的 [InfinityDropdownMenu]。
  *
  * 窗口背后的界面变暗并虚化（Android 12 起，系统支持跨窗口模糊时），卡片以弹性放大淡入。
  */
@@ -88,7 +95,9 @@ fun InfinityConfirmDialog(
 ) {
     Dialog(onDismissRequest = onDismissRequest, properties = properties) {
         CompositionLocalProvider(LocalRowHeightGroup provides null) {
-            PlatformDialogWindowEffect(dimAmount = DIALOG_DIM_AMOUNT)
+            val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+            val obsidian = LocalInfinitySurfaceMood.current == InfinitySurfaceMood.Obsidian
+            PlatformDialogWindowEffect(dimAmount = if (dark && obsidian) 0.60f else if (dark) 0.48f else 0.32f)
             // 预览、截图与开启系统减少动态效果时直接从终态开始；桌面端采用 120ms 无回弹阻尼入场。
             val isDesktop = LocalPlatformCapabilities.current.isDesktop
             val settled = LocalInspectionMode.current || LocalDesktopReduceMotion.current
@@ -106,12 +115,13 @@ fun InfinityConfirmDialog(
                     }
                 }
             }
+            val narrow = isNarrowPanelWindow()
             val dialogWidthModifier = if (properties.usePlatformDefaultWidth) {
                 Modifier
             } else {
                 Modifier
-                    .padding(horizontal = 24.dp)
-                    .widthIn(max = 360.dp)
+                    .padding(horizontal = if (narrow) 16.dp else 24.dp)
+                    .widthIn(max = 396.dp)
                     .fillMaxWidth()
             }
             InfinityConfirmDialogCard(
@@ -166,104 +176,54 @@ internal fun InfinityConfirmDialogCard(
 ) {
     val scheme = MaterialTheme.colorScheme
     val dark = scheme.surface.luminance() < 0.5f
-    val obsidian = LocalInfinitySurfaceMood.current == InfinitySurfaceMood.Obsidian
     val accent = if (isDestructive) scheme.error else scheme.primary
-    val badge = icon ?: Icons.Rounded.WarningAmber.takeIf { isDestructive }
-    val cardColor = when {
-        dark && obsidian -> LocalDeckSurfaces.current.dialogContainer.copy(alpha = 0.96f)
-        dark -> scheme.surfaceContainerHigh.copy(alpha = DIALOG_CARD_ALPHA)
-        else -> scheme.surfaceContainerLowest
+    val hasMessage = !messageSegments.isNullOrEmpty() || message.isNotEmpty()
+    val hasHeader = title.isNotBlank() || hasMessage || icon != null || isDestructive
+    val windowHeight = LocalWindowInfo.current.containerSize.height
+    val maxHeight = if (windowHeight > 0) with(LocalDensity.current) {
+        windowHeight.toDp() * INFINITY_CENTERED_SHEET_HEIGHT_FRACTION
+    } else 704.dp
+    val inset = when {
+        isNarrowPanelWindow() -> 16.dp
+        rememberInfinityWideWindow() -> 24.dp
+        else -> 20.dp
     }
-    val borderColor = when {
-        dark && obsidian -> InfinityPureWhite.copy(alpha = 0.13f)
-        dark -> scheme.outlineVariant
-        else -> scheme.outlineVariant.copy(alpha = 0.56f)
-    }
-    val borderWidth = if (dark && obsidian) 1.dp else 0.5.dp
     Surface(
-        modifier = modifier
-            .clip(InfinityShapes.extraLarge)
-            .border(borderWidth, borderColor, InfinityShapes.extraLarge),
-        color = cardColor,
-        // 半透明底色不是主题里的颜色，contentColorFor 推不出对应内容色，会沿用对话框窗口的默认黑色；
-        // content 槽里的文字、图标都继承这里，必须显式给出。
+        modifier = modifier,
+        shape = RoundedCornerShape(InfinityPanelCorner),
+        border = infinityPanelBorder(),
+        color = if (dark) scheme.surfaceContainer else scheme.surfaceContainerLowest,
         contentColor = scheme.onSurface,
-        shape = InfinityShapes.extraLarge,
-        shadowElevation = if (obsidian) 12.dp else 4.dp,
+        shadowElevation = 4.dp,
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .then(
-                    if (dark && obsidian) {
-                        Modifier.obsidianTopGlint(
-                            color = InfinityPureWhite.copy(alpha = 0.15f),
-                            cornerRadius = 28.dp,
-                        )
-                    } else {
-                        Modifier
-                    },
-                )
-                .padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 16.dp),
+            Modifier.fillMaxWidth()
+                .heightIn(max = maxHeight)
+                .infinityPanelLight(accent, dark)
+                .padding(start = inset, end = inset, top = 20.dp, bottom = 16.dp),
         ) {
-            if (badge != null) {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .background(accent.copy(alpha = 0.14f), InfinityShapeTokens.Field),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(badge, contentDescription = null, tint = accent, modifier = Modifier.size(22.dp))
-                }
-                Spacer(modifier = Modifier.height(14.dp))
-            }
-
-            // 纯提示可以没有标题，此时正文直接在顶部。
-            if (title.isNotBlank() && titleTrailing != null) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Text(
-                        text = title,
-                        style = InfinityTypography.titleLarge.copy(fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold),
-                        color = scheme.onSurface,
-                        modifier = Modifier.weight(1f),
+            // 短窗和大字号下优先保证按钮可达，只有正文超出剩余高度时才滚动。
+            Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                if (hasHeader) {
+                    InfinityPanelHeading(
+                        title = title,
+                        titleTrailing = titleTrailing,
+                        icon = icon ?: if (isDestructive) Icons.Rounded.WarningAmber else Icons.Rounded.Info,
+                        accent = accent,
+                        message = message,
+                        messageSegments = messageSegments,
                     )
-                    titleTrailing()
                 }
-            } else if (title.isNotBlank()) {
-                Text(
-                    text = title,
-                    style = InfinityTypography.titleLarge.copy(fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold),
-                    color = scheme.onSurface,
-                )
+                if (content != null) {
+                    if (hasHeader) Spacer(Modifier.height(16.dp))
+                    Column(Modifier.fillMaxWidth().heightIn(max = maxHeight)) { content() }
+                }
             }
-
-            if (!messageSegments.isNullOrEmpty()) {
-                if (title.isNotBlank()) Spacer(modifier = Modifier.height(6.dp))
-                InfinityMetaLine(
-                    segments = messageSegments,
-                    style = InfinityTypography.bodyMedium,
-                    color = scheme.onSurfaceVariant,
-                )
-            } else if (message.isNotEmpty()) {
-                if (title.isNotBlank()) Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = message.keepCjkTailTogether(),
-                    style = InfinityTypography.bodyMedium,
-                    color = scheme.onSurfaceVariant,
-                )
+            if (content != null || !hasHeader) {
+                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.fillMaxWidth().height(0.5.dp).background(scheme.outlineVariant.copy(alpha = 0.55f)))
             }
-
-            if (content != null) {
-                Spacer(modifier = Modifier.height(14.dp))
-                content()
-            }
-
-            Spacer(modifier = Modifier.height(20.dp))
-
+            Spacer(Modifier.height(8.dp))
             DialogButtons(
                 confirmText = confirmText,
                 cancelText = cancelText,
@@ -309,5 +269,91 @@ private fun DialogButtons(
 
 private const val DIALOG_ENTER_SCALE = 0.92f
 private const val DIALOG_FADE_MILLIS = 120
-private const val DIALOG_DIM_AMOUNT = 0.56f
-private const val DIALOG_CARD_ALPHA = 0.94f
+
+internal val InfinityPanelCorner = 18.dp
+
+@Composable
+internal fun isNarrowPanelWindow(): Boolean {
+    val width = LocalWindowInfo.current.containerSize.width
+    return width > 0 && with(LocalDensity.current) { width.toDp() <= 340.dp }
+}
+
+@Composable
+internal fun infinityPanelBorder(): BorderStroke {
+    val scheme = MaterialTheme.colorScheme
+    val dark = scheme.surface.luminance() < 0.5f
+    return BorderStroke(0.5.dp, scheme.outlineVariant.copy(alpha = if (dark) 0.45f else 0.56f))
+}
+
+/** 浮澜只作固定在面板上缘的环境光，滚动时不随正文移动。 */
+internal fun Modifier.infinityPanelLight(accent: Color, dark: Boolean, handle: Boolean = false) = drawWithCache {
+    val tint = accent.copy(alpha = if (dark) 0.112f else 0.069f)
+    val light = Brush.radialGradient(
+        colors = listOf(tint, tint.copy(alpha = 0f)),
+        center = Offset(size.width * 0.5f, if (handle) size.height else 0f),
+        radius = 194.dp.toPx(),
+    )
+    onDrawBehind { drawRect(light) }
+}
+
+/** 确认框和通用面板共用标题轴，保留业务的尾部控件与多段元数据。 */
+@Composable
+internal fun InfinityPanelHeading(
+    title: String,
+    titleTrailing: (@Composable () -> Unit)?,
+    icon: ImageVector,
+    accent: Color,
+    message: String = "",
+    messageSegments: List<String>? = null,
+    singleLine: Boolean = false,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.width(14.dp))
+        Spacer(Modifier.width(0.75.dp).height(26.dp).background(scheme.outlineVariant.copy(alpha = 0.8f)))
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            if (title.isNotBlank() || (singleLine && titleTrailing != null)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    val style = InfinityTypography.titleLarge.copy(
+                        fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold,
+                    )
+                    if (singleLine) {
+                        InfinityHeaderTitle(
+                            title, modifier = Modifier.weight(1f), style = style, color = scheme.onSurface,
+                        )
+                    } else {
+                        Text(
+                            title.keepCjkTailTogether(),
+                            modifier = Modifier.weight(1f).semantics { heading() },
+                            style = style, color = scheme.onSurface,
+                        )
+                    }
+                    if (titleTrailing != null) {
+                        Spacer(Modifier.width(10.dp))
+                        titleTrailing()
+                    }
+                }
+                if (!messageSegments.isNullOrEmpty() || message.isNotEmpty()) Spacer(Modifier.height(4.dp))
+            }
+            if (!messageSegments.isNullOrEmpty()) {
+                InfinityMetaLine(
+                    segments = messageSegments,
+                    style = InfinityTypography.bodyMedium,
+                    color = scheme.onSurfaceVariant,
+                )
+            } else if (message.isNotEmpty()) {
+                Text(
+                    message.keepCjkTailTogether(), Modifier.fillMaxWidth(),
+                    style = InfinityTypography.bodyMedium, color = scheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+    Spacer(Modifier.height(16.dp))
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Spacer(Modifier.width(36.dp).height(1.dp).background(accent.copy(alpha = 0.7f)))
+        Spacer(Modifier.weight(1f).height(0.5.dp).background(scheme.outlineVariant.copy(alpha = 0.55f)))
+    }
+}

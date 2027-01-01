@@ -133,8 +133,6 @@ import com.promenar.infinity.resources.skills_add_mcp
 import com.promenar.infinity.resources.skills_group_always_on
 import com.promenar.infinity.resources.skills_group_batch_failed
 import com.promenar.infinity.resources.skills_group_builtin
-import com.promenar.infinity.resources.skills_group_disable_all
-import com.promenar.infinity.resources.skills_group_enable_all
 import com.promenar.infinity.resources.skills_group_enabled_count
 import com.promenar.infinity.resources.skills_group_user
 import com.promenar.infinity.resources.skills_loop_limit
@@ -521,7 +519,7 @@ fun SkillsScreenHost(
                                         } else null,
                                         headerActions = if (enabledCount != null) {
                                             {
-                                                LazySkillGroupToggleActions(
+                                                SkillGroupToggleActions(
                                                     onEnableAll = { activeAgentSkillsVm.setGroupEnabled(SkillScope.USER, true) },
                                                     onDisableAll = { activeAgentSkillsVm.setGroupEnabled(SkillScope.USER, false) },
                                                 )
@@ -924,28 +922,6 @@ private fun LazyBuiltinToolRow(
             }
         },
     )
-}
-
-@Composable
-private fun LazySkillGroupToggleActions(
-    onEnableAll: () -> Unit,
-    onDisableAll: () -> Unit,
-) {
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        InfinityPillButton(
-            text = stringResource(Res.string.skills_group_enable_all),
-            onClick = onEnableAll,
-            compact = true,
-        )
-        InfinityPillButton(
-            text = stringResource(Res.string.skills_group_disable_all),
-            onClick = onDisableAll,
-            compact = true,
-        )
-    }
 }
 
 @Composable

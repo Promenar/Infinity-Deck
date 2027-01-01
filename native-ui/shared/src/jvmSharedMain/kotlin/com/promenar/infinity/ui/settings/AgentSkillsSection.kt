@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.settings
 
+import com.promenar.infinity.ui.common.floatingBatchSurface
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -56,7 +57,6 @@ import com.promenar.infinity.ui.common.InfinityButtonSize
 import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityModalSheet
-import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinitySettingsItem
 import com.promenar.infinity.ui.common.InfinitySettingsSection
 import com.promenar.infinity.ui.common.InfinitySheetHeight
@@ -189,23 +189,27 @@ private fun SkillGroupToggleHeader(
 }
 
 @Composable
-private fun SkillGroupToggleActions(
+internal fun SkillGroupToggleActions(
     onEnableAll: () -> Unit,
     onDisableAll: () -> Unit,
 ) {
+    // 作用于整组，保留明确的操作名称，避免与执行技能混淆。
     Row(
+        modifier = Modifier.floatingBatchSurface().padding(horizontal = InfinitySpacing.Small),
         horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        InfinityPillButton(
+        InfinityButton(
             text = stringResource(Res.string.skills_group_enable_all),
             onClick = onEnableAll,
-            compact = true,
+            variant = InfinityButtonVariant.AccentSurface,
+            size = InfinityButtonSize.Compact,
         )
-        InfinityPillButton(
+        InfinityButton(
             text = stringResource(Res.string.skills_group_disable_all),
             onClick = onDisableAll,
-            compact = true,
+            variant = InfinityButtonVariant.Subtle,
+            size = InfinityButtonSize.Compact,
         )
     }
 }

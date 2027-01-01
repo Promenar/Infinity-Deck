@@ -14,6 +14,14 @@ class FileListHierarchyTest {
     private val sessions = FileLocation("sessions", FileLocationKind.SESSION_WORKSPACE, "会话工作区", caps)
     private val session = FileLocation("session:s1", FileLocationKind.SESSION_WORKSPACE, "示例会话", caps, sessionId = "s1")
 
+    @Test
+    fun `汇总根仅用于导航，进入具体会话后可以多选`() {
+        assertThat(at(sessions).canSelectEntries).isFalse()
+        assertThat(at(session).canSelectEntries).isTrue()
+        assertThat(at(library).canSelectEntries).isTrue()
+        assertThat(at(library).copy(search = com.promenar.infinity.ui.files.state.FileSearchState()).canSelectEntries).isFalse()
+    }
+
     private fun at(location: FileLocation, vararg crumbs: String) =
         FileManagerUiState(location = location, crumbs = crumbs.map { FileCrumb(it, "/") })
 

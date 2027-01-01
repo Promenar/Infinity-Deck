@@ -38,7 +38,8 @@ import kotlin.math.sin
 import org.jetbrains.compose.resources.stringResource
 
 /** 灯珠变形在两帧之间保留的状态。 */
-private class LedMorphScene {
+private class LedMorphScene(particleScale: Float) {
+    val filaments = LedMorphFilaments(mobiusLedColumns(particleScale))
     val gesture = EmptyChatGesture()
     val projector = MobiusProjector()
     val point = FloatArray(3)
@@ -107,7 +108,7 @@ internal fun LedMorphWordmark(
     val inspecting = LocalInspectionMode.current
     val animate = rememberAnimationsEnabled() && !inspecting
     val palette = rememberMotionPalette()
-    val scene = remember(particleScale) { LedMorphScene() }
+    val scene = remember(particleScale) { LedMorphScene(particleScale) }
     var inViewport by remember { mutableStateOf(true) }
     val clock = rememberMotionClock(
         running = animate && inViewport,
@@ -177,7 +178,8 @@ private fun DrawScope.drawLedMorph(
 ) {
     val k = density
     val columns = mobiusLedColumns(particleScale)
-    val beads = scene.layout?.takeIf { it.mask === mask && it.width == size.width && it.count == columns * MobiusLedLanes }
+    val previous = scene.layout
+    val beads = previous?.takeIf { it.mask === mask && it.width == size.width && it.count == columns * MobiusLedLanes }
         ?: buildLedMorphBeads(mask, size.width, k, columns, mobiusRadius(size.width, size.height)).also { scene.layout = it }
     if (tapped) scene.clock = LedMorphTimeline.skip(scene.clock)
     scene.clock += delta
@@ -252,7 +254,13 @@ private fun DrawScope.drawLedMorph(
             bead += (ringBead - bead) * e
         }
         if (fly > 0.05f && motionHash(id.toFloat(), flashSlot) > 0.82f) level = maxOf(level, 0.55f * fly)
+        val depth = if (e > 0f) p[2].coerceIn(0f, 1f) else 0f
+        val amplitude = scene.filaments.sample(id, x, y, e, depth, level, fly)
+        level = (level + amplitude).coerceAtMost(1f)
+        bead *= 1.04f + amplitude * .48f
         scene.beads.dot(if (level > 0.5f && beads.amber[i]) 1 else 0, level, x, y, bead, bead * 1.8f)
     }
+    scene.filaments.under(this, palette, t, scene.bandClock, ring = progress > 0f, reset = previous !== beads || tapped)
     flushLedBeads(scene.beads, palette)
+    scene.filaments.over(this, palette, t)
 }

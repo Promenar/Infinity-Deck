@@ -1,5 +1,19 @@
 package com.promenar.infinity.ui.skills.store
 
+import com.promenar.infinity.ui.common.FilterActionDivider
+import com.promenar.infinity.ui.common.sequenceFilterSurface
+import androidx.compose.foundation.layout.PaddingValues
+import com.promenar.infinity.ui.common.InfinityPageState
+import com.promenar.infinity.ui.common.PageStateKind
+import com.promenar.infinity.ui.common.PageStateScene
+import com.promenar.infinity.data.skills.store.StoreFailure
+import com.promenar.infinity.resources.common_search_no_results
+import com.promenar.infinity.resources.skill_store_failure_network
+import com.promenar.infinity.resources.skill_store_source_loading
+import com.promenar.infinity.resources.token_filter_clear
+import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonVariant
+import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import com.promenar.infinity.ui.common.InfinityNoticeSource
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -38,7 +52,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.promenar.infinity.data.skills.store.ConfirmReason
@@ -271,6 +284,7 @@ class SkillStoreListActions(
  */
 @Composable
 fun SkillStoreListContent(state: SkillStoreUiState, actions: SkillStoreListActions, listState: LazyListState = rememberLazyListState()) {
+    val animate = rememberAnimationsEnabled()
     InfinitySettingsPageLayout(
         title = stringResource(Res.string.skill_store_title),
         onBack = actions.onBack,
@@ -318,38 +332,95 @@ fun SkillStoreListContent(state: SkillStoreUiState, actions: SkillStoreListActio
                     kind = InfinityStatusKind.Warning,
                     message = stringResource(Res.string.skill_store_source_failed, sourceName(source)) +
                         " · " + storeFailureText(status.failure, status.httpStatus), // wrap-check: allow 单条警告句包含原因并由同一状态区播报
-                    modifier = Modifier.fillMaxWidth().padding(bottom = InfinitySpacing.Small),
+                    modifier = (if (animate) Modifier.animateItem() else Modifier)
+                        .fillMaxWidth().padding(bottom = InfinitySpacing.Small),
                 )
             }
-            when {
-                state.items.isEmpty() && state.refreshing -> item(key = "loading") {
-                    Box(Modifier.fillMaxWidth().padding(vertical = InfinitySpacing.XXLarge), contentAlignment = Alignment.Center) {
-                        InfinityCircularProgressIndicator(modifier = Modifier.size(28.dp))
-                    }
-                }
-                state.items.isEmpty() -> item(key = "empty") {
-                    Text(
-                        stringResource(if (state.filter == StoreFilter.UPDATES) Res.string.skill_store_empty_updates else Res.string.skill_store_empty),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth().padding(vertical = InfinitySpacing.XXLarge),
+            if (state.items.isEmpty()) {
+                val kind = state.emptyPageKind()
+                item(key = kind) {
+                    SkillStorePageState(
+                        kind = kind,
+                        filter = state.filter,
+                        actions = actions,
+                        modifier = if (animate) Modifier.animateItem() else Modifier,
                     )
                 }
-                else -> itemsIndexed(state.items, key = { _, item -> item.key }) { index, item ->
+            } else {
+                itemsIndexed(state.items, key = { _, item -> item.key }) { index, item ->
                     StoreSkillRow(
                         item = item,
                         operation = state.operations[item.key],
                         onOpen = { actions.onOpen(item.key) },
                         onInstall = { actions.onInstall(item.key) },
                         onCancel = { actions.onCancel(item.key) },
-                        modifier = Modifier.bettboxListGroupItem(index, state.items.size),
+                        modifier = (if (animate) Modifier.animateItem() else Modifier)
+                            .bettboxListGroupItem(index, state.items.size),
                     )
                 }
             }
             item(key = "bottom") { Box(Modifier.padding(bottom = InfinitySpacing.XXLarge)) }
         }
     }
+}
+
+/** 仅在没有可见条目时使用。保留每个来源的实际错误，缓存可用时仍按筛选条件反馈。 */
+internal fun SkillStoreUiState.emptyPageKind(): PageStateKind {
+    if (refreshing) return PageStateKind.Loading
+    if (sources.isNotEmpty() && sources.all { it.status is SourceStatus.Failed && it.skillCount == 0 }) {
+        val network = sources.all { (it.status as? SourceStatus.Failed)?.failure == StoreFailure.NETWORK }
+        return if (network) PageStateKind.Offline else PageStateKind.Error
+    }
+    val filtered = query.isNotBlank() || categoryId != null || filter == StoreFilter.INSTALLED
+    return if (filtered) PageStateKind.NoResults else PageStateKind.Empty
+}
+
+@Composable
+private fun SkillStorePageState(
+    kind: PageStateKind,
+    filter: StoreFilter,
+    actions: SkillStoreListActions,
+    modifier: Modifier,
+) {
+    val label = when (kind) {
+        PageStateKind.Loading -> stringResource(Res.string.skill_store_source_loading)
+        PageStateKind.Offline -> stringResource(Res.string.skill_store_failure_network)
+        PageStateKind.Error -> stringResource(Res.string.skill_store_source_failed, stringResource(Res.string.skill_store_sources))
+        PageStateKind.NoResults -> stringResource(Res.string.common_search_no_results)
+        PageStateKind.Empty -> stringResource(
+            if (filter == StoreFilter.UPDATES) Res.string.skill_store_empty_updates else Res.string.skill_store_empty,
+        )
+    }
+    val refresh: @Composable () -> Unit = {
+        InfinityButton(
+            text = stringResource(Res.string.skill_store_refresh),
+            onClick = actions.onRefresh,
+            icon = Icons.Rounded.Refresh,
+            variant = InfinityButtonVariant.AccentSurface,
+        )
+    }
+    val clear: @Composable () -> Unit = {
+        InfinityButton(
+            text = stringResource(Res.string.token_filter_clear),
+            onClick = {
+                actions.onQueryChange("")
+                actions.onCategoryChange(null)
+                actions.onFilterChange(StoreFilter.ALL)
+            },
+            variant = InfinityButtonVariant.AccentSurface,
+        )
+    }
+    InfinityPageState(
+        scene = PageStateScene.Skills,
+        kind = kind,
+        title = label,
+        modifier = modifier,
+        action = when (kind) {
+            PageStateKind.Error, PageStateKind.Offline -> refresh
+            PageStateKind.NoResults -> clear
+            else -> null
+        },
+    )
 }
 
 /** 两行筛选：首行满宽分段滑块（全部 / 已安装 / 可更新），次行横向可滚分类芯片，避免 360dp 大字号下挤压截断。 */
@@ -386,13 +457,17 @@ private fun StoreFilterRow(
             compact = true,
         )
         if (state.categories.isNotEmpty()) {
-            InfinityTagScrollRow {
+            InfinityTagScrollRow(
+                modifier = Modifier.sequenceFilterSurface(),
+                contentPadding = PaddingValues(horizontal = InfinitySpacing.Small),
+            ) {
                 InfinityChip(
                     label = stringResource(Res.string.skill_store_category_all),
                     onClick = { onCategoryChange(null) },
                     selected = state.categoryId == null,
                     modifier = Modifier.testTag("skill_store_category"),
                 )
+                FilterActionDivider()
                 state.categories.forEach { category ->
                     InfinityChip(
                         label = category.title,

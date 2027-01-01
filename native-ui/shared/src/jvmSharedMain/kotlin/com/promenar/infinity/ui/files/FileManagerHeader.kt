@@ -1,5 +1,13 @@
 package com.promenar.infinity.ui.files
 
+import com.promenar.infinity.ui.common.floatingBatchSurface
+import com.promenar.infinity.ui.common.sequenceFilterSurface
+import com.promenar.infinity.ui.common.InfinityIconButtonSize
+import com.promenar.infinity.ui.common.InfinityScrollingLine
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -62,14 +70,12 @@ import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -980,7 +986,7 @@ private fun ColumnScope.FolderMoreMenu(state: FileManagerUiState, actions: FileM
         }
         InfinityMenuDivider()
     }
-    InfinityMenuItem(
+    if (state.canSelectEntries) InfinityMenuItem(
         text = { Text(stringResource(Res.string.fm_select)) },
         leadingIcon = { Icon(Icons.Rounded.Checklist, contentDescription = null, modifier = Modifier.size(MenuIconSize)) },
         enabled = state.items.isNotEmpty(),
@@ -1175,68 +1181,87 @@ internal fun ColumnScope.FileItemMenu(item: FileItem, state: FileManagerUiState,
     }
 }
 
-/** 选择模式的上下文栏：关闭、已选 N、复制到、移动到、分享、删除与更多。 */
+/** 按可用宽度收纳次要动作，窄栏仍能读到已选数量，所有操作沿用同一权限和回调。 */
 @Composable
 private fun FileSelectionBar(state: FileManagerUiState, actions: FileManagerUiActions, modifier: Modifier) {
     val controller = actions.controller
-    val selected = state.selectedItems()
+    val selected = remember(state.items, state.selection) { state.selectedItems() }
     val scheme = MaterialTheme.colorScheme
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 6.dp, vertical = InfinitySpacing.XSmall)
-            .clip(RoundedCornerShape(22.dp))
-            .background(scheme.primaryContainer)
-            .heightIn(min = 56.dp)
+    val count = state.selection.size
+    val canShare = selected.any { !it.isDirectory }
+    val share: () -> Unit = { actions.share(selected.filterNot { it.isDirectory }) }
+    val move = { controller.openTargetPicker(FileTransferMode.MOVE) }
+    val copy = { controller.openTargetPicker(FileTransferMode.COPY) }
+    BoxWithConstraints(
+        modifier.fillMaxWidth().padding(8.dp)
+            .floatingBatchSurface()
+            .heightIn(min = InfinitySpacing.MinimumTouchTarget)
             .padding(horizontal = InfinitySpacing.XSmall)
             .testTag(UiTags.FM_SELECTION_BAR),
-        verticalAlignment = Alignment.CenterVertically,
+        contentAlignment = Alignment.CenterStart,
     ) {
-        CompositionLocalProvider(LocalContentColor provides scheme.onPrimaryContainer) {
+        // 关闭、更多和删除保留固定热区，剩余宽度优先给复制和移动。
+        val reserved = if (state.deletable()) 3 else 2
+        val labelWidth = 86.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
+        val available = maxWidth - labelWidth - InfinitySpacing.MinimumTouchTarget * reserved
+        val showCopy = available >= InfinitySpacing.MinimumTouchTarget
+        val showMove = state.writable() && available >= InfinitySpacing.MinimumTouchTarget * 2
+        val showShare = available >= InfinitySpacing.MinimumTouchTarget * (if (state.writable()) 3 else 2)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             InfinityIconButton(
                 icon = Icons.Rounded.Close,
                 contentDescription = stringResource(Res.string.fm_selection_close),
                 onClick = controller::clearSelection,
-                tint = scheme.onPrimaryContainer,
+                size = InfinityIconButtonSize.Compact,
                 modifier = Modifier.testTag(UiTags.FM_SELECTION_CLOSE),
             )
-            Text(
-                text = pluralStringResource(Res.plurals.fm_selected_count, state.selection.size, state.selection.size),
-                style = MaterialTheme.typography.titleMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f).padding(horizontal = InfinitySpacing.XSmall),
-            )
-            InfinityIconButton(
-                icon = Icons.Rounded.ContentCopy,
-                contentDescription = stringResource(Res.string.fm_copy_to),
-                onClick = { controller.openTargetPicker(FileTransferMode.COPY) },
-                tint = scheme.onPrimaryContainer,
-                modifier = Modifier.testTag(UiTags.FM_SELECTION_COPY),
-            )
-            if (state.writable()) {
+            InfinityScrollingLine(
+                modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+                fadeWidth = 10.dp,
+            ) {
+                Text(
+                    text = pluralStringResource(Res.plurals.fm_selected_count, count, count),
+                    style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+                    color = scheme.primary,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+            if (showCopy) {
+                InfinityIconButton(
+                    icon = Icons.Rounded.ContentCopy,
+                    contentDescription = stringResource(Res.string.fm_copy_to),
+                    onClick = copy,
+                    size = InfinityIconButtonSize.Compact,
+                    modifier = Modifier.testTag(UiTags.FM_SELECTION_COPY),
+                )
+            }
+            if (showMove) {
                 InfinityIconButton(
                     icon = Icons.AutoMirrored.Rounded.DriveFileMove,
                     contentDescription = stringResource(Res.string.fm_move_to),
-                    onClick = { controller.openTargetPicker(FileTransferMode.MOVE) },
-                    tint = scheme.onPrimaryContainer,
+                    onClick = move,
+                    size = InfinityIconButtonSize.Compact,
                     modifier = Modifier.testTag(UiTags.FM_SELECTION_MOVE),
                 )
             }
-            InfinityIconButton(
-                icon = Icons.Rounded.Share,
-                contentDescription = stringResource(Res.string.fm_share),
-                onClick = { actions.share(selected.filterNot { it.isDirectory }) },
-                enabled = selected.any { !it.isDirectory },
-                tint = scheme.onPrimaryContainer,
-                modifier = Modifier.testTag(UiTags.FM_SELECTION_SHARE),
-            )
+            if (showShare) {
+                InfinityIconButton(
+                    icon = Icons.Rounded.Share,
+                    contentDescription = stringResource(Res.string.fm_share),
+                    onClick = share,
+                    enabled = canShare,
+                    size = InfinityIconButtonSize.Compact,
+                    modifier = Modifier.testTag(UiTags.FM_SELECTION_SHARE),
+                )
+            }
             if (state.deletable()) {
                 InfinityIconButton(
                     icon = Icons.Rounded.DeleteOutline,
                     contentDescription = stringResource(Res.string.fm_delete),
                     onClick = { actions.openDialog(FileManagerDialog.Delete(selected, fromSelection = true)) },
-                    tint = scheme.onPrimaryContainer,
+                    tint = scheme.error,
+                    size = InfinityIconButtonSize.Compact,
                     modifier = Modifier.testTag(UiTags.FM_SELECTION_DELETE),
                 )
             }
@@ -1246,10 +1271,29 @@ private fun FileSelectionBar(state: FileManagerUiState, actions: FileManagerUiAc
                     icon = Icons.Rounded.MoreVert,
                     contentDescription = stringResource(Res.string.fm_more),
                     onClick = { open = true },
-                    tint = scheme.onPrimaryContainer,
+                    size = InfinityIconButtonSize.Compact,
                     modifier = Modifier.testTag(UiTags.FM_SELECTION_MORE),
                 )
                 InfinityDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                    if (!showCopy) {
+                        MenuAction(Icons.Rounded.ContentCopy, Res.string.fm_copy_to, UiTags.FM_SELECTION_COPY) {
+                            open = false
+                            copy()
+                        }
+                    }
+                    if (!showMove && state.writable()) {
+                        MenuAction(Icons.AutoMirrored.Rounded.DriveFileMove, Res.string.fm_move_to, UiTags.FM_SELECTION_MOVE) {
+                            open = false
+                            move()
+                        }
+                    }
+                    if (!showShare) {
+                        MenuAction(Icons.Rounded.Share, Res.string.fm_share, UiTags.FM_SELECTION_SHARE, enabled = canShare) {
+                            open = false
+                            share()
+                        }
+                        InfinityMenuDivider()
+                    }
                     SelectionMoreMenu(state, selected, actions) { open = false }
                 }
             }
@@ -1425,8 +1469,9 @@ private fun FileSearchFilters(search: FileSearchState, actions: FileManagerUiAct
     val activeBucket = if (search.modifiedAfter == null) 0 else bucket.coerceIn(1, ModifiedBuckets.lastIndex)
     // 范围、类型、修改时间各是一个下拉标签，单行排列，放不下时整行横向滚动。
     InfinityTagScrollRow(
+        modifier = Modifier.padding(horizontal = InfinitySpacing.Small).sequenceFilterSurface(),
         spacing = InfinitySpacing.Small,
-        contentPadding = PaddingValues(horizontal = InfinitySpacing.Medium),
+        contentPadding = PaddingValues(horizontal = InfinitySpacing.Small),
     ) {
         Box {
             InfinityFilterChip(

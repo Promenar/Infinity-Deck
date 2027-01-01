@@ -26,11 +26,11 @@ import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 @Composable
 internal fun BatchTop(d: Desk) {
     val count = d.checked.size
-    Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 10.dp),
+    Row(Modifier.fillMaxWidth().padding(8.dp).floatingBatchSurface().heightIn(min = 48.dp).padding(horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically) {
         InfinityIconButton(Icons.Rounded.Close, d.t("退出多选", "Exit selection"), { d.end() }, enabled = !d.busy)
         InfinityHeaderTitle(d.t("已选 $count 条", "$count selected"), Modifier.weight(1f),
-            style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+            style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
         InfinityButton(if (count == d.visible.size) d.t("取消全选", "Deselect all") else d.t("全选", "Select all"),
             { d.checkAll() }, size = InfinityButtonSize.Compact, variant = InfinityButtonVariant.Surface,
             enabled = !d.busy && d.visible.isNotEmpty())
@@ -40,7 +40,7 @@ internal fun BatchTop(d: Desk) {
 @Composable
 internal fun BatchActions(d: Desk) {
     val active = !d.busy && d.chosen.isNotEmpty() && d.batch
-    Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).padding(16.dp, 12.dp),
+    Row(Modifier.fillMaxWidth().padding(8.dp).floatingBatchSurface().padding(8.dp, 4.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         InfinityIconButton(Icons.Rounded.DoneAll, d.t("标为已读", "Mark as read"), { d.markRead() },
             enabled = active && d.chosen.any { it.fresh }, variant = InfinityIconButtonVariant.Surface)

@@ -1,15 +1,20 @@
 package com.promenar.infinity.ui.common
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.hoverable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -19,84 +24,83 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.toRect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.DpOffset
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntRect
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.coerceAtLeast
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Popup
-import androidx.compose.ui.window.PopupPositionProvider
-import com.promenar.infinity.ui.theme.LocalDeckSurfaces
-import com.promenar.infinity.ui.theme.LocalInfinityPressCorner
-import com.promenar.infinity.ui.theme.indicationCornerRadius
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.launch
-import androidx.compose.ui.window.PopupProperties
-import com.promenar.infinity.ui.theme.InfinityMotion
-import com.promenar.infinity.ui.theme.InfinityPureWhite
-import com.promenar.infinity.ui.theme.InfinitySpacing
-import com.promenar.infinity.ui.theme.InfinityTypography
-import kotlin.math.roundToInt
-import androidx.compose.animation.core.FastOutLinearInEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.LinearOutSlowInEasing
-import androidx.compose.animation.core.spring
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.coerceAtLeast
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
+import com.promenar.infinity.ui.theme.InfinityMonospace
+import com.promenar.infinity.ui.theme.InfinityMotion
+import com.promenar.infinity.ui.theme.InfinityPureWhite
+import com.promenar.infinity.ui.theme.InfinitySpacing
+import com.promenar.infinity.ui.theme.InfinityTypography
+import com.promenar.infinity.ui.theme.LocalDeckSurfaces
+import com.promenar.infinity.ui.theme.LocalInfinityPressCorner
+import com.promenar.infinity.ui.theme.indicationCornerRadius
+import kotlin.math.roundToInt
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 
 /** 菜单可用的竖向范围（窗口坐标，像素）、横向边距与和锚点的间隔。 */
 internal data class InfinityMenuLimits(
@@ -104,7 +108,9 @@ internal data class InfinityMenuLimits(
     val topLimitPx: Int,
     val bottomLimitPx: Int,
     val gapPx: Int,
-)
+) {
+    val maxHeightPx: Int get() = (bottomLimitPx - topLimitPx).coerceAtLeast(0)
+}
 
 /** 菜单左上角位置与缩放起点（0 为左/上，1 为右/下）。 */
 internal data class InfinityMenuPlacement(val offset: IntOffset, val originX: Float, val originY: Float)
@@ -202,9 +208,9 @@ fun Modifier.infinityMenuHost(active: Boolean): Modifier {
 
 /**
  * Infinity Deck 全站统一悬浮菜单：
- * - 同心圆角：外圆角 14dp = 内衬 6dp + 菜单项 8dp；
- * - 浅色用最亮的容器色，深色用比 surfaceContainerHigh 更亮一档的底色并加 0.5dp 顶部高光；0.5dp 描边与两层阴影；
- * - 菜单项用 [InfinityMenuItem]，分组用 [InfinityMenuDivider]，可选分组小标题 [InfinityMenuHeader]；宽度上限 280dp；
+ * - 同心圆角：外圆角 10dp = 内衬 5dp + 菜单项 5dp；
+ * - 浅色用最亮的容器色，深色用 surfaceContainerHigh并加 0.5dp 顶部高光；0.5dp 描边与两层阴影；
+ * - 菜单项用 [InfinityMenuItem]，分组用 [InfinityMenuDivider]，可选分组小标题 [InfinityMenuHeader]；默认宽度 212–316dp；
  * - 放在触发控件所在的 Box 内，贴着控件弹出；长按触发时传 [touch]，从按住的位置长出；
  * - 入场：弹出窗口画出 [InfinityMotion.MenuEnterWaitFrames] 帧后开始，透明度 90ms 先到位，缩放 0.92→1 交给弹簧，
  *   菜单项每项错峰 18ms 淡入上移；退场 100ms 淡出并缩到 0.96，播完再移除。
@@ -217,7 +223,7 @@ fun InfinityDropdownMenu(
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
     offset: DpOffset = DpOffset.Zero,
-    minWidth: Dp = 160.dp,
+    minWidth: Dp = 212.dp,
     maxWidth: Dp = MenuMaxWidth,
     properties: PopupProperties = PopupProperties(focusable = true),
     touch: InfinityMenuTouch? = null,
@@ -345,10 +351,6 @@ fun InfinityDropdownMenu(
                 }
             }
         }
-        val colors = infinityMenuColors()
-        val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-        val obsidian = LocalInfinitySurfaceMood.current == InfinitySurfaceMood.Obsidian
-        val shape = MenuShape
         CompositionLocalProvider(LocalInfinityMenuStagger provides stagger, LocalRowHeightGroup provides null) {
             Box(
                 modifier = Modifier
@@ -365,45 +367,67 @@ fun InfinityDropdownMenu(
                     }
                     .padding(InfinityPopupHaloPadding),
             ) {
-                Surface(
-                    shape = shape,
-                    color = colors.container,
-                    contentColor = MaterialTheme.colorScheme.onSurface,
-                    border = BorderStroke(if (obsidian) 0.75.dp else 0.5.dp, colors.edge),
-                    shadowElevation = 0.dp,
-                    modifier = modifier
+                InfinityActionMenuSurface(
+                    modifier = Modifier.heightIn(max = with(density) { limits.maxHeightPx.toDp() })
+                        .then(modifier)
                         .infinityDismissOnEscape {
                             touch?.clear()
                             onDismissRequest()
                         }
-                        .infinityPopupDropShadow(shape = shape, dark = dark, obsidian = obsidian)
                         .testTag(InfinityMenuTags.MENU),
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .drawWithContent {
-                                drawContent()
-                                // 深色下的顶部高光：0.5dp，沿上缘圆角内侧。
-                                if (colors.highlight.alpha > 0f) {
-                                    val stroke = 0.5.dp.toPx()
-                                    val inset = MenuCornerRadius.toPx()
-                                    drawLine(
-                                        color = colors.highlight,
-                                        start = Offset(inset, stroke / 2f),
-                                        end = Offset(size.width - inset, stroke / 2f),
-                                        strokeWidth = stroke,
-                                    )
-                                }
-                            }
-                            .width(IntrinsicSize.Max)
-                            .widthIn(min = minWidth, max = maxWidth.coerceAtLeast(minWidth))
-                            .verticalScroll(rememberScrollState())
-                            .padding(MenuInnerPadding),
-                        content = content,
-                    )
-                }
+                    minWidth = minWidth,
+                    maxWidth = maxWidth,
+                    content = content,
+                )
             }
         }
+    }
+}
+
+/** 下拉菜单、桌面右键菜单共用经纬外壳，业务保留各自的定位、焦点与键盘行为。 */
+@Composable
+internal fun InfinityActionMenuSurface(
+    modifier: Modifier,
+    minWidth: Dp = 212.dp,
+    maxWidth: Dp = MenuMaxWidth,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val dark = scheme.surface.luminance() < 0.5f
+    val obsidian = LocalInfinitySurfaceMood.current == InfinitySurfaceMood.Obsidian
+    val highlight = infinityMenuColors().highlight
+    val scroll = rememberScrollState()
+    Surface(
+        shape = MenuShape,
+        color = if (dark) scheme.surfaceContainerHigh else scheme.surfaceContainerLowest,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        border = BorderStroke(if (obsidian) 0.75.dp else 0.5.dp, scheme.onSurface.copy(alpha = 0.18f)),
+        modifier = modifier.infinityPopupDropShadow(shape = MenuShape, dark = dark, obsidian = obsidian),
+    ) {
+        Column(
+            modifier = Modifier
+                .drawWithContent {
+                    drawContent()
+                    val inset = MenuCornerRadius.toPx()
+                    if (highlight.alpha > 0f) {
+                        val stroke = 0.5.dp.toPx()
+                        drawLine(highlight, Offset(inset, stroke / 2f), Offset(size.width - inset, stroke / 2f), stroke)
+                    }
+                    val range = scroll.maxValue
+                    val track = size.height - 2f * inset
+                    if (range in 1 until Int.MAX_VALUE && track > 0f) {
+                        val thumb = (track * size.height / (size.height + range)).coerceIn(minOf(track, 10.dp.toPx()), track)
+                        val y = inset + (track - thumb) * scroll.value / range
+                        val x = if (layoutDirection == LayoutDirection.Ltr) size.width - 3.dp.toPx() else 3.dp.toPx()
+                        drawLine(scheme.onSurface.copy(alpha = 0.28f), Offset(x, y), Offset(x, y + thumb), 1.5.dp.toPx(), StrokeCap.Round)
+                    }
+                }
+                .widthIn(min = minWidth, max = maxWidth.coerceAtLeast(minWidth))
+                .width(IntrinsicSize.Max)
+                .verticalScroll(scroll)
+                .padding(MenuInnerPadding),
+            content = content,
+        )
     }
 }
 
@@ -490,7 +514,7 @@ private fun Modifier.infinityMenuStaggerEnter(): Modifier {
 }
 
 /**
- * 菜单项：8dp 圆角按压高亮，图标与文字间距 14dp，文字 15sp 常规字重；[destructive] 时文字、图标与按压高亮用错误色。
+ * 菜单项：同心圆角按压高亮，图标列与文字间绘制细轴，触屏 15sp、桌面 13.5sp；[destructive] 时文字、图标与按压高亮用错误色。
  * [selected] 不为 null 时在右侧预留选中勾位，为 true 时显示主色勾（与 [trailingIcon] 同时给出时以勾为准）。
  * 参数与 Material 的 DropdownMenuItem 对齐，便于各处直接替换。
  * 点按时按 [haptic] 振动，默认轻 tick；复制等确认动作传确认档，不需要时传 null。
@@ -509,167 +533,192 @@ fun InfinityMenuItem(
     contentPadding: PaddingValues = MenuItemPadding,
     haptic: InfinityHapticEvent? = InfinityHapticEvent.SELECTION,
 ) {
+    InfinityActionMenuRow(
+        text = text,
+        onClick = onClick,
+        modifier = modifier,
+        leadingIcon = leadingIcon,
+        trailingIcon = trailingIcon,
+        shortcut = shortcut,
+        enabled = enabled,
+        destructive = destructive,
+        selected = selected,
+        contentPadding = contentPadding,
+        haptic = haptic,
+    )
+}
+
+/** 桌面右键菜单通过 [highlighted] 统一控制鼠标与键盘游标，避免同时点亮两行。 */
+@Composable
+internal fun InfinityActionMenuRow(
+    text: @Composable () -> Unit,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    leadingIcon: (@Composable () -> Unit)? = null,
+    trailingIcon: (@Composable () -> Unit)? = null,
+    shortcut: String? = null,
+    enabled: Boolean = true,
+    destructive: Boolean = false,
+    selected: Boolean? = null,
+    contentPadding: PaddingValues = MenuItemPadding,
+    haptic: InfinityHapticEvent? = null,
+    highlighted: Boolean? = null,
+    accentIcon: Boolean = false,
+) {
     val scheme = MaterialTheme.colorScheme
     val haptics = LocalInfinityHaptics.current
     val isDesktop = com.promenar.infinity.platform.LocalPlatformCapabilities.current.isDesktop
-    val dark = scheme.surface.luminance() < 0.5f
     val interactionSource = remember { MutableInteractionSource() }
-    val hovered by interactionSource.collectIsHoveredAsState()
+    val indication = LocalIndication.current
+    val active = when {
+        !enabled -> false
+        highlighted != null -> highlighted
+        else -> {
+            val hovered by interactionSource.collectIsHoveredAsState()
+            val focused by interactionSource.collectIsFocusedAsState()
+            hovered || focused
+        }
+    }
+    val accent = if (destructive) scheme.error else scheme.primary
     val textColor = when {
         !enabled -> scheme.onSurface.copy(alpha = 0.38f)
-        destructive -> scheme.error
+        destructive || selected == true -> accent
         else -> scheme.onSurface
     }
     val iconColor = when {
-        !enabled -> scheme.onSurface.copy(alpha = 0.38f)
-        destructive -> scheme.error
+        !enabled -> textColor
+        destructive || selected == true || active || accentIcon -> accent
         else -> scheme.onSurfaceVariant
     }
-    val trailing: (@Composable () -> Unit)? = when {
-        selected != null -> {
-            {
-                Box(Modifier.size(MenuCheckSize), contentAlignment = Alignment.Center) {
-                    if (selected) {
-                        Icon(
-                            Icons.Rounded.Check,
-                            contentDescription = null,
-                            tint = if (enabled) scheme.primary else iconColor,
-                            modifier = Modifier.size(MenuCheckSize),
-                        )
-                    }
-                }
-            }
-        }
-        trailingIcon != null -> trailingIcon
-        !shortcut.isNullOrBlank() -> {
-            {
-                Text(
-                    text = shortcut,
-                    style = InfinityTypography.labelSmall.copy(fontSize = 11.5.sp),
-                    color = if (enabled) scheme.onSurfaceVariant.copy(alpha = 0.72f) else scheme.onSurface.copy(alpha = 0.28f),
-                    maxLines = 1,
-                    softWrap = false,
-                )
-            }
-        }
-        else -> null
+    val activate = {
+        haptic?.let(haptics::perform)
+        onClick()
     }
-    val menuColors = infinityMenuColors()
-    val effectiveMinHeight = if (isDesktop) DesktopMenuItemMinHeight else MenuItemMinHeight
-    val effectivePadding = if (isDesktop && contentPadding == MenuItemPadding) DesktopMenuItemPadding else contentPadding
-    val leadingGap = if (isDesktop) 10.dp else 14.dp
-    val hoverBackground = when {
-        !isDesktop || !enabled || !hovered -> Color.Transparent
-        destructive -> scheme.error.copy(alpha = if (dark) 0.14f else 0.10f)
-        else -> if (dark) InfinityPureWhite.copy(alpha = 0.08f) else scheme.onSurface.copy(alpha = 0.06f)
-    }
-    val itemBackground = when {
-        selected == true -> menuColors.selectedContainer
-        hoverBackground != Color.Transparent -> hoverBackground
-        else -> Color.Transparent
-    }
-    // 按压反馈跟随当前内容色：危险项按下时用错误色高亮。
     CompositionLocalProvider(LocalContentColor provides textColor) {
         Row(
             modifier = modifier
                 .infinityMenuStaggerEnter()
                 .fillMaxWidth()
-                .sizeIn(minWidth = 112.dp, maxWidth = MenuMaxWidth, minHeight = effectiveMinHeight)
+                .sizeIn(minWidth = 112.dp, minHeight = if (isDesktop) DesktopMenuItemMinHeight else MenuItemMinHeight)
                 .clip(MenuItemShape)
-                .then(if (itemBackground != Color.Transparent) Modifier.background(itemBackground) else Modifier)
-                .then(if (isDesktop) Modifier.hoverable(interactionSource = interactionSource, enabled = enabled) else Modifier)
+                .drawWithContent {
+                    if (active) drawRect(accent.copy(alpha = 0.105f))
+                    if (leadingIcon != null) {
+                        val start = contentPadding.calculateLeftPadding(layoutDirection).toPx()
+                        val end = contentPadding.calculateRightPadding(layoutDirection).toPx()
+                        val axis = if (layoutDirection == LayoutDirection.Ltr) start + MenuAxisOffset.toPx()
+                            else size.width - end - MenuAxisOffset.toPx()
+                        drawLine(
+                            color = if (active) accent else scheme.onSurface.copy(alpha = 0.11f),
+                            start = Offset(axis, 0f),
+                            end = Offset(axis, size.height),
+                            strokeWidth = if (active) 1.5.dp.toPx() else 0.65.dp.toPx(),
+                        )
+                    }
+                    drawContent()
+                }
                 .infinityPointerHand(enabled)
                 .then(
                     if (selected != null) {
-                        Modifier.selectable(selected = selected, enabled = enabled, role = Role.Button) {
-                            haptic?.let(haptics::perform)
-                            onClick()
-                        }
+                        Modifier.selectable(
+                            selected = selected, enabled = enabled, role = Role.Button,
+                            interactionSource = interactionSource, indication = indication, onClick = activate,
+                        )
                     } else {
-                        Modifier.clickable(enabled = enabled, role = Role.Button) {
-                            haptic?.let(haptics::perform)
-                            onClick()
-                        }
+                        Modifier.clickable(
+                            enabled = enabled, role = Role.Button, interactionSource = interactionSource,
+                            indication = indication, onClick = activate,
+                        )
                     },
                 )
-                .padding(effectivePadding),
+                .padding(contentPadding),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (leadingIcon != null) {
                 CompositionLocalProvider(LocalContentColor provides iconColor) {
-                    Box(Modifier.padding(end = leadingGap), contentAlignment = Alignment.Center) { leadingIcon() }
+                    Box(Modifier.padding(end = 21.dp).size(MenuIconSize), contentAlignment = Alignment.Center) { leadingIcon() }
                 }
             }
             Box(Modifier.weight(1f)) {
                 ProvideTextStyle(if (isDesktop) DesktopMenuItemTextStyle else MenuItemTextStyle, text)
             }
-            if (trailing != null) {
+            if (selected != null || trailingIcon != null || !shortcut.isNullOrBlank()) {
                 CompositionLocalProvider(LocalContentColor provides iconColor) {
-                    Box(Modifier.padding(start = 12.dp), contentAlignment = Alignment.Center) { trailing() }
+                    Box(Modifier.padding(start = 10.dp), contentAlignment = Alignment.Center) {
+                        when {
+                            selected != null -> Box(Modifier.size(MenuIconSize)) {
+                                if (selected) Icon(Icons.Rounded.Check, null, Modifier.size(MenuIconSize), tint = iconColor)
+                            }
+                            trailingIcon != null -> trailingIcon()
+                            !shortcut.isNullOrBlank() -> Text(
+                                text = shortcut, modifier = Modifier.widthIn(max = 68.dp),
+                                style = InfinityTypography.labelSmall.copy(fontSize = 11.5.sp),
+                                fontFamily = InfinityMonospace, color = iconColor.copy(alpha = iconColor.alpha * 0.76f),
+                                maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false,
+                            )
+                            else -> Unit
+                        }
+                    }
                 }
             }
         }
     }
 }
 
-/** 菜单内的分组线，左右与菜单项文字区对齐。 */
 @Composable
 fun InfinityMenuDivider() {
-    val scheme = MaterialTheme.colorScheme
-    val dark = scheme.surface.luminance() < 0.5f
-    val obsidian = LocalInfinitySurfaceMood.current == InfinitySurfaceMood.Obsidian
     Box(
         Modifier
             .infinityMenuStaggerEnter()
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 5.dp)
-            .height(0.5.dp)
-            .background(if (dark && obsidian) InfinityPureWhite.copy(alpha = 0.08f) else scheme.outlineVariant.copy(alpha = 0.5f)),
+            .padding(start = 40.dp, end = 13.dp, top = 5.dp, bottom = 5.dp)
+            .height(0.75.dp)
+            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.13f)),
     )
 }
 
 /** 菜单内可选的分组小标题，读屏视为标题。 */
 @Composable
 fun InfinityMenuHeader(text: String, modifier: Modifier = Modifier) {
-    Text(
-        text = text,
-        style = MenuHeaderTextStyle,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
+    val color = MaterialTheme.colorScheme.onSurfaceVariant
+    Row(
         modifier = modifier
             .infinityMenuStaggerEnter()
             .fillMaxWidth()
-            .padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 4.dp)
-            .semantics { heading() },
-    )
+            .padding(start = 10.dp, end = 12.dp, top = 7.dp, bottom = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text, Modifier.weight(1f).semantics { heading() },
+            style = InfinityTypography.labelMedium, fontWeight = FontWeight.SemiBold,
+            color = color, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+        Box(Modifier.padding(start = 10.dp).width(35.dp).height(0.65.dp).background(color.copy(alpha = 0.24f)))
+    }
 }
 
 object InfinityMenuTags {
     const val MENU = "infinity_menu"
 }
 
-private val MenuCornerRadius = 14.dp
+private val MenuCornerRadius = 10.dp
+private val MenuInnerPadding = 5.dp
 private val MenuShape = RoundedCornerShape(MenuCornerRadius)
-private val MenuItemShape = RoundedCornerShape(8.dp)
-private val MenuInnerPadding = 6.dp
-private val MenuMaxWidth = 280.dp
-private val MenuItemMinHeight = 44.dp
-private val MenuItemPadding = PaddingValues(start = 12.dp, end = 14.dp, top = 8.dp, bottom = 8.dp)
-private val DesktopMenuItemMinHeight = 34.dp
-private val DesktopMenuItemPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+private val MenuItemShape = RoundedCornerShape(MenuCornerRadius - MenuInnerPadding)
+private val MenuMaxWidth = 316.dp
+private val MenuItemMinHeight = 48.dp
+private val DesktopMenuItemMinHeight = 35.dp
+private val MenuItemStart = 10.dp
+private val MenuAxis = 37.dp
+private val MenuAxisOffset = MenuAxis - MenuItemStart
+private val MenuItemPadding = PaddingValues(start = MenuItemStart, end = 12.dp, top = 6.dp, bottom = 6.dp)
 private val DesktopMenuItemTextStyle = InfinityTypography.bodyMedium.copy(fontSize = 13.5.sp)
-private val MenuCheckSize = 18.dp
+private val MenuIconSize = 17.dp
 private val MenuItemTextStyle = InfinityTypography.bodyLarge.copy(
     fontSize = 15.sp,
     lineHeight = 20.sp,
     fontWeight = FontWeight.Normal,
     letterSpacing = 0.sp,
-)
-private val MenuHeaderTextStyle = InfinityTypography.labelSmall.copy(
-    fontSize = 11.5.sp,
-    lineHeight = 16.sp,
-    fontWeight = FontWeight.Medium,
 )
 private val MenuEnterSpring = spring<Float>(
     dampingRatio = InfinityMotion.MenuEnterSpringDampingRatio,

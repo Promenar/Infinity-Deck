@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.files
 
+import com.promenar.infinity.ui.common.FloatingBatchMark
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -16,8 +17,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.CheckBox
-import androidx.compose.material.icons.rounded.CheckBoxOutlineBlank
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -53,7 +52,7 @@ internal fun RowScope.WorkspaceTreeLabel(
     selecting: Boolean,
     checked: Boolean,
     toggleLabel: String,
-    onToggleSelection: () -> Unit,
+    onToggleSelection: (() -> Unit)?,
 ) {
     val item = row.item
     val colors = MaterialTheme.colorScheme
@@ -83,26 +82,24 @@ internal fun RowScope.WorkspaceTreeLabel(
     Box(
         modifier = Modifier.width(32.dp).height(InfinitySpacing.MinimumTouchTarget)
             .clip(CircleShape)
-            .clickable(role = Role.Checkbox, onClickLabel = toggleLabel, onClick = onToggleSelection),
+            .then(
+                if (onToggleSelection == null) Modifier
+                else Modifier.clickable(role = Role.Checkbox, onClickLabel = toggleLabel, onClick = onToggleSelection),
+            ),
         contentAlignment = Alignment.Center,
     ) {
         Crossfade(targetState = selecting, animationSpec = tween(duration), label = "workspace_tree_icon") { active ->
-            val kind = fileKindOf(item)
-            Icon(
-                imageVector = when {
-                    active && checked -> Icons.Rounded.CheckBox
-                    active -> Icons.Rounded.CheckBoxOutlineBlank
-                    row.expanded -> Icons.Rounded.FolderOpen
-                    else -> fileKindIcon(kind)
-                },
-                contentDescription = null,
-                tint = when {
-                    active && checked -> colors.primary
-                    active -> colors.onSurfaceVariant
-                    else -> fileKindColors(kind).second
-                },
-                modifier = Modifier.size(20.dp),
-            )
+            if (active) {
+                FloatingBatchMark(checked)
+            } else {
+                val kind = fileKindOf(item)
+                Icon(
+                    imageVector = if (row.expanded) Icons.Rounded.FolderOpen else fileKindIcon(kind),
+                    contentDescription = null,
+                    tint = fileKindColors(kind).second,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
         }
     }
     // 状态与名称共用可伸缩的一列，长状态不会抢占文件名的宽度。
@@ -111,7 +108,7 @@ internal fun RowScope.WorkspaceTreeLabel(
             text = item.name,
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = if (item.isDirectory) FontWeight.Medium else FontWeight.Normal,
-            color = colors.onSurface,
+            color = if (checked) colors.primary else colors.onSurface,
             maxLines = 1,
             overflow = TextOverflow.MiddleEllipsis,
             modifier = Modifier.padding(start = 4.dp),

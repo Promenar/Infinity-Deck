@@ -80,6 +80,9 @@ data class FileManagerUiState(
     val pinned: Boolean = false,
     val notice: FileManagerNotice? = null,
 ) {
+    /** 会话汇总根的各行共享根路径，只有进入具体目录后才能按路径选择。 */
+    val canSelectEntries: Boolean get() = search == null && location?.id != "sessions"
+
     val canGoUp: Boolean get() = search == null && (path != "/" ||
         (location?.id?.startsWith("session:") == true && locations.any { it.id == "sessions" } &&
             locations.none { it.id == location?.id }))

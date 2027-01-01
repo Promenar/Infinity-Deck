@@ -7,7 +7,7 @@ import org.junit.Test
 
 /**
  * 契约测试：锁定全站统一悬浮菜单组件规范与各页面使用契约。
- * 1. InfinityDropdownMenu 必须满足 16dp 大圆角、surfaceContainer 底色、1dp outlineVariant 0.5f 描边与 minWidth 规范；
+ * 1. InfinityDropdownMenu 必须满足 经纬同心圆角、图标轴、明暗主题与宽度规范；
  * 2. 设置、智能体与对话页面统一使用 InfinityDropdownMenu。
  */
 class InfinityDropdownMenuContractTest {
@@ -20,16 +20,22 @@ class InfinityDropdownMenuContractTest {
         resolveSharedSource(nativeUiRoot, "ui/$subpath.kt").readText()
 
     @Test
-    fun `InfinityDropdownMenu 使用 14dp 同心圆角、深色黑曜石 L3 底色与浅色冷白底色及半透明分组线`() {
+    fun `下拉菜单和右键菜单共用经纬同心圆角与图标轴，保留专用菜单的黑曜石配色`() {
         val source = commonSource("InfinityDropdownMenu")
-        // 外圆角 14dp = 内衬 6dp + 菜单项 8dp。
-        assertThat(source).contains("MenuCornerRadius = 14.dp")
-        assertThat(source).contains("RoundedCornerShape(8.dp)")
-        assertThat(source).contains("scheme.surfaceContainerLowest")
+        assertThat(source).contains("limits.maxHeightPx")
+        val desktop = nativeUiRoot.resolve("shared/src/desktopMain/kotlin/com/promenar/infinity/ui/common/DesktopTextContextMenuProvider.kt").readText()
+        assertThat(desktop).contains("limits.maxHeightPx")
+        assertThat(desktop).contains("bringIntoView()")
+        assertThat(source).contains("MenuCornerRadius = 10.dp")
+        assertThat(source).contains("MenuInnerPadding = 5.dp")
+        assertThat(source).contains("RoundedCornerShape(MenuCornerRadius - MenuInnerPadding)")
+        assertThat(source).contains("MenuAxis = 37.dp")
+        assertThat(source).contains("if (dark) scheme.surfaceContainerHigh else scheme.surfaceContainerLowest")
         assertThat(source).contains("LocalDeckSurfaces.current.menuContainer")
-        assertThat(source).contains("LocalDeckSurfaces.current.menuSelected")
-        assertThat(source).contains("outlineVariant.copy(alpha = 0.5f)")
-        assertThat(source).contains("minWidth: Dp = 160.dp")
+        assertThat(source).contains("minWidth: Dp = 212.dp")
+        assertThat(source).contains("MenuMaxWidth = 316.dp")
+        assertThat(source).contains("MenuItemMinHeight = 48.dp")
+        assertThat(source).contains("DesktopMenuItemMinHeight = 35.dp")
         assertThat(source).contains("Popup(")
     }
 

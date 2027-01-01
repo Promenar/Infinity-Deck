@@ -11,6 +11,11 @@ class InfinityMenuPlacementTest {
     private val limits = InfinityMenuLimits(marginPx = 16, topLimitPx = 100, bottomLimitPx = 1900, gapPx = 8)
     private val menu = IntSize(300, 400)
 
+    @Test fun `长菜单限高来自安全区且极短窗口仍是合法约束`() {
+        assertThat(limits.maxHeightPx).isEqualTo(1800)
+        assertThat(limits.copy(bottomLimitPx = 90).maxHeightPx).isEqualTo(0)
+    }
+
     private fun place(anchor: IntRect, touch: IntOffset? = null, ltr: Boolean = true, size: IntSize = menu) =
         infinityMenuPlacement(anchor, touch, size, window, limits, ltr)
 

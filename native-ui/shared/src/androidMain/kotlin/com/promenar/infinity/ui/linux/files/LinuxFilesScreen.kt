@@ -1,10 +1,14 @@
 package com.promenar.infinity.ui.linux.files
 
+import com.promenar.infinity.ui.common.FloatingBatchMark
+import com.promenar.infinity.ui.common.FilterActionDivider
+import com.promenar.infinity.ui.common.sequenceFilterSurface
+import androidx.compose.ui.draw.clip
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.common.InfinityNoticeSource
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.shrinkHorizontally
@@ -34,8 +38,6 @@ import androidx.compose.material.icons.automirrored.rounded.InsertDriveFile
 import androidx.compose.material.icons.automirrored.rounded.NoteAdd
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.Folder
@@ -44,7 +46,6 @@ import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material.icons.rounded.SubdirectoryArrowLeft
 import androidx.compose.material.icons.rounded.Terminal
@@ -389,7 +390,10 @@ private fun LinuxPathRow(state: LinuxFilesUiState, actions: LinuxFilesActions) {
     )
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth().padding(start = InfinitySpacing.Large, end = InfinitySpacing.XSmall),
+        modifier = Modifier.fillMaxWidth()
+            .padding(horizontal = InfinitySpacing.Small)
+            .sequenceFilterSurface()
+            .padding(horizontal = InfinitySpacing.Small),
     ) {
         // 起点切换时说明文字淡入淡出，不直接跳字。
         AnimatedContent(
@@ -406,6 +410,8 @@ private fun LinuxPathRow(state: LinuxFilesUiState, actions: LinuxFilesActions) {
                 overflow = TextOverflow.Ellipsis,
             )
         }
+        FilterActionDivider()
+        Spacer(Modifier.size(InfinitySpacing.Small))
         LinuxSortButton(state.sort, actions.onSort)
     }
 }
@@ -435,7 +441,7 @@ private fun LinuxSortButton(sort: LinuxFileSort, onSort: (LinuxFileSort) -> Unit
                         expanded = false
                         onSort(option)
                     },
-                    trailingIcon = if (option == sort) ({ Icon(Icons.Rounded.Check, contentDescription = null) }) else null,
+                    selected = option == sort,
                     modifier = Modifier.semantics { selected = option == sort },
                 )
             }
@@ -697,7 +703,7 @@ private fun LinuxFileRow(
     val colors = MaterialTheme.colorScheme
     val (icon, tint) = linuxEntryIcon(entry)
     val fill by animateColorAsState(
-        if (checked) colors.secondaryContainer.copy(alpha = 0.5f) else colors.secondaryContainer.copy(alpha = 0f),
+        if (checked) colors.primary.copy(alpha = .115f) else colors.primary.copy(alpha = 0f),
         tween(InfinityMotion.DurationShort), label = "linuxRowFill",
     )
     // 间距写在各元素上而非 spacedBy：选择圈伸缩时不会因间隔整段出现或消失而跳一下。
@@ -706,6 +712,7 @@ private fun LinuxFileRow(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 60.dp)
+            .clip(InfinityShapeTokens.Medium)
             .background(fill)
             .infinityContextClickable(onClick = onClick, onLongClick = onLongClick)
             .semantics { if (selecting) selected = checked }
@@ -717,14 +724,7 @@ private fun LinuxFileRow(
             enter = fadeIn(tween(InfinityMotion.DurationShort)) + expandHorizontally(tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate)),
             exit = fadeOut(tween(InfinityMotion.DurationFadeOut)) + shrinkHorizontally(tween(InfinityMotion.DurationShort, easing = InfinityMotion.EmphasizedAccelerate)),
         ) {
-            Crossfade(checked, animationSpec = tween(InfinityMotion.DurationShort), label = "linuxRowCheck") { on ->
-                Icon(
-                    if (on) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
-                    contentDescription = null,
-                    tint = if (on) colors.primary else colors.outline,
-                    modifier = Modifier.padding(end = InfinitySpacing.Medium).size(22.dp),
-                )
-            }
+            FloatingBatchMark(checked, Modifier.padding(end = InfinitySpacing.Medium))
         }
         Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp).alpha(if (entry.isHidden) 0.6f else 1f))
         Spacer(Modifier.size(InfinitySpacing.Medium))

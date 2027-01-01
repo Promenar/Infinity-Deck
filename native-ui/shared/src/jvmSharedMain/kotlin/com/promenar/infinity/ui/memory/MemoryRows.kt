@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.memory
 
+import com.promenar.infinity.ui.common.FloatingBatchMark
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -7,8 +8,6 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -154,7 +153,13 @@ internal fun Record(d: Desk, e: Entry, first: Boolean, last: Boolean) {
         Modifier.fillMaxWidth().height(height)
             .drawWithContent {
                 val amount = focus
-                if (amount > 0f) {
+                if (amount > 0f && batching) {
+                    drawRoundRect(
+                        ink.copy(.115f * amount), Offset(6.dp.toPx(), 2.dp.toPx()),
+                        Size((size.width - 12.dp.toPx()).coerceAtLeast(0f), (size.height - 4.dp.toPx()).coerceAtLeast(0f)),
+                        CornerRadius(12.dp.toPx()),
+                    )
+                } else if (amount > 0f) {
                     drawRect(
                         Brush.horizontalGradient(
                             listOf(ink.copy(.125f * amount), ink.copy(.055f * amount), ink.copy(.02f * amount)),
@@ -202,11 +207,7 @@ internal fun Record(d: Desk, e: Entry, first: Boolean, last: Boolean) {
                     modifier = Modifier.padding(start = 10.dp), label = "行尾多选",
                 ) { selecting ->
                     if (selecting) {
-                        Icon(
-                            if (checked) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
-                            contentDescription = null, modifier = Modifier.size(20.dp),
-                            tint = if (checked) colors.primary else colors.outline,
-                        )
+                        FloatingBatchMark(checked)
                     } else {
                         Text(
                             d.age(e), color = muted, style = meta,

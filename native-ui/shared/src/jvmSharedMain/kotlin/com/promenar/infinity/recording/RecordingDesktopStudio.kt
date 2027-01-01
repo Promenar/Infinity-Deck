@@ -2,6 +2,10 @@
 
 package com.promenar.infinity.recording
 
+import com.promenar.infinity.ui.common.FloatingBatchMark
+import com.promenar.infinity.ui.common.floatingBatchSurface
+import androidx.compose.animation.Crossfade
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.unit.sp
 import androidx.compose.material.icons.rounded.FilterList
@@ -67,8 +71,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ViewSidebar
-import androidx.compose.material.icons.rounded.CheckBox
-import androidx.compose.material.icons.rounded.CheckBoxOutlineBlank
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
@@ -603,7 +606,9 @@ internal fun RecordingHomeDirectory(
                     Row(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(start = 8.dp, end = 10.dp),
+                            .padding(8.dp)
+                            .floatingBatchSurface()
+                            .padding(horizontal = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
@@ -617,7 +622,7 @@ internal fun RecordingHomeDirectory(
                         Column(Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }) {
                             Text(
                                 pluralStringResource(Res.plurals.recording_selection_count, selectedIds.size, selectedIds.size),
-                                style = InfinityTypography.labelLarge,
+                                style = InfinityTypography.labelLarge, color = scheme.primary,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis,
                             )
                             val hidden = selectedIds.count { it !in matching }
@@ -627,18 +632,21 @@ internal fun RecordingHomeDirectory(
                                 maxLines = 1, overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        InfinityPillButton(
-                            text = stringResource(selectLabel),
+                        InfinityIconButton(
+                            contentDescription = stringResource(selectLabel),
                             onClick = { onSelectionChange(toggleRecordingSearchSelection(selectedIds, matching)) },
-                            compact = true,
+                            size = InfinityIconButtonSize.Compact,
                             enabled = enabled && matching.isNotEmpty(),
-                        )
-                        InfinityPillButton(
-                            text = stringResource(Res.string.recording_ui_delete_confirm),
+                        ) {
+                            FloatingBatchMark(allSelected, Modifier.alpha(if (enabled && matching.isNotEmpty()) 1f else .38f))
+                        }
+                        InfinityIconButton(
+                            icon = Icons.Rounded.DeleteOutline,
+                            contentDescription = stringResource(Res.string.recording_ui_delete_confirm),
                             onClick = onDeleteSelection,
-                            compact = true,
+                            size = InfinityIconButtonSize.Compact,
                             enabled = enabled && selectedIds.isNotEmpty(),
-                            tone = InfinityPillTone.DANGER,
+                            tint = scheme.error,
                         )
                     }
                 }
@@ -921,15 +929,19 @@ private fun DesktopRecordingDirectoryRow(
     val highlighted = selected || checked
     val tint = if (highlighted) scheme.primary else scheme.onSurfaceVariant
     val rowBg by animateColorAsState(
-        targetValue = if ((hovered || menuOpen) && enabled) scheme.primary.copy(alpha = .05f) else Color.Transparent,
-        animationSpec = tween(InfinityMotion.DurationShort),
+        targetValue = when {
+            selecting && checked -> scheme.primary.copy(alpha = if (hovered && enabled) .15f else .115f)
+            (hovered || menuOpen) && enabled -> scheme.primary.copy(alpha = .05f)
+            else -> Color.Transparent
+        },
+        animationSpec = tween(if (LocalDesktopReduceMotion.current) 0 else InfinityMotion.DurationShort),
         label = "录音行悬停",
     )
     Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp)) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .floatingSelection(highlighted)
+                .floatingSelection(!selecting && selected)
                 .clip(RoundedCornerShape(15.dp))
                 .background(rowBg)
                 .hoverable(hoverSource)
@@ -955,16 +967,15 @@ private fun DesktopRecordingDirectoryRow(
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(
-                imageVector = when {
-                    selecting && checked -> Icons.Rounded.CheckBox
-                    selecting -> Icons.Rounded.CheckBoxOutlineBlank
-                    else -> Icons.Rounded.GraphicEq
-                },
-                contentDescription = null,
-                tint = if (enabled) tint else tint.copy(alpha = .38f),
-                modifier = Modifier.size(21.dp),
-            )
+            Crossfade(
+                targetState = selecting,
+                animationSpec = tween(if (LocalDesktopReduceMotion.current) 0 else InfinityMotion.DurationShort),
+                modifier = Modifier.size(21.dp).alpha(if (enabled) 1f else .38f),
+                label = "录音选择标记",
+            ) { showMark ->
+                if (showMark) FloatingBatchMark(checked)
+                else Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = tint, modifier = Modifier.size(21.dp))
+            }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
@@ -1041,7 +1052,7 @@ private fun DesktopRecordingDirectoryRow(
             }
             if (onEnterBatchSelect != null) {
                 InfinityMenuItem(
-                    leadingIcon = { Icon(Icons.Rounded.CheckBoxOutlineBlank, null, Modifier.size(17.dp)) },
+                    leadingIcon = { Icon(Icons.Rounded.RadioButtonUnchecked, null, Modifier.size(17.dp)) },
                     text = { Text(stringResource(Res.string.recording_desktop_batch_select), maxLines = 1, softWrap = false) },
                     onClick = {
                         menuTouch.clear()

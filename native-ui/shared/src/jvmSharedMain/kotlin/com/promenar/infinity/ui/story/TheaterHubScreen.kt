@@ -1,5 +1,10 @@
 package com.promenar.infinity.ui.story
 
+import com.promenar.infinity.ui.common.InfinityPageState
+import com.promenar.infinity.ui.common.PageStateKind
+import com.promenar.infinity.ui.common.PageStateScene
+import com.promenar.infinity.resources.common_search_no_results
+import com.promenar.infinity.resources.token_filter_clear
 import com.promenar.infinity.ui.common.InfinityNoticeSource
 import com.promenar.infinity.ui.theme.InfinityPureBlack
 import androidx.compose.animation.Crossfade
@@ -396,7 +401,7 @@ internal fun TheaterHubScreen(
         if (widePaneMode) onSelectRoomInPane(id) else onOpenRoomFullScreen(id)
     }
 
-    val listPane: @Composable (Modifier) -> Unit = { paneMod ->
+    val listPane: @Composable (Modifier, Boolean) -> Unit = { paneMod, inShelf ->
         Column(
             modifier = paneMod
                 .fillMaxHeight()
@@ -540,6 +545,8 @@ internal fun TheaterHubScreen(
                         TheaterHubSubTab.ROOMS -> TheaterRoomsListPane(
                             rooms = state.rooms,
                             isLoading = state.isLoading,
+                            inShelf = inShelf,
+                            onCreateRoom = onCreateRoom,
                             lorebookFilters = state.roomLorebookFilters,
                             selectedLorebookKey = state.selectedLorebookKey,
                             onSelectLorebookFilter = vm::selectLorebookFilter,
@@ -552,6 +559,7 @@ internal fun TheaterHubScreen(
                         TheaterHubSubTab.CHARACTERS -> TheaterCharactersListPane(
                             characters = state.characters,
                             isLoading = state.isLoading,
+                            inShelf = inShelf,
                             selectedCharacterId = if (widePaneMode) selectedCharacterId else null,
                             providerModels = providerModels,
                             allTags = state.allCharacterTags,
@@ -715,7 +723,7 @@ internal fun TheaterHubScreen(
                     exit = if (animationsEnabled) shrinkHorizontally() + fadeOut() else ExitTransition.None,
                 ) {
                     Row(modifier = Modifier.fillMaxHeight()) {
-                        listPane(Modifier.width(shelfWidth))
+                        listPane(Modifier.width(shelfWidth), true)
                         Box(
                             modifier = Modifier
                                 .width(1.dp)
@@ -787,25 +795,15 @@ internal fun TheaterHubScreen(
                         ) {
                             // 首次快照未回包前保持静谧占位，避免冷启瞬闪空态文案。
                             if (!state.isLoading) {
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                                InfinityPageState(
+                                    scene = PageStateScene.Theater,
+                                    kind = PageStateKind.Empty,
+                                    title = stringResource(Res.string.theater_select_room_hint),
                                 ) {
-                                    Icon(
-                                        Icons.Rounded.TheaterComedy,
-                                        contentDescription = null,
-                                        tint = scheme.onSurfaceVariant,
-                                        modifier = Modifier.size(40.dp),
-                                    )
-                                    Text(
-                                        text = stringResource(Res.string.theater_select_room_hint),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = scheme.onSurfaceVariant,
-                                    )
                                     InfinityButton(
                                         text = stringResource(Res.string.theater_action_new_room),
                                         onClick = onCreateRoom,
-                                        variant = InfinityButtonVariant.Primary,
+                                        variant = InfinityButtonVariant.AccentSurface,
                                         icon = Icons.Rounded.Add,
                                     )
                                 }
@@ -815,7 +813,7 @@ internal fun TheaterHubScreen(
                 }
             }
         } else {
-            listPane(Modifier.fillMaxWidth())
+            listPane(Modifier.fillMaxWidth(), false)
         }
 
         val hubPreviewPlan by produceState<DesktopTheaterDropPlan?>(null, hubDropPreview) {
@@ -1086,6 +1084,8 @@ private sealed interface TheaterWidePanePage {
 private fun TheaterRoomsListPane(
     rooms: List<StoryRoomOverviewItem>,
     isLoading: Boolean,
+    inShelf: Boolean,
+    onCreateRoom: () -> Unit,
     lorebookFilters: List<TheaterLorebookFilterOption>,
     selectedLorebookKey: String?,
     onSelectLorebookFilter: (String?) -> Unit,
@@ -1137,7 +1137,37 @@ private fun TheaterRoomsListPane(
                     }
                 } else if (rooms.isEmpty()) {
                     item(key = "rooms-empty") {
-                        Surface(
+                        if (!inShelf) {
+                            if (selectedLorebookKey != null) {
+                                InfinityPageState(
+                                    scene = PageStateScene.Theater,
+                                    kind = PageStateKind.NoResults,
+                                    title = stringResource(Res.string.common_search_no_results),
+                                    modifier = Modifier.fillParentMaxHeight(),
+                                ) {
+                                    InfinityButton(
+                                        text = stringResource(Res.string.token_filter_clear),
+                                        onClick = { onSelectLorebookFilter(null) },
+                                        variant = InfinityButtonVariant.AccentSurface,
+                                    )
+                                }
+                            } else {
+                                InfinityPageState(
+                                    scene = PageStateScene.Theater,
+                                    kind = PageStateKind.Empty,
+                                    title = stringResource(Res.string.theater_empty_rooms_title),
+                                    detail = stringResource(Res.string.theater_empty_rooms_desc),
+                                    modifier = Modifier.fillParentMaxHeight(),
+                                ) {
+                                    InfinityButton(
+                                        text = stringResource(Res.string.theater_action_new_room),
+                                        onClick = onCreateRoom,
+                                        variant = InfinityButtonVariant.AccentSurface,
+                                        icon = Icons.Rounded.Add,
+                                    )
+                                }
+                            }
+                        } else Surface(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(top = 8.dp),
@@ -1531,6 +1561,7 @@ private fun TheaterRoomRow(
 private fun TheaterCharactersListPane(
     characters: List<CharacterCardEntity>,
     isLoading: Boolean,
+    inShelf: Boolean,
     selectedCharacterId: String?,
     providerModels: List<ModelInfo>,
     allTags: List<String>,
@@ -1577,7 +1608,30 @@ private fun TheaterCharactersListPane(
                 }
             } else if (characters.isEmpty()) {
                 item(key = "char-empty") {
-                    Surface(
+                    if (!inShelf) {
+                        if (selectedTag != null) {
+                            InfinityPageState(
+                                scene = PageStateScene.Theater,
+                                kind = PageStateKind.NoResults,
+                                title = stringResource(Res.string.common_search_no_results),
+                                modifier = Modifier.fillParentMaxHeight(),
+                            ) {
+                                InfinityButton(
+                                    text = stringResource(Res.string.token_filter_clear),
+                                    onClick = { onSelectTag(null) },
+                                    variant = InfinityButtonVariant.AccentSurface,
+                                )
+                            }
+                        } else {
+                            InfinityPageState(
+                                scene = PageStateScene.Theater,
+                                kind = PageStateKind.Empty,
+                                title = stringResource(Res.string.theater_empty_characters_title),
+                                detail = stringResource(Res.string.theater_empty_characters_desc),
+                                modifier = Modifier.fillParentMaxHeight(),
+                            )
+                        }
+                    } else Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = InfinityShapeTokens.Large,
                         color = scheme.surfaceContainerLow,

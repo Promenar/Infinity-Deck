@@ -84,6 +84,9 @@ Infinity Deck 的全站视觉气质定义为**「神秘、深邃、精致的星�
 | 场景 | 设计与交互基线 | 先查实现 |
 |---|---|---|
 | 外观与首页 | 经典和云银各自跟随明暗、主题色、动态取色及纯黑设置。一级入口共用浮屿导航、浮澜轻列表及选中底面，分组不编号。人物用圆形头像，房间属于场景，深幕用低对比斜剪卡司与蒙版，缺图保留可读层级。 | `IslandNavigation.kt`、`common/FloatingList.kt`、`hub/AgentHubScreen.kt`、`story/TheaterLobbyCast.kt` |
+| 菜单与通用弹层 | 经纬用图标轴对齐动作、标题和快捷键，悬停与键盘选中共用反馈。确认框和通用面板以浮澜的柔光、留白区分层次，危险操作单独着色。保留原触发方式和专用表单，新建会话选定智能体即进入。 | `common/InfinityDropdownMenu.kt`、`common/InfinityConfirmDialog.kt`、`common/InfinityBottomSheet.kt` |
+| 筛选与多选 | 经纬筛选和排序就近排列，数量与动作间用短线。浮澜批量操作显示已选数，每行勾选独立于当前浏览焦点。窄窗将次要操作收进更多，权限和可达性不变。 | `common/InfinityListTools.kt`、`files/FileManagerHeader.kt` |
+| 特殊状态与品牌 | 星隙用于无可读内容的独立区域。空列表、无结果、加载、失败与离线按实际来源区分，缓存和局部错误留在原位。恢复直接回到真实内容。星洄沿用灯珠变形的时间轴、投影与手势，空会话、设置、引导和屏保共享绘制，保留用户选择、减动态和防烧屏移位。 | `common/InfinityPageState.kt`、`chat/LedMorphWordmark.kt`、`chat/LedMorphFilaments.kt` |
 | 设置与表单 | 行序统一二级页分组、序号、行尾和分隔线。桌面舒展布局让标题与正文共享对齐线。模型选择、会话设置和智能体编辑沿用光谱的功能布局与经纬小标题，能力和容量取实际配置。 | `settings/`、`common/` |
 | 会话与检视器 | 保留左右身份差异、精序轮次线及编号。智能体与剧场检视器复用经纬，画室按潮线全宽。双栖工作区文件图标按目录深度对齐。多栏优先保证正文宽度。 | `chat/ChatScreen.kt`、`chat/ExecutionTurns.kt`、`story/TheaterInspectorTrace.kt` |
 | 工作台候选与变更 | 查找和命令按真实对象组织，引用仅来自当前工作区，键盘选择优先于发送。日志与文件差异分别表达，按已存事实定位。片段标注省略，统计缺失时保留已知范围。 | `common/QuickFinderPanel.kt`、`chat/WorkbenchReading.kt`、`chat/ExecutionLogDetail.kt`、`common/diff/FileDiffView.kt`、`git/WorkspaceSummary.kt` |
@@ -236,11 +239,13 @@ Infinity Deck 的视觉定位是 **「黑曜石光学工作台（Obsidian Optica
 
 | 级别 | Token（`InfinityShapeTokens`） | 数值 | 适用组件 |
 | :--- | :--- | :--- | :--- |
-| 微圆角 / 小圆角 | `XSmall` / `Small` | `4dp` / `8dp` | 分体操作内接边、状态徽章、下拉菜单项（同心圆角：`14dp = 6dp + 8dp`） |
+| 微圆角 / 小圆角 | `XSmall` / `Small` | `4dp` / `8dp` | 分体操作内接边、状态徽章 |
 | 筛选芯片 / 中圆角 | `Chip` / `Medium` | `10dp` / `12dp` | `InfinityFilterChip` / `InfinityChip`、内嵌代码卡、状态条 |
-| 输入框凹槽 / 桌面分组 | `Field` / Desktop Group | `14dp` | `InfinityTextField`、`InfinityDropdownMenu` 外壳、桌面端 `BettboxListGroup` |
+| 输入框凹槽 / 桌面分组 | `Field` / Desktop Group | `14dp` | `InfinityTextField`、桌面端 `BettboxListGroup` |
 | 大圆角 / 移动端分组 | `Large` / `ListGroup` | `16dp` / `20dp` | 内容卡、聊天气泡（用户右下 `4dp`）、移动端 `BettboxListGroup` |
-| 超大圆角 / 全胶囊 | `XLarge` / `Capsule` | `24dp` / `50%` | 对话框、底部弹层顶角、输入浮岛、通知胶囊与进度轨 |
+| 动作菜单 | `MenuCornerRadius` | `10dp` | 内衬和行圆角各 `5dp`，移动端行高至少 `48dp`，桌面至少 `35dp` |
+| 通用确认框与面板 | `InfinityPanelCorner` | `18dp` | 确认框最大宽度 `396dp`，窄窗外边距 `16dp`。专用面板沿用自身外壳 |
+| 超大圆角 / 全胶囊 | `XLarge` / `Capsule` | `24dp` / `50%` | 输入浮岛、通知胶囊与进度轨 |
 
 ### 6.2 按钮、芯片与列表行细节规范
 

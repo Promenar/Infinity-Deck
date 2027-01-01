@@ -35,7 +35,6 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Lan
 import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Icon
@@ -66,9 +65,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.promenar.infinity.data.local.ProviderConnectionOutcome
@@ -112,6 +109,10 @@ import com.promenar.infinity.resources.settings_provider_vertex_credentials_conf
 import com.promenar.infinity.resources.settings_provider_vertex_credentials_not_configured
 import com.promenar.infinity.resources.shared_btn_delete
 import com.promenar.infinity.resources.shared_btn_edit
+import com.promenar.infinity.ui.common.InfinityPageState
+import com.promenar.infinity.ui.common.PageStateKind
+import com.promenar.infinity.ui.common.PageStateScene
+import com.promenar.infinity.resources.fm_search_clear
 import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonSize
 import com.promenar.infinity.ui.common.InfinityButtonVariant
@@ -492,14 +493,19 @@ internal fun ProviderListScreenContent(
                         ProviderEmptyState(compactHeightEmptyState, actions.onAddProvider)
                     }
                 } else if (local == null) item("provider-no-results") {
-                    Text(
-                        text = stringResource(Res.string.common_search_no_results),
-                        modifier = (if (animate) Modifier.animateItem() else Modifier)
-                            .fillMaxWidth().padding(vertical = InfinitySpacing.XXLarge),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                    )
+                    InfinityPageState(
+                        scene = PageStateScene.Providers,
+                        kind = PageStateKind.NoResults,
+                        title = stringResource(Res.string.common_search_no_results),
+                        compact = compactHeightEmptyState,
+                        modifier = if (animate) Modifier.animateItem() else Modifier,
+                    ) {
+                        InfinityButton(
+                            text = stringResource(Res.string.fm_search_clear),
+                            onClick = { query = "" },
+                            variant = InfinityButtonVariant.AccentSurface,
+                        )
+                    }
                 }
             }
         }
@@ -666,69 +672,24 @@ private fun UnsupportedProviderCard(
 
 @Composable
 private fun ProviderEmptyState(compactHeight: Boolean, onAdd: () -> Unit) {
-    val title = stringResource(Res.string.provider_list_empty_title)
-    val addButton: @Composable () -> Unit = {
+    InfinityPageState(
+        scene = PageStateScene.Providers,
+        kind = PageStateKind.Empty,
+        title = stringResource(Res.string.provider_list_empty_title),
+        compact = compactHeight,
+        modifier = Modifier.testTag(UiTags.PROVIDER_LIST_EMPTY),
+    ) {
         InfinityButton(
             text = stringResource(Res.string.settings_add_provider),
             onClick = onAdd,
-            variant = InfinityButtonVariant.Primary,
+            variant = InfinityButtonVariant.AccentSurface,
             size = InfinityButtonSize.Standard,
             icon = Icons.Rounded.Add,
             modifier = Modifier
+                .padding(horizontal = InfinitySpacing.XLarge)
                 .heightIn(min = InfinitySpacing.MinimumTouchTarget)
                 .testTag(UiTags.PROVIDER_LIST_EMPTY_ADD),
         )
-    }
-    if (compactHeight) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = InfinitySpacing.XLarge, vertical = InfinitySpacing.Small)
-                .testTag(UiTags.PROVIDER_LIST_EMPTY),
-            horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Large),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            ProviderEmptyIcon(size = InfinitySpacing.MinimumTouchTarget)
-            Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
-            addButton()
-        }
-    } else {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = InfinitySpacing.XLarge, vertical = InfinitySpacing.XXLarge)
-                .testTag(UiTags.PROVIDER_LIST_EMPTY),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Medium),
-        ) {
-            ProviderEmptyIcon(size = 64.dp)
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(Modifier.size(4.dp))
-            addButton()
-        }
-    }
-}
-
-@Composable
-private fun ProviderEmptyIcon(size: Dp) {
-    Surface(
-        modifier = Modifier.size(size),
-        shape = MaterialTheme.shapes.extraLarge,
-        color = MaterialTheme.colorScheme.secondaryContainer,
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(
-                imageVector = Icons.Rounded.Psychology,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                modifier = Modifier.size(InfinitySpacing.XXLarge),
-            )
-        }
     }
 }
 

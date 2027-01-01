@@ -1,5 +1,8 @@
 package com.promenar.infinity.ui.files
 
+import com.promenar.infinity.ui.common.FloatingBatchMark
+import com.promenar.infinity.ui.theme.LocalDesktopReduceMotion
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -10,7 +13,6 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,11 +32,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
-import androidx.compose.material.icons.rounded.CheckBox
-import androidx.compose.material.icons.rounded.CheckBoxOutlineBlank
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.MoreVert
@@ -344,16 +343,11 @@ internal fun FileSortButton(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Icon(
-                Icons.AutoMirrored.Rounded.Sort,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(18.dp),
-            )
             Text(
                 keyLabel,
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f, fill = false),
                 maxLines = 1,
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis,
@@ -361,7 +355,7 @@ internal fun FileSortButton(
             Icon(
                 if (sort.ascending) Icons.Rounded.ArrowUpward else Icons.Rounded.ArrowDownward,
                 contentDescription = directionLabel,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(16.dp),
             )
         }
@@ -436,7 +430,7 @@ internal fun FileRow(
     selecting: Boolean,
     checked: Boolean,
     onClick: () -> Unit,
-    onToggleSelection: () -> Unit,
+    onToggleSelection: (() -> Unit)?,
     modifier: Modifier = Modifier,
     location: String? = null,
     treeRow: WorkspaceTreeRow? = null,
@@ -447,11 +441,11 @@ internal fun FileRow(
     val scheme = MaterialTheme.colorScheme
     val background by animateColorAsState(
         targetValue = when {
-            checked -> scheme.secondaryContainer
+            checked -> scheme.primary.copy(alpha = .115f)
             highlighted -> scheme.surfaceContainerHighest
             else -> Color.Transparent
         },
-        animationSpec = tween(InfinityMotion.DurationShort),
+        animationSpec = tween(if (LocalDesktopReduceMotion.current) 0 else InfinityMotion.DurationShort),
         label = "fm_row_bg",
     )
     val dragTools = (LocalConversationExtras.current as? com.promenar.infinity.ui.chat.TouchConversationTools)
@@ -463,12 +457,12 @@ internal fun FileRow(
             .padding(horizontal = InfinitySpacing.Small)
             .clip(RowShape)
             .background(background)
-            .then(dragTools?.dragHandle(item, onToggleSelection)
+            .then(onToggleSelection?.let { dragTools?.dragHandle(item, it) }
                 ?: if (selecting) Modifier else LocalConversationExtras.current?.fileSource(item) ?: Modifier)
             .infinityContextClickable(
-                onClick = { if (selecting) onToggleSelection() else onClick() },
+                onClick = { if (selecting && onToggleSelection != null) onToggleSelection() else onClick() },
                 onLongClick = if (location == null && dragTools == null) onToggleSelection else null,
-                onLongClickLabel = if (location == null && dragTools == null) toggleLabel else null,
+                onLongClickLabel = if (onToggleSelection != null && location == null && dragTools == null) toggleLabel else null,
             )
             .semantics { if (selecting) selected = checked }
             .heightIn(min = if (treeRow == null) InfinitySpacing.RowTwoLineHeight else InfinitySpacing.MinimumTouchTarget)
@@ -498,7 +492,7 @@ private fun RowScope.StandardFileLabel(
     selecting: Boolean,
     checked: Boolean,
     toggleLabel: String,
-    onToggleSelection: () -> Unit,
+    onToggleSelection: (() -> Unit)?,
 ) {
     val scheme = MaterialTheme.colorScheme
     Box(
@@ -506,7 +500,7 @@ private fun RowScope.StandardFileLabel(
             .size(InfinitySpacing.MinimumTouchTarget)
             .clip(CircleShape)
             .then(
-                if (location == null) {
+                if (location == null && onToggleSelection != null) {
                     Modifier.clickable(role = Role.Checkbox, onClickLabel = toggleLabel, onClick = onToggleSelection)
                 } else {
                     Modifier
@@ -516,15 +510,11 @@ private fun RowScope.StandardFileLabel(
     ) {
         Crossfade(
             targetState = selecting,
-            animationSpec = tween(InfinityMotion.DurationShort),
+            animationSpec = tween(if (LocalDesktopReduceMotion.current) 0 else InfinityMotion.DurationShort),
             label = "fm_row_leading",
         ) { inSelection ->
             if (inSelection) {
-                Icon(
-                    imageVector = if (checked) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank,
-                    contentDescription = null,
-                    tint = if (checked) scheme.primary else scheme.onSurfaceVariant,
-                )
+                FloatingBatchMark(checked)
             } else {
                 FileTypeBadge(item)
             }
@@ -534,7 +524,7 @@ private fun RowScope.StandardFileLabel(
     Column(Modifier.weight(1f).padding(vertical = InfinitySpacing.Small), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         val tag = item.knowledge?.collectionTag
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            FileNameText(item.name, Modifier.weight(1f, fill = false))
+            FileNameText(item.name, checked, Modifier.weight(1f, fill = false))
             if (tag != null) FileCollectionTagChip(tag)
         }
         if (location != null) {
@@ -639,13 +629,17 @@ internal fun FileTile(
     selecting: Boolean,
     checked: Boolean,
     onClick: () -> Unit,
-    onToggleSelection: () -> Unit,
+    onToggleSelection: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
     val tileBackground by animateColorAsState(
-        targetValue = if (highlighted && !checked) scheme.surfaceContainerHighest else scheme.surfaceContainerLow,
-        animationSpec = tween(InfinityMotion.DurationShort),
+        targetValue = when {
+            checked -> scheme.primary.copy(alpha = .115f).compositeOver(scheme.surfaceContainerLow)
+            highlighted -> scheme.surfaceContainerHighest
+            else -> scheme.surfaceContainerLow
+        },
+        animationSpec = tween(if (LocalDesktopReduceMotion.current) 0 else InfinityMotion.DurationShort),
         label = "fm_tile_bg",
     )
     val dragTools = (LocalConversationExtras.current as? com.promenar.infinity.ui.chat.TouchConversationTools)
@@ -655,13 +649,12 @@ internal fun FileTile(
         modifier = modifier
             .clip(TileShape)
             .background(tileBackground)
-            .then(if (checked) Modifier.border(2.dp, scheme.primary, TileShape) else Modifier)
-            .then(dragTools?.dragHandle(item, onToggleSelection)
+            .then(onToggleSelection?.let { dragTools?.dragHandle(item, it) }
                 ?: if (selecting) Modifier else LocalConversationExtras.current?.fileSource(item) ?: Modifier)
             .infinityContextClickable(
-                onClick = { if (selecting) onToggleSelection() else onClick() },
+                onClick = { if (selecting && onToggleSelection != null) onToggleSelection() else onClick() },
                 onLongClick = if (dragTools == null) onToggleSelection else null,
-                onLongClickLabel = if (dragTools == null) toggleLabel else null,
+                onLongClickLabel = if (onToggleSelection != null && dragTools == null) toggleLabel else null,
             )
             .semantics { if (selecting) selected = checked }
             .padding(horizontal = InfinitySpacing.Small, vertical = InfinitySpacing.Medium)
@@ -670,24 +663,20 @@ internal fun FileTile(
         verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
     ) {
         Box(contentAlignment = Alignment.TopEnd) {
+            val duration = if (LocalDesktopReduceMotion.current) 0 else InfinityMotion.DurationShort
             FileTypeBadge(item, size = 48.dp)
             androidx.compose.animation.AnimatedVisibility(
                 visible = selecting,
-                enter = scaleIn(tween(InfinityMotion.DurationShort), initialScale = 0.8f) + fadeIn(tween(InfinityMotion.DurationShort)),
-                exit = scaleOut(tween(InfinityMotion.DurationShort), targetScale = 0.8f) + fadeOut(tween(InfinityMotion.DurationShort)),
+                enter = scaleIn(tween(duration), initialScale = 0.8f) + fadeIn(tween(duration)),
+                exit = scaleOut(tween(duration), targetScale = 0.8f) + fadeOut(tween(duration)),
             ) {
-                Icon(
-                    imageVector = if (checked) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank,
-                    contentDescription = null,
-                    tint = if (checked) scheme.primary else scheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp).background(scheme.surface, InfinityShapeTokens.XSmall),
-                )
+                FloatingBatchMark(checked, Modifier.background(scheme.surface, CircleShape))
             }
         }
         Text(
             text = item.name,
             style = MaterialTheme.typography.bodySmall,
-            color = scheme.onSurface,
+            color = if (checked) scheme.primary else scheme.onSurface,
             textAlign = TextAlign.Center,
             minLines = 2,
             maxLines = 2,
@@ -755,11 +744,11 @@ private const val DisabledUpEntryAlpha = 0.38f
 
 /** 列表行文件名：单行，放不下时省略中间，保留开头与扩展名。 */
 @Composable
-private fun FileNameText(name: String, modifier: Modifier = Modifier) {
+private fun FileNameText(name: String, checked: Boolean, modifier: Modifier = Modifier) {
     Text(
         text = name,
         style = MaterialTheme.typography.bodyLarge,
-        color = MaterialTheme.colorScheme.onSurface,
+        color = if (checked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
         maxLines = 1,
         overflow = TextOverflow.MiddleEllipsis,
         modifier = modifier,

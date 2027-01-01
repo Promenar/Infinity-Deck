@@ -2,6 +2,8 @@
 
 package com.promenar.infinity.ui.files
 
+import com.promenar.infinity.ui.common.sequenceFilterSurface
+import com.promenar.infinity.ui.common.FilterActionDivider
 import com.promenar.infinity.ui.common.InfinityNoticeSource
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -44,7 +46,6 @@ import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOff
-import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.MaterialTheme
@@ -103,6 +104,15 @@ import com.promenar.infinity.resources.fm_search_empty
 import com.promenar.infinity.resources.fm_search_hint
 import com.promenar.infinity.resources.fm_share
 import com.promenar.infinity.resources.fm_share_failed
+import androidx.compose.material.icons.rounded.Refresh
+import com.promenar.infinity.resources.fm_search_close
+import com.promenar.infinity.resources.shared_loading
+import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonVariant
+import com.promenar.infinity.ui.common.InfinityPageState
+import com.promenar.infinity.ui.common.PageStateKind
+import com.promenar.infinity.ui.common.PageStateScene
+import com.promenar.infinity.ui.theme.rememberLastNonNull
 import com.promenar.infinity.ui.common.FolderStatusMessage
 import com.promenar.infinity.ui.common.InfinityDropdownMenu
 import com.promenar.infinity.ui.common.InfinityFloatingActionButton
@@ -443,14 +453,18 @@ private fun FileListColumn(state: FileManagerUiState, actions: FileManagerUiActi
                 exit = InfinityMotion.shrinkOut,
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(start = InfinitySpacing.Small, end = InfinitySpacing.XSmall),
-                    verticalAlignment = Alignment.Top,
+                    modifier = Modifier.fillMaxWidth()
+                        .padding(horizontal = InfinitySpacing.Small)
+                        .sequenceFilterSurface()
+                        .padding(start = InfinitySpacing.XSmall, end = InfinitySpacing.XSmall),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (state.path == "/") {
                         FolderCountLine(state, Modifier.weight(1f))
                     } else {
                         FileBreadcrumbs(crumbs = state.fullCrumbs(), onGo = controller::goTo, modifier = Modifier.weight(1f))
                     }
+                    FilterActionDivider()
                     FileSortButton(
                         sort = state.sort,
                         onKey = controller::setSortKey,
@@ -503,7 +517,7 @@ private fun FolderCountLine(state: FileManagerUiState, modifier: Modifier) {
                     pluralStringResource(Res.plurals.fm_folder_count, folders, folders),
                     pluralStringResource(Res.plurals.fm_file_count, files, files),
                 ),
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 modifier = Modifier.testTag(UiTags.FM_FOLDER_COUNT),
@@ -549,21 +563,34 @@ private fun FileListPhaseContent(
 ) {
     val controller = actions.controller
     val search = state.search
-    val loadError = state.loadError
+    // 错误退场期间保留对应文案，重试只触发真实目录刷新。
+    val loadError = rememberLastNonNull(state.loadError)
+    val compact = actions.host.workspaceTree
     when {
         phase == FileListPhase.Search && search != null -> SearchResults(state, search, actions, modifier)
         phase == FileListPhase.Error && loadError != null -> Box(modifier.testTag(UiTags.FM_LOAD_ERROR)) {
-            FolderStatusMessage(
-                text = stringResource(opCodeReasonResource(loadError)),
-                error = true,
-                icon = Icons.Rounded.ErrorOutline,
-                action = { InfinityPillButton(text = stringResource(Res.string.fm_retry), onClick = controller::refresh) },
-            )
+            val title = stringResource(opCodeReasonResource(loadError))
+            if (compact) {
+                FolderStatusMessage(
+                    text = title,
+                    error = true,
+                    icon = Icons.Rounded.ErrorOutline,
+                    action = { InfinityPillButton(text = stringResource(Res.string.fm_retry), onClick = controller::refresh) },
+                )
+            } else {
+                InfinityPageState(PageStateScene.Files, PageStateKind.Error, title) {
+                    InfinityButton(
+                        text = stringResource(Res.string.fm_retry),
+                        onClick = controller::refresh,
+                        enabled = state.loadError != null && !state.loading,
+                        icon = Icons.Rounded.Refresh,
+                        variant = InfinityButtonVariant.AccentSurface,
+                    )
+                }
+            }
         }
-        phase == FileListPhase.Loading -> Box(modifier, contentAlignment = Alignment.Center) {
-            InfinityLoadingIndicator()
-        }
-        phase == FileListPhase.Unavailable -> LocationUnavailable(modifier)
+        phase == FileListPhase.Loading -> FolderLoading(modifier, compact)
+        phase == FileListPhase.Unavailable -> LocationUnavailable(modifier, compact)
         phase == FileListPhase.Grid -> FileGrid(state, actions, modifier)
         phase == FileListPhase.List -> FileList(state, actions, modifier)
         // 退出中的一态可能已拿到新状态（如搜索刚关闭），留空等它淡出。
@@ -679,9 +706,9 @@ private fun FileList(state: FileManagerUiState, actions: FileManagerUiActions, m
                     onClick = {
                         if (tree != null && item.isDirectory) tree.toggle(item) else controller.openItem(item)
                     },
-                    onToggleSelection = {
+                    onToggleSelection = if (!state.canSelectEntries) null else ({
                         if (row != null && row.depth > 0) actions.selectTreeChild(item) else controller.toggleSelection(item)
-                    },
+                    }),
                     modifier = if (branchMoving && row != null) row.reveal else Modifier.animateItem(
                         fadeInSpec = if (animationsEnabled) tween(InfinityMotion.effectiveDurationMedium) else null,
                         placementSpec = if (animationsEnabled) spring(stiffness = Spring.StiffnessMediumLow, visibilityThreshold = IntOffset.VisibilityThreshold) else null,
@@ -733,7 +760,7 @@ private fun FileGrid(state: FileManagerUiState, actions: FileManagerUiActions, m
                 selecting = state.selecting,
                 checked = item.ref.path in state.selection,
                 onClick = { controller.openItem(item) },
-                onToggleSelection = { controller.toggleSelection(item) },
+                onToggleSelection = if (state.canSelectEntries) ({ controller.toggleSelection(item) }) else null,
                 modifier = Modifier.animateItem(
                     fadeInSpec = if (animationsEnabled) tween(InfinityMotion.DurationMedium) else null,
                     placementSpec = if (animationsEnabled) spring(stiffness = Spring.StiffnessMediumLow, visibilityThreshold = IntOffset.VisibilityThreshold) else null,
@@ -744,16 +771,35 @@ private fun FileGrid(state: FileManagerUiState, actions: FileManagerUiActions, m
     }
 }
 
+@Composable
+private fun FolderLoading(modifier: Modifier, compact: Boolean) {
+    if (compact) {
+        Box(modifier, contentAlignment = Alignment.Center) { InfinityLoadingIndicator() }
+    } else {
+        InfinityPageState(
+            scene = PageStateScene.Files,
+            kind = PageStateKind.Loading,
+            title = stringResource(Res.string.shared_loading),
+            modifier = modifier,
+        )
+    }
+}
+
 /** 宿主范围内没有可用位置（例如 Linux 主目录尚未就绪）。位置列表刚开始加载时先显示加载指示，避免一闪而过。 */
 @Composable
-private fun LocationUnavailable(modifier: Modifier) {
+private fun LocationUnavailable(modifier: Modifier, compact: Boolean) {
     val settled by produceState(initialValue = false) {
         delay(LocationSettleMillis)
         value = true
     }
     Box(modifier.testTag(UiTags.FM_LOCATION_UNAVAILABLE), contentAlignment = Alignment.Center) {
         if (settled) {
-            FolderStatusMessage(text = stringResource(Res.string.fm_location_unavailable), icon = Icons.Rounded.ErrorOutline)
+            val title = stringResource(Res.string.fm_location_unavailable)
+            if (compact) {
+                FolderStatusMessage(text = title, icon = Icons.Rounded.ErrorOutline)
+            } else {
+                InfinityPageState(PageStateScene.Files, PageStateKind.Error, title)
+            }
         } else {
             InfinityLoadingIndicator()
         }
@@ -771,31 +817,36 @@ private fun EmptyFolder(state: FileManagerUiState, actions: FileManagerUiActions
     val text = if (state.location?.id == SESSIONS_LOCATION_ID) Res.string.fm_empty_sessions else Res.string.fm_empty_folder
     val offerCreate = actions.host.settingsPage && !state.selecting && state.writable()
     val importAction = actions.importFromDevice
-    FolderStatusMessage(
-        text = stringResource(text),
-        icon = if (offerCreate) Icons.Rounded.FolderOpen else Icons.Rounded.FolderOff,
-        modifier = Modifier.testTag(UiTags.FM_EMPTY),
-        action = {
-            if (offerCreate) {
-                InfinityPillRow(modifier = Modifier.padding(top = InfinitySpacing.Large), reverseWhenStacked = false) {
-                    InfinityPillButton(
-                        text = stringResource(Res.string.fm_new_folder),
-                        onClick = { actions.openDialog(FileManagerDialog.NewFolder) },
-                        tone = InfinityPillTone.PRIMARY,
-                        icon = Icons.Rounded.CreateNewFolder,
-                        modifier = Modifier.testTag(UiTags.FM_EMPTY_NEW_FOLDER),
-                    )
-                    if (importAction != null) {
-                        InfinityPillButton(
-                            text = stringResource(Res.string.fm_import_short),
-                            onClick = importAction,
-                            icon = Icons.Rounded.UploadFile,
-                            modifier = Modifier.testTag(UiTags.FM_EMPTY_IMPORT),
-                        )
-                    }
-                }
+    val modifier = Modifier.testTag(UiTags.FM_EMPTY)
+    if (actions.host.workspaceTree && !offerCreate) {
+        FolderStatusMessage(text = stringResource(text), icon = Icons.Rounded.FolderOff, modifier = modifier)
+        return
+    }
+    val create: @Composable () -> Unit = {
+        InfinityPillRow(reverseWhenStacked = false) {
+            InfinityPillButton(
+                text = stringResource(Res.string.fm_new_folder),
+                onClick = { actions.openDialog(FileManagerDialog.NewFolder) },
+                tone = InfinityPillTone.PRIMARY,
+                icon = Icons.Rounded.CreateNewFolder,
+                modifier = Modifier.testTag(UiTags.FM_EMPTY_NEW_FOLDER),
+            )
+            if (importAction != null) {
+                InfinityPillButton(
+                    text = stringResource(Res.string.fm_import_short),
+                    onClick = importAction,
+                    icon = Icons.Rounded.UploadFile,
+                    modifier = Modifier.testTag(UiTags.FM_EMPTY_IMPORT),
+                )
             }
-        },
+        }
+    }
+    InfinityPageState(
+        scene = PageStateScene.Files,
+        kind = PageStateKind.Empty,
+        title = stringResource(text),
+        modifier = modifier,
+        action = if (offerCreate) create else null,
     )
 }
 
@@ -808,11 +859,20 @@ private fun SearchResults(state: FileManagerUiState, search: FileSearchState, ac
         search.text.isBlank() && search.types.isEmpty() && search.modifiedAfter == null -> Box(modifier) {
             FolderStatusMessage(text = stringResource(Res.string.fm_search_hint), icon = Icons.Rounded.SearchOff)
         }
-        search.running && search.hits.isEmpty() -> Box(modifier, contentAlignment = Alignment.Center) {
-            InfinityLoadingIndicator()
-        }
+        search.running && search.hits.isEmpty() -> FolderLoading(modifier, actions.host.workspaceTree)
         search.hits.isEmpty() -> Box(modifier.testTag(UiTags.FM_EMPTY)) {
-            FolderStatusMessage(text = stringResource(Res.string.fm_search_empty), icon = Icons.Rounded.SearchOff)
+            val title = stringResource(Res.string.fm_search_empty)
+            if (actions.host.workspaceTree) {
+                FolderStatusMessage(text = title, icon = Icons.Rounded.SearchOff)
+            } else {
+                InfinityPageState(PageStateScene.Files, PageStateKind.NoResults, title) {
+                    InfinityButton(
+                        text = stringResource(Res.string.fm_search_close),
+                        onClick = controller::closeSearch,
+                        variant = InfinityButtonVariant.AccentSurface,
+                    )
+                }
+            }
         }
         else -> Box(modifier) {
             val animationsEnabled = rememberAnimationsEnabled()
@@ -827,7 +887,7 @@ private fun SearchResults(state: FileManagerUiState, search: FileSearchState, ac
                         selecting = false,
                         checked = false,
                         onClick = { controller.reveal(hit) },
-                        onToggleSelection = {},
+                        onToggleSelection = null,
                         modifier = Modifier.animateItem(
                             fadeInSpec = if (animationsEnabled) tween(InfinityMotion.DurationMedium) else null,
                             placementSpec = if (animationsEnabled) spring(stiffness = Spring.StiffnessMediumLow, visibilityThreshold = IntOffset.VisibilityThreshold) else null,
