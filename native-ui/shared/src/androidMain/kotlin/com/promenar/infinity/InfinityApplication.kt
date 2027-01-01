@@ -2371,6 +2371,34 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
         )
     }
 
+    /** 基准只使用包内样本和新建目录，不绑定数据库会话、用户挂载、密钥或远端认证。 */
+    internal val executionBench by lazy {
+        val store = com.promenar.infinity.ui.developer.DeveloperModeStore.get(this)
+        com.promenar.infinity.startup.diagnostics.ExecutionBench(
+            CoroutineScope(SupervisorJob() + Dispatchers.IO),
+            allowed = {
+                BuildConfig.DISTRIBUTION == "sideload" && store.isEnabled() && store.adbBridgeEnabled.value &&
+                    startupState.value == BackupStartupState.Ready
+            },
+            now = android.os.SystemClock::elapsedRealtime,
+        ) { mode, suite ->
+            com.promenar.infinity.startup.diagnostics.runExecutionSamples(this, mode, suite) { workspace, home, environment ->
+                com.promenar.infinity.data.exec.BuiltinExecService(
+                    workspace = com.promenar.infinity.startup.diagnostics.NoSessionWorkspace,
+                    runner = backgroundCommandRunner,
+                    environment = environment,
+                    sessionWorkspace = { workspace },
+                    sessionMode = { mode },
+                    sessionHome = { home },
+                    runtimeDataMonitor = runtimeDataMonitor,
+                    linuxRuntime = if (mode == com.promenar.infinity.domain.model.SessionRunMode.LINUX) linux.runtime else null,
+                    hostBridge = hostToolBridge,
+                    hostGit = hostGit,
+                )
+            }
+        }.also { store.onAdbRevoked = it::revoke }
+    }
+
     val builtinExecService: com.promenar.infinity.data.exec.BuiltinExecService by lazy {
         com.promenar.infinity.data.exec.BuiltinExecService(
             workspace = workspaceRepository as com.promenar.infinity.data.repository.WorkspaceCommandHost,

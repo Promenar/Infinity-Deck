@@ -77,7 +77,12 @@ class DeveloperUnlockCounterTest {
         store.setEnabled(true)
         assertThat(store.isAdbBridgeEnabled()).isTrue()
 
+        var revoked = 0
+        store.onAdbRevoked = { revoked++ }
         store.setAdbBridgeEnabled(false)
+        assertThat(revoked).isEqualTo(1)
+        store.setEnabled(false)
+        assertThat(revoked).isEqualTo(2)
         assertThat(store.adbBridgeEnabled.value).isFalse()
         assertThat(store.isAdbBridgeEnabled()).isFalse()
         assertThat(DeveloperModeStore(prefs).adbBridgeEnabled.value).isFalse()

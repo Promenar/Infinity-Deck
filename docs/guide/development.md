@@ -2,7 +2,7 @@
 
 > 所属：[使用指南](README.md)
 
-当前源码版本位于 `native-ui/app/build.gradle.kts`（当前为 **`v0.173.3-beta` / `versionCode 441`，macOS `1.173.4`**），完整渠道说明与底层原生依赖细节见 [发行渠道构建说明](../distribution-builds.md)。
+当前源码版本位于 `native-ui/app/build.gradle.kts`（当前为 **`v0.173.4-beta` / `versionCode 442`，macOS `1.173.4`**），完整渠道说明与底层原生依赖细节见 [发行渠道构建说明](../distribution-builds.md)。
 
 ---
 
@@ -118,6 +118,20 @@ adb shell dumpsys activity provider com.promenar.infinity/com.promenar.infinity.
 ```
 
 脱敏与安全边界：Sideload 正式版与 Debug 版在同时开启开发者模式与「ADB 实时调试桥」后，开放本地 ADB 脱敏正文与深层类型保真 JSON 入参/回执，涵盖普通会话与剧场房间（含 `sessions` 合并列表、剧场活跃分支私聊消息、思考过程 `reasoning`、同步回合、状态板工具载荷及防剧透锁定房间业务正文）；Play 正式版自动走 `distribution_policy` 省略，应用内分享导出仍维持严格模式。密钥工具（`request_secret` / `show_secret` / `capture_secret` 及保密回执）始终硬省略，普通持久化文本先全量清洗凭据再裁剪。新增或改动核心业务逻辑、工具契约或持久化字段时，应同步检查并更新诊断导出覆盖度。
+
+### 本机执行基准（Android 侧载）
+
+打开开发者模式与 ADB 实时调试桥，保持应用在前台。使用单台已授权的设备，在仓库根运行以下命令。多设备时显式传入 `--serial`。输出为每轮一行的 JSON，命令不调用模型、不新建用户会话，不需要提供商配置。
+
+```sh
+python3 scripts/dev/adb_execution_bench.py --suite git --modes builtin linux
+python3 scripts/dev/adb_execution_bench.py --suite standard
+```
+
+- `git` 在两种会话模式下调用同一个原生 Git，分别建立临时仓库并做 20 次本地克隆。验证显式分支、两次提交、索引、引用日志、工作树、文件内容以及拒绝覆盖已有目标。正常拒绝覆盖是预期行为。
+- `standard` 默认按内置、Linux、Linux、内置运行。每轮做一次结构化克隆，执行三次短命令和三份固定的文件、源码、Git、JSON、XLSX、SQLite、FLAC、npm、C 编译、ZIP 模块及 rg 样本。耗时均为毫秒。每项的 `Ok0` 至 `Ok2` 为三次结果，只有成功项包含对应的 `Ms` 值。缺少 npm、cc 单独报告，已检测到但运行失败仍算失败。导入检查仅代表测试环境，内置用户站点未加载。Linux 使用设备已安装的运行环境及隔离的临时主目录。
+- 协议为诊断 Provider 的 `--bench`，仅接受 arm、start、status、cancel、close 和固定样本枚举。保留 DUMP 权限和现有开关要求，未导出 Provider，未增加端口。每个进程同时只允许一份有效期 15 分钟的测试授权、一个活动任务，最多登记 32 个任务号。宿主脚本在退出时关闭授权，关闭任一应用开关也会撤销授权。重复提交同一任务号只读取已有状态。取消后应等执行器退出再开始下一轮。
+- 所有样本都在应用缓存下新建临时工作区，复用生产执行器，不挂载用户会话、技能目录或密钥，不接收外部命令、项目路径和自定义脚本。正常结束或取消会清理临时目录。应用进程被系统强制终止时，任务状态不跨进程保留，残留测试文件可能留在缓存中。不要在实际任务执行或设备过热时比较耗时。
 
 ---
 

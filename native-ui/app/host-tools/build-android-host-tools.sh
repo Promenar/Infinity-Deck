@@ -105,13 +105,14 @@ done
   cd "$SRC/git"
   # Bionic 没有 pthread cancellation，保留 Git 的线程与 fork 前后的信号屏蔽。
   patch -p1 < "$SCRIPT_DIR/git-bionic.patch"
+  # Bionic 的应用用户可能没有 pw_gecos。让 Git 在写引用日志时按上游逻辑使用登录名。
   # Make 自身用宿主 /bin/sh，Git 运行时用 Android 的 shell。Git 的 HTTP(S) helper 共用一个 ELF。
   "$MAKE" -j "$JOBS" uname_S=Android uname_M=aarch64 prefix=/system \
     CC="$CC" AR="$AR" CFLAGS="$CFLAGS" LDFLAGS="$LDFLAGS" \
     'SHELL_PATH_CQ="/system/bin/sh"' \
     NO_PERL=YesPlease NO_PYTHON=YesPlease NO_TCLTK=YesPlease NO_GETTEXT=YesPlease \
     NO_EXPAT=YesPlease NO_ICONV=YesPlease NO_PCRE=YesPlease NO_OPENSSL=YesPlease NO_RUST=YesPlease \
-    NO_LIBGEN_H=YesPlease HAVE_CLOCK_GETTIME=YesPlease \
+    NO_LIBGEN_H=YesPlease NO_GECOS_IN_PWENT=YesPlease HAVE_CLOCK_GETTIME=YesPlease \
     HAVE_DEV_TTY=YesPlease CSPRNG_METHOD=arc4random PTHREAD_LIBS=-pthread \
     CURL_CFLAGS="-I$SRC/curl/include" CURL_LIBCURL="$SRC/curl/lib/.libs/libcurl.a" \
     git git-remote-http

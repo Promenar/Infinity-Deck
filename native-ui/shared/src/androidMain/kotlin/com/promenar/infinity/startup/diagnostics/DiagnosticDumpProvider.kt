@@ -71,6 +71,7 @@ class DiagnosticDumpProvider : ContentProvider() {
                 val store = DeveloperModeStore.get(app)
                 DiagnosticDump(
                     debug = BuildConfig.DEBUG,
+                    benchmark = { app.executionBench.handle(it) },
                     developerModeEnabled = { store.isEnabled() },
                     adbBridgeEnabled = { store.adbBridgeEnabled.value },
                     exporter = {
@@ -154,6 +155,7 @@ internal class DiagnosticDump(
     private val recent: suspend (String?, Int) -> List<UnifiedDiagnosticRecord> = { session, limit ->
         AppDiagnostics.readRecentEvents(session, limit, acceptReference = true)
     },
+    private val benchmark: ((List<String>) -> String)? = null,
     private val threadSnapshot: () -> Map<Thread, Array<StackTraceElement>> = Thread::getAllStackTraces,
 ) {
     suspend fun lines(
@@ -164,6 +166,10 @@ internal class DiagnosticDump(
         return when (args.firstOrNull() ?: "--recent") {
             "--help" -> if (args.size == 1) listOf(help()) else invalidArguments()
             "--recent" -> readRecent(args.drop(1))
+            "--bench" -> {
+                blockedReason()?.let { return blocked(it) }
+                listOf(benchmark?.invoke(args.drop(1)) ?: return invalidArguments())
+            }
             "--sessions" -> if (args.size == 1) withExporter { it.listRecentSessions(50) } else invalidArguments()
             "--trace" -> readTrace(args.drop(1), deadline)
             "--call", "--message" -> readDetail(args.first(), args.drop(1), deadline)

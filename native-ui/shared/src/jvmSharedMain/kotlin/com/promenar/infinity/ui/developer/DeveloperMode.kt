@@ -57,6 +57,9 @@ class DeveloperModeStore(private val prefs: KeyValueStore) {
     private val adbBridgeState = MutableStateFlow(prefs.getBoolean(KEY_ADB_BRIDGE_ENABLED, true))
     val adbBridgeEnabled: StateFlow<Boolean> = adbBridgeState.asStateFlow()
 
+    // 关掉任一开关就立即撤销本进程的临时执行权限，快速关开也不能复活旧任务。
+    @Volatile internal var onAdbRevoked: (() -> Unit)? = null
+
     fun isEnabled(): Boolean = state.value
 
     fun isAdbBridgeEnabled(): Boolean = state.value && adbBridgeState.value
@@ -64,11 +67,13 @@ class DeveloperModeStore(private val prefs: KeyValueStore) {
     fun setEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_ENABLED, enabled).apply()
         state.value = enabled
+        if (!enabled) onAdbRevoked?.invoke()
     }
 
     fun setAdbBridgeEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_ADB_BRIDGE_ENABLED, enabled).apply()
         adbBridgeState.value = enabled
+        if (!enabled) onAdbRevoked?.invoke()
     }
 
     companion object {

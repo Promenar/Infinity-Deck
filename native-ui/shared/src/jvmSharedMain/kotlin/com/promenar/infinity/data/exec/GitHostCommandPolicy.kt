@@ -78,7 +78,8 @@ internal object GitHostCommandPolicy {
     fun optionConsumesValue(command: String, option: String): Boolean = option in optionsWithValues || when (option) {
         "--branch" -> command == "clone"
         "-e" -> command == "grep"
-        "-b", "-B" -> command in setOf("clone", "checkout")
+        "-b" -> command in setOf("init", "clone", "checkout")
+        "-B" -> command in setOf("clone", "checkout")
         "-c", "-C" -> command == "switch"
         "-m" -> command in setOf("commit", "merge", "tag")
         "-o" -> command == "clone"

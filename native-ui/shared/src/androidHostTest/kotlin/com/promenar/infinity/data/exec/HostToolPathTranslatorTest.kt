@@ -54,6 +54,29 @@ class HostToolPathTranslatorTest {
         assertTrue(args("ffmpeg", "-i", "in.mp4", "out.mp4").containsAll(listOf("-threads", "3", work.resolve("in.mp4").path, work.resolve("out.mp4").path)))
     }
 
+    @Test fun gitInitPreservesBranchValuesAndChecksDestinationWithinMount() {
+        val work = temp.newFolder().canonicalFile
+        val nested = work.resolve("source").apply { mkdir() }
+        val translator = HostToolPathTranslator(mapOf("/workspace" to work))
+        fun args(vararg values: String) = translator.translate("git", "/workspace", values.toList(), 2).arguments
+
+        assertEquals(listOf("init", "-b", "main", work.resolve("g67").path), args("init", "-b", "main", "g67"))
+        assertEquals(listOf("-C", nested.path, "init", "-b", "feature/main", nested.resolve("my repo").path),
+            args("-C", "source", "init", "-b", "feature/main", "./my repo"))
+        assertEquals(listOf("init", "--initial-branch=main", work.resolve("repo").path),
+            args("init", "--initial-branch=main", "/workspace/repo"))
+        assertFalse(GitHostConfig.optionConsumesValue("init", "-B"))
+        assertFalse(GitHostConfig.optionConsumesValue("status", "-b"))
+        assertEquals("GIT_ARGUMENT", assertThrows(HostToolException::class.java) { args("init", "-b") }.code)
+        assertEquals("GIT_OPTION_BLOCKED", assertThrows(HostToolException::class.java) {
+            args("init", "-b", "main", "--template=/etc", "repo")
+        }.code)
+        Files.createSymbolicLink(work.resolve("outside").toPath(), temp.root.toPath())
+        for (path in listOf("../repo", "/etc/repo", "outside/repo")) {
+            assertEquals("TOOL_PATH", assertThrows(HostToolException::class.java) { args("init", "-b", "main", path) }.code)
+        }
+    }
+
     @Test fun translatesCommonSearchArchiveAndSqliteOptions() {
         val work = temp.newFolder().canonicalFile
         val translator = HostToolPathTranslator(mapOf("/workspace" to work))

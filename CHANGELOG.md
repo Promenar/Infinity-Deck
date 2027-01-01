@@ -14,6 +14,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.173.4-beta] - 2027-01-01
+
+- Android 侧载版 Git 启用 NO_GECOS_IN_PWENT，避免在缺少用户描述的 Android 设备上写入克隆引用日志时读取空指针。修复 init -b 将分支名解析成工作区路径的问题，保留现有路径与参数约束。
+- 诊断桥新增限时固定基准任务。直接复用内置与 Linux 正式执行器，使用独立临时工作区，支持查询、取消与自动关闭。新增宿主 A/B 对照脚本、原生克隆与授权回归用例。
+
 ## [0.173.3-beta] - 2027-01-01
 
 - 修复通过备份恢复或跨设备全量同步迁移而来的历史会话（工作区位于 `backup-restore-runtime-v1/restore-<txId>/`）及 Android 附加私有目录（`files/workspaces/`）下的旧会话无法删除、点击删除后提示「无法更新会话，请重试」且删除确认弹窗缺失文件摘要的问题。新增共享 `SessionWorkspaceRootPolicy` 统一核验主工作区父目录、宿主登记的附加私有父目录与带有效 `.restore-owner` 且非清理/非恢复中的备份恢复容器，完整支持直接删除、归档进知识库、转为项目空间以及中断后的 `PREPARED`/`DB_COMMITTED` 启动崩溃恢复，并兼容 Android `/data/data` 与 `/data/user/0` bind-mount 别名重绑定与跨别名独占有根核验。
