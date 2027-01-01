@@ -118,11 +118,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
@@ -1383,7 +1381,7 @@ internal fun RecordingPageContent(
     var batchConfirmation by remember { mutableStateOf<List<RecordingSession>?>(null) }
     var confirmationVisible by remember { mutableStateOf(false) }
     val deleting = batchOperation.deleting
-    var deleteResult by remember { mutableStateOf<RecordingBatchDeletion?>(null) }
+    val notices = LocalInfinityNoticeController.current
     val focus = LocalFocusManager.current
     val eligibleSelection = remember(state.sessions, state.activeId, selectedRecordings) {
         val selectedIds = selectedRecordings.toSet()
@@ -1394,13 +1392,27 @@ internal fun RecordingPageContent(
         selectingRecordings = false
     }
     val finishedDeletion = batchOperation.result
-    LaunchedEffect(finishedDeletion) {
+    val deletionText = finishedDeletion?.let { recordingDeletionText(it) }
+    LaunchedEffect(finishedDeletion, notices) {
         val result = finishedDeletion ?: return@LaunchedEffect
         selectedRecordings = ArrayList(result.failed)
         selectingRecordings = result.failed.isNotEmpty()
-        deleteResult = result
+        notices?.show(
+            severity = when {
+                result.failed.isNotEmpty() -> InfinityNoticeSeverity.ERROR
+                result.deleted.isNotEmpty() -> InfinityNoticeSeverity.SUCCESS
+                else -> InfinityNoticeSeverity.INFO
+            },
+            message = deletionText.orEmpty(),
+            durationMillis = FailureNoticeMillis,
+            source = InfinityNoticeSource.RECORDING,
+        )
         batchOperation.consumeResult()
     }
+    RecordingFailureNotice(
+        failure = state.failure?.takeUnless { it == RecordingMessage.ORGANIZE_FAILED.code },
+        onDismiss = onDismissFailure,
+    )
     LaunchedEffect(current?.id, desktopMasterDetail) {
         if (!desktopMasterDetail && current != null && !deleting) {
             confirmationVisible = false
@@ -1498,7 +1510,6 @@ internal fun RecordingPageContent(
                         confirmationVisible = true
                     }
                 },
-                deleteResult = deleteResult,
                 deleting = deleting,
                 animationsEnabled = animationsEnabled,
                 onMode = onMode,
@@ -1543,7 +1554,6 @@ internal fun RecordingPageContent(
                 onRetryOrganize = onRetryOrganize,
                 onCancelOrganize = onCancelOrganize,
                 onSwitchToLocal = onSwitchToLocal,
-                onDismissFailure = onDismissFailure,
                 onSpeakerSelect = onSpeakerSelect,
                 editor = editor,
             )
@@ -1708,11 +1718,6 @@ internal fun RecordingPageContent(
                                         onBack = if (mainTab || desktopMasterDetail) null else pageBack,
                                         onAddTile = onAddTile,
                                     )
-                                    RecordingDeleteNotice(
-                                        deleteResult,
-                                        animationsEnabled,
-                                        Modifier.align(Alignment.BottomCenter).padding(bottom = LocalHomeBottomInset.current).widthIn(max = FailureNoticeMaxWidth),
-                                    )
                                 } else if (wide) {
                                     RecordingWideBody(
                                         view, onMode, onEdit, onConsent, transcriptDropdown, transcriptBanners, onPlay,
@@ -1727,14 +1732,6 @@ internal fun RecordingPageContent(
                                         onResumeCapture, onSwitchInputDevice, onSeek, onSeekFinished, onOrganize, onRetryOrganize,
                                         onCancelOrganize, onSwitchToLocal, onSelectLanguage, onExport, editor,
                                         speakerTools, onSpeakerSelect,
-                                    )
-                                }
-                                if (foreground) {
-                                    // 失败提示只在当前页组合，且浮在操作区上方；整理失败改为页面内状态卡常驻展示。
-                                    RecordingFailureNotice(
-                                        failure = state.failure?.takeUnless { it == RecordingMessage.ORGANIZE_FAILED.code },
-                                        onDismiss = onDismissFailure,
-                                        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = LocalHomeBottomInset.current).widthIn(max = FailureNoticeMaxWidth),
                                     )
                                 }
                             }
@@ -1798,17 +1795,10 @@ internal fun RecordingPageContent(
             onConfirm = {
                 if (batchConfirmOpen && !batchOperation.deleting) {
                     confirmationVisible = false
-                    deleteResult = null
                     batchOperation.submit(confirmedBatch.map { it.id }, onDeleteRecordings)
                 }
             },
         )
-    }
-    LaunchedEffect(deleteResult) {
-        if (deleteResult != null) {
-            delay(FailureNoticeMillis)
-            deleteResult = null
-        }
     }
 }
 
@@ -3669,29 +3659,15 @@ private fun RecordingBatchDeleteDialog(
 }
 
 @Composable
-internal fun RecordingDeleteNotice(result: RecordingBatchDeletion?, animationsEnabled: Boolean, modifier: Modifier) {
-    var last by remember { mutableStateOf<RecordingBatchDeletion?>(null) }
-    SideEffect { if (result != null) last = result }
-    AnimatedVisibility(
-        result != null,
-        modifier,
-        enter = if (animationsEnabled) fadeIn(tween(220)) + slideInVertically(tween(220)) { it / 2 } else EnterTransition.None,
-        exit = if (animationsEnabled) fadeOut(tween(220)) else ExitTransition.None,
-    ) {
-        val shown = result ?: last ?: return@AnimatedVisibility
-        val count = shown.deleted.size
-        val failed = shown.failed.size
-        val message = when {
-            failed > 0 && shown.unavailable > 0 -> stringResource(Res.string.recording_selection_delete_partial, count, failed, shown.unavailable)
-            failed > 0 -> stringResource(Res.string.recording_selection_delete_failed, count, failed)
-            count == 0 -> stringResource(Res.string.recording_selection_delete_unavailable)
-            shown.unavailable > 0 -> stringResource(Res.string.recording_selection_delete_skipped, count, shown.unavailable)
-            else -> pluralStringResource(Res.plurals.recording_selection_deleted, count, count)
-        }
-        InfinitySnackbar(
-            InfinitySnackbarData(message, if (failed > 0) SnackbarType.ERROR else if (count > 0) SnackbarType.SUCCESS else SnackbarType.INFO),
-            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-        )
+private fun recordingDeletionText(shown: RecordingBatchDeletion): String {
+    val count = shown.deleted.size
+    val failed = shown.failed.size
+    return when {
+        failed > 0 && shown.unavailable > 0 -> stringResource(Res.string.recording_selection_delete_partial, count, failed, shown.unavailable)
+        failed > 0 -> stringResource(Res.string.recording_selection_delete_failed, count, failed)
+        count == 0 -> stringResource(Res.string.recording_selection_delete_unavailable)
+        shown.unavailable > 0 -> stringResource(Res.string.recording_selection_delete_skipped, count, shown.unavailable)
+        else -> pluralStringResource(Res.plurals.recording_selection_deleted, count, count)
     }
 }
 
@@ -3793,51 +3769,40 @@ internal fun RecordingActionButtons(
     }
 }
 
-/** 浮动提示连同自带外边距的最大宽度：内屏居中，不横贯整屏。 */
-private val FailureNoticeMaxWidth = 472.dp
-
-/** 失败提示自动收起前的停留时间。 */
 private const val FailureNoticeMillis = 5_000L
 
-/**
- * 失败提示：浮在页面底部，停留数秒后自动收起，也可手动关闭。
- * 收起时回调 [onDismiss]；宿主可能保留这条失败用于状态显示，所以收起与否由本地记录决定。
- */
+/** 只在可见工作区发布一次，保留手动关闭和延时消费语义。 */
 @Composable
-internal fun RecordingFailureNotice(failure: Int?, onDismiss: (Int) -> Unit, modifier: Modifier = Modifier) {
+private fun RecordingFailureNotice(failure: Int?, onDismiss: (Int) -> Unit) {
+    val notices = LocalInfinityNoticeController.current
     var dismissed by rememberSaveable { mutableStateOf<Int?>(null) }
-    // 退场动画期间仍显示刚才那条文字。
-    var shown by remember { mutableStateOf(failure) }
     val dismiss by rememberUpdatedState(onDismiss)
     val visible = LocalWorkspaceVisible.current
-    LaunchedEffect(failure, visible) {
+    val message = failure?.let { recordingMessageText(it) }
+    val close = stringResource(Res.string.recording_close)
+    LaunchedEffect(failure, visible, notices) {
         if (!visible || failure == dismissed) return@LaunchedEffect
         dismissed = null
-        if (failure == null) return@LaunchedEffect
-        shown = failure
-        delay(FailureNoticeMillis)
-        dismissed = failure
-        dismiss(failure)
-    }
-    AnimatedVisibility(
-        visible = visible && failure != null && failure != dismissed,
-        modifier = modifier,
-        enter = fadeIn() + slideInVertically { it / 2 },
-        exit = fadeOut(),
-    ) {
-        val message = failure ?: shown ?: return@AnimatedVisibility
-        InfinitySnackbar(
-            data = InfinitySnackbarData(
-                message = recordingMessageText(message),
-                type = SnackbarType.ERROR,
-                actionLabel = stringResource(Res.string.recording_close),
-            ),
-            onAction = {
-                dismissed = message
-                dismiss(message)
-            },
-            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        if (failure == null || message == null) return@LaunchedEffect
+        fun finish() {
+            if (dismissed != failure) {
+                dismissed = failure
+                dismiss(failure)
+            }
+        }
+        val id = notices?.show(
+            severity = InfinityNoticeSeverity.ERROR,
+            message = message,
+            action = InfinityNoticeAction(close) { finish() },
+            durationMillis = FailureNoticeMillis,
+            source = InfinityNoticeSource.RECORDING,
         )
+        try {
+            delay(FailureNoticeMillis)
+            finish()
+        } finally {
+            if (id != null) notices?.dismiss(id)
+        }
     }
 }
 

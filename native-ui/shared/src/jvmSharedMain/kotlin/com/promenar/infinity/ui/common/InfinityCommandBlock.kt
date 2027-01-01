@@ -13,13 +13,9 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -29,7 +25,6 @@ import com.promenar.infinity.resources.settings_command_copied
 import com.promenar.infinity.resources.settings_command_label
 import com.promenar.infinity.resources.settings_copy_command
 import com.promenar.infinity.ui.theme.InfinitySpacing
-import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 
 /** 命令以原文复制；横向滚动仅作用于自有文本容器，不进入第三方渲染回调。 */
@@ -42,8 +37,7 @@ fun InfinityCommandBlock(
 ) {
     val haptics = LocalInfinityHaptics.current
     val clipboard = LocalClipboardManager.current
-    val snackbarHost = remember { SnackbarHostState() }
-    val scope = rememberCoroutineScope()
+    val notices = LocalInfinityNoticeController.current
     val copiedMessage = stringResource(Res.string.settings_command_copied)
     Surface(
         modifier = modifier.fillMaxWidth(),
@@ -71,10 +65,7 @@ fun InfinityCommandBlock(
                             if (onCopy != null) onCopy(command)
                             else {
                                 clipboard.setText(AnnotatedString(command))
-                                scope.launch {
-                                    snackbarHost.currentSnackbarData?.dismiss()
-                                    snackbarHost.showSnackbar(copiedMessage)
-                                }
+                                notices?.show(InfinityNoticeSeverity.SUCCESS, copiedMessage, source = InfinityNoticeSource.COMMAND)
                             }
                         },
                         modifier = Modifier.size(InfinitySpacing.MinimumTouchTarget),
@@ -96,10 +87,6 @@ fun InfinityCommandBlock(
                     )
                 }
             }
-            SnackbarHost(
-                hostState = snackbarHost,
-                modifier = Modifier.align(Alignment.BottomCenter),
-            ) { data -> InfinitySnackbar(InfinitySnackbarData(data.visuals.message, SnackbarType.SUCCESS)) }
         }
     }
 }

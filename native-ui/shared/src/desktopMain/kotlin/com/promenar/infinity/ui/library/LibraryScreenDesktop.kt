@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.library
 
+import com.promenar.infinity.ui.common.InfinityNoticeSource
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -100,7 +101,7 @@ fun LibraryScreen(
                 onLocalModels = { onNavigateToSecondary(NavDestinations.LOCAL_MODELS) },
                 incomingDocument = recordingDocId,
                 incomingRevision = recordingRevision,
-                onNotice = { message -> noticeController?.show(InfinityNoticeSeverity.INFO, message) },
+                onNotice = { message -> noticeController?.show(InfinityNoticeSeverity.INFO, message, source = InfinityNoticeSource.LIBRARY) },
             )
         } else {
             LibraryScreen(

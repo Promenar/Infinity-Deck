@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.files
 
+import com.promenar.infinity.ui.common.InfinityNoticeSource
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -319,7 +320,7 @@ internal fun DualLayerPathTruthCard(
                             } else {
                                 clipboard.setText(AnnotatedString(copyTarget))
                             }
-                            notice?.show(InfinityNoticeSeverity.SUCCESS, copiedMsg)
+                            notice?.show(InfinityNoticeSeverity.SUCCESS, copiedMsg, source = InfinityNoticeSource.FILES)
                         },
                         variant = InfinityButtonVariant.Outline,
                         size = InfinityButtonSize.Compact,

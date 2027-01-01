@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.production
 
+import com.promenar.infinity.ui.common.InfinityNoticeSource
 import com.promenar.infinity.ui.common.InfinityPanelTabs
 import com.promenar.infinity.ui.common.InfinityPanelTab
 import com.promenar.infinity.ui.common.rememberPanelTabPagerState
@@ -245,7 +246,7 @@ fun ProductionPanel(
             val showNoneHint = shouldShowEmptyRescanNoneFeedback(userTriggered = userTriggered, candidateCount = found.size)
             emptyRescanNoneHint = showNoneHint
             if (showNoneHint) {
-                emptyNoticeController?.show(InfinityNoticeSeverity.INFO, rescanNoneText)
+                emptyNoticeController?.show(InfinityNoticeSeverity.INFO, rescanNoneText, source = InfinityNoticeSource.STUDIO)
             }
         } finally {
             emptyScanning = false
@@ -285,7 +286,7 @@ fun ProductionPanel(
                                         try {
                                             val err = userFacing(failed) { source.attach(sessionId, path) }
                                             if (err != null) {
-                                                if (emptyNoticeController != null) emptyNoticeController.show(InfinityNoticeSeverity.ERROR, err)
+                                                if (emptyNoticeController != null) emptyNoticeController.show(InfinityNoticeSeverity.ERROR, err, source = InfinityNoticeSource.STUDIO)
                                                 else emptyError = err
                                             }
                                         } finally {
@@ -304,14 +305,14 @@ fun ProductionPanel(
                                             try {
                                             val (kind, message) = trigger()
                                             if (emptyNoticeController != null) {
-                                                emptyNoticeController.showStatus(kind, message)
+                                                emptyNoticeController.showStatus(kind, message, source = InfinityNoticeSource.STUDIO)
                                             } else if (kind == InfinityStatusKind.Error) {
                                                 emptyError = message
                                             }
                                             } catch (cancelled: CancellationException) {
                                                 throw cancelled
                                             } catch (_: Exception) {
-                                                if (emptyNoticeController != null) emptyNoticeController.show(InfinityNoticeSeverity.ERROR, failed)
+                                                if (emptyNoticeController != null) emptyNoticeController.show(InfinityNoticeSeverity.ERROR, failed, source = InfinityNoticeSource.STUDIO)
                                                 else emptyError = failed
                                             } finally {
                                                 emptyCreating = false
@@ -405,7 +406,7 @@ fun ProductionPanelEmpty(
     LaunchedEffect(error, globalNotice) {
         val active = error?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
         val host = globalNotice ?: return@LaunchedEffect
-        host.show(InfinityNoticeSeverity.ERROR, active)
+        host.show(InfinityNoticeSeverity.ERROR, active, source = InfinityNoticeSource.STUDIO)
         onDismissError()
     }
     LazyColumn(
@@ -799,13 +800,13 @@ fun ProductionPanelContent(
     val costStats = remember(production, tasks) { productionCostStats(production, tasks) }
     val globalNotice = LocalInfinityNoticeController.current
     val sendState = rememberProductionSend(snapshot, services) { nextNotice ->
-        if (globalNotice != null) globalNotice.showStatus(nextNotice.kind, nextNotice.message)
+        if (globalNotice != null) globalNotice.showStatus(nextNotice.kind, nextNotice.message, source = InfinityNoticeSource.STUDIO)
         else notice = nextNotice
     }
     LaunchedEffect(error, globalNotice) {
         val activeError = error
         if (activeError != null && globalNotice != null) {
-            globalNotice.show(InfinityNoticeSeverity.ERROR, activeError)
+            globalNotice.show(InfinityNoticeSeverity.ERROR, activeError, source = InfinityNoticeSource.STUDIO)
             error = null
         }
     }

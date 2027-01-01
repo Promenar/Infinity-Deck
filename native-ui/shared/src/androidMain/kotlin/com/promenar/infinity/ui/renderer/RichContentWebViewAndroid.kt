@@ -1,5 +1,9 @@
 package com.promenar.infinity.ui.renderer
 
+import com.promenar.infinity.ui.common.InfinityNoticeSource
+import com.promenar.infinity.ui.common.InfinityNoticeSeverity
+import com.promenar.infinity.ui.common.LocalInfinityNoticeController
+import com.promenar.infinity.ui.common.InfinityNoticeController
 import android.annotation.SuppressLint
 import android.content.ContentValues
 import android.content.Context
@@ -11,7 +15,6 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.webkit.WebView
-import android.widget.Toast
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
@@ -85,11 +88,13 @@ private class AndroidRichContentWebViewHandle(
 @Composable
 internal actual fun rememberPlatformRichContentExporter(): PlatformRichContentExporter {
     val context = LocalContext.current
-    return remember(context) { AndroidRichContentExporter(context) }
+    val notices = LocalInfinityNoticeController.current
+    return remember(context, notices) { AndroidRichContentExporter(context, notices) }
 }
 
 private class AndroidRichContentExporter(
     private val context: Context,
+    private val notices: InfinityNoticeController?,
 ) : PlatformRichContentExporter {
     override suspend fun exportPng(
         handle: RichContentWebViewHandle,
@@ -102,11 +107,7 @@ private class AndroidRichContentExporter(
             if (context.checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
                 if (showFeedback) {
                     withContext(Dispatchers.Main.immediate) {
-                        Toast.makeText(
-                            context,
-                            context.getString(R.string.media_toast_storage_permission_required),
-                            Toast.LENGTH_SHORT,
-                        ).show()
+                        notices?.show(InfinityNoticeSeverity.WARNING, context.getString(R.string.media_toast_storage_permission_required), source = InfinityNoticeSource.MEDIA)
                     }
                 }
                 return
@@ -116,11 +117,7 @@ private class AndroidRichContentExporter(
         if (pngBytes == null) {
             if (showFeedback) {
                 withContext(Dispatchers.Main.immediate) {
-                    Toast.makeText(
-                        context,
-                        context.getString(R.string.media_toast_diagram_not_ready),
-                        Toast.LENGTH_SHORT,
-                    ).show()
+                    notices?.show(InfinityNoticeSeverity.WARNING, context.getString(R.string.media_toast_diagram_not_ready), source = InfinityNoticeSource.MEDIA)
                 }
             }
             return
@@ -154,7 +151,11 @@ private class AndroidRichContentExporter(
         if (showFeedback) {
             withContext(Dispatchers.Main.immediate) {
                 val resId = if (saved) R.string.media_toast_saved_to_photos else R.string.media_toast_save_failed
-                Toast.makeText(context, context.getString(resId), Toast.LENGTH_SHORT).show()
+                notices?.show(
+                    severity = if (saved) InfinityNoticeSeverity.SUCCESS else InfinityNoticeSeverity.ERROR,
+                    message = context.getString(resId),
+                    source = InfinityNoticeSource.MEDIA,
+                )
             }
         }
     }

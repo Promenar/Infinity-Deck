@@ -71,11 +71,11 @@ fun RuntimeEntry(modifier: Modifier = Modifier, enabled: Boolean = true) {
     val tint by animateColorAsState(badge, tween(if (motion) 180 else 0), label = "运行中心角标色")
     val number = rememberLastPositive(count)
     val description = if (Locale.current.language == "zh") {
-        "运行中心，进行中 $active 项，需处理 $pending 项"
+        "运行中心，进行中 $active 项，重要未读 $pending 条"
     } else {
         "Runtime center, $active running, $pending need attention"
     }
-    Box(modifier.size(44.dp), contentAlignment = Alignment.Center) {
+    Box(modifier.size(44.dp).runtimeHover(state.hover), contentAlignment = Alignment.Center) {
         InfinityIconButton(
             onClick = state.onClick,
             enabled = enabled,

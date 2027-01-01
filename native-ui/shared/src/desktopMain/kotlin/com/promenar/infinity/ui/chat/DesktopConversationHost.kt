@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.chat
 
+import com.promenar.infinity.ui.common.InfinityNoticeSource
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -127,7 +128,7 @@ private class DesktopConversationTools(
             if (receiver !== binding || pending !== item) return@LaunchedEffect
             pending = null
             if (resolved != null) receive(listOf(resolved.first), resolved.second)
-            else notice?.show(InfinityNoticeSeverity.WARNING, unavailable)
+            else notice?.show(InfinityNoticeSeverity.WARNING, unavailable, source = InfinityNoticeSource.CHAT)
         }
     }
 

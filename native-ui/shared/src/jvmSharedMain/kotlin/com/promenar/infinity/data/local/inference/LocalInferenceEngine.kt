@@ -1,5 +1,6 @@
 package com.promenar.infinity.data.local.inference
 
+import com.promenar.infinity.data.inference.inferenceLedger
 import com.promenar.infinity.data.model.params.LocalReasoningProfile
 
 import kotlinx.coroutines.CancellationException
@@ -345,16 +346,17 @@ class LocalInferenceEngine internal constructor(
         modelName: String? = null,
     ): Flow<String> = flow {
         withEngineLock(SlotType.MAIN, LocalOperationKind.GENERATE) {
+            val progress = monitor.currentProgress()
+            progress.attempt = inferenceLedger.start(modelName ?: mainSlot.value.modelName, local = true)
             if (modelName != null) ensureMainModelLoadedByNameLocked(modelName).getOrThrow()
             check(mainBackend.isLoaded) { "No model loaded in main slot" }
             // collect 返回前保留锁；结构化取消会等待正在执行的 JNI 调用及其收尾退出。
             if (onUsage == null && images.isNotEmpty()) {
                 check(mainBackend.supportsVision) { "主模型视觉编码器尚未加载" }
             }
-            val progress = monitor.currentProgress()
             val usage = onUsage?.let { callback ->
                 { result: LocalGenerationUsage ->
-                    progress.update(result.promptTokens, result.completionTokens)
+                    progress.receipt(result.promptTokens, result.completionTokens)
                     callback(result)
                 }
             }

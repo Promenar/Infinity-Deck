@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.memory
 
+import com.promenar.infinity.ui.common.InfinityNoticeSource
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VisibilityThreshold
@@ -167,6 +168,7 @@ fun LongTermMemoryScreen(
                             label = undoLabel,
                             onClick = { viewModel.undoDelete(current.memory) },
                         ),
+                        source = InfinityNoticeSource.MEMORY,
                     )
                 } else {
                     val result = snackbar.showSnackbar(deletedMessage, actionLabel = undoLabel, duration = SnackbarDuration.Long)
@@ -177,7 +179,7 @@ fun LongTermMemoryScreen(
                 viewModel.consumeNotice()
                 val text = current.message.ifBlank { saveFailed }
                 if (noticeController != null) {
-                    noticeController.show(InfinityNoticeSeverity.ERROR, text)
+                    noticeController.show(InfinityNoticeSeverity.ERROR, text, source = InfinityNoticeSource.MEMORY)
                 } else {
                     snackbar.showSnackbar(text)
                 }

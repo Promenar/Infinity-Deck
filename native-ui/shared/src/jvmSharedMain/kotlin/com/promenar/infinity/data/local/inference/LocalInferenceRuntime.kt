@@ -1,5 +1,7 @@
 package com.promenar.infinity.data.local.inference
 
+import com.promenar.infinity.data.inference.InferenceAttempt
+import com.promenar.infinity.data.inference.InferenceStatus
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -41,11 +43,19 @@ internal class LocalInferenceMonitor {
 
     // 生成期间只有持锁的后端写入。读侧按需取快照，不为每个 Token 分配对象或发送事件。
     internal class Progress(val id: Long) : LocalTokenObserver {
+        var attempt: InferenceAttempt? = null
         @Volatile private var input = -1
         @Volatile private var output = -1
 
         override fun update(promptTokens: Int, completionTokens: Int) {
+            attempt?.tokens(promptTokens, completionTokens)
             if (input != promptTokens) input = promptTokens
+            output = completionTokens
+        }
+
+        fun receipt(promptTokens: Int, completionTokens: Int) {
+            attempt?.tokens(promptTokens, completionTokens, measured = false)
+            input = promptTokens
             output = completionTokens
         }
 
@@ -86,6 +96,7 @@ internal class LocalInferenceMonitor {
 
     fun firstText() {
         val meter = currentProgress()
+        meter.attempt?.first()
         val now = System.currentTimeMillis()
         events.update { it.copy(owner = meter.sample(checkNotNull(it.owner)).copy(firstTokenAtMs = now)) }
     }
@@ -97,6 +108,11 @@ internal class LocalInferenceMonitor {
             failed = error != null && error !is CancellationException,
         )
         events.update { it.copy(owner = null, lastGeneration = last ?: it.lastGeneration) }
+        progress?.attempt?.finish(when (error) {
+            null -> InferenceStatus.DONE
+            is CancellationException -> InferenceStatus.CANCELLED
+            else -> InferenceStatus.FAILED
+        })
         progress = null
     }
 }

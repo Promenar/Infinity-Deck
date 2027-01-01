@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.keychain
 
+import com.promenar.infinity.ui.common.InfinityNoticeSource
 import android.widget.Toast
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -20,7 +21,7 @@ internal actual fun rememberKeychainPlatformFeedback(): ((String) -> Unit)? {
     return remember(context, noticeController) {
         { message ->
             if (noticeController != null) {
-                noticeController.show(InfinityNoticeSeverity.SUCCESS, message)
+                noticeController.show(InfinityNoticeSeverity.SUCCESS, message, source = InfinityNoticeSource.KEYCHAIN)
             } else {
                 Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
             }

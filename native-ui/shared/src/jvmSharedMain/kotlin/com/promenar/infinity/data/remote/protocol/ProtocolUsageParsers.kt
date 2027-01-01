@@ -24,11 +24,12 @@ internal object ProtocolUsageParsers {
             input = input ?: 0,
             output = usage.count("completion_tokens") ?: 0,
             total = usage.count("total_tokens") ?: 0,
-            cacheReadInput = promptDetails?.count("cached_tokens") ?: cacheHit ?: usage.count("cached_tokens"),
-            cacheWriteInput = promptDetails?.count("cache_write_tokens") ?: promptDetails?.count("cache_creation_input_tokens"),
+            cacheReadInput = promptDetails?.reportedCount("cached_tokens") ?: cacheHit ?: usage.reportedCount("cached_tokens"),
+            cacheWriteInput = promptDetails?.reportedCount("cache_write_tokens") ?: promptDetails?.reportedCount("cache_creation_input_tokens"),
             cacheWriteLongTtlInput = (promptDetails?.get("cache_write_tokens_details") as? JsonObject)?.count("ttl_12h_tokens"),
             reasoningOutput = completionDetails?.count("reasoning_tokens"),
             inputReported = input != null,
+            outputReported = usage.reportedCount("completion_tokens") != null,
         )
     }
 
@@ -41,11 +42,12 @@ internal object ProtocolUsageParsers {
             input = input,
             output = output,
             total = usage.count("total_tokens") ?: saturatingAdd(input, output),
-            cacheReadInput = (usage["input_tokens_details"] as? JsonObject)?.count("cached_tokens"),
-            cacheWriteInput = (usage["input_tokens_details"] as? JsonObject)?.count("cache_write_tokens"),
+            cacheReadInput = (usage["input_tokens_details"] as? JsonObject)?.reportedCount("cached_tokens"),
+            cacheWriteInput = (usage["input_tokens_details"] as? JsonObject)?.reportedCount("cache_write_tokens"),
             cacheWriteLongTtlInput = ((usage["input_tokens_details"] as? JsonObject)?.get("cache_write_tokens_details") as? JsonObject)?.count("ttl_12h_tokens"),
             reasoningOutput = (usage["output_tokens_details"] as? JsonObject)?.count("reasoning_tokens"),
             inputReported = reportedInput != null,
+            outputReported = usage.reportedCount("output_tokens") != null,
         )
     }
 
@@ -57,8 +59,8 @@ internal object ProtocolUsageParsers {
         fun field(key: String): Int? = delta?.count(key) ?: start?.count(key)
         val reportedUncached = delta?.reportedCount("input_tokens") ?: start?.reportedCount("input_tokens")
         val uncached = reportedUncached ?: 0
-        val cacheRead = field("cache_read_input_tokens")
-        val cacheWrite = field("cache_creation_input_tokens")
+        val cacheRead = delta?.reportedCount("cache_read_input_tokens") ?: start?.reportedCount("cache_read_input_tokens")
+        val cacheWrite = delta?.reportedCount("cache_creation_input_tokens") ?: start?.reportedCount("cache_creation_input_tokens")
         val input = saturatingAdd(saturatingAdd(uncached, cacheRead ?: 0), cacheWrite ?: 0)
         val output = field("output_tokens") ?: 0
         return ProtocolUsage(
@@ -70,6 +72,7 @@ internal object ProtocolUsageParsers {
             cacheWriteLongTtlInput = (delta?.get("cache_creation") as? JsonObject)?.count("ephemeral_1h_input_tokens")
                 ?: (start?.get("cache_creation") as? JsonObject)?.count("ephemeral_1h_input_tokens"),
             inputReported = reportedUncached != null,
+            outputReported = delta?.reportedCount("output_tokens") != null || start?.reportedCount("output_tokens") != null,
         )
     }
 
@@ -81,9 +84,10 @@ internal object ProtocolUsageParsers {
             input = saturatingAdd(prompt ?: 0, metadata.count("toolUsePromptTokenCount") ?: 0),
             output = saturatingAdd(metadata.count("candidatesTokenCount") ?: 0, thoughts ?: 0),
             total = metadata.count("totalTokenCount") ?: 0,
-            cacheReadInput = metadata.count("cachedContentTokenCount"),
+            cacheReadInput = metadata.reportedCount("cachedContentTokenCount"),
             reasoningOutput = thoughts,
             inputReported = prompt != null,
+            outputReported = metadata.reportedCount("candidatesTokenCount") != null,
         )
     }
 

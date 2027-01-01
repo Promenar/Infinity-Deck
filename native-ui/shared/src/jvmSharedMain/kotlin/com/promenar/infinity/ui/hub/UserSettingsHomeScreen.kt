@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.hub
 
+import com.promenar.infinity.ui.common.InfinityNoticeSource
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -289,7 +290,7 @@ fun UserSettingsHomeScreen(
     val exportFailedMessage = stringResource(Res.string.startup_issues_export_failed)
     fun notifyExport(message: String, severity: InfinityNoticeSeverity) {
         if (noticeController != null) {
-            noticeController.show(severity = severity, message = message)
+            noticeController.show(severity = severity, message = message, source = InfinityNoticeSource.SETTINGS)
         } else {
             onNotify?.invoke(message)
         }
@@ -361,7 +362,7 @@ fun UserSettingsHomeScreen(
         onCheckUpdate = onCheckUpdate,
         onOpenExternalUrl = { url -> uiActions.openExternalUrl(url) },
         onNotify = onNotify ?: { msg ->
-            noticeController?.show(InfinityNoticeSeverity.INFO, msg)
+            noticeController?.show(InfinityNoticeSeverity.INFO, msg, source = InfinityNoticeSource.SETTINGS)
             Unit
         },
         environmentSectionSlot = environmentSectionSlot,
@@ -1121,7 +1122,7 @@ internal fun AboutInfinitySheet(
                     onCopyVersion(copyLabel, copyText)
                 } else {
                     uiActions.copyToClipboard(copyText)
-                    noticeController?.show(InfinityNoticeSeverity.INFO, copiedMessage)
+                    noticeController?.show(InfinityNoticeSeverity.INFO, copiedMessage, source = InfinityNoticeSource.SETTINGS)
                 }
             },
             modifier = Modifier.testTag("settings_about_copy_version"),

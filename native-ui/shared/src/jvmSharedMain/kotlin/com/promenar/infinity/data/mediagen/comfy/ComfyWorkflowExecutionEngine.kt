@@ -73,7 +73,26 @@ class ComfyWorkflowExecutionEngine(
 ) {
     private val random = SecureRandom()
 
-    suspend fun execute(request: ComfyWorkflowExecutionRequest): ComfyWorkflowExecutionResult = withContext(Dispatchers.IO) {
+    suspend fun execute(request: ComfyWorkflowExecutionRequest): ComfyWorkflowExecutionResult {
+        if (request.runMode != ComfyWorkflowRunMode.EXECUTE) return executeRequest(request)
+        val monitor = com.promenar.infinity.domain.runtime.WorkflowMonitor.shared
+        val id = monitor.start(request.sessionId)
+        var success = false
+        var cancelled = false
+        try {
+            return executeRequest(request.copy(onProgress = { value, message ->
+                monitor.report(id, value)
+                request.onProgress(value, message)
+            })).also { success = true }
+        } catch (cancel: kotlinx.coroutines.CancellationException) {
+            cancelled = true
+            throw cancel
+        } finally {
+            monitor.finish(id, success, cancelled)
+        }
+    }
+
+    private suspend fun executeRequest(request: ComfyWorkflowExecutionRequest): ComfyWorkflowExecutionResult = withContext(Dispatchers.IO) {
         require(request.sessionId.isNotBlank()) { "执行工作流需要有效的 sessionId" }
         val wfState = repository.workflowState(request.workflowId)
         val workflow = wfState.workflow

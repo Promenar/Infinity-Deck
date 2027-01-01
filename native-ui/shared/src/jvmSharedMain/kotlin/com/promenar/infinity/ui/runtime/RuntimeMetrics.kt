@@ -150,7 +150,7 @@ internal fun ChannelPicker(channels: List<RuntimeChannel>, state: RuntimePanelSt
                         .background(if (active) colors.primary.copy(alpha = .08f) else androidx.compose.ui.graphics.Color.Transparent)
                         .clickable(role = Role.Button) {
                             state.selection = item.meter.id
-                            state.page = RuntimePage.Activities
+                            state.page = RuntimePage.Details
                         }.padding(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -210,10 +210,7 @@ internal fun RuntimeDetails(
             }
             if (id != null && (isCurrent || inHistory)) {
                 InfinityButton("查看活动", {
-                    state.collapsed = true
-                    state.filter = if (isCurrent) 0 else 3
-                    state.focus = id
-                    state.page = RuntimePage.Activities
+                    (data.jobs.firstOrNull { it.id == id } ?: data.history.firstOrNull { it.id == id })?.let(state::openTask)
                 }, size = InfinityButtonSize.Compact)
             }
         }

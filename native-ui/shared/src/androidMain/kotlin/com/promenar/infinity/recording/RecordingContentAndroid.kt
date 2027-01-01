@@ -1,5 +1,6 @@
 package com.promenar.infinity.recording
 
+import com.promenar.infinity.ui.common.LocalInfinityNoticeController
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
@@ -335,6 +336,7 @@ internal fun RecordingSettingsScreen(
     val context = LocalContext.current
     val app = context.applicationContext as InfinityApplication
     val controller = rememberAsyncRecordingController(app)
+    val notices = LocalInfinityNoticeController.current
     val pinShortcutSupported = rememberPinShortcutSupported(context)
     if (controller == null) {
         InfinitySettingsPageLayout(
@@ -357,7 +359,7 @@ internal fun RecordingSettingsScreen(
                 if (Build.VERSION.SDK_INT >= 33) {
                     InfinitySettingsItem(
                         title = stringResource(Res.string.recording_add_tile),
-                        onClick = { requestAddRecordingTile(context) },
+                        onClick = { requestAddRecordingTile(context, notices) },
                     )
                 } else {
                     InfinitySettingsItem(

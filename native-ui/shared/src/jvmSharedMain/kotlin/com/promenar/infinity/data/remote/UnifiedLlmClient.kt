@@ -1,5 +1,9 @@
 package com.promenar.infinity.data.remote
 
+import com.promenar.infinity.data.inference.InferenceAttempt
+import com.promenar.infinity.data.inference.InferenceStatus
+import com.promenar.infinity.data.inference.currentInference
+import com.promenar.infinity.data.inference.inferenceLedger
 import com.promenar.infinity.data.model.params.LocalReasoningProfile
 import com.promenar.infinity.data.model.params.ModelReasoningConfig
 import com.promenar.infinity.data.model.params.ProviderReasoningMetadata
@@ -11,6 +15,7 @@ import com.promenar.infinity.data.remote.middleware.StreamTextParams
 import com.promenar.infinity.data.remote.parser.ErrorNormalizer
 import com.promenar.infinity.data.remote.parser.HttpStatusException
 import com.promenar.infinity.data.remote.protocol.PromptRequest
+import com.promenar.infinity.data.remote.protocol.PromptResponse
 import com.promenar.infinity.data.remote.protocol.LlmProtocol
 import com.promenar.infinity.data.remote.protocol.ProtocolTool
 import com.promenar.infinity.data.remote.protocol.ProtocolToolCall
@@ -28,6 +33,8 @@ import com.promenar.infinity.startup.diagnostics.DiagnosticRedactor
 import com.promenar.infinity.utils.InfinityLogger
 import io.ktor.client.plugins.ResponseException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.asContextElement
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.channels.ProducerScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
@@ -182,7 +189,7 @@ class UnifiedLlmClient private constructor(
         var contractViolation = false
         val rawToolCalls = linkedMapOf<String, ProtocolToolCall>()
         try {
-            val rawFlow = protocol.sendPrompt(request)
+            val rawFlow = protocol.sendPrompt(request).flowOn(diagnostic.transportContext())
             rawFlow.collect { rawChunk ->
                 when (rawChunk) {
                     is StreamChunk.Completed -> {
@@ -279,7 +286,15 @@ internal class LlmRequestDiagnostic(
     private var retryAfterSec: Int? = null
     private var httpStatus: Int? = null
 
+    private var inference: InferenceAttempt? = null
+    private var hasText = false
+
+    fun transportContext() = currentInference.asContextElement(inference)
+
     fun route(protocol: ProtocolType, sessionHeaderName: String?) {
+        if (protocol != ProtocolType.Local && inference == null) {
+            inference = inferenceLedger.start(modelId, local = false)
+        }
         InfinityLogger.diagnostic("llm.route", mapOf(
             "sessionId" to sessionId,
             "providerId" to providerId,
@@ -290,6 +305,19 @@ internal class LlmRequestDiagnostic(
     }
 
     fun observeFirstToken(chunk: StreamChunk) {
+        val chars = when (chunk) {
+            is StreamChunk.TextDelta -> chunk.content.length + (chunk.reasoning?.length ?: 0)
+            is StreamChunk.Thinking -> chunk.content.length
+            else -> 0
+        }
+        if (chars > 0) {
+            if (!hasText) {
+                hasText = true
+                inference?.first()
+            }
+            inference?.characters(chars)
+        }
+        if (chunk is StreamChunk.Usage) inference?.usage(chunk.usage)
         if (firstTokenMs != null) return
         val hasDelta = when (chunk) {
             is StreamChunk.TextDelta -> chunk.content.isNotEmpty() || !chunk.reasoning.isNullOrEmpty()
@@ -320,7 +348,11 @@ internal class LlmRequestDiagnostic(
 
     suspend fun <T> record(block: suspend () -> T): T {
         try {
-            return block()
+            return block().also { response ->
+                if (response is PromptResponse) {
+                    response.usage?.let { inference?.usage(it) }
+                }
+            }
         } catch (cancelled: CancellationException) {
             // 收集者可以在收到协议终态后主动结束收集，保留已经观测到的结果。
             if (finishReason == null && failureCode == null) failureCode = "CANCELLED"
@@ -334,6 +366,12 @@ internal class LlmRequestDiagnostic(
             httpStatus = typedHttpStatus(error) ?: typedHttpStatus(failure?.cause)
             throw error
         } finally {
+            inference?.finish(when (failureCode) {
+                null -> InferenceStatus.DONE
+                "CANCELLED" -> InferenceStatus.CANCELLED
+                GenerationFailureCode.TIMEOUT.name -> InferenceStatus.TIMEOUT
+                else -> InferenceStatus.FAILED
+            })
             InfinityLogger.diagnostic(if (failureCode == null) "llm.complete" else "llm.error", mapOf(
                 "sessionId" to sessionId,
                 "providerId" to providerId,

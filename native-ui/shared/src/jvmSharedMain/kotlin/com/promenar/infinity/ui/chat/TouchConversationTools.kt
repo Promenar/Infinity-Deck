@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.chat
 
+import com.promenar.infinity.ui.common.InfinityNoticeSource
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -146,13 +147,13 @@ internal class TouchConversationTools(
             } catch (_: Exception) { null }
             if (pending !== batch || !enabled) return@LaunchedEffect
             pending = null
-            if (result == null) notice?.show(InfinityNoticeSeverity.WARNING, warning)
+            if (result == null) notice?.show(InfinityNoticeSeverity.WARNING, warning, source = InfinityNoticeSource.CHAT)
             else {
                 batch.filter { draftSource(it, tools, null) == DraftSource.IMAGE }
                     .zip(result.images).forEach { (file, uri) -> imageUris[file.ref] = file to uri }
                 current(result)
                 // 文档由原有异步导入流程给出结果，避免导入失败前先报成功。
-                if (result.imports.isEmpty()) notice?.show(InfinityNoticeSeverity.SUCCESS, added)
+                if (result.imports.isEmpty()) notice?.show(InfinityNoticeSeverity.SUCCESS, added, source = InfinityNoticeSource.CHAT)
             }
         }
     }

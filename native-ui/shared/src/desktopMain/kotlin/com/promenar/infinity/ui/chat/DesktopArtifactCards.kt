@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.chat
 
+import com.promenar.infinity.ui.common.InfinityNoticeSource
 import com.promenar.infinity.ui.common.FullscreenExitButton
 import com.promenar.infinity.ui.common.desktopFullscreenPadding
 import androidx.compose.animation.core.animateDpAsState
@@ -354,11 +355,11 @@ private fun rememberPageSave(): (String, Int, String) -> Unit {
                     val target = platform.saveFile(pageExportName(title, version), "text/html") ?: return@launch
                     val document = prepareCanvasDocument(html, palette, bridgeEnabled = false)
                     withContext(Dispatchers.IO) { File(target).writeText(document.materializeHtml("")) }
-                    notice?.show(InfinityNoticeSeverity.SUCCESS, saved)
+                    notice?.show(InfinityNoticeSeverity.SUCCESS, saved, source = InfinityNoticeSource.FILES)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
-                    notice?.show(InfinityNoticeSeverity.ERROR, failed)
+                    notice?.show(InfinityNoticeSeverity.ERROR, failed, source = InfinityNoticeSource.FILES)
                 } finally { busy = false }
             }
         }

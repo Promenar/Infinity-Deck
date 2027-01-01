@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.settings
 
+import com.promenar.infinity.ui.common.InfinityNoticeSource
 import android.app.Application
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -220,7 +221,7 @@ fun ProxySettingsScreen(onBack: () -> Unit) {
                 )
         }
         if (noticeController != null) {
-            noticeController.show(severity, message)
+            noticeController.show(severity, message, source = InfinityNoticeSource.NETWORK)
         } else {
             noticeHost.currentSnackbarData?.dismiss()
             noticeHost.showSnackbar(message)
@@ -239,7 +240,7 @@ fun ProxySettingsScreen(onBack: () -> Unit) {
                 val errorText = error.message?.takeIf(String::isNotBlank)
                     ?: resources.getString(R.string.proxy_notice_operation_failed)
                 if (noticeController != null) {
-                    noticeController.show(InfinityNoticeSeverity.ERROR, errorText)
+                    noticeController.show(InfinityNoticeSeverity.ERROR, errorText, source = InfinityNoticeSource.NETWORK)
                 } else {
                     noticeHost.showSnackbar(errorText)
                 }

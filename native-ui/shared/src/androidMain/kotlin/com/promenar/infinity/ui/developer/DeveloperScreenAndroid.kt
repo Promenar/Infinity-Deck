@@ -1,10 +1,12 @@
 package com.promenar.infinity.ui.developer
 
+import com.promenar.infinity.ui.common.InfinityNoticeSource
+import com.promenar.infinity.ui.common.InfinityNoticeSeverity
+import com.promenar.infinity.ui.common.LocalInfinityNoticeController
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
-import android.widget.Toast
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -40,6 +42,7 @@ fun DeveloperRoute(
     onOpenVisualLab: () -> Unit,
 ) {
     val context = LocalContext.current
+    val notices = LocalInfinityNoticeController.current
     val app = context.applicationContext as? InfinityApplication
     val store = remember(context) { DeveloperModeStore.get(context) }
     val adbBridgeEnabled by store.adbBridgeEnabled.collectAsState()
@@ -79,7 +82,7 @@ fun DeveloperRoute(
         onOpenVisualLab = onOpenVisualLab,
         onDisable = {
             store.setEnabled(false)
-            Toast.makeText(context, disabledMessage, Toast.LENGTH_SHORT).show()
+            notices?.show(InfinityNoticeSeverity.INFO, disabledMessage, source = InfinityNoticeSource.DEVELOPER)
             onNavigateBack()
         },
         packageName = context.packageName,
@@ -107,7 +110,7 @@ fun DeveloperRoute(
                         if (file != null) {
                             shareDiagnosticJsonl(context, file, traceChooserTitle)
                         } else {
-                            Toast.makeText(context, traceExportFailedMessage, Toast.LENGTH_SHORT).show()
+                            notices?.show(InfinityNoticeSeverity.ERROR, traceExportFailedMessage, source = InfinityNoticeSource.DEVELOPER)
                         }
                     } finally {
                         exporting = false
@@ -129,7 +132,7 @@ fun DeveloperRoute(
             }
         },
         onFallbackNotify = { message ->
-            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+            notices?.show(InfinityNoticeSeverity.INFO, message, source = InfinityNoticeSource.DEVELOPER)
         },
         onCopyAdbCommands = { cmds ->
             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager

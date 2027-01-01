@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.story
 
+import com.promenar.infinity.ui.common.InfinityNoticeSource
 import com.promenar.infinity.ui.chat.rememberMergedProviderModels
 
 import androidx.compose.animation.AnimatedVisibility
@@ -285,12 +286,12 @@ internal fun CreateTheaterRoomScreen(
                 }.onSuccess { savedPath ->
                     quickCharAvatarPath = savedPath
                 }.onFailure { err ->
-                    notice?.show(InfinityNoticeSeverity.ERROR, err.message ?: err.javaClass.simpleName)
+                    notice?.show(InfinityNoticeSeverity.ERROR, err.message ?: err.javaClass.simpleName, source = InfinityNoticeSource.THEATER)
                 }
             }
         },
         onFailure = {
-            notice?.show(InfinityNoticeSeverity.ERROR, avatarReplaceFailedMsg)
+            notice?.show(InfinityNoticeSeverity.ERROR, avatarReplaceFailedMsg, source = InfinityNoticeSource.THEATER)
         },
     )
 
@@ -300,7 +301,7 @@ internal fun CreateTheaterRoomScreen(
             quickCharPortrait = imported
         },
         onError = { err ->
-            notice?.show(InfinityNoticeSeverity.ERROR, err)
+            notice?.show(InfinityNoticeSeverity.ERROR, err, source = InfinityNoticeSource.THEATER)
         },
     )
 
@@ -1066,7 +1067,7 @@ internal fun CreateTheaterRoomScreen(
                             onRoomCreated(room.sessionId)
                         }.onFailure { err ->
                             creating = false
-                            notice?.show(InfinityNoticeSeverity.ERROR, err.message ?: err.javaClass.simpleName)
+                            notice?.show(InfinityNoticeSeverity.ERROR, err.message ?: err.javaClass.simpleName, source = InfinityNoticeSource.THEATER)
                         }
                     }
                 },

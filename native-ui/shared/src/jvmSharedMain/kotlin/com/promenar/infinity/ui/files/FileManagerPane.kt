@@ -2,6 +2,7 @@
 
 package com.promenar.infinity.ui.files
 
+import com.promenar.infinity.ui.common.InfinityNoticeSource
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
@@ -202,7 +203,7 @@ fun FileManagerPane(
     val showNotice: (String, InfinityNoticeSeverity) -> Unit = remember(noticeController, scope, snackbar) {
         { text, severity ->
             if (noticeController != null) {
-                noticeController.show(severity, text)
+                noticeController.show(severity, text, source = InfinityNoticeSource.FILES)
             } else {
                 scope.launch {
                     snackbar.currentSnackbarData?.dismiss()

@@ -79,6 +79,18 @@ data class MediaUsageEntity(
 
 @Dao
 abstract class MediaGenerationDao {
+    @Query("SELECT COUNT(*) FROM media_generation_tasks WHERE state IN ('SUBMITTING','RUNNING','DOWNLOADING')")
+    abstract fun observeRuntimeCount(): Flow<Int>
+
+    /** 保留全部活动及最近百条终态。仅面板可见时订阅，避免唤起生成引擎。 */
+    @Query("""SELECT * FROM media_generation_tasks WHERE state IN
+        ('QUEUED','SUBMITTING','RUNNING','DOWNLOADING','RESULT_UNKNOWN')
+        OR (state = 'FAILED' AND (record_json LIKE '%"failure":"POLL"%' OR record_json LIKE '%"failure":"SUBMISSION_UNKNOWN"%'))
+        OR id IN (SELECT id FROM media_generation_tasks WHERE state IN
+            ('COMPLETED','FAILED','DOWNLOAD_FAILED','CANCELED') ORDER BY updated_at DESC, id DESC LIMIT 100)
+        ORDER BY updated_at DESC, id DESC""")
+    abstract fun observeRuntimeTasks(): Flow<List<MediaTaskEntity>>
+
     @Query("SELECT * FROM media_generation_tasks ORDER BY updated_at, id")
     abstract fun observeTasks(): Flow<List<MediaTaskEntity>>
     @Query("SELECT * FROM media_generation_tasks ORDER BY updated_at, id")

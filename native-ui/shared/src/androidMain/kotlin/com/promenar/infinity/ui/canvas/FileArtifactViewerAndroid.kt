@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.canvas
 
+import com.promenar.infinity.ui.common.InfinityNoticeSource
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.ClipData
@@ -55,7 +56,7 @@ internal suspend fun openArtifactExternally(
     } catch (_: Exception) {
         val text = context.getString(R.string.artifact_file_load_error)
         if (noticeController != null) {
-            noticeController.show(InfinityNoticeSeverity.ERROR, text)
+            noticeController.show(InfinityNoticeSeverity.ERROR, text, source = InfinityNoticeSource.FILES)
         } else {
             Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
         }
@@ -76,7 +77,7 @@ internal suspend fun openArtifactExternally(
     } catch (_: ActivityNotFoundException) {
         val text = context.getString(R.string.artifact_no_app)
         if (noticeController != null) {
-            noticeController.show(InfinityNoticeSeverity.WARNING, text)
+            noticeController.show(InfinityNoticeSeverity.WARNING, text, source = InfinityNoticeSource.FILES)
         } else {
             Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
         }

@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.hub
 
+import com.promenar.infinity.ui.common.InfinityNoticeSource
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
@@ -231,7 +232,7 @@ fun AgentHubScreen(
     LaunchedEffect(operationFailed, noticeController) {
         if (operationFailed) {
             if (noticeController != null) {
-                noticeController.show(InfinityNoticeSeverity.ERROR, operationFailedMessage)
+                noticeController.show(InfinityNoticeSeverity.ERROR, operationFailedMessage, source = InfinityNoticeSource.AGENT)
             } else {
                 snackbarHostState.showSnackbar(operationFailedMessage)
             }
@@ -746,7 +747,7 @@ internal fun AgentHubScreenContent(
     LaunchedEffect(globalNotice, snackbarHostState.currentSnackbarData) {
         val host = globalNotice ?: return@LaunchedEffect
         val pending = snackbarHostState.currentSnackbarData ?: return@LaunchedEffect
-        host.show(InfinityNoticeSeverity.ERROR, pending.visuals.message)
+        host.show(InfinityNoticeSeverity.ERROR, pending.visuals.message, source = InfinityNoticeSource.AGENT)
         pending.dismiss()
     }
     val animationsEnabled = homeMotionEnabled()

@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.developer
 
+import com.promenar.infinity.ui.common.InfinityNoticeSource
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -179,7 +180,7 @@ fun DeveloperRoute(
         onOpenVisualLab = onOpenVisualLab,
         onDisable = {
             store.setEnabled(false)
-            noticeController?.show(InfinityNoticeSeverity.INFO, disabledNotice)
+            noticeController?.show(InfinityNoticeSeverity.INFO, disabledNotice, source = InfinityNoticeSource.DEVELOPER)
             onNavigateBack()
         },
         packageName = packageName,
@@ -271,7 +272,7 @@ fun DeveloperScreen(
 
     fun notify(message: String, severity: InfinityNoticeSeverity = InfinityNoticeSeverity.INFO) {
         if (noticeController != null) {
-            noticeController.show(severity = severity, message = message)
+            noticeController.show(severity = severity, message = message, source = InfinityNoticeSource.DEVELOPER)
         } else {
             onFallbackNotify?.invoke(message)
         }

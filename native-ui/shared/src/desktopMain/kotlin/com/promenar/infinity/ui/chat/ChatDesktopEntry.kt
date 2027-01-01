@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.chat
 
+import com.promenar.infinity.ui.common.InfinityNoticeSource
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
@@ -214,6 +215,7 @@ fun DesktopChatRoute(
                     latestNotice?.show(
                         severity = InfinityNoticeSeverity.WARNING,
                         message = getString(Res.string.delete_session_worktree_failed, failure.message.orEmpty()),
+                        source = InfinityNoticeSource.CHAT,
                     )
                 }
             },

@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.settings
 
+import com.promenar.infinity.ui.common.InfinityNoticeSource
 import android.content.res.Resources
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
@@ -462,7 +463,7 @@ fun ProviderFormScreen(
         connectionTestState = ProviderConnectionTestState.Idle
         connectionTestFailureMessage = null
         if (proxyState.running) useBuiltInProxy = true
-        noticeController?.show(severity = InfinityNoticeSeverity.SUCCESS, message = oauthFilledMsg)
+        noticeController?.show(severity = InfinityNoticeSeverity.SUCCESS, message = oauthFilledMsg, source = InfinityNoticeSource.MODEL)
     }
     val connectionProbe = ProviderConnectionProbe.processScoped
     val scope = rememberCoroutineScope()
@@ -772,7 +773,7 @@ fun ProviderFormScreen(
             }
         }
         val (kind, message) = terminalNotice ?: return@LaunchedEffect
-        host.showStatus(kind, message)
+        host.showStatus(kind, message, source = InfinityNoticeSource.MODEL)
     }
 
     val tailnetInfo = ProviderTailnetInfo(

@@ -1,5 +1,8 @@
 package com.promenar.infinity.ui.settings
 
+import com.promenar.infinity.ui.common.InfinityNoticeSource
+import com.promenar.infinity.ui.common.InfinityNoticeSeverity
+import com.promenar.infinity.ui.common.LocalInfinityNoticeController
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
@@ -16,7 +19,6 @@ import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -41,8 +43,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -187,8 +187,6 @@ import com.promenar.infinity.ui.common.InfinitySettingsPageLayout
 import com.promenar.infinity.ui.common.InfinitySettingsRowLayout
 import com.promenar.infinity.ui.common.InfinitySettingsSection
 import com.promenar.infinity.ui.common.InfinitySheetHeight
-import com.promenar.infinity.ui.common.InfinitySnackbar
-import com.promenar.infinity.ui.common.InfinitySnackbarData
 import com.promenar.infinity.ui.common.InfinityStepperSetting
 import com.promenar.infinity.ui.common.InfinitySwitch
 import com.promenar.infinity.ui.common.InfinityTextField
@@ -199,7 +197,6 @@ import com.promenar.infinity.ui.common.LocalSettingsSectionAnchor
 import com.promenar.infinity.ui.common.ProvideUniformRowHeight
 import com.promenar.infinity.ui.common.SecretKeyboardOptions
 import com.promenar.infinity.ui.common.SecretTextInput
-import com.promenar.infinity.ui.common.SnackbarType
 import com.promenar.infinity.ui.common.cleartextUrlHelp
 import com.promenar.infinity.ui.common.excludeFromAutofill
 import com.promenar.infinity.ui.common.infinityMenuHost
@@ -294,10 +291,7 @@ fun SkillsScreenHost(
         {}
     }
 
-    val scope = rememberCoroutineScope()
-    val snackbarHost = remember { SnackbarHostState() }
-    // 同一提示条既用于成功提示，也用于批量切换的部分失败；显示前设置对应类型。
-    var snackbarType by remember { mutableStateOf(SnackbarType.SUCCESS) }
+    val notices = LocalInfinityNoticeController.current
     val resetMessage = stringResource(Res.string.settings_consent_reset)
 
     var showAddMcp by remember { mutableStateOf(false) }
@@ -383,8 +377,7 @@ fun SkillsScreenHost(
                                     onRetryLimitChange = onRetryLimitChange,
                                     onResetConsent = {
                                         onResetConsent()
-                                        snackbarType = SnackbarType.SUCCESS
-                                        scope.launch { snackbarHost.showSnackbar(resetMessage) }
+                                        notices?.show(InfinityNoticeSeverity.SUCCESS, resetMessage, source = InfinityNoticeSource.SKILLS)
                                     },
                                 ),
                             )
@@ -622,10 +615,6 @@ fun SkillsScreenHost(
                     }
                 }
             }
-            SnackbarHost(
-                hostState = snackbarHost,
-                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding(),
-            ) { data -> InfinitySnackbar(InfinitySnackbarData(data.visuals.message, snackbarType)) }
         }
     }
 
@@ -866,10 +855,8 @@ fun SkillsScreenHost(
                 pluralStringResource(Res.plurals.skills_group_batch_failed, failedCount, failedCount)
             } else null
             LaunchedEffect(batchResult) {
-                // 提示在页面作用域内显示：消费结果会移除本效应，不能让它带着提示一起取消。
                 if (failedMessage != null) {
-                    snackbarType = SnackbarType.ERROR
-                    scope.launch { snackbarHost.showSnackbar(failedMessage) }
+                    notices?.show(InfinityNoticeSeverity.ERROR, failedMessage, source = InfinityNoticeSource.SKILLS)
                 }
                 activeAgentSkillsVm.consumeBatchResult()
             }

@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.keychain
 
+import com.promenar.infinity.ui.common.InfinityNoticeSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -192,7 +193,7 @@ fun KeychainEditorScreen(ref: String?, onBack: () -> Unit, onSaved: (String) -> 
                                     KeychainSaveError.FAILED -> saveFailed
                                 }
                                 if (noticeController != null) {
-                                    noticeController.show(InfinityNoticeSeverity.ERROR, errorText)
+                                    noticeController.show(InfinityNoticeSeverity.ERROR, errorText, source = InfinityNoticeSource.KEYCHAIN)
                                 } else {
                                     snackbar.showSnackbar(errorText)
                                 }

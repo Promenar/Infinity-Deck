@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.story
 
+import com.promenar.infinity.ui.common.InfinityNoticeSource
 import com.promenar.infinity.ui.chat.rememberMergedProviderModels
 
 import androidx.compose.animation.AnimatedContent
@@ -1762,7 +1763,7 @@ private fun TheaterInPaneSeatEditor(
                 avatarPath = savedPath
                 avatarDirty = true
             }.onFailure { err ->
-                notice?.show(InfinityNoticeSeverity.ERROR, err.message ?: err.javaClass.simpleName)
+                notice?.show(InfinityNoticeSeverity.ERROR, err.message ?: err.javaClass.simpleName, source = InfinityNoticeSource.THEATER)
             }
         }
     }
@@ -1770,14 +1771,14 @@ private fun TheaterInPaneSeatEditor(
     val avatarCropLauncher = rememberAvatarCropLauncher(
         onCropped = saveCroppedAvatar,
         onFailure = {
-            notice?.show(InfinityNoticeSeverity.ERROR, avatarReplaceFailedMsg)
+            notice?.show(InfinityNoticeSeverity.ERROR, avatarReplaceFailedMsg, source = InfinityNoticeSource.THEATER)
         },
     )
 
     val avatarFromPortraitCropLauncher = rememberAvatarCropFromUriLauncher(
         onCropped = saveCroppedAvatar,
         onFailure = {
-            notice?.show(InfinityNoticeSeverity.ERROR, avatarReplaceFailedMsg)
+            notice?.show(InfinityNoticeSeverity.ERROR, avatarReplaceFailedMsg, source = InfinityNoticeSource.THEATER)
         },
     )
 
@@ -1790,7 +1791,7 @@ private fun TheaterInPaneSeatEditor(
             )
         },
         onError = { err ->
-            notice?.show(InfinityNoticeSeverity.ERROR, err)
+            notice?.show(InfinityNoticeSeverity.ERROR, err, source = InfinityNoticeSource.THEATER)
         },
     )
 
@@ -1827,7 +1828,7 @@ private fun TheaterInPaneSeatEditor(
             }
         },
         onError = { err ->
-            notice?.show(InfinityNoticeSeverity.ERROR, err)
+            notice?.show(InfinityNoticeSeverity.ERROR, err, source = InfinityNoticeSource.THEATER)
         },
     )
 

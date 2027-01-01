@@ -1,6 +1,10 @@
 package com.promenar.infinity.data.remote
 
 import com.google.common.truth.Truth.assertThat
+import com.promenar.infinity.data.inference.currentInference
+import com.promenar.infinity.data.inference.inferenceLedger
+import com.promenar.infinity.data.remote.protocol.ProtocolUsage
+import kotlinx.coroutines.flow.flow
 import com.promenar.infinity.data.remote.middleware.StreamTextParams
 import com.promenar.infinity.data.remote.protocol.LlmProtocol
 import com.promenar.infinity.data.remote.protocol.PromptRequest
@@ -25,6 +29,30 @@ import io.ktor.http.headersOf
 import org.junit.Test
 
 class UnifiedLlmClientTerminalContractTest {
+    @Test
+    fun `选路首字用量和超时归于同一请求且上下文及时解绑`() = runTest {
+        var requestId = -1L
+        val stream = flow {
+            val attempt = checkNotNull(currentInference.get())
+            requestId = attempt.id
+            attempt.route("系统网络")
+            emit(StreamChunk.ToolCallDelta("id", "tool", "", 0))
+            emit(StreamChunk.Thinking("思考"))
+            emit(StreamChunk.Usage(ProtocolUsage(120, 3, cacheReadInput = 20)))
+            emit(StreamChunk.Usage(ProtocolUsage(120, 7, cacheReadInput = 90)))
+            emit(StreamChunk.Error(GenerationFailureCode.TIMEOUT))
+        }
+        client(stream).sendStream(params(), StreamConfig()).toList()
+        val result = inferenceLedger.snapshot().history.single { it.id == requestId }
+        assertThat(result.timeout).isTrue()
+        assertThat(result.firstMs).isNotNull()
+        assertThat(result.route).isEqualTo("系统网络")
+        assertThat(result.input).isEqualTo(120)
+        assertThat(result.output).isEqualTo(7)
+        assertThat(result.validRead).isEqualTo(90)
+        assertThat(currentInference.get()).isNull()
+    }
+
     @Test
     fun `Responses 完整 added 参数无 delta 仍补发工具调用并通过 Unified terminal 校验`() = runBlocking {
         val protocol = OpenAIResponsesProtocol(

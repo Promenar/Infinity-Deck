@@ -1,5 +1,6 @@
 package com.promenar.infinity.desktop.shell
 
+import com.promenar.infinity.ui.common.appNoticeHistory
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -312,7 +313,7 @@ fun ProvideDesktopAppEnvironment(
     val uiActions = remember { DesktopPlatformUiActions() }
     val haptics = remember { DesktopPlatformHaptics() }
     val lifecycleBridge = remember { DesktopPlatformLifecycleBridge() }
-    val noticeController = remember { InfinityNoticeController() }
+    val noticeController = remember { InfinityNoticeController(appNoticeHistory) }
     val libraryRuntime = rememberDesktopLibraryRuntime(graph)
     val localeTag by graph.platformServices.localeController.languageTag.collectAsState()
     val desktopSettings by graph.settingsStore.state.collectAsState()

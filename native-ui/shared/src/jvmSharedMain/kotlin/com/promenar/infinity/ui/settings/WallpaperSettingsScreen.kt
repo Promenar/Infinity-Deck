@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.settings
 
+import com.promenar.infinity.ui.common.InfinityNoticeSource
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -237,7 +238,7 @@ fun WallpaperSettingsScreen(
 
     fun notify(message: String, severity: InfinityNoticeSeverity = InfinityNoticeSeverity.INFO) {
         if (noticeController != null) {
-            noticeController.show(severity = severity, message = message)
+            noticeController.show(severity = severity, message = message, source = InfinityNoticeSource.SETTINGS)
         } else {
             onFallbackNotify?.invoke(message)
         }

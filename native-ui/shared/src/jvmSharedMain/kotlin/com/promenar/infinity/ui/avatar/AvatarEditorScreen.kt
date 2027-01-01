@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.avatar
 
+import com.promenar.infinity.ui.common.rememberChildNoticeController
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillTone
 import com.promenar.infinity.ui.common.FullscreenHeader
@@ -44,12 +45,10 @@ import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material.icons.rounded.ZoomOut
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -111,7 +110,6 @@ import com.promenar.infinity.ui.common.InfinityHeaderTitle
 import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityNoticeController
 import com.promenar.infinity.ui.common.InfinityNoticeHost
-import com.promenar.infinity.ui.common.InfinityNoticeSeverity
 import com.promenar.infinity.ui.common.InfinitySlider
 import com.promenar.infinity.ui.common.LocalInfinityNoticeController
 import com.promenar.infinity.ui.common.infinityPointerHand
@@ -149,17 +147,10 @@ internal fun AvatarEditorContent(
     saving: Boolean,
     actions: AvatarEditorActions,
     modifier: Modifier = Modifier,
-    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
+    editorNotice: InfinityNoticeController = rememberChildNoticeController(),
     initiallyDragging: Boolean = false,
 ) {
     val ready = image != null && !saving
-    // 头像编辑器运行在独立 Activity 或全屏 Dialog 中，自建顶栏微光胶囊宿主并接管上游传入的 snackbarHostState 失败提示。
-    val editorNotice = remember { InfinityNoticeController() }
-    LaunchedEffect(snackbarHostState.currentSnackbarData) {
-        val pending = snackbarHostState.currentSnackbarData ?: return@LaunchedEffect
-        editorNotice.show(InfinityNoticeSeverity.ERROR, pending.visuals.message)
-        pending.dismiss()
-    }
     // 用 Surface 提供内容色；只铺背景色时图标与标题沿用默认黑色，深色主题下看不见。
     Surface(modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
         CompositionLocalProvider(LocalInfinityNoticeController provides editorNotice) {

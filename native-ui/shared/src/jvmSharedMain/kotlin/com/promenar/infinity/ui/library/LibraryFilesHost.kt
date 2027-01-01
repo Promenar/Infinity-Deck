@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.library
 
+import com.promenar.infinity.ui.common.InfinityNoticeSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -220,13 +221,14 @@ internal fun LibraryBrowsePage(
                             sessionId = null,
                         ),
                     )
-                    noticeController?.show(InfinityNoticeSeverity.SUCCESS, uploadQueuedNotice)
+                    noticeController?.show(InfinityNoticeSeverity.SUCCESS, uploadQueuedNotice, source = InfinityNoticeSource.LIBRARY)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
                     noticeController?.show(
                         InfinityNoticeSeverity.ERROR,
                         error.message ?: uploadFailedNotice,
+                        source = InfinityNoticeSource.LIBRARY,
                     )
                 }
             }
@@ -235,6 +237,7 @@ internal fun LibraryBrowsePage(
             noticeController?.show(
                 InfinityNoticeSeverity.ERROR,
                 message ?: uploadFailedNotice,
+                source = InfinityNoticeSource.LIBRARY,
             )
         },
     )
@@ -270,7 +273,7 @@ internal fun LibraryBrowsePage(
                     FileFolderAction("library-sftp-clear-cache", Icons.Rounded.CleaningServices, sftpClearCacheLabel) { _, _ ->
                         scope.launch {
                             clearRemoteCache()
-                            noticeController?.show(InfinityNoticeSeverity.SUCCESS, cacheClearedNotice)
+                            noticeController?.show(InfinityNoticeSeverity.SUCCESS, cacheClearedNotice, source = InfinityNoticeSource.LIBRARY)
                         }
                     },
                 )
@@ -292,15 +295,16 @@ internal fun LibraryBrowsePage(
                                 noticeController?.show(
                                     InfinityNoticeSeverity.SUCCESS,
                                     getString(Res.string.explorer_action_start_chat_created, currentLocation.title),
+                                    source = InfinityNoticeSource.LIBRARY,
                                 )
                                 host.onOpenSession(created)
                             } else {
-                                noticeController?.show(InfinityNoticeSeverity.ERROR, startChatFailedNotice)
+                                noticeController?.show(InfinityNoticeSeverity.ERROR, startChatFailedNotice, source = InfinityNoticeSource.LIBRARY)
                             }
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (error: Exception) {
-                            noticeController?.show(InfinityNoticeSeverity.ERROR, error.message ?: startChatFailedNotice)
+                            noticeController?.show(InfinityNoticeSeverity.ERROR, error.message ?: startChatFailedNotice, source = InfinityNoticeSource.LIBRARY)
                         }
                     }
                 },

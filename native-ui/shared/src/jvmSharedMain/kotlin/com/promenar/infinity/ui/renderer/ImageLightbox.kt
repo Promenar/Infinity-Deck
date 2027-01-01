@@ -278,6 +278,28 @@ fun ImageLightboxGallery(
     filmIndex: (Int) -> Int = { it },
     overlay: (@Composable BoxScope.(Int) -> Unit)? = null,
 ) {
+    val feedback = com.promenar.infinity.ui.common.rememberChildNoticeController()
+    androidx.compose.runtime.CompositionLocalProvider(
+        com.promenar.infinity.ui.common.LocalInfinityNoticeController provides feedback,
+    ) {
+        ImageLightboxContent(pages, startIndex, onDismiss, actionsForPage, onPageChanged, filmState, filmIndex) { index ->
+            overlay?.invoke(this, index)
+            com.promenar.infinity.ui.common.InfinityNoticeHost(feedback, backdrop = null)
+        }
+    }
+}
+
+@Composable
+private fun ImageLightboxContent(
+    pages: List<ImageLightboxPage>,
+    startIndex: Int = 0,
+    onDismiss: () -> Unit,
+    actionsForPage: ((Int) -> ImageLightboxActions?)? = null,
+    onPageChanged: ((Int) -> Unit)? = null,
+    filmState: FilmstripState? = null,
+    filmIndex: (Int) -> Int = { it },
+    overlay: (@Composable BoxScope.(Int) -> Unit)? = null,
+) {
     if (pages.isEmpty()) return
     val scope = rememberCoroutineScope()
     val reduceMotion = !rememberAnimationsEnabled()

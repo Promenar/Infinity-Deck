@@ -1,5 +1,8 @@
 package com.promenar.infinity.ui.workspace
 
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.receiveAsFlow
+import com.promenar.infinity.ui.common.InfinityNoticeSource
 import android.content.Context
 import android.text.format.Formatter
 import android.widget.Toast
@@ -83,14 +86,17 @@ suspend fun removeBranchWorktree(
     controls.removeWorktree(sessionId).onFailure { failure ->
         val text = context.getString(R.string.delete_session_worktree_failed, failure.message.orEmpty())
         if (noticeController != null) {
-            noticeController.show(InfinityNoticeSeverity.WARNING, text)
+            noticeController.show(InfinityNoticeSeverity.WARNING, text, source = InfinityNoticeSource.CHAT)
         } else {
             Toast.makeText(context, text, Toast.LENGTH_LONG).show()
         }
     }
 }
 
-/** 保留了文件时提示归档或转正位置；会话页删除后会立即返回，优先走全局顶部悬浮胶囊，无宿主时兜底 Toast。 */
+/** 删除由视图模型完成，主窗口接收提示，避免长生命周期对象持有界面回调。 */
+private val keptFileQueue = Channel<String>(Channel.BUFFERED)
+internal val keptFileNotices = keptFileQueue.receiveAsFlow()
+
 fun announceKeptFiles(
     context: Context,
     result: SessionDeletionResult,
@@ -103,9 +109,9 @@ fun announceKeptFiles(
         context.getString(R.string.delete_session_promoted_project, kept.displayName)
     }
     if (noticeController != null) {
-        noticeController.show(InfinityNoticeSeverity.INFO, text)
+        noticeController.show(InfinityNoticeSeverity.INFO, text, source = InfinityNoticeSource.CHAT)
     } else {
-        Toast.makeText(context, text, Toast.LENGTH_LONG).show()
+        keptFileQueue.trySend(text)
     }
 }
 

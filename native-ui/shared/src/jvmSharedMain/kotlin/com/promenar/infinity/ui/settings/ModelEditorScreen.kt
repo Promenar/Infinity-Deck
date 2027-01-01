@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.settings
 
+import com.promenar.infinity.ui.common.InfinityNoticeSource
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -316,8 +317,13 @@ internal fun ModelEditorScreen(
         if (previous == testState) return@LaunchedEffect
         val text = latestStatusText ?: return@LaunchedEffect
         when (testState) {
-            is ModelTestState.Success -> host.show(InfinityNoticeSeverity.SUCCESS, text)
-            is ModelTestState.Error -> host.show(InfinityNoticeSeverity.ERROR, text)
+            is ModelTestState.Success -> {
+                host.history.recover(InfinityNoticeSource.MODEL, model.id)
+                host.show(InfinityNoticeSeverity.SUCCESS, text, source = InfinityNoticeSource.MODEL, eventId = model.id)
+            }
+            is ModelTestState.Error -> host.show(
+                InfinityNoticeSeverity.ERROR, text, source = InfinityNoticeSource.MODEL, eventId = model.id,
+            )
             ModelTestState.Idle, ModelTestState.Testing -> Unit
         }
     }
@@ -461,7 +467,7 @@ internal fun ModelEditorScreen(
                                         } else {
                                             clipboard.setText(AnnotatedString(heroSubtitle))
                                         }
-                                        noticeHost?.show(InfinityNoticeSeverity.INFO, copiedTemplate)
+                                        noticeHost?.show(InfinityNoticeSeverity.INFO, copiedTemplate, source = InfinityNoticeSource.MODEL)
                                     }
                                     .infinityPointerHand()
                                     .padding(vertical = 2.dp),
@@ -586,7 +592,7 @@ internal fun ModelEditorScreen(
                                             onUpdate(updated.withRecordedUserEdits(model))
                                             onToggle()
                                             onAutoEnableConsumed()
-                                            noticeHost?.show(InfinityNoticeSeverity.SUCCESS, classifiedEnabledText)
+                                            noticeHost?.show(InfinityNoticeSeverity.SUCCESS, classifiedEnabledText, source = InfinityNoticeSource.MODEL)
                                         }
                                     }
                                 },
@@ -1080,6 +1086,7 @@ internal fun ModelEditorScreen(
                 noticeHost?.show(
                     InfinityNoticeSeverity.SUCCESS,
                     if (pricing != null) savedMsg else resetMsg,
+                    source = InfinityNoticeSource.MODEL,
                 )
             },
         )

@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.chat
 
+import com.promenar.infinity.ui.common.InfinityNoticeSource
 import android.widget.Toast
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.runtime.Composable
@@ -41,7 +42,7 @@ internal actual fun rememberChatPlatformToastFallback(): (String) -> Unit {
     return remember(context, noticeController) {
         { message ->
             if (noticeController != null) {
-                noticeController.show(InfinityNoticeSeverity.INFO, message)
+                noticeController.show(InfinityNoticeSeverity.INFO, message, source = InfinityNoticeSource.CHAT)
             } else {
                 Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
             }

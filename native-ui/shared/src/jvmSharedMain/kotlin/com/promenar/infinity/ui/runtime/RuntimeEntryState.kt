@@ -9,6 +9,7 @@ data class RuntimeEntryState(
     val open: Boolean,
     val onClick: () -> Unit,
     val foreground: Boolean = true,
+    val hover: ((Boolean) -> Unit)? = null,
 )
 
 val LocalRuntimeEntry = compositionLocalOf<RuntimeEntryState?> { null }

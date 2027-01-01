@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.chat
 
+import com.promenar.infinity.ui.common.InfinityNoticeSource
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
@@ -192,7 +193,7 @@ internal class ChatReadAloudController(
     ) {
         if (!authorized || isSecretDiceOnly) {
             stop()
-            noticeController()?.show(InfinityNoticeSeverity.INFO, "无权查看该内容")
+            noticeController()?.show(InfinityNoticeSeverity.INFO, "无权查看该内容", source = InfinityNoticeSource.CHAT)
             return
         }
         toggle(messageId, rawBodyMarkdown, speechOverride ?: SpeechOverride())
@@ -214,6 +215,7 @@ internal class ChatReadAloudController(
         val cleanText = speechReadableText(rawBodyMarkdown)
         if (cleanText.isEmpty()) {
             noticeController()?.show(
+                source = InfinityNoticeSource.CHAT,
                 severity = InfinityNoticeSeverity.INFO,
                 message = strings.emptyBody(),
             )
@@ -224,6 +226,7 @@ internal class ChatReadAloudController(
         val defaultSpeechId = providerManager.speechModelId.value.trim()
         if (overrideModel == null && defaultSpeechId.isEmpty()) {
             noticeController()?.show(
+                source = InfinityNoticeSource.CHAT,
                 severity = InfinityNoticeSeverity.INFO,
                 message = strings.noModel(),
                 action = InfinityNoticeAction(
@@ -237,6 +240,7 @@ internal class ChatReadAloudController(
         val selected = overrideModel ?: speechModel(defaultSpeechId)
         if (selected == null) {
             noticeController()?.show(
+                source = InfinityNoticeSource.CHAT,
                 severity = InfinityNoticeSeverity.ERROR,
                 message = strings.failed("默认语音模型未启用或协议不受支持，请在默认模型中重新选择"),
                 action = InfinityNoticeAction(
@@ -282,6 +286,7 @@ internal class ChatReadAloudController(
                     uiState = ChatReadAloudUiState()
                 }
                 noticeController()?.show(
+                    source = InfinityNoticeSource.CHAT,
                     severity = InfinityNoticeSeverity.ERROR,
                     message = strings.failed(readAloudFailureMessage(e)),
                 )
@@ -333,6 +338,7 @@ internal class ChatReadAloudController(
                     uiState = ChatReadAloudUiState()
                 }
                 noticeController()?.show(
+                    source = InfinityNoticeSource.CHAT,
                     severity = InfinityNoticeSeverity.ERROR,
                     message = strings.playbackFailed(detail),
                 )

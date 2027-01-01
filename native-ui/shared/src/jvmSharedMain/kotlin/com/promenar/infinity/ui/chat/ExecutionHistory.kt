@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.chat
 
+import com.promenar.infinity.ui.common.InfinityNoticeSource
 import androidx.compose.runtime.*
 import com.promenar.infinity.data.model.Message
 import com.promenar.infinity.data.subagent.SubagentBatch
@@ -106,7 +107,7 @@ internal fun rememberExecutionHistory(
         } catch (_: Exception) {
             rows = emptyList()
             rowsMode = mode
-            notice?.show(InfinityNoticeSeverity.INFO, error)
+            notice?.show(InfinityNoticeSeverity.INFO, error, source = InfinityNoticeSource.COMMAND)
         }
     }
     ExecutionHistory(rows.orEmpty(), rows == null) { confirmed ->
@@ -123,7 +124,7 @@ internal fun rememberExecutionHistory(
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (_: Exception) {
-                notice?.show(InfinityNoticeSeverity.INFO, error)
+                notice?.show(InfinityNoticeSeverity.INFO, error, source = InfinityNoticeSource.COMMAND)
             }
         }
     }

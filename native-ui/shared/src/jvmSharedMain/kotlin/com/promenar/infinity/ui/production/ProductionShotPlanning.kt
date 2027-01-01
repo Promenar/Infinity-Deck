@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.production
 
+import com.promenar.infinity.ui.common.InfinityNoticeSource
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
@@ -354,7 +355,7 @@ internal fun ProductionShotDetail(
         val activeError = error ?: localError
         LaunchedEffect(activeError, globalNotice) {
             if (activeError != null && globalNotice != null) {
-                globalNotice.show(InfinityNoticeSeverity.ERROR, activeError)
+                globalNotice.show(InfinityNoticeSeverity.ERROR, activeError, source = InfinityNoticeSource.STUDIO)
                 if (error != null) onDismissError()
                 localError = null
             }
@@ -362,7 +363,7 @@ internal fun ProductionShotDetail(
         LaunchedEffect(notice, globalNotice) {
             val activeNotice = notice
             if (activeNotice != null && globalNotice != null) {
-                globalNotice.show(InfinityNoticeSeverity.INFO, activeNotice)
+                globalNotice.show(InfinityNoticeSeverity.INFO, activeNotice, source = InfinityNoticeSource.STUDIO)
                 notice = null
             }
         }

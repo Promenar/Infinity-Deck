@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.story
 
+import com.promenar.infinity.ui.common.InfinityNoticeSource
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -1935,7 +1936,7 @@ internal fun TheaterNovelWhatIfWizardScreen(
                                 onRoomCreated(created.sessionId)
                             }.onFailure { err ->
                                 creating = false
-                                notice?.show(InfinityNoticeSeverity.ERROR, err.message ?: "创建剧场失败")
+                                notice?.show(InfinityNoticeSeverity.ERROR, err.message ?: "创建剧场失败", source = InfinityNoticeSource.THEATER)
                             }
                         }
                     },

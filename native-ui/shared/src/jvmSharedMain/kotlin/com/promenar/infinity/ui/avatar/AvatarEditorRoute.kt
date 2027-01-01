@@ -1,7 +1,9 @@
 package com.promenar.infinity.ui.avatar
 
+import com.promenar.infinity.ui.common.rememberChildNoticeController
+import com.promenar.infinity.ui.common.InfinityNoticeSeverity
+import com.promenar.infinity.ui.common.InfinityNoticeSource
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -33,7 +35,7 @@ internal fun AvatarEditorRoute(
     val currentOnSaved by rememberUpdatedState(onSaved)
     val currentOnFailed by rememberUpdatedState(onFailed)
     val currentOnCancelled by rememberUpdatedState(onCancelled)
-    val snackbarHostState = remember { SnackbarHostState() }
+    val editorNotice = rememberChildNoticeController()
     val replaceFailedMessage = stringResource(Res.string.avatar_editor_replace_failed)
 
     LaunchedEffect(viewModel.outcome) {
@@ -43,8 +45,10 @@ internal fun AvatarEditorRoute(
             null -> Unit
         }
     }
-    LaunchedEffect(viewModel) {
-        viewModel.replaceFailed.collect { snackbarHostState.showSnackbar(replaceFailedMessage) }
+    LaunchedEffect(viewModel, editorNotice, replaceFailedMessage) {
+        viewModel.replaceFailed.collect {
+            editorNotice.show(InfinityNoticeSeverity.ERROR, replaceFailedMessage, source = InfinityNoticeSource.SETTINGS)
+        }
     }
 
     val source = viewModel.image
@@ -53,7 +57,7 @@ internal fun AvatarEditorRoute(
         image = image,
         state = viewModel.cropState,
         saving = viewModel.saving,
-        snackbarHostState = snackbarHostState,
+        editorNotice = editorNotice,
         actions = remember(viewModel, destination) {
             AvatarEditorActions(
                 onClose = { currentOnCancelled() },

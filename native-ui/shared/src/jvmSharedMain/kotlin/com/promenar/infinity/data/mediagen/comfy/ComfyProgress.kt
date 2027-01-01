@@ -67,7 +67,7 @@ internal fun parseComfyProgressEvent(text: String): ComfyProgressEvent? {
             "progress" -> {
                 val max = (data["max"] as? JsonPrimitive)?.doubleOrNull ?: return null
                 val value = (data["value"] as? JsonPrimitive)?.doubleOrNull ?: return null
-                if (!max.isFinite() || max <= 0 || !value.isFinite()) null else ComfyProgressEvent(prompt, (value / max).toFloat().coerceIn(0f, 1f))
+                if (!max.isFinite() || max <= 0 || !value.isFinite() || value < 0 || value > max) null else ComfyProgressEvent(prompt, (value / max).toFloat().coerceIn(0f, 1f))
             }
             else -> null
         }

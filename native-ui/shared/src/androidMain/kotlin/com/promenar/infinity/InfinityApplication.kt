@@ -1,5 +1,9 @@
 package com.promenar.infinity
 
+import kotlinx.coroutines.flow.flatMapLatest
+
+import com.promenar.infinity.recording.toActivitySnapshot
+
 import com.promenar.infinity.data.generation.ResolvedRemoteMount
 import com.promenar.infinity.data.generation.remoteMountTargetResolver
 import com.promenar.infinity.data.ssh.RemoteSha256Receipt
@@ -330,9 +334,14 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
     }
     internal val recordingStore by lazy { com.promenar.infinity.recording.RecordingStore(this) }
     private val recordingsInitialized = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val recordingMonitor = kotlinx.coroutines.flow.MutableStateFlow<com.promenar.infinity.recording.RecordingController?>(null)
+    internal val recordingActivity = recordingMonitor.flatMapLatest { controller ->
+        controller?.state?.map { it.toActivitySnapshot() }?.distinctUntilChanged()
+            ?: kotlinx.coroutines.flow.flowOf(com.promenar.infinity.recording.RecordingActivitySnapshot())
+    }
     internal val recordings by lazy {
         recordingsInitialized.set(true)
-        com.promenar.infinity.recording.RecordingController(this, store = recordingStore)
+        com.promenar.infinity.recording.RecordingController(this, store = recordingStore).also { recordingMonitor.value = it }
     }
 
     internal fun publishLocalRecordingChange(sessionId: String, deleted: Boolean) {

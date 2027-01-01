@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.production
 
+import com.promenar.infinity.ui.common.InfinityNoticeSource
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -214,7 +215,7 @@ internal fun ProductionCutTab(
     val scope = rememberCoroutineScope()
     val fallback = stringResource(Res.string.production_panel_action_failed)
     fun showInfoNotice(msg: String) {
-        if (globalNotice != null) globalNotice.show(InfinityNoticeSeverity.INFO, msg)
+        if (globalNotice != null) globalNotice.show(InfinityNoticeSeverity.INFO, msg, source = InfinityNoticeSource.STUDIO)
         else onError(null)
     }
 

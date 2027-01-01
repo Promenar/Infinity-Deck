@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.chat
 
+import com.promenar.infinity.ui.common.InfinityNoticeSource
 import android.widget.Toast
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -45,7 +46,7 @@ internal actual fun rememberChatLegacyAttachmentOpener(): (ChatLegacyAttachmentI
         fun showUnreadableNotice() {
             val text = context.getString(R.string.chat_legacy_attachment_unreadable)
             if (noticeController != null) {
-                noticeController.show(InfinityNoticeSeverity.ERROR, text)
+                noticeController.show(InfinityNoticeSeverity.ERROR, text, source = InfinityNoticeSource.CHAT)
             } else {
                 Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
             }

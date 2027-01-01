@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.chat
 
+import com.promenar.infinity.ui.common.InfinityNoticeSource
 import com.promenar.infinity.platform.LocalPlatformCapabilities
 import com.promenar.infinity.platform.MimeTypes
 import androidx.compose.foundation.layout.Box
@@ -697,6 +698,7 @@ private fun SharedChatRouteBody(
                     message = message,
                     action = if (actionLabel != null && actionHandler != null) InfinityNoticeAction(actionLabel, actionHandler) else null,
                     durationMillis = durationMs,
+                    source = InfinityNoticeSource.CHAT,
                 )
             } else {
                 val legacyType = when (severity) {
@@ -2017,14 +2019,17 @@ private fun ChatRouteNoticeAndUndoEffects(
                     } else {
                         getString(Res.string.secret_input_saved_plain)
                     },
+                    source = InfinityNoticeSource.SECRET,
                 )
                 SecretInputReceipt.Status.CANCELLED -> noticeHost.show(
                     severity = InfinityNoticeSeverity.INFO,
                     message = getString(Res.string.secret_input_cancelled),
+                    source = InfinityNoticeSource.SECRET,
                 )
                 SecretInputReceipt.Status.EXPIRED -> noticeHost.show(
                     severity = InfinityNoticeSeverity.WARNING,
                     message = getString(Res.string.secret_input_expired),
+                    source = InfinityNoticeSource.SECRET,
                 )
             }
         }
@@ -2044,6 +2049,7 @@ private fun ChatRouteNoticeAndUndoEffects(
                 severity = InfinityNoticeSeverity.SUCCESS,
                 message = getString(titleRes),
                 subtitle = notice.summary.takeIf { it.isNotBlank() },
+                source = if (notice.kind == InteractiveSubmissionKind.SECRET_INPUT) InfinityNoticeSource.SECRET else InfinityNoticeSource.CHAT,
             )
         }
     }
@@ -2052,11 +2058,16 @@ private fun ChatRouteNoticeAndUndoEffects(
     LaunchedEffect(compressionState, globalNotice) {
         val noticeHost = globalNotice ?: return@LaunchedEffect
         if (compressionState.isCompressing) return@LaunchedEffect
+        val compressionEvent = "compression:$sessionId"
+        if (compressionState.result != null && compressionState.failureReason == null) {
+            noticeHost.history.recover(InfinityNoticeSource.CHAT, compressionEvent)
+        }
         when {
             compressionState.isNoOp && compressionState.detail.isNotBlank() -> {
                 noticeHost.show(
                     severity = InfinityNoticeSeverity.INFO,
                     message = compressionState.detail,
+                    source = InfinityNoticeSource.CHAT,
                 )
                 chatViewModel.dismissCompressionResult()
             }
@@ -2072,6 +2083,8 @@ private fun ChatRouteNoticeAndUndoEffects(
                     message = getString(Res.string.chat_context_compaction_failed_title),
                     subtitle = compressionState.detail.takeIf { it.isNotBlank() },
                     action = retryAction,
+                    source = InfinityNoticeSource.CHAT,
+                    eventId = compressionEvent,
                 )
                 chatViewModel.dismissCompressionResult()
             }
@@ -2080,6 +2093,7 @@ private fun ChatRouteNoticeAndUndoEffects(
                     severity = InfinityNoticeSeverity.SUCCESS,
                     message = getString(Res.string.chat_context_compacted_title),
                     subtitle = compressionState.result,
+                    source = InfinityNoticeSource.CHAT,
                 )
                 chatViewModel.dismissCompressionResult()
             }
@@ -2107,6 +2121,7 @@ private fun ChatRouteNoticeAndUndoEffects(
                 message = deletedLabel,
                 action = InfinityNoticeAction(undoLabel, chatViewModel::undoLastDeletion),
                 durationMillis = 6_000L,
+                source = InfinityNoticeSource.CHAT,
             )
             delay(6_200L)
             chatViewModel.dismissDeletionUndo(undo.token)
@@ -2130,6 +2145,7 @@ private fun ChatRouteNoticeAndUndoEffects(
                 message = taskCompletedLabel,
                 action = InfinityNoticeAction(undoLabel, chatViewModel::undoTaskCompletion),
                 durationMillis = 6_000L,
+                source = InfinityNoticeSource.CHAT,
             )
             delay(6_200L)
             chatViewModel.dismissTaskCompletionUndo(undo.token)

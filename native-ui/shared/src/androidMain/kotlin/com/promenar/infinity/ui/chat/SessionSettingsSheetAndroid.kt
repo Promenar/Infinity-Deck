@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.chat
 
+import com.promenar.infinity.ui.common.InfinityNoticeSource
 import android.app.Application
 import android.widget.Toast
 import androidx.compose.runtime.Composable
@@ -77,7 +78,7 @@ internal actual fun rememberSessionToolsHost(sessionId: String?): SessionToolsHo
     LaunchedEffect(skillsError, localNotice) {
         skillsError?.let { message ->
             val text = resources.getString(R.string.skills_runtime_error, message)
-            localNotice?.show(InfinityNoticeSeverity.ERROR, text)
+            localNotice?.show(InfinityNoticeSeverity.ERROR, text, source = InfinityNoticeSource.CHAT)
                 ?: Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
             skillsViewModel.consumeError()
         }

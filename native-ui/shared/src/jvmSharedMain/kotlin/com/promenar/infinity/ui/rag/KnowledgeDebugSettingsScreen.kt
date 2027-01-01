@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.rag
 
+import com.promenar.infinity.ui.common.InfinityNoticeSource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -186,6 +187,7 @@ fun KnowledgeDebugSettingsScreen(
                                 globalNotice.show(
                                     severity = if (submitted == 0) InfinityNoticeSeverity.INFO else InfinityNoticeSeverity.SUCCESS,
                                     message = message,
+                                    source = InfinityNoticeSource.LIBRARY,
                                 )
                             } else {
                                 snackbarHost.showSnackbar(message)

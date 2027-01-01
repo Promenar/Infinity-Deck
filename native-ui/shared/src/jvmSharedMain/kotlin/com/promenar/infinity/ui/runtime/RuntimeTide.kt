@@ -31,7 +31,7 @@ import com.promenar.infinity.ui.theme.usageColors
 import kotlin.math.*
 
 @Composable
-internal fun RuntimeTide(d: RuntimeMeter, motion: Boolean, probe: Boolean = false) {
+internal fun RuntimeTide(d: RuntimeMeter, motion: Boolean, probe: Boolean = false, recorded: Boolean = false) {
     val c = MaterialTheme.colorScheme
     val sub = c.onSurfaceVariant
     val warn = MaterialTheme.infinityDomainColors.warning
@@ -76,7 +76,7 @@ internal fun RuntimeTide(d: RuntimeMeter, motion: Boolean, probe: Boolean = fals
                 Box(Modifier.fillMaxWidth()) {
                     for (i in 0..3) {
                         val a = 30 - i * 10
-                        Text(if (i == 3) "现在" else "−${a}s",
+                        Text(if (i == 3) (if (recorded) "结束" else "现在") else "−${a}s",
                             Modifier.align(androidx.compose.ui.BiasAlignment(i * 2f / 3f - 1f, 0f)),
                             style = mono, color = if (age == a) ink else sub, fontSize = 11.sp, lineHeight = 16.sp)
                     }

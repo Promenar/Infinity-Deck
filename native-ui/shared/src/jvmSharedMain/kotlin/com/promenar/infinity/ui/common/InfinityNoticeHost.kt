@@ -200,7 +200,7 @@ internal fun computeNoticeHorizontalPlacement(
  *   并在展开内屏开启右侧检视器时自动于左侧对话区水平居中。
  */
 @Stable
-class InfinityNoticeController {
+class InfinityNoticeController(val history: InfinityNoticeHistory = InfinityNoticeHistory()) {
     var current by mutableStateOf<InfinityNoticeMessage?>(null)
         private set
 
@@ -218,15 +218,20 @@ class InfinityNoticeController {
     val activeEndOffset: Dp
         get() = endOffsets.active
 
+    @Synchronized
     fun show(
         severity: InfinityNoticeSeverity,
         message: String,
         subtitle: String? = null,
         action: InfinityNoticeAction? = null,
         durationMillis: Long? = null,
+        source: InfinityNoticeSource = InfinityNoticeSource.APP,
+        eventId: String? = null,
+        important: Boolean = severity == InfinityNoticeSeverity.ERROR,
     ): Long {
         val normalized = message.trim()
         if (normalized.isEmpty()) return -1L
+        history.publish(source, severity, normalized, eventId, important)
         val id = nextMessageId++
         val resolvedDuration = (durationMillis ?: defaultNoticeDuration(severity, action != null)).coerceAtLeast(500L)
         current = InfinityNoticeMessage(
@@ -246,14 +251,32 @@ class InfinityNoticeController {
         subtitle: String? = null,
         action: InfinityNoticeAction? = null,
         durationMillis: Long? = null,
+        source: InfinityNoticeSource = InfinityNoticeSource.APP,
+        eventId: String? = null,
+        important: Boolean = kind == InfinityStatusKind.Error,
     ): Long = show(
         severity = kind.toNoticeSeverity(),
         message = message,
         subtitle = subtitle,
         action = action,
         durationMillis = durationMillis,
+        source = source,
+        eventId = eventId,
+        important = important,
     )
 
+    /** 退出动画仍持有旧胶囊时，拒绝迟到点击；先摘除动作，回调可以继续发布新提示。 */
+    internal fun performAction(id: Long) {
+        val action = synchronized(this) {
+            val active = current?.takeIf { it.id == id } ?: return
+            val action = active.action ?: return
+            current = null
+            action
+        }
+        action.onClick()
+    }
+
+    @Synchronized
     fun dismiss(id: Long? = null) {
         val active = current ?: return
         if (id == null || active.id == id) {
@@ -471,6 +494,7 @@ fun InfinityNoticeHost(
                         message = active,
                         backdrop = backdrop,
                         onDismiss = { controller.dismiss(active.id) },
+                        onAction = { controller.performAction(active.id) },
                         modifier = Modifier.widthIn(max = maxCapsuleWidth),
                     )
                 }
@@ -484,6 +508,7 @@ private fun InfinityNoticeCapsule(
     message: InfinityNoticeMessage,
     backdrop: BackdropSource?,
     onDismiss: () -> Unit,
+    onAction: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -677,10 +702,7 @@ private fun InfinityNoticeCapsule(
                 }
                 message.action?.let { action ->
                     Surface(
-                        onClick = {
-                            action.onClick()
-                            onDismiss()
-                        },
+                        onClick = onAction,
                         shape = CircleShape,
                         color = scheme.onSurface.copy(alpha = if (dark) 0.10f else 0.07f),
                         border = BorderStroke(0.5.dp, borderColor),

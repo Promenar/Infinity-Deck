@@ -2,6 +2,7 @@
 
 package com.promenar.infinity.ui.rag
 
+import com.promenar.infinity.ui.common.InfinityNoticeSource
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
@@ -323,6 +324,7 @@ fun DocEditorRouteContent(
                     activeNoticeIdState.value = noticeController.show(
                         severity = InfinityNoticeSeverity.INFO,
                         message = savingBackFeedback,
+                        source = InfinityNoticeSource.DOCUMENT,
                     )
                 } else if (savingFeedbackJobState.value?.isActive != true) {
                     val feedbackJob = coroutineScope.launch(start = CoroutineStart.LAZY) {

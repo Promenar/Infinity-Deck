@@ -24,7 +24,7 @@ internal class RuntimeReader(private val s: RuntimeSources) {
     private var previousFiles: List<RemoteTransferTask>? = null
     private var fileRows = emptyList<RuntimeRow>()
 
-    fun watch(inputs: Flow<ActivityInputs>, process: StateFlow<Boolean>): Flow<RuntimeFrame> {
+    fun watch(inputs: Flow<ActivityInputs>, process: StateFlow<Boolean>, meters: StateFlow<Boolean> = MutableStateFlow(true)): Flow<RuntimeFrame> {
         val signals = merge(
             s.coordinator.activitySessions, s.sync, s.realtime, s.queue, s.transfers.tasks,
             s.engine?.runtime ?: emptyFlow(), s.engine?.mainSlot ?: emptyFlow(),
@@ -37,6 +37,7 @@ internal class RuntimeReader(private val s: RuntimeSources) {
                 var latest: ActivityInputs? = null
                 launch { inputs.collect { latest = it; events.trySend(Unit) } }
                 launch { signals.collect { events.trySend(Unit) } }
+                launch { meters.collect { events.trySend(Unit) } }
                 launch { process.collect { events.trySend(Unit) } }
                 var live = false
                 while (isActive) {
@@ -46,7 +47,7 @@ internal class RuntimeReader(private val s: RuntimeSources) {
                     } else events.receive()
                     val a = latest ?: continue
                     val page = read(a,process.value)
-                    live = process.value || page.channels.any {
+                    live = process.value || meters.value && page.channels.any {
                         it.meter.live || it.meter.id=="pressure" || it.meter.id.startsWith("engine:") ||
                             it.meter.id.startsWith("traffic:")
                     }
@@ -80,7 +81,8 @@ internal class RuntimeReader(private val s: RuntimeSources) {
         }
 
         val generations = s.coordinator.sessions.value
-        val waiting = a.pending.keys + a.prompts
+        rows.addAll(a.activities)
+        val waiting = a.prompts
         val ids = (generations.keys + a.jobs.map { it.sessionId } + a.schedules.map { it.sessionId } + waiting).toSet()
         if (ids != previousNames) {
             labels = ids.chunked(400).flatMap { s.sessions.runtimeLabels(it) }.associate { it.id to it.title }
@@ -88,7 +90,7 @@ internal class RuntimeReader(private val s: RuntimeSources) {
         }
         fun name(id:String) = (a.pending[id]?.title ?: labels[id])?.takeIf { it.isNotBlank() } ?: "智能体会话"
         fun locate(id:String) = if (id in labels || id in a.pending) "打开会话" else null
-        val memory = memorySample?.takeUnless { tick } ?: readRuntimeMemory(s.context).also { memorySample=it }
+        val memory = memorySample?.takeUnless { tick && showProcess } ?: readRuntimeMemory(s.context).also { memorySample=it }
         val pressure = when (memory.pressure) {
             MemoryPressure.NORMAL -> "正常"
             MemoryPressure.WARNING -> "偏高"
@@ -155,7 +157,7 @@ internal class RuntimeReader(private val s: RuntimeSources) {
             }
         }
         for (g in generations.values) {
-            if (g.sessionId in waiting) continue
+            if (g.sessionId in waiting || g.phaseForCenter() == APPROVAL) continue
             val key = "gen:${g.taskId}"
             val phase = g.phaseForCenter()
             val label = g.stageName()
@@ -180,17 +182,12 @@ internal class RuntimeReader(private val s: RuntimeSources) {
             channel(key,title,"出字速率",decimal(trace.lastOrNull()),"字/秒",label,source,"首字 $first，已输出 ${g.generatedChars} 字",
                 fields,"按当前消息的正文与思考文本长度增量计算。首字取自请求时序，Token 仅采用实际回执。",key,trace,live)
         }
-        waiting.forEach { id ->
-            val p = a.pending[id]
-            val at = p?.updatedAt ?: generations[id]?.startedAt ?: 0L
-            val answer = p?.loopStatus=="waiting_for_input"
-            row(RuntimeActivity("input:$id",AGENT,name(id),"智能体",if(answer)"等待你的回答" else "等待你的确认",timeLabel(at),APPROVAL,
-                if(answer)"待回答" else "待审批",action="前往处理"),at,id)
-        }
         a.jobs.forEach { j ->
             val f=j.transfer
             val title = j.title?.takeIf { it.isNotBlank() } ?: if(f!=null)"后台传输" else "后台命令"
             val stage=j.stage()
+            // 会话内单条命令的退出留在执行记录，不把局部错误上升为全局事件。
+            if (f == null && stage != RUNNING && stage != WAITING) return@forEach
             row(RuntimeActivity("job:${j.id}",if(f!=null)TRANSFER else AGENT,title,name(j.sessionId),
                 listOfNotNull(j.runner.name,j.exitCode?.let{"退出码 $it"},f?.let{mib(it.transferredBytes)}).joinToString("，"),
                 timeLabel(j.endedAtMillis ?: j.startedAtMillis),stage,
@@ -293,11 +290,11 @@ internal class RuntimeReader(private val s: RuntimeSources) {
         val active=rows.count{it.data.phase==RUNNING}
         val attention=rows.count{it.data.attention}
         val queued=rows.count{it.data.phase==WAITING}
-        if (a.schedules.isNotEmpty()||a.jobs.isNotEmpty()||waiting.isNotEmpty()) {
+        if (a.schedules.isNotEmpty()||a.jobs.isNotEmpty()) {
             val running=a.jobs.count{it.state==BackgroundJobState.RUNNING}
-            val fields=listOf("后台运行" to "$running 项","启用计划" to "${a.schedules.count{it.enabled}} 项","待回应会话" to "${waiting.size} 个")
+            val fields=listOf("后台运行" to "$running 项","启用计划" to "${a.schedules.count{it.enabled}} 项")
             channel("background","后台与计划","后台运行",running.toString(),"项",if(running>0)"进行中" else "无在运行任务",
-                "后台任务","定时 ${a.schedules.size} 项，待回应 ${waiting.size} 项",fields,"仅统计后台任务管理器中的作业，定时计划单独计数。")
+                "后台任务","定时 ${a.schedules.size} 项",fields,"仅统计后台任务管理器中的作业，定时计划单独计数。")
         }
         if (e!=null) {
             val slots=listOf("主模型" to e.mainSlot.value,"嵌入" to e.embeddingSlot.value,"重排" to e.rerankSlot.value)

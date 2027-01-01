@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.settings
 
+import com.promenar.infinity.ui.common.InfinityNoticeSource
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -56,7 +57,7 @@ fun WallpaperSettingsScreen(
         },
         onFallbackNotify = { message ->
             if (noticeController != null) {
-                noticeController.show(InfinityNoticeSeverity.INFO, message)
+                noticeController.show(InfinityNoticeSeverity.INFO, message, source = InfinityNoticeSource.SETTINGS)
             } else {
                 Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
             }

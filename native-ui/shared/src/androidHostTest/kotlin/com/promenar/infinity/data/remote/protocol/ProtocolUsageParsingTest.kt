@@ -69,6 +69,20 @@ class ProtocolUsageParsingTest {
     }
 
     @Test
+    fun `输出报告区分显式零缺失与无效字段`() {
+        for (parse in listOf<(JsonObject) -> ProtocolUsage>(
+            ProtocolUsageParsers::openAiResponses,
+            { ProtocolUsageParsers.anthropic(null, it) },
+        )) {
+            assertThat(parse(obj("""{"output_tokens":0}""")).outputReported).isTrue()
+            assertThat(parse(obj("""{"output_tokens":-1}""")).outputReported).isFalse()
+            assertThat(parse(obj("{}")).outputReported).isFalse()
+        }
+        assertThat(ProtocolUsageParsers.gemini(obj("""{"candidatesTokenCount":0}""")).outputReported).isTrue()
+        assertThat(ProtocolUsageParsers.gemini(obj("""{"promptTokenCount":5}""")).outputReported).isFalse()
+    }
+
+    @Test
     fun `非法输入计数不能作为实际输入校准`() {
         assertThat(ProtocolUsageParsers.openAiChat(obj("""{"prompt_tokens":-1}""")).inputReported).isFalse()
         assertThat(ProtocolUsageParsers.openAiResponses(obj("""{"input_tokens":null}""")).inputReported).isFalse()
@@ -127,7 +141,7 @@ class ProtocolUsageParsingTest {
         ))
         assertThat(usage.input).isEqualTo(0)
         assertThat(usage.output).isEqualTo(0)
-        assertThat(usage.cacheReadInput).isEqualTo(0)
+        assertThat(usage.cacheReadInput).isNull()
     }
 
     @Test
@@ -188,7 +202,7 @@ class ProtocolUsageParsingTest {
         """.trimIndent() + "\n"
         val chunks = anthropicProtocol(stream).sendPrompt(request()).toList()
         assertThat(chunks.filterIsInstance<StreamChunk.Usage>().map { it.usage }).containsExactly(
-            ProtocolUsage(3500, 0, 3500, cacheReadInput = 3000, cacheWriteInput = 500, inputReported = true),
+            ProtocolUsage(3500, 0, 3500, cacheReadInput = 3000, cacheWriteInput = 500, inputReported = true, outputReported = true),
         )
         assertThat(chunks.last()).isInstanceOf(StreamChunk.Error::class.java)
     }

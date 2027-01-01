@@ -36,6 +36,9 @@ import com.promenar.infinity.ui.theme.infinityDomainColors
 import kotlin.math.*
 
 private val RuntimeKind.glyph get() = when (this) {
+    RuntimeKind.MEDIA -> Icons.Rounded.Movie
+    RuntimeKind.RECORDING -> Icons.Rounded.Mic
+    RuntimeKind.WORKFLOW -> Icons.Rounded.AccountTree
     RuntimeKind.COPY -> Icons.Rounded.ContentCopy
     RuntimeKind.AGENT -> Icons.Rounded.SmartToy
     RuntimeKind.SCHEDULE -> Icons.Rounded.Schedule
@@ -47,7 +50,7 @@ private val RuntimeKind.glyph get() = when (this) {
 }
 
 @Composable
-private fun RuntimeActivity.statusTint(): Color = when (phase) {
+private fun RuntimeActivity.statusTint(): Color = if (unknown) MaterialTheme.infinityDomainColors.warning else when (phase) {
     RuntimePhase.FAILED -> MaterialTheme.infinityDomainColors.ragError
     RuntimePhase.APPROVAL -> MaterialTheme.infinityDomainColors.warning
     RuntimePhase.CANCELLED, RuntimePhase.WAITING, RuntimePhase.PAUSED -> MaterialTheme.colorScheme.onSurfaceVariant
@@ -69,18 +72,20 @@ internal fun RuntimeActivityList(
     val filter = state.filter
     val jobs = data.jobs
     val history = if (filter == 3) data.history else emptyList()
-    val lines = remember(jobs, history, filter) {
+    val source = state.source
+    val lines = remember(jobs, history, filter, source) {
         when (filter) {
-            1 -> jobs.filter { it.attention }
+            1 -> jobs.filter { it.phase == RuntimePhase.WAITING || it.phase == RuntimePhase.PAUSED }
             2 -> jobs.filter { it.phase == RuntimePhase.RUNNING }
-            3 -> (jobs.filter { it.ended } + history).distinctBy { it.id }
-            else -> jobs
-        }
+            3 -> (jobs.filter { it.ended || it.phase == RuntimePhase.FAILED } + history)
+                .distinctBy { it.id }
+            else -> jobs.filter { !it.ended && it.phase != RuntimePhase.FAILED }
+        }.filter { source == null || it.kind == source }
     }
     val focus = state.focus
-    val list = key(filter) { rememberLazyListState() }
+    val list = key(filter, source) { rememberLazyListState() }
     val tabs = remember {
-        listOf("全部", "待办", "运行", "历史").mapIndexed { i, text ->
+        listOf("当前", "等待", "运行", "已结束").mapIndexed { i, text ->
             InfinitySegment(i, text, tag = "activity-filter-$i")
         }
     }
@@ -115,8 +120,8 @@ internal fun RuntimeActivityList(
 
     Column(modifier.fillMaxSize().testTag("activity-panel")) {
         if (!inlineHeader) {
-            header()
             selector()
+            header()
         }
         LazyColumn(
             Modifier.fillMaxWidth().weight(1f), state = list,
@@ -124,8 +129,8 @@ internal fun RuntimeActivityList(
         ) {
             if (inlineHeader) item("header") {
                 Column {
-                    header()
                     selector()
+                    header()
                     Spacer(Modifier.height(10.dp))
                 }
             }
@@ -140,7 +145,7 @@ internal fun RuntimeActivityList(
                     )
                     Spacer(Modifier.height(12.dp))
                     Text(
-                        listOf("暂无活动", "暂无需要处理的活动", "暂无进行中的活动", "暂无历史记录")[filter],
+                        listOf("暂无活动", "暂无等待中的活动", "暂无进行中的活动", "暂无历史记录")[filter],
                         color = colors.onSurfaceVariant, fontSize = 14.sp,
                     )
                 }

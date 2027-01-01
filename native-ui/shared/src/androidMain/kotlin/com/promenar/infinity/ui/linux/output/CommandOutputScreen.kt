@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.linux.output
 
+import com.promenar.infinity.ui.common.InfinityNoticeSource
 import com.promenar.infinity.ui.common.InfinityPanelTabs
 import com.promenar.infinity.ui.common.InfinityPanelTab
 import androidx.compose.animation.AnimatedContent
@@ -118,7 +119,7 @@ fun CommandOutputScreen(
                 SnackbarType.ERROR -> InfinityNoticeSeverity.ERROR
                 SnackbarType.INFO -> InfinityNoticeSeverity.INFO
             }
-            host.show(severity, message)
+            host.show(severity, message, source = InfinityNoticeSource.COMMAND)
         } else {
             snackbar = InfinitySnackbarData(message, type)
             snackbarHost.currentSnackbarData?.dismiss()

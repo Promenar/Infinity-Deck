@@ -1,6 +1,6 @@
 package com.promenar.infinity.ui.runtime
 
-enum class RuntimeKind { COPY, AGENT, SCHEDULE, SYNC, TRANSFER, MODEL, INDEX, PERMISSION }
+enum class RuntimeKind { COPY, AGENT, SCHEDULE, SYNC, TRANSFER, MODEL, INDEX, PERMISSION, MEDIA, WORKFLOW, RECORDING }
 enum class RuntimePhase { WAITING, RUNNING, PAUSED, APPROVAL, FAILED, DONE, CANCELLED }
 
 /** 稳定 ID 在当前活动与历史之间共享。仅传入有真实处理入口的操作。 */
@@ -12,20 +12,13 @@ data class RuntimeActivity(
     val detail: String,
     val time: String,
     val phase: RuntimePhase,
-    val label: String = when (phase) {
-        RuntimePhase.WAITING -> if (kind == RuntimeKind.SCHEDULE) "已计划" else "排队中"
-        RuntimePhase.RUNNING -> "运行中"
-        RuntimePhase.PAUSED -> "已暂停"
-        RuntimePhase.APPROVAL -> "待审批"
-        RuntimePhase.FAILED -> "失败"
-        RuntimePhase.DONE -> "已完成"
-        RuntimePhase.CANCELLED -> "已取消"
-    },
+    val label: String = phase.labelFor(kind),
     val fraction: Float? = null,
     val measure: String = "",
     val events: List<String> = emptyList(),
     val action: String? = null,
     val locate: String? = null,
+    val unknown: Boolean = false,
     val cancellable: Boolean = false,
 ) {
     val attention get() = phase == RuntimePhase.APPROVAL || phase == RuntimePhase.FAILED
@@ -60,3 +53,13 @@ data class RuntimeChannel(
     val jobId: String? = null,
     val canUnload: Boolean = false,
 )
+
+internal fun RuntimePhase.labelFor(kind: RuntimeKind): String = when (this) {
+        RuntimePhase.WAITING -> if (kind == RuntimeKind.SCHEDULE) "已计划" else "排队中"
+        RuntimePhase.RUNNING -> "运行中"
+        RuntimePhase.PAUSED -> "已暂停"
+        RuntimePhase.APPROVAL -> "待审批"
+        RuntimePhase.FAILED -> "失败"
+        RuntimePhase.DONE -> "已完成"
+        RuntimePhase.CANCELLED -> "已取消"
+    }

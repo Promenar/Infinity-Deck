@@ -2,6 +2,7 @@
 
 package com.promenar.infinity.ui.library
 
+import com.promenar.infinity.ui.common.InfinityNoticeSource
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -324,7 +325,7 @@ internal fun SftpMountSheet(
                                         readOnly = readOnly,
                                     )
                                 }
-                                noticeController?.show(InfinityNoticeSeverity.SUCCESS, savedNoticeText)
+                                noticeController?.show(InfinityNoticeSeverity.SUCCESS, savedNoticeText, source = InfinityNoticeSource.SSH)
                                 onDismiss()
                             } catch (cancelled: CancellationException) {
                                 throw cancelled

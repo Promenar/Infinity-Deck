@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.linux.files
 
+import com.promenar.infinity.ui.common.InfinityNoticeSource
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -537,7 +538,7 @@ private fun LinuxFilesMessages(
         val active = notice ?: return@LaunchedEffect
         val host = globalNotice ?: return@LaunchedEffect
         val severity = if (active is LinuxFilesNotice.Failure) InfinityNoticeSeverity.ERROR else InfinityNoticeSeverity.INFO
-        host.show(severity, noticeText)
+        host.show(severity, noticeText, source = InfinityNoticeSource.LINUX)
         actions.onDismissNotice()
     }
     LaunchedEffect(outcome, globalNotice) {
@@ -547,7 +548,7 @@ private fun LinuxFilesMessages(
         val headline = segments.firstOrNull().orEmpty()
         if (headline.isNotEmpty()) {
             val severity = if (active.failed > 0) InfinityNoticeSeverity.ERROR else InfinityNoticeSeverity.SUCCESS
-            host.show(severity = severity, message = headline, subtitle = segments.getOrNull(1))
+            host.show(severity = severity, message = headline, subtitle = segments.getOrNull(1), source = InfinityNoticeSource.LINUX)
         }
         actions.onDismissOutcome()
     }

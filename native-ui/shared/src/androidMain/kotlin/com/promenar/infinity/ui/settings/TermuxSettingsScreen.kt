@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.settings
 
+import com.promenar.infinity.ui.common.InfinityNoticeSource
 import com.promenar.infinity.ui.theme.InfinityMonospace
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.rememberLastNonNull
@@ -141,6 +142,7 @@ fun TermuxSettingsScreen(onBack: () -> Unit, onOpenSsh: () -> Unit) {
             noticeController.show(
                 severity = if (isError) InfinityNoticeSeverity.ERROR else InfinityNoticeSeverity.SUCCESS,
                 message = message,
+                source = InfinityNoticeSource.LINUX,
             )
         } else {
             scope.launch {

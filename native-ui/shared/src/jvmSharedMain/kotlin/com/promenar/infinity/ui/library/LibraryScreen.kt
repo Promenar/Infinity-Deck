@@ -2,6 +2,7 @@
 
 package com.promenar.infinity.ui.library
 
+import com.promenar.infinity.ui.common.InfinityNoticeSource
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.foundation.background
@@ -243,6 +244,7 @@ fun LibraryScreen(
                                 noticeController?.show(
                                     InfinityNoticeSeverity.SUCCESS,
                                     getString(Res.string.explorer_action_new_project_created, entity.displayName),
+                                    source = InfinityNoticeSource.LIBRARY,
                                 )
                                 projectNavigator.openSection(LibraryPageKeys.browse(FileRef("workspace:${entity.id}", "/")))
                             }
@@ -250,13 +252,14 @@ fun LibraryScreen(
                                 noticeController?.show(
                                     InfinityNoticeSeverity.WARNING,
                                     created.error.name,
+                                    source = InfinityNoticeSource.LIBRARY,
                                 )
                             }
                         }
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (error: Exception) {
-                        noticeController?.show(InfinityNoticeSeverity.ERROR, error.message ?: raw)
+                        noticeController?.show(InfinityNoticeSeverity.ERROR, error.message ?: raw, source = InfinityNoticeSource.LIBRARY)
                     }
                 }
             },
@@ -728,6 +731,6 @@ private fun LibraryNoticeEffect(viewModel: LibraryViewModel) {
             is LibraryNotice.WorkspaceReferenced -> InfinityNoticeSeverity.WARNING
             is LibraryNotice.ActionFailed -> InfinityNoticeSeverity.ERROR
         }
-        noticeController?.show(severity = severity, message = text)
+        noticeController?.show(severity = severity, message = text, source = InfinityNoticeSource.LIBRARY)
     }
 }

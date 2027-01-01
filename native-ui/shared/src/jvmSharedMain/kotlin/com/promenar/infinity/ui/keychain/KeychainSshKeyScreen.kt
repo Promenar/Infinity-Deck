@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.keychain
 
+import com.promenar.infinity.ui.common.InfinityNoticeSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -332,7 +333,7 @@ internal fun KeychainSshKeyEntry(item: KeychainItem, usage: List<KeychainUsage>?
     var confirmDelete by remember { mutableStateOf(false) }
     fun notify(message: String, severity: InfinityNoticeSeverity = InfinityNoticeSeverity.SUCCESS) {
         if (noticeController != null) {
-            noticeController.show(severity, message)
+            noticeController.show(severity, message, source = InfinityNoticeSource.KEYCHAIN)
         } else {
             scope.launch { snackbar.showSnackbar(message) }
         }

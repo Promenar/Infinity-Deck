@@ -7,6 +7,8 @@ import com.promenar.infinity.data.remote.protocol.ProtocolFactory
 import com.promenar.infinity.data.remote.protocol.ProtocolType
 import com.promenar.infinity.data.remote.protocol.StreamChunk
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.onEach
@@ -125,10 +127,12 @@ internal class SessionHeaderRoutedProtocol(
     override suspend fun sendPrompt(request: PromptRequest): Flow<StreamChunk> = flow {
         val diagnostic = request.diagnostic()
         diagnostic.record {
-            val source = delegate.sendPrompt(request.withObservedRoute(diagnostic)).onEach { chunk ->
-                diagnostic.observeFirstToken(chunk)
-                diagnostic.observeTerminal(chunk)
-            }
+            val source = delegate.sendPrompt(request.withObservedRoute(diagnostic))
+                .flowOn(diagnostic.transportContext())
+                .onEach { chunk ->
+                    diagnostic.observeFirstToken(chunk)
+                    diagnostic.observeTerminal(chunk)
+                }
             emitAll(source)
             diagnostic.observeStreamEnd()
         }
@@ -137,7 +141,8 @@ internal class SessionHeaderRoutedProtocol(
     override suspend fun sendPromptSync(request: PromptRequest): PromptResponse {
         val diagnostic = request.diagnostic()
         return diagnostic.record {
-            delegate.sendPromptSync(request.withObservedRoute(diagnostic))
+            val routed = request.withObservedRoute(diagnostic)
+            withContext(diagnostic.transportContext()) { delegate.sendPromptSync(routed) }
         }
     }
 

@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.hub
 
+import com.promenar.infinity.ui.common.LocalInfinityNoticeController
 import android.app.Application
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -57,8 +58,9 @@ fun AgentHubScreen(
         }
     }
 
+    val routeNotice = LocalInfinityNoticeController.current
     val removeBranchWorktreeAction: (suspend (String) -> Unit)? = if (app != null) {
-        { sessionId -> removeBranchWorktree(context, app.branchControls, sessionId) }
+        { sessionId -> removeBranchWorktree(context, app.branchControls, sessionId, routeNotice) }
     } else {
         null
     }

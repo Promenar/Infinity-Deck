@@ -1,5 +1,7 @@
 package com.promenar.infinity.ui.chat
 
+import com.promenar.infinity.ui.common.LocalInfinityNoticeController
+import com.promenar.infinity.ui.common.InfinityNoticeSource
 import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -111,7 +113,8 @@ fun ChatRoute(
     val resolvedDependencies = remember(application, dependencies) {
         dependencies ?: ChatRouteDependencies.production(application)
     }
-    val host = remember(application, context, resolvedDependencies) {
+    val routeNotice = LocalInfinityNoticeController.current
+    val host = remember(application, context, resolvedDependencies, routeNotice) {
         ChatRouteHost(
             viewModelFactory = resolvedDependencies.viewModelFactory,
             taskRepository = resolvedDependencies.taskRepository,
@@ -160,7 +163,7 @@ fun ChatRoute(
                 }
             },
             loadDeleteWorktreeBranch = worktreeBranchLoader(application),
-            removeBranchWorktree = { id -> removeBranchWorktree(context, application.branchControls, id) },
+            removeBranchWorktree = { id -> removeBranchWorktree(context, application.branchControls, id, routeNotice) },
             backgroundKeepAliveAvailable = DistributionCapabilities.backgroundKeepAliveAvailable,
             exactAlarmAvailable = DistributionCapabilities.exactAlarmAvailable,
             rememberExactAlarmState = { rememberAndroidExactAlarmState(application, context) },
@@ -454,11 +457,11 @@ private fun rememberSnapshotExporter(sessionId: String, host: ChatRouteHost): (A
                             checkNotNull(context.contentResolver.openOutputStream(target, "wt")).use { source.copyTo(it) }
                         }
                     }
-                    notice?.show(com.promenar.infinity.ui.common.InfinityNoticeSeverity.SUCCESS, saved)
+                    notice?.show(com.promenar.infinity.ui.common.InfinityNoticeSeverity.SUCCESS, saved, source = InfinityNoticeSource.CHAT)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
-                    notice?.show(com.promenar.infinity.ui.common.InfinityNoticeSeverity.ERROR, failed)
+                    notice?.show(com.promenar.infinity.ui.common.InfinityNoticeSeverity.ERROR, failed, source = InfinityNoticeSource.CHAT)
                 }
             }
         }
@@ -479,7 +482,7 @@ private fun rememberSnapshotExporter(sessionId: String, host: ChatRouteHost): (A
                 })
             } catch (_: android.content.ActivityNotFoundException) {
                 pending = null
-                notice?.show(com.promenar.infinity.ui.common.InfinityNoticeSeverity.ERROR, failed)
+                notice?.show(com.promenar.infinity.ui.common.InfinityNoticeSeverity.ERROR, failed, source = InfinityNoticeSource.CHAT)
             }
         }
     }

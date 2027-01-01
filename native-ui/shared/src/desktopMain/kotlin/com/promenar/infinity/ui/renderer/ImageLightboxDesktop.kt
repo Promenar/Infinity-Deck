@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.renderer
 
+import com.promenar.infinity.ui.common.InfinityNoticeSource
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import com.promenar.infinity.platform.LocalPlatformUiActions
@@ -39,7 +40,7 @@ private class DesktopImageLightboxDefaultActions(
     override suspend fun saveImage(imageUrl: String, feedback: LightboxDefaultFeedback) {
         val pngBytes = withContext(Dispatchers.IO) { loadDesktopImagePngBytes(imageUrl) }
         if (pngBytes == null) {
-            noticeController?.show(InfinityNoticeSeverity.ERROR, feedback.loadFailed)
+            noticeController?.show(InfinityNoticeSeverity.ERROR, feedback.loadFailed, source = InfinityNoticeSource.MEDIA)
             return
         }
         val targetPath = withContext(Dispatchers.IO) {
@@ -54,9 +55,9 @@ private class DesktopImageLightboxDefaultActions(
             }.getOrDefault(false)
         }
         if (saved) {
-            noticeController?.show(InfinityNoticeSeverity.SUCCESS, feedback.savedToPhotos)
+            noticeController?.show(InfinityNoticeSeverity.SUCCESS, feedback.savedToPhotos, source = InfinityNoticeSource.MEDIA)
         } else {
-            noticeController?.show(InfinityNoticeSeverity.ERROR, feedback.saveFailed)
+            noticeController?.show(InfinityNoticeSeverity.ERROR, feedback.saveFailed, source = InfinityNoticeSource.MEDIA)
         }
     }
 
@@ -71,7 +72,7 @@ private class DesktopImageLightboxDefaultActions(
         }
         val pngBytes = withContext(Dispatchers.IO) { loadDesktopImagePngBytes(imageUrl) }
         if (pngBytes == null) {
-            noticeController?.show(InfinityNoticeSeverity.ERROR, feedback.loadFailed)
+            noticeController?.show(InfinityNoticeSeverity.ERROR, feedback.loadFailed, source = InfinityNoticeSource.MEDIA)
             return
         }
         val revealed = withContext(Dispatchers.IO) {
@@ -82,19 +83,19 @@ private class DesktopImageLightboxDefaultActions(
             }.getOrDefault(false)
         }
         if (!revealed) {
-            noticeController?.show(InfinityNoticeSeverity.ERROR, feedback.shareFailed)
+            noticeController?.show(InfinityNoticeSeverity.ERROR, feedback.shareFailed, source = InfinityNoticeSource.MEDIA)
         }
     }
 
     override suspend fun setAsWallpaper(model: Any, dark: Boolean, successMessage: String, failureMessage: String) {
         val target = wallpaperTarget
         if (target == null) {
-            noticeController?.show(InfinityNoticeSeverity.WARNING, failureMessage)
+            noticeController?.show(InfinityNoticeSeverity.WARNING, failureMessage, source = InfinityNoticeSource.MEDIA)
             return
         }
         val prepared = withContext(Dispatchers.IO) { prepareWallpaperSourceFile(model) }
         if (prepared == null) {
-            noticeController?.show(InfinityNoticeSeverity.ERROR, failureMessage)
+            noticeController?.show(InfinityNoticeSeverity.ERROR, failureMessage, source = InfinityNoticeSource.MEDIA)
             return
         }
         val imported = try {
@@ -111,9 +112,9 @@ private class DesktopImageLightboxDefaultActions(
             target.themePreferenceStore.setWallpaper(config)
             target.wallpaperAssetStore.resolveDisplayFile(result.fileName, config.clampedBlurDp)
             target.wallpaperAssetStore.enforceLibraryLimit(keepFileName = result.fileName)
-            noticeController?.show(InfinityNoticeSeverity.SUCCESS, successMessage)
+            noticeController?.show(InfinityNoticeSeverity.SUCCESS, successMessage, source = InfinityNoticeSource.MEDIA)
         }.onFailure {
-            noticeController?.show(InfinityNoticeSeverity.ERROR, failureMessage)
+            noticeController?.show(InfinityNoticeSeverity.ERROR, failureMessage, source = InfinityNoticeSource.MEDIA)
         }
     }
 }

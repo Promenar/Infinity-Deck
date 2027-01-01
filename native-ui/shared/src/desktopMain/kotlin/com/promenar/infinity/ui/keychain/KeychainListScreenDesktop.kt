@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.keychain
 
+import com.promenar.infinity.ui.common.InfinityNoticeSource
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -19,7 +20,7 @@ import kotlinx.coroutines.flow.map
 internal actual fun rememberKeychainPlatformFeedback(): ((String) -> Unit)? {
     val notice = LocalInfinityNoticeController.current ?: return null
     return remember(notice) {
-        { message -> notice.show(InfinityNoticeSeverity.SUCCESS, message) }
+        { message -> notice.show(InfinityNoticeSeverity.SUCCESS, message, source = InfinityNoticeSource.KEYCHAIN) }
     }
 }
 

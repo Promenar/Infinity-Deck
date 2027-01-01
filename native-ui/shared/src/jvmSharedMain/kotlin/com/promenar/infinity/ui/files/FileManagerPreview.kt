@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.files
 
+import com.promenar.infinity.ui.common.InfinityNoticeSource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -844,11 +845,12 @@ private fun RemoteLargeFileDetailSection(
                                     ),
                                 )
                             }.onSuccess {
-                                noticeController?.show(InfinityNoticeSeverity.INFO, cacheQueuedText)
+                                noticeController?.show(InfinityNoticeSeverity.INFO, cacheQueuedText, source = InfinityNoticeSource.FILES)
                             }.onFailure { failure ->
                                 noticeController?.show(
                                     InfinityNoticeSeverity.ERROR,
                                     failure.message ?: transferFailedLabel,
+                                    source = InfinityNoticeSource.FILES,
                                 )
                             }
                         }
@@ -909,7 +911,7 @@ private fun RemoteLargeFileDetailSection(
                         } else {
                             clipboard.setText(AnnotatedString(ready.sha256))
                         }
-                        noticeController?.show(InfinityNoticeSeverity.SUCCESS, shaCopiedText)
+                        noticeController?.show(InfinityNoticeSeverity.SUCCESS, shaCopiedText, source = InfinityNoticeSource.FILES)
                     } else {
                         val targetRemote = remoteActions ?: return@clickable
                         shaState = RemoteShaCheckState.Checking
@@ -998,11 +1000,12 @@ private fun RemoteLargeFileDetailSection(
                             name = item.name,
                         )
                     }.onSuccess {
-                        noticeController?.show(InfinityNoticeSeverity.SUCCESS, downloadQueuedText)
+                        noticeController?.show(InfinityNoticeSeverity.SUCCESS, downloadQueuedText, source = InfinityNoticeSource.FILES)
                     }.onFailure { failure ->
                         noticeController?.show(
                             InfinityNoticeSeverity.ERROR,
                             failure.message ?: transferFailedLabel,
+                            source = InfinityNoticeSource.FILES,
                         )
                     }
                 }

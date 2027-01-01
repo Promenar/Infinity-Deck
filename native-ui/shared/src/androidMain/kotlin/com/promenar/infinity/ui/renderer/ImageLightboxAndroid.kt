@@ -1,5 +1,9 @@
 package com.promenar.infinity.ui.renderer
 
+import com.promenar.infinity.ui.common.InfinityNoticeSource
+import com.promenar.infinity.ui.common.InfinityNoticeSeverity
+import com.promenar.infinity.ui.common.LocalInfinityNoticeController
+import com.promenar.infinity.ui.common.InfinityNoticeController
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -7,7 +11,6 @@ import android.graphics.Bitmap
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
-import android.widget.Toast
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
@@ -23,25 +26,28 @@ import kotlinx.coroutines.withContext
 @Composable
 internal actual fun rememberPlatformImageLightboxDefaultActions(): PlatformImageLightboxDefaultActions {
     val context = LocalContext.current
-    return remember(context) { AndroidImageLightboxDefaultActions(context) }
+    val notices = LocalInfinityNoticeController.current
+    return remember(context, notices) { AndroidImageLightboxDefaultActions(context, notices) }
 }
 
 private class AndroidImageLightboxDefaultActions(
     private val context: Context,
+    private val notices: InfinityNoticeController?,
 ) : PlatformImageLightboxDefaultActions {
     override val canSetAsWallpaper: Boolean = true
 
     override suspend fun saveImage(imageUrl: String, feedback: LightboxDefaultFeedback) {
-        saveImageToGallery(context, imageUrl, feedback)
+        saveImageToGallery(context, notices, imageUrl, feedback)
     }
 
     override suspend fun shareImage(imageUrl: String, feedback: LightboxDefaultFeedback) {
-        shareImage(context, imageUrl, feedback)
+        shareImage(context, notices, imageUrl, feedback)
     }
 
     override suspend fun setAsWallpaper(model: Any, dark: Boolean, successMessage: String, failureMessage: String) {
         applyLightboxImageAsWallpaper(
             context = context,
+            notices = notices,
             model = model,
             dark = dark,
             successMessage = successMessage,
@@ -68,6 +74,7 @@ private suspend fun loadImageBitmap(context: Context, model: Any): Bitmap? {
 
 private suspend fun applyLightboxImageAsWallpaper(
     context: Context,
+    notices: InfinityNoticeController?,
     model: Any,
     dark: Boolean,
     successMessage: String,
@@ -77,7 +84,7 @@ private suspend fun applyLightboxImageAsWallpaper(
     val bitmap = loadImageBitmap(context, model)
     if (app == null || bitmap == null) {
         withContext(Dispatchers.Main) {
-            Toast.makeText(context, failureMessage, Toast.LENGTH_SHORT).show()
+            notices?.show(InfinityNoticeSeverity.ERROR, failureMessage, source = InfinityNoticeSource.MEDIA)
         }
         return
     }
@@ -96,20 +103,25 @@ private suspend fun applyLightboxImageAsWallpaper(
         app.wallpaperAssetStore.resolveDisplayFile(result.fileName, config.clampedBlurDp)
         app.wallpaperAssetStore.enforceLibraryLimit(keepFileName = result.fileName)
         withContext(Dispatchers.Main) {
-            Toast.makeText(context, successMessage, Toast.LENGTH_SHORT).show()
+            notices?.show(InfinityNoticeSeverity.SUCCESS, successMessage, source = InfinityNoticeSource.MEDIA)
         }
     }.onFailure {
         withContext(Dispatchers.Main) {
-            Toast.makeText(context, failureMessage, Toast.LENGTH_SHORT).show()
+            notices?.show(InfinityNoticeSeverity.ERROR, failureMessage, source = InfinityNoticeSource.MEDIA)
         }
     }
 }
 
-private suspend fun saveImageToGallery(context: Context, imageUrl: String, feedback: LightboxDefaultFeedback) {
+private suspend fun saveImageToGallery(
+    context: Context,
+    notices: InfinityNoticeController?,
+    imageUrl: String,
+    feedback: LightboxDefaultFeedback,
+) {
     val bitmap = loadImageBitmap(context, imageUrl)
     if (bitmap == null) {
         withContext(Dispatchers.Main) {
-            Toast.makeText(context, feedback.loadFailed, Toast.LENGTH_SHORT).show()
+            notices?.show(InfinityNoticeSeverity.ERROR, feedback.loadFailed, source = InfinityNoticeSource.MEDIA)
         }
         return
     }
@@ -141,22 +153,27 @@ private suspend fun saveImageToGallery(context: Context, imageUrl: String, feedb
                 resolver.update(uri, contentValues, null, null)
             }
             withContext(Dispatchers.Main) {
-                Toast.makeText(context, feedback.savedToPhotos, Toast.LENGTH_SHORT).show()
+                notices?.show(InfinityNoticeSeverity.SUCCESS, feedback.savedToPhotos, source = InfinityNoticeSource.MEDIA)
             }
         } else {
             withContext(Dispatchers.Main) {
-                Toast.makeText(context, feedback.saveFailed, Toast.LENGTH_SHORT).show()
+                notices?.show(InfinityNoticeSeverity.ERROR, feedback.saveFailed, source = InfinityNoticeSource.MEDIA)
             }
         }
         bitmap.recycle()
     }
 }
 
-private suspend fun shareImage(context: Context, imageUrl: String, feedback: LightboxDefaultFeedback) {
+private suspend fun shareImage(
+    context: Context,
+    notices: InfinityNoticeController?,
+    imageUrl: String,
+    feedback: LightboxDefaultFeedback,
+) {
     val bitmap = loadImageBitmap(context, imageUrl)
     if (bitmap == null) {
         withContext(Dispatchers.Main) {
-            Toast.makeText(context, feedback.loadFailed, Toast.LENGTH_SHORT).show()
+            notices?.show(InfinityNoticeSeverity.ERROR, feedback.loadFailed, source = InfinityNoticeSource.MEDIA)
         }
         return
     }
@@ -202,7 +219,7 @@ private suspend fun shareImage(context: Context, imageUrl: String, feedback: Lig
         } else {
             bitmap.recycle()
             withContext(Dispatchers.Main) {
-                Toast.makeText(context, feedback.shareFailed, Toast.LENGTH_SHORT).show()
+                notices?.show(InfinityNoticeSeverity.ERROR, feedback.shareFailed, source = InfinityNoticeSource.MEDIA)
             }
             return@withContext
         }

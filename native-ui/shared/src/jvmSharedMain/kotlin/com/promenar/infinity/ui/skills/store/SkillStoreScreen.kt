@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.skills.store
 
+import com.promenar.infinity.ui.common.InfinityNoticeSource
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -156,6 +157,7 @@ fun SkillStoreScreen(
                 noticeController.show(
                     severity = if (isError) InfinityNoticeSeverity.ERROR else InfinityNoticeSeverity.SUCCESS,
                     message = message,
+                    source = InfinityNoticeSource.SKILLS,
                 )
             } else {
                 snackbarType = if (isError) SnackbarType.ERROR else SnackbarType.SUCCESS

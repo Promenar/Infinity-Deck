@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.canvas
 
+import com.promenar.infinity.ui.common.InfinityNoticeSource
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -26,7 +27,7 @@ private class DesktopCanvasMessenger(
 ) : PlatformCanvasMessenger {
     override fun showActionFailed(detail: String) {
         scope.launch {
-            notice?.show(InfinityNoticeSeverity.ERROR, getString(Res.string.artifact_action_failed, detail))
+            notice?.show(InfinityNoticeSeverity.ERROR, getString(Res.string.artifact_action_failed, detail), source = InfinityNoticeSource.STUDIO)
         }
     }
 
@@ -35,6 +36,7 @@ private class DesktopCanvasMessenger(
             notice?.show(
                 InfinityNoticeSeverity.WARNING,
                 getString(Res.string.artifact_candidates_batch_partial_failed, succeeded, failed),
+                source = InfinityNoticeSource.STUDIO,
             )
         }
     }

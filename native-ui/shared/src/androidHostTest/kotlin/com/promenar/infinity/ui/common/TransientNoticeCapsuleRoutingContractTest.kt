@@ -24,11 +24,11 @@ class TransientNoticeCapsuleRoutingContractTest {
             .substringBefore("internal fun ProviderModelsTopActions(")
 
         assertThat(content).contains("val globalNotice = LocalInfinityNoticeController.current")
-        assertThat(content).contains("globalNotice.show(InfinityNoticeSeverity.SUCCESS, message)")
+        assertThat(content).contains("globalNotice.show(InfinityNoticeSeverity.SUCCESS, message, source = InfinityNoticeSource.MODEL)")
         assertThat(content).contains("if (globalNotice == null)")
 
         assertThat(listPage).contains("val globalNotice = LocalInfinityNoticeController.current")
-        assertThat(listPage).contains("host.showStatus(active.severity.statusKind(), message)")
+        assertThat(listPage).contains("host.showStatus(active.severity.statusKind(), message, source = InfinityNoticeSource.MODEL)")
         assertThat(listPage).contains("reducedState != ProviderModelsListState.Error")
         assertThat(listPage).contains("if (globalNotice == null && effectiveSyncNotice != null)")
     }
@@ -38,8 +38,11 @@ class TransientNoticeCapsuleRoutingContractTest {
         val source = readSource("settings/ModelEditorScreen.kt")
         assertThat(source).contains("var lastObservedTestState by remember(model.id) { mutableStateOf(testState) }")
         assertThat(source).contains("if (previous == testState) return@LaunchedEffect")
-        assertThat(source).contains("is ModelTestState.Success -> host.show(InfinityNoticeSeverity.SUCCESS, text)")
-        assertThat(source).contains("is ModelTestState.Error -> host.show(InfinityNoticeSeverity.ERROR, text)")
+        val success = source.substringAfter("is ModelTestState.Success -> {").substringBefore("is ModelTestState.Error ->")
+        assertThat(success).contains("host.history.recover(InfinityNoticeSource.MODEL, model.id)")
+        assertThat(success).contains("host.show(InfinityNoticeSeverity.SUCCESS, text, source = InfinityNoticeSource.MODEL, eventId = model.id)")
+        assertThat(source.substringAfter("is ModelTestState.Error -> host.show(").substringBefore(")"))
+            .contains("InfinityNoticeSeverity.ERROR, text, source = InfinityNoticeSource.MODEL, eventId = model.id")
         assertThat(source).contains("if (noticeHost == null)")
     }
 
@@ -51,7 +54,7 @@ class TransientNoticeCapsuleRoutingContractTest {
             .substringBefore("private fun ProviderFormNotice(")
 
         assertThat(route).contains("val routeGlobalNotice = LocalInfinityNoticeController.current")
-        assertThat(route).contains("host.showStatus(kind, message)")
+        assertThat(route).contains("host.showStatus(kind, message, source = InfinityNoticeSource.MODEL)")
         assertThat(actions).contains("val globalNotice = LocalInfinityNoticeController.current")
         assertThat(actions).contains("state.connectionTestState == ProviderConnectionTestState.Testing")
         assertThat(actions).contains("if (globalNotice == null)")
@@ -64,7 +67,7 @@ class TransientNoticeCapsuleRoutingContractTest {
             .substringAfter("fun ProductionPanelEmpty(")
             .substringBefore("internal sealed interface ProductionPage")
         assertThat(production).contains("val globalNotice = LocalInfinityNoticeController.current")
-        assertThat(production).contains("host.show(InfinityNoticeSeverity.ERROR, active)")
+        assertThat(production).contains("host.show(InfinityNoticeSeverity.ERROR, active, source = InfinityNoticeSource.STUDIO)")
         assertThat(production).contains("if (globalNotice == null && !error.isNullOrBlank())")
 
         val linux = readSource("linux/files/LinuxFilesScreen.kt")
@@ -105,8 +108,8 @@ class TransientNoticeCapsuleRoutingContractTest {
         assertThat(chatScreen).doesNotContain("secrets.cards.filterNot")
         assertThat(chatScreen).contains("val showCompressionFeedback = compressionState.isCompressing ||")
         assertThat(chatScreen).contains("globalNotice == null")
-        assertThat(chatScreen).contains("globalNotice.show(com.promenar.infinity.ui.common.InfinityNoticeSeverity.INFO, selectModelHintText)")
-        assertThat(chatScreen).contains("latestGlobalNotice?.show(com.promenar.infinity.ui.common.InfinityNoticeSeverity.INFO, quoteSourceMissing)")
+        assertThat(chatScreen).contains("globalNotice.show(com.promenar.infinity.ui.common.InfinityNoticeSeverity.INFO, selectModelHintText, source = InfinityNoticeSource.CHAT)")
+        assertThat(chatScreen).contains("latestGlobalNotice?.show(com.promenar.infinity.ui.common.InfinityNoticeSeverity.INFO, quoteSourceMissing, source = InfinityNoticeSource.CHAT)")
 
         val chatRoute = readSource("chat/ChatRoute.kt")
         val chatRouteAndroid = readSource("chat/ChatRouteAndroid.kt")
@@ -122,7 +125,7 @@ class TransientNoticeCapsuleRoutingContractTest {
         val sessionSettings = readSource("chat/SessionSettingsSheet.kt")
         val sessionSettingsAndroid = readSource("chat/SessionSettingsSheetAndroid.kt")
         assertThat(sessionSettings).contains("InfinityNoticeHost(")
-        assertThat(sessionSettingsAndroid).contains("localNotice?.show(InfinityNoticeSeverity.ERROR, text)")
+        assertThat(sessionSettingsAndroid).contains("localNotice?.show(InfinityNoticeSeverity.ERROR, text, source = InfinityNoticeSource.CHAT)")
 
         val externalFolders = readSource("chat/components/ExternalFoldersPanel.kt")
         assertThat(externalFolders).contains("InfinityNoticeHost(")

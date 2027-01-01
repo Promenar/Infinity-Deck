@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.story
 
+import com.promenar.infinity.ui.common.InfinityNoticeSource
 import com.promenar.infinity.ui.theme.InfinityPureBlack
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -354,13 +355,13 @@ internal fun TheaterHubScreen(
                 bytes[2] == 0x4E.toByte() && bytes[3] == 0x47.toByte()
             vm.previewImportBytes(bytes, isPng) { err ->
                 pagerScope.launch {
-                    notice?.show(InfinityNoticeSeverity.ERROR, getString(Res.string.theater_import_failed, err))
+                    notice?.show(InfinityNoticeSeverity.ERROR, getString(Res.string.theater_import_failed, err), source = InfinityNoticeSource.THEATER)
                 }
             }
         },
         onError = { err ->
             pagerScope.launch {
-                notice?.show(InfinityNoticeSeverity.ERROR, getString(Res.string.theater_import_failed, err))
+                notice?.show(InfinityNoticeSeverity.ERROR, getString(Res.string.theater_import_failed, err), source = InfinityNoticeSource.THEATER)
             }
         },
     )
@@ -374,19 +375,19 @@ internal fun TheaterHubScreen(
                 json = text,
                 onSuccess = { title ->
                     pagerScope.launch {
-                        notice?.show(InfinityNoticeSeverity.SUCCESS, getString(Res.string.theater_import_success, title))
+                        notice?.show(InfinityNoticeSeverity.SUCCESS, getString(Res.string.theater_import_success, title), source = InfinityNoticeSource.THEATER)
                     }
                 },
                 onError = { err ->
                     pagerScope.launch {
-                        notice?.show(InfinityNoticeSeverity.ERROR, getString(Res.string.theater_import_failed, err))
+                        notice?.show(InfinityNoticeSeverity.ERROR, getString(Res.string.theater_import_failed, err), source = InfinityNoticeSource.THEATER)
                     }
                 },
             )
         },
         onError = { err ->
             pagerScope.launch {
-                notice?.show(InfinityNoticeSeverity.ERROR, getString(Res.string.theater_import_failed, err))
+                notice?.show(InfinityNoticeSeverity.ERROR, getString(Res.string.theater_import_failed, err), source = InfinityNoticeSource.THEATER)
             }
         },
     )
@@ -573,7 +574,7 @@ internal fun TheaterHubScreen(
                                     runCatching { host.studioActions.ensureAssetWorkshopSession() }
                                         .onSuccess { sid -> host.studioActions.openStudioSession(sid, false) }
                                         .onFailure { err ->
-                                            notice?.show(InfinityNoticeSeverity.ERROR, err.message ?: "无法打开资产工坊")
+                                            notice?.show(InfinityNoticeSeverity.ERROR, err.message ?: "无法打开资产工坊", source = InfinityNoticeSource.THEATER)
                                         }
                                 }
                             },
@@ -623,11 +624,11 @@ internal fun TheaterHubScreen(
                             runCatching { pngCard.takeIf { it.length() <= 32L * 1024L * 1024L }?.readBytes() }.getOrNull()
                         }
                         if (bytes == null || bytes.isEmpty()) {
-                            notice?.show(InfinityNoticeSeverity.ERROR, getString(Res.string.theater_import_failed, pngCard.name))
+                            notice?.show(InfinityNoticeSeverity.ERROR, getString(Res.string.theater_import_failed, pngCard.name), source = InfinityNoticeSource.THEATER)
                         } else {
                             vm.previewImportBytes(bytes, isPng = true) { err ->
                                 pagerScope.launch {
-                                    notice?.show(InfinityNoticeSeverity.ERROR, getString(Res.string.theater_import_failed, err))
+                                    notice?.show(InfinityNoticeSeverity.ERROR, getString(Res.string.theater_import_failed, err), source = InfinityNoticeSource.THEATER)
                                 }
                             }
                         }
@@ -637,7 +638,7 @@ internal fun TheaterHubScreen(
                             runCatching { jsonFile.takeIf { it.length() <= 16L * 1024L * 1024L }?.readBytes() }.getOrNull()
                         }
                         if (bytes == null || bytes.isEmpty()) {
-                            notice?.show(InfinityNoticeSeverity.ERROR, getString(Res.string.theater_import_failed, jsonFile.name))
+                            notice?.show(InfinityNoticeSeverity.ERROR, getString(Res.string.theater_import_failed, jsonFile.name), source = InfinityNoticeSource.THEATER)
                         } else {
                             // 优先按角色卡 JSON 预览导入；不匹配角色卡结构时自动回落为世界书 JSON 导入。
                             vm.previewImportBytes(bytes, isPng = false) {
@@ -645,12 +646,12 @@ internal fun TheaterHubScreen(
                                     json = bytes.toString(Charsets.UTF_8),
                                     onSuccess = { title ->
                                         pagerScope.launch {
-                                            notice?.show(InfinityNoticeSeverity.SUCCESS, getString(Res.string.theater_import_success, title))
+                                            notice?.show(InfinityNoticeSeverity.SUCCESS, getString(Res.string.theater_import_success, title), source = InfinityNoticeSource.THEATER)
                                         }
                                     },
                                     onError = { err ->
                                         pagerScope.launch {
-                                            notice?.show(InfinityNoticeSeverity.ERROR, getString(Res.string.theater_import_failed, err))
+                                            notice?.show(InfinityNoticeSeverity.ERROR, getString(Res.string.theater_import_failed, err), source = InfinityNoticeSource.THEATER)
                                         }
                                     },
                                 )
@@ -661,9 +662,10 @@ internal fun TheaterHubScreen(
                         notice?.show(
                             InfinityNoticeSeverity.INFO,
                             getString(Res.string.desktop_drop_theater_regular_image_notice),
+                            source = InfinityNoticeSource.THEATER,
                         )
                     }
-                    else -> notice?.show(InfinityNoticeSeverity.WARNING, getString(Res.string.desktop_drop_notice_unsupported))
+                    else -> notice?.show(InfinityNoticeSeverity.WARNING, getString(Res.string.desktop_drop_notice_unsupported), source = InfinityNoticeSource.THEATER)
                 }
             }
         }
@@ -938,6 +940,7 @@ internal fun TheaterHubScreen(
                                         notice?.show(
                                             InfinityNoticeSeverity.SUCCESS,
                                             getString(Res.string.theater_import_success, importedName),
+                                            source = InfinityNoticeSource.THEATER,
                                         )
                                     }
                                 },
@@ -946,6 +949,7 @@ internal fun TheaterHubScreen(
                                         notice?.show(
                                             InfinityNoticeSeverity.ERROR,
                                             getString(Res.string.theater_import_failed, err),
+                                            source = InfinityNoticeSource.THEATER,
                                         )
                                     }
                                 },
@@ -985,11 +989,12 @@ internal fun TheaterHubScreen(
                                     notice?.show(
                                         InfinityNoticeSeverity.SUCCESS,
                                         getString(Res.string.theater_import_success, importedName),
+                                        source = InfinityNoticeSource.THEATER,
                                     )
                                 }
                             },
                             onError = { err ->
-                                notice?.show(InfinityNoticeSeverity.ERROR, err)
+                                notice?.show(InfinityNoticeSeverity.ERROR, err, source = InfinityNoticeSource.THEATER)
                             },
                         )
                     },
@@ -1058,11 +1063,12 @@ internal fun TheaterHubScreen(
                                     label = getString(Res.string.theater_clone_open_action),
                                     onClick = { openRoom(cloned.sessionId) },
                                 ),
+                                source = InfinityNoticeSource.THEATER,
                             )
                         }
                     },
                     onError = { err ->
-                        notice?.show(InfinityNoticeSeverity.ERROR, err)
+                        notice?.show(InfinityNoticeSeverity.ERROR, err, source = InfinityNoticeSource.THEATER)
                     },
                 )
             },

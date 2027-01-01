@@ -93,6 +93,7 @@ private fun RuntimePreview(
     inner: Boolean = false,
     waiting: Boolean = false,
     gap: Boolean = false,
+    section: RuntimePage? = null,
 ) {
     CompositionLocalProvider(LocalInspectionMode provides true) {
         InfinityTheme(
@@ -104,6 +105,7 @@ private fun RuntimePreview(
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                 RuntimeCenter(
                     open = true,
+                    initialPage = section ?: if (waiting) RuntimePage.Activities else if (gap) RuntimePage.Inference else RuntimePage.Home,
                     compact = !inner,
                     mergedRail = inner && waiting,
                     channels = channels(waiting, gap),
@@ -145,3 +147,13 @@ fun runtimeCenterNarrowWaiting() = RuntimePreview(waiting = true)
 @Preview(name = "运行中心 窄屏采样缺口 深", widthDp = 320, heightDp = 760, locale = "zh-rCN", fontScale = 1.15f)
 @Composable
 fun runtimeCenterNarrowGap() = RuntimePreview(dark = true, gap = true)
+
+@PreviewTest
+@Preview(name = "运行中心 通知历史", widthDp = 390, heightDp = 844, locale = "zh-rCN")
+@Composable
+fun runtimeNoticesEmpty() = RuntimePreview(section = RuntimePage.History)
+
+@PreviewTest
+@Preview(name = "运行中心 内屏推理统计", widthDp = 840, heightDp = 896, locale = "zh-rCN")
+@Composable
+fun runtimeInferenceEmpty() = RuntimePreview(inner = true, section = RuntimePage.Inference)

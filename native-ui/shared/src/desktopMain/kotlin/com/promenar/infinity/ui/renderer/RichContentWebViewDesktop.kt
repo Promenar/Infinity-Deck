@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.renderer
 
+import com.promenar.infinity.ui.common.InfinityNoticeSource
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
@@ -83,6 +84,7 @@ private class DesktopRichContentExporter(
             noticeController?.show(
                 InfinityNoticeSeverity.WARNING,
                 getString(Res.string.media_toast_diagram_not_ready),
+                source = InfinityNoticeSource.MEDIA,
             )
             return
         }
@@ -102,9 +104,9 @@ private class DesktopRichContentExporter(
             false
         }
         if (saved) {
-            noticeController?.show(InfinityNoticeSeverity.SUCCESS, getString(Res.string.doc_viewer_saved_as))
+            noticeController?.show(InfinityNoticeSeverity.SUCCESS, getString(Res.string.doc_viewer_saved_as), source = InfinityNoticeSource.MEDIA)
         } else {
-            noticeController?.show(InfinityNoticeSeverity.ERROR, getString(Res.string.media_toast_save_failed))
+            noticeController?.show(InfinityNoticeSeverity.ERROR, getString(Res.string.media_toast_save_failed), source = InfinityNoticeSource.MEDIA)
         }
     }
 
@@ -126,9 +128,9 @@ private class DesktopRichContentExporter(
             false
         }
         if (saved) {
-            noticeController?.show(InfinityNoticeSeverity.SUCCESS, getString(Res.string.doc_viewer_saved_as))
+            noticeController?.show(InfinityNoticeSeverity.SUCCESS, getString(Res.string.doc_viewer_saved_as), source = InfinityNoticeSource.MEDIA)
         } else {
-            noticeController?.show(InfinityNoticeSeverity.ERROR, getString(Res.string.media_toast_save_failed))
+            noticeController?.show(InfinityNoticeSeverity.ERROR, getString(Res.string.media_toast_save_failed), source = InfinityNoticeSource.MEDIA)
         }
     }
 }

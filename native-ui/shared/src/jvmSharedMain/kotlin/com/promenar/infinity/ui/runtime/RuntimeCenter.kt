@@ -43,13 +43,22 @@ import com.promenar.infinity.ui.theme.LocalDesktopReduceMotion
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import kotlinx.coroutines.launch
 
-internal enum class RuntimePage(val title: String) {
-    Activities("运行中心"), Details("监测详情"), Process("进程实测"), Channels("监测对象"),
+enum class RuntimePage(val title: String) {
+    Home("运行中心"), Network("网络监测"), Devices("设备同步"), Inference("推理统计"), History("通知历史"),
+    Activities("运行活动"), Details("监测详情"), Process("进程实测"), Channels("监测对象"),
 }
 
 @Stable
 internal class RuntimePanelState {
-    var page by mutableStateOf(RuntimePage.Activities)
+    var page by mutableStateOf(RuntimePage.Home)
+    var fromHistory by mutableStateOf(false)
+    fun openTask(task: RuntimeActivity) {
+        source = null
+        filter = if (task.ended || task.phase == RuntimePhase.FAILED) 3 else 0
+        focus = task.id
+        page = RuntimePage.Activities
+    }
+    var source by mutableStateOf<RuntimeKind?>(null)
     var collapsed by mutableStateOf(false)
     var filter by mutableIntStateOf(0)
     var focus by mutableStateOf<String?>(null)
@@ -95,12 +104,14 @@ fun RuntimeCenter(
     mergedRail: Boolean = false,
     fromHeader: Boolean = false,
     onCancel: (String) -> Unit = {},
+    initialPage: RuntimePage? = null,
 ) {
     val preview = LocalInspectionMode.current
     val visibility = remember { MutableTransitionState(preview && open) }
     visibility.targetState = open
     if (!open && visibility.isIdle && !visibility.currentState) return
-    val state = remember { RuntimePanelState() }
+    val route = LocalRuntimeRoute.current
+    val state = remember { RuntimePanelState().apply { page = initialPage ?: route.start } }
     val data = RuntimeContent(
         channels, jobs, history, process, RuntimeActions(onManage, onAction, onLocate, onUnload, onCancel),
     )
@@ -116,13 +127,20 @@ fun RuntimeCenter(
     }
     val dismiss by rememberUpdatedState(onDismiss)
     val back: () -> Unit = {
-        if (state.page != RuntimePage.Activities) state.page = RuntimePage.Activities
-        else dismiss()
+        when (state.page) {
+            RuntimePage.Home -> dismiss()
+            RuntimePage.Process, RuntimePage.Channels -> state.page = RuntimePage.Activities
+            RuntimePage.Details -> state.page = RuntimePage.Channels
+            else -> {
+                state.page = if (state.fromHistory) RuntimePage.History else RuntimePage.Home
+                state.fromHistory = false
+            }
+        }
     }
     if (!preview) BackHandler(enabled = open, onBack = back)
     val focus = remember { FocusRequester() }
     val desktop = LocalPlatformCapabilities.current.isDesktop
-    val motion = !preview && rememberAnimationsEnabled() && !LocalDesktopReduceMotion.current
+    val motion = route.active && !preview && rememberAnimationsEnabled() && !LocalDesktopReduceMotion.current
     val ms = if (motion) 285 else 0
     val colors = MaterialTheme.colorScheme
     val dark = MaterialTheme.infinityDomainColors.isDark
@@ -217,7 +235,7 @@ fun RuntimeCenter(
                         ) {
                             Box(Modifier.size(34.dp, 4.dp).background(colors.onSurface.copy(alpha = .17f), RoundedCornerShape(50)))
                         }
-                        RuntimeBody(displayed, state, motion, back, onDismiss)
+                        RuntimeBody(displayed, state, motion, back, onDismiss, route.active && open)
                     }
                 }
             }
@@ -233,10 +251,16 @@ private fun ColumnScope.RuntimeBody(
     motion: Boolean,
     back: () -> Unit,
     dismiss: () -> Unit,
+    active: Boolean,
 ) {
     val current = data.channels.firstOrNull { it.meter.id == state.selection }
     val channel = current ?: data.channels.firstOrNull()
     val page = state.page
+    val history = runtimeHistory()
+    val route = LocalRuntimeRoute.current
+    val inference = remember { RuntimeInferenceState() }
+    SideEffect { if (active) route.track(page) }
+    LaunchedEffect(history, active) { if (active) history.prune() }
     // 选中对象在采样间消失时退出该详情，不能悄悄把另一资源显示在原有详情中。
     LaunchedEffect(state.selection, current?.meter?.id) {
         if (current == null && state.selection != null) {
@@ -245,24 +269,29 @@ private fun ColumnScope.RuntimeBody(
         }
     }
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 53.dp).padding(start = if (page == RuntimePage.Activities) 20.dp else 5.dp, end = 6.dp),
+        Modifier.fillMaxWidth().heightIn(min = 53.dp).padding(start = if (page == RuntimePage.Home) 20.dp else 5.dp, end = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (page != RuntimePage.Activities) InfinityBackButton(onClick = back)
+        if (page != RuntimePage.Home) InfinityBackButton(onClick = back)
         Text(page.title, Modifier.weight(1f), fontSize = 19.sp, fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (page == RuntimePage.Home) {
+            Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
+                InfinityIconButton(Icons.Rounded.NotificationsNone, "通知历史", { state.page = RuntimePage.History },
+                    size = InfinityIconButtonSize.Compact)
+                if (history.unread > 0) Box(Modifier.align(Alignment.TopEnd).padding(top = 6.dp, end = 6.dp)
+                    .size(6.dp).background(MaterialTheme.colorScheme.error, RoundedCornerShape(50)))
+            }
+        }
         if (page == RuntimePage.Activities && channel != null) InfinityIconButton(
-            if (state.collapsed) Icons.Rounded.ExpandMore else Icons.Rounded.ExpandLess,
-            if (state.collapsed) "展开监测" else "收起监测",
-            { state.collapsed = !state.collapsed }, size = InfinityIconButtonSize.Compact,
-        )
+            Icons.Rounded.Tune, "监测对象", { state.page = RuntimePage.Channels }, size = InfinityIconButtonSize.Compact)
         InfinityIconButton(Icons.Rounded.Close, "关闭运行中心", dismiss)
     }
     val holder = rememberSaveableStateHolder()
     AnimatedContent(
         page, Modifier.fillMaxWidth().weight(1f),
         transitionSpec = {
-            val sign = if (targetState == RuntimePage.Activities) -1 else 1
+            val sign = if (targetState == RuntimePage.Home || initialState in listOf(RuntimePage.Process, RuntimePage.Details)) -1 else 1
             val ms = if (motion) 220 else 0
             fadeIn(tween(ms)) + slideInHorizontally(tween(ms)) { sign * it / 10 } togetherWith
                 fadeOut(tween(ms * 2 / 3)) + slideOutHorizontally(tween(ms * 2 / 3)) { -sign * it / 14 }
@@ -271,6 +300,21 @@ private fun ColumnScope.RuntimeBody(
     ) { shown ->
         holder.SaveableStateProvider(shown.name) {
             when (shown) {
+                RuntimePage.Home -> BoxWithConstraints(Modifier.fillMaxSize()) {
+                    val short = maxHeight < 500.dp
+                    Column(Modifier.fillMaxSize()) {
+                        RuntimeInferenceMeter(inference, motion, { state.page = RuntimePage.Inference },
+                            short = short, mini = this@BoxWithConstraints.maxHeight < 330.dp, active = active && shown == page)
+                        RuntimeNotices(state, Modifier.weight(1f), compact = true)
+                        Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow).padding(horizontal = 14.dp)) {
+                            RuntimeDestinations(data.jobs) { state.page = it }
+                        }
+                    }
+                }
+                RuntimePage.History -> RuntimeNotices(state)
+                RuntimePage.Network -> RuntimeNetworkPage(active && shown == page)
+                RuntimePage.Devices -> RuntimeDevicesPage(active && shown == page, route.settings)
+                RuntimePage.Inference -> RuntimeInferenceDetails(inference, motion, active && shown == page)
                 RuntimePage.Process -> ProcessReadout(data.process, state, motion)
                 RuntimePage.Details -> {
                     val previous = remember { current }
@@ -281,7 +325,7 @@ private fun ColumnScope.RuntimeBody(
                     // 极短窗口或大字号时让仪表、筛选和活动共用同一滚动容器。
                     val inline = maxHeight < 490.dp + 126.dp * (LocalDensity.current.fontScale - 1f).coerceAtLeast(0f)
                     RuntimeActivityList(data, state, motion, inline, header = {
-                        RuntimeHeader(channel, data.channels, state, motion)
+                        RuntimeSourceFilter(data, state)
                     })
                 }
             }

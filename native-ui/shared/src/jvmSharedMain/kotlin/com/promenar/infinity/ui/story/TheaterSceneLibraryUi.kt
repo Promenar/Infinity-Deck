@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.story
 
+import com.promenar.infinity.ui.common.InfinityNoticeSource
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -484,12 +485,12 @@ internal fun TheaterSceneEditorScreen(
                         existingScene = updated
                     }
                 }.onFailure { err ->
-                    notice?.show(InfinityNoticeSeverity.ERROR, err.message ?: "导入主图失败")
+                    notice?.show(InfinityNoticeSeverity.ERROR, err.message ?: "导入主图失败", source = InfinityNoticeSource.THEATER)
                 }
                 saving = false
             }
         },
-        onError = { msg -> notice?.show(InfinityNoticeSeverity.ERROR, msg) },
+        onError = { msg -> notice?.show(InfinityNoticeSeverity.ERROR, msg, source = InfinityNoticeSource.THEATER) },
     )
 
     val pickVariantImage = rememberTheaterSingleFilePicker(
@@ -508,12 +509,12 @@ internal fun TheaterSceneEditorScreen(
                     }
                     pendingViewLabel = ""
                 }.onFailure { err ->
-                    notice?.show(InfinityNoticeSeverity.ERROR, err.message ?: "导入视角图失败")
+                    notice?.show(InfinityNoticeSeverity.ERROR, err.message ?: "导入视角图失败", source = InfinityNoticeSource.THEATER)
                 }
                 saving = false
             }
         },
-        onError = { msg -> notice?.show(InfinityNoticeSeverity.ERROR, msg) },
+        onError = { msg -> notice?.show(InfinityNoticeSeverity.ERROR, msg, source = InfinityNoticeSource.THEATER) },
     )
 
     fun triggerSceneAssetGeneration(targetBuilder: (String) -> TheaterAssetGenerationTarget, note: String = "") {
@@ -543,15 +544,16 @@ internal fun TheaterSceneEditorScreen(
                             label = getString(Res.string.theater_asset_menu_open_studio),
                             onClick = { host.studioActions.openStudioSession(res.studioSessionId, false) },
                         ),
+                        source = InfinityNoticeSource.THEATER,
                     )
                 } else {
                     refineNote = ""
                     refineBarExpanded = false
                     if (pendingViewLabel.isNotBlank()) pendingViewLabel = ""
-                    notice?.show(InfinityNoticeSeverity.SUCCESS, res.message)
+                    notice?.show(InfinityNoticeSeverity.SUCCESS, res.message, source = InfinityNoticeSource.THEATER)
                 }
             }.onFailure { err ->
-                notice?.show(InfinityNoticeSeverity.ERROR, err.message ?: err.javaClass.simpleName)
+                notice?.show(InfinityNoticeSeverity.ERROR, err.message ?: err.javaClass.simpleName, source = InfinityNoticeSource.THEATER)
             }
             assetBusy = false
         }
@@ -617,7 +619,7 @@ internal fun TheaterSceneEditorScreen(
                             val result = runCatching { withContext(Dispatchers.IO) { ensureSceneCreated() } }
                             saving = false
                             result.onSuccess { onNavigateBack() }
-                                .onFailure { err -> notice?.show(InfinityNoticeSeverity.ERROR, err.message ?: "保存失败") }
+                                .onFailure { err -> notice?.show(InfinityNoticeSeverity.ERROR, err.message ?: "保存失败", source = InfinityNoticeSource.THEATER) }
                         }
                     },
                 )
@@ -768,7 +770,7 @@ internal fun TheaterSceneEditorScreen(
                                         scope.launch {
                                             runCatching { host.studioActions.ensureAssetWorkshopSession() }
                                                 .onSuccess { sid -> host.studioActions.openStudioSession(sid, false) }
-                                                .onFailure { err -> notice?.show(InfinityNoticeSeverity.ERROR, err.message ?: "无法打开画室") }
+                                                .onFailure { err -> notice?.show(InfinityNoticeSeverity.ERROR, err.message ?: "无法打开画室", source = InfinityNoticeSource.THEATER) }
                                         }
                                     },
                                 )

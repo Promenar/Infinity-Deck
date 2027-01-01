@@ -2,6 +2,7 @@
 
 package com.promenar.infinity.ui.chat
 
+import com.promenar.infinity.ui.common.rememberChildNoticeController
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -297,7 +298,7 @@ fun SessionSettingsSheet(
     }
 
     InfinityModalSheet(onDismissRequest = onDismiss, height = InfinitySheetHeight.Large) {
-        val sheetNotice = remember { InfinityNoticeController() }
+        val sheetNotice = rememberChildNoticeController()
         BackHandler(enabled = subpage != SessionSettingsSubpage.Main) {
             subpage = SessionSettingsSubpage.Main
         }

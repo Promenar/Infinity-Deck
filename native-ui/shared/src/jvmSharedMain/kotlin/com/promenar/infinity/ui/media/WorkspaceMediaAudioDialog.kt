@@ -1,5 +1,7 @@
 package com.promenar.infinity.ui.media
 
+import com.promenar.infinity.ui.common.rememberChildNoticeController
+import com.promenar.infinity.ui.common.InfinityNoticeSource
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -27,7 +29,6 @@ import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.media_action_pause
 import com.promenar.infinity.resources.media_action_play
 import com.promenar.infinity.ui.common.FullscreenHeader
-import com.promenar.infinity.ui.common.InfinityNoticeController
 import com.promenar.infinity.ui.common.InfinityNoticeHost
 import com.promenar.infinity.ui.common.InfinityNoticeSeverity
 import com.promenar.infinity.ui.common.LocalInfinityNoticeController
@@ -112,12 +113,13 @@ internal fun FilmAudioDialog(
     LaunchedEffect(visible) { if (!visible) session.pause() }
     InfinityFullscreenDialog(onDismissRequest = onDismiss, systemBarColor = MaterialTheme.colorScheme.surface) {
         ImmersiveSystemBars()
-        val notices = remember { InfinityNoticeController() }
+        val notices = rememberChildNoticeController()
         val messenger = remember(notices) {
             MediaMessenger { message, error ->
                 notices.show(
                     severity = if (error) InfinityNoticeSeverity.ERROR else InfinityNoticeSeverity.SUCCESS,
                     message = message,
+                    source = InfinityNoticeSource.MEDIA,
                 )
             }
         }

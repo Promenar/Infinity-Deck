@@ -1,5 +1,8 @@
 package com.promenar.infinity.recording
 
+import com.promenar.infinity.ui.common.InfinityNoticeController
+import com.promenar.infinity.ui.common.InfinityNoticeSource
+import com.promenar.infinity.ui.common.InfinityNoticeSeverity
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -38,7 +41,14 @@ internal fun recordingIntent(context: Context, autoStart: Boolean = false) =
     }
 
 /** 请求将录音听写磁贴添加到系统下拉快捷面板（Android 13+ 系统弹窗确认，低版本提示手动添加）。 */
-internal fun requestAddRecordingTile(context: Context) {
+internal fun requestAddRecordingTile(context: Context, notices: InfinityNoticeController? = null) {
+    fun feedback(resource: Int) {
+        if (notices != null) {
+            notices.show(InfinityNoticeSeverity.INFO, context.getString(resource), source = InfinityNoticeSource.RECORDING)
+        } else {
+            Toast.makeText(context, resource, Toast.LENGTH_SHORT).show()
+        }
+    }
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         val manager = context.getSystemService(StatusBarManager::class.java)
         if (manager != null) {
@@ -51,16 +61,16 @@ internal fun requestAddRecordingTile(context: Context) {
                 ) { result ->
                     when (result) {
                         StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED ->
-                            Toast.makeText(context, R.string.recording_tile_added, Toast.LENGTH_SHORT).show()
+                            feedback(R.string.recording_tile_added)
                         StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED ->
-                            Toast.makeText(context, R.string.recording_tile_already_added, Toast.LENGTH_SHORT).show()
+                            feedback(R.string.recording_tile_already_added)
                     }
                 }
                 return
             }
         }
     }
-    Toast.makeText(context, R.string.recording_tile_manual, Toast.LENGTH_SHORT).show()
+    feedback(R.string.recording_tile_manual)
 }
 
 /** 主动通知系统刷新快捷设置面板中的录音磁贴状态。 */

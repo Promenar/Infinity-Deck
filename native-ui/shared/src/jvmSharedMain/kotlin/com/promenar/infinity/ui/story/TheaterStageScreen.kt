@@ -2,6 +2,7 @@
 
 package com.promenar.infinity.ui.story
 
+import com.promenar.infinity.ui.common.InfinityNoticeSource
 import com.promenar.infinity.ui.theme.InfinityPureBlack
 import com.promenar.infinity.platform.LocalPlatformCapabilities
 import androidx.compose.ui.backhandler.BackHandler
@@ -398,13 +399,13 @@ internal fun TheaterRoomRoute(
     }
 
     val showInfo: (String) -> Unit = { msg ->
-        notice?.show(InfinityNoticeSeverity.INFO, msg)
+        notice?.show(InfinityNoticeSeverity.INFO, msg, source = InfinityNoticeSource.THEATER)
     }
     val showError: (String) -> Unit = { msg ->
-        notice?.show(InfinityNoticeSeverity.ERROR, msg)
+        notice?.show(InfinityNoticeSeverity.ERROR, msg, source = InfinityNoticeSource.THEATER)
     }
     val showSuccess: (String) -> Unit = { msg ->
-        notice?.show(InfinityNoticeSeverity.SUCCESS, msg)
+        notice?.show(InfinityNoticeSeverity.SUCCESS, msg, source = InfinityNoticeSource.THEATER)
     }
     val showSuccessRes: (StringResource) -> Unit = { res ->
         routeScope.launch { showSuccess(getString(res)) }
@@ -433,6 +434,7 @@ internal fun TheaterRoomRoute(
                 severity = InfinityNoticeSeverity.ERROR,
                 message = err,
                 action = retryAction,
+                source = InfinityNoticeSource.THEATER,
             )
             vm.consumeError()
         }
@@ -463,11 +465,11 @@ internal fun TheaterRoomRoute(
                     handled = true
                 }
                 if (!handled && plan.regularImageFiles.isNotEmpty()) {
-                    notice?.show(InfinityNoticeSeverity.INFO, getString(Res.string.desktop_drop_theater_regular_image_notice))
+                    notice?.show(InfinityNoticeSeverity.INFO, getString(Res.string.desktop_drop_theater_regular_image_notice), source = InfinityNoticeSource.THEATER)
                     handled = true
                 }
                 if (!handled) {
-                    notice?.show(InfinityNoticeSeverity.WARNING, getString(Res.string.desktop_drop_notice_unsupported))
+                    notice?.show(InfinityNoticeSeverity.WARNING, getString(Res.string.desktop_drop_notice_unsupported), source = InfinityNoticeSource.THEATER)
                 }
             }
             true
@@ -884,6 +886,7 @@ internal fun TheaterRoomRoute(
                                 } else {
                                     null
                                 },
+                                source = InfinityNoticeSource.THEATER,
                             )
                         }
                     },
@@ -2078,6 +2081,7 @@ private fun TheaterStageScreen(
                                     stageNotice?.show(
                                         InfinityNoticeSeverity.INFO,
                                         emptyStageHint,
+                                        source = InfinityNoticeSource.THEATER,
                                     )
                                 }
                             },

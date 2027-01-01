@@ -1,5 +1,13 @@
 package com.promenar.infinity.recording
 
+import com.promenar.infinity.ui.common.InfinityNoticeSource
+import com.promenar.infinity.ui.common.InfinityNoticeSeverity
+import com.promenar.infinity.ui.common.LocalInfinityNoticeController
+import com.promenar.infinity.ui.common.InfinityNoticeController
+import com.promenar.infinity.ui.common.InfinityNoticeHost
+import com.promenar.infinity.ui.common.appNoticeHistory
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.foundation.layout.Box
 import android.Manifest
 import android.app.Activity
 import android.content.ActivityNotFoundException
@@ -9,7 +17,6 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -82,16 +89,22 @@ class RecordingActivity : ComponentActivity() {
         setContent {
             val preferences by app.themePreferenceStore.state.collectAsStateWithLifecycle()
             InfinityTheme(preferences = preferences) {
-                RecordingAndroidHost(
-                    app = app,
-                    controller = controller,
-                    onBack = ::finish,
-                    onBegin = ::requestMicrophone,
-                    onFinish = { RecordingService.finish(this) },
-                    onDiscard = { RecordingService.discard(this) },
-                    incomingDocument = incomingDocument,
-                    incomingRevision = incomingRevision,
-                )
+                val notices = remember { InfinityNoticeController(appNoticeHistory) }
+                CompositionLocalProvider(LocalInfinityNoticeController provides notices) {
+                    Box {
+                        RecordingAndroidHost(
+                            app = app,
+                            controller = controller,
+                            onBack = ::finish,
+                            onBegin = ::requestMicrophone,
+                            onFinish = { RecordingService.finish(this@RecordingActivity) },
+                            onDiscard = { RecordingService.discard(this@RecordingActivity) },
+                            incomingDocument = incomingDocument,
+                            incomingRevision = incomingRevision,
+                        )
+                        InfinityNoticeHost(notices, backdrop = null)
+                    }
+                }
             }
         }
         incomingDocument = intent.getStringExtra("viewSession")
@@ -215,6 +228,7 @@ private fun RecordingAndroidHost(
     onOpenSettings: (() -> Unit)? = null,
 ) {
     val activityContext = LocalContext.current
+    val notices = LocalInfinityNoticeController.current
     val resources = LocalResources.current
     val coroutineScope = rememberCoroutineScope()
     val state by controller.state.collectAsStateWithLifecycle()
@@ -276,11 +290,11 @@ private fun RecordingAndroidHost(
                 exportWriter.write(result, uri)
                 exportSessionId = null
                 exportError = null
-                Toast.makeText(
-                    activityContext,
+                notices?.show(
+                    InfinityNoticeSeverity.SUCCESS,
                     resources.getString(R.string.session_export_saved, result.files.single().displayName),
-                    Toast.LENGTH_SHORT,
-                ).show()
+                    source = InfinityNoticeSource.RECORDING,
+                )
             } catch (e: Throwable) {
                 if (e is CancellationException) throw e
                 exportError = resources.getString(R.string.session_export_save_failed)
@@ -374,7 +388,7 @@ private fun RecordingAndroidHost(
                 if (exportSessionId != null) {
                     exportError = message
                 } else {
-                    Toast.makeText(activityContext, message, Toast.LENGTH_SHORT).show()
+                    notices?.show(InfinityNoticeSeverity.ERROR, message, source = InfinityNoticeSource.RECORDING)
                 }
             }
         }
@@ -450,7 +464,7 @@ private fun RecordingAndroidHost(
         },
         localInferenceAvailable = app.localInferenceRuntimeGate.isAvailable,
         onAddTile = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            { requestAddRecordingTile(activityContext) }
+            { requestAddRecordingTile(activityContext, notices) }
         } else {
             null
         },

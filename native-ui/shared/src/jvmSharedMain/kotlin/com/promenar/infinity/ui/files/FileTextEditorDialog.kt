@@ -2,6 +2,7 @@
 
 package com.promenar.infinity.ui.files
 
+import com.promenar.infinity.ui.common.InfinityNoticeSource
 import com.promenar.infinity.ui.common.fullscreenBodyInsets
 import com.promenar.infinity.ui.common.FullscreenHeader
 import com.promenar.infinity.platform.LocalPlatformCapabilities
@@ -197,6 +198,7 @@ internal fun FileTextEditorDialog(
                                         noticeController?.show(
                                             InfinityNoticeSeverity.SUCCESS,
                                             getString(Res.string.explorer_editor_saved),
+                                            source = InfinityNoticeSource.FILES,
                                         )
                                         onSaved(saved)
                                     } catch (cancelled: CancellationException) {

@@ -1,6 +1,8 @@
 // UNIT TEST EXEMPTION STATEMENT: 本文件仅涉及 Jetpack Compose 纯布局、UI 交互展现与跳转逻辑，不包含任何数据转换、判定、图算法或状态流转核心业务逻辑，故依全局开发规范 §4.2 予以单元测试豁免。
 package com.promenar.infinity.ui.chat.components
 
+import com.promenar.infinity.ui.common.rememberChildNoticeController
+import com.promenar.infinity.ui.common.InfinityNoticeSource
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -100,7 +102,6 @@ import com.promenar.infinity.ui.common.InfinityIdentifierText
 import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityModalSheet
 import com.promenar.infinity.ui.common.InfinityNoticeAction
-import com.promenar.infinity.ui.common.InfinityNoticeController
 import com.promenar.infinity.ui.common.InfinityNoticeHost
 import com.promenar.infinity.ui.common.InfinityNoticeSeverity
 import com.promenar.infinity.ui.common.InfinityPanelTab
@@ -224,7 +225,7 @@ fun RagDetailsSheet(
     knowledgeSearch: KnowledgeSearchDetails? = null,
 ) {
     // 外框与内容同为 surfaceContainerLow，顶部拖动条一带不会露出另一层底色；独立弹层自建顶栏悬浮微光胶囊宿主。
-    val sheetNotice = remember { InfinityNoticeController() }
+    val sheetNotice = rememberChildNoticeController()
     InfinityModalSheet(onDismissRequest = onDismissRequest, height = InfinitySheetHeight.Large, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
         CompositionLocalProvider(LocalInfinityNoticeController provides sheetNotice) {
             ReportInfinityNoticeTopOffset(8.dp)
@@ -285,6 +286,7 @@ fun RagDetailsSheetContent(
                             label = retryLabel,
                             onClick = { requestOpen(url) },
                         ),
+                        source = InfinityNoticeSource.LIBRARY,
                     )
                 } else {
                     val result = snackbarHostState.showSnackbar(

@@ -1,4 +1,5 @@
 package com.promenar.infinity.ui.chat
+import com.promenar.infinity.ui.common.InfinityNoticeSource
 import com.promenar.infinity.ui.theme.hierarchicalTransition
 
 import com.promenar.infinity.resources.Res
@@ -215,7 +216,7 @@ fun ResourceExplorerPage(
             }
             if (item != null && item.ref == ref && !item.isDirectory) {
                 controller.reveal(FileSearchHit(item, item.ref.path.substringBeforeLast('/').ifEmpty { "/" }))
-            } else notice?.show(InfinityNoticeSeverity.WARNING, unavailable)
+            } else notice?.show(InfinityNoticeSeverity.WARNING, unavailable, source = InfinityNoticeSource.FILES)
         } else controller.openLocation(location.id, path)
         onFileConsumed()
     }

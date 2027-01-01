@@ -1,5 +1,6 @@
 package com.promenar.infinity.desktop.shell
 
+import com.promenar.infinity.ui.common.InfinityNoticeSource
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -123,7 +124,7 @@ fun DesktopOnboardingHost(
         modifier = modifier,
         restoreBackend = restoreBackend,
         onRestoreCompleted = {
-            noticeController?.show(InfinityNoticeSeverity.SUCCESS, "数据已从备份恢复完成")
+            noticeController?.show(InfinityNoticeSeverity.SUCCESS, "数据已从备份恢复完成", source = InfinityNoticeSource.BACKUP)
             onCompleteToMain()
         },
         localInferenceAvailable = AppBuildInfo.localInferenceAvailable,

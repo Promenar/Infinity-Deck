@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.keychain
 
+import com.promenar.infinity.ui.common.InfinityNoticeSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -130,7 +131,7 @@ fun KeychainScreen(
     val scope = rememberCoroutineScope()
     fun notify(message: String) {
         when {
-            noticeController != null -> noticeController.show(InfinityNoticeSeverity.SUCCESS, message)
+            noticeController != null -> noticeController.show(InfinityNoticeSeverity.SUCCESS, message, source = InfinityNoticeSource.KEYCHAIN)
             platformFeedback != null -> platformFeedback(message)
             else -> scope.launch { fallbackSnackbar.showSnackbar(message) }
         }

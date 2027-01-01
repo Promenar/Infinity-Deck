@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.settings
 
+import com.promenar.infinity.ui.common.InfinityNoticeSource
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
@@ -281,7 +282,7 @@ private fun McpServerRow(
                         text = stringResource(Res.string.desktop_mcp_copy_url),
                         onClick = {
                             uiActions.copyToClipboard(helperUrl)
-                            noticeController?.show(InfinityNoticeSeverity.INFO, copiedToast)
+                            noticeController?.show(InfinityNoticeSeverity.INFO, copiedToast, source = InfinityNoticeSource.SETTINGS)
                         },
                         variant = InfinityButtonVariant.Surface,
                         size = InfinityButtonSize.Compact,

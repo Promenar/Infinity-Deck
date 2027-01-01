@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.canvas
 
+import com.promenar.infinity.ui.common.InfinityNoticeSource
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import com.promenar.infinity.data.artifact.ArtifactFileSnapshot
@@ -27,11 +28,11 @@ internal actual fun rememberPlatformOpenArtifactExternally(): suspend (ArtifactF
         { snapshot ->
             val file = snapshot.file
             if (!file.isFile) {
-                notice?.show(InfinityNoticeSeverity.ERROR, getString(Res.string.artifact_file_load_error))
+                notice?.show(InfinityNoticeSeverity.ERROR, getString(Res.string.artifact_file_load_error), source = InfinityNoticeSource.FILES)
             } else {
                 val opened = openFileOnDesktop(file)
                 if (!opened) {
-                    notice?.show(InfinityNoticeSeverity.WARNING, getString(Res.string.artifact_no_app))
+                    notice?.show(InfinityNoticeSeverity.WARNING, getString(Res.string.artifact_no_app), source = InfinityNoticeSource.FILES)
                 }
             }
         }

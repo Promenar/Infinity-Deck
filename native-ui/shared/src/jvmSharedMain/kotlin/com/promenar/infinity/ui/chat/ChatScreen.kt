@@ -2,6 +2,7 @@
 
 package com.promenar.infinity.ui.chat
 
+import com.promenar.infinity.ui.common.InfinityNoticeSource
 import com.promenar.infinity.ui.media.railWheel
 import com.promenar.infinity.ui.runtime.LocalRuntimeEntry
 import com.promenar.infinity.ui.runtime.RuntimeEntry
@@ -2111,7 +2112,7 @@ private fun ChatScreenContentBody(
                             pendingQuoteLocateId = sourceId
                             latestEnsureVisible(sourceId)
                         } else {
-                            latestGlobalNotice?.show(com.promenar.infinity.ui.common.InfinityNoticeSeverity.INFO, quoteSourceMissing)
+                            latestGlobalNotice?.show(com.promenar.infinity.ui.common.InfinityNoticeSeverity.INFO, quoteSourceMissing, source = InfinityNoticeSource.CHAT)
                                 ?: showPlatformToastFallback(quoteSourceMissing)
                         }
                     },
@@ -2807,7 +2808,7 @@ private fun ChatScreenContentBody(
                             isModelSelected = uiState.session?.modelId?.isNotBlank() == true,
                             onModelHint = {
                                 if (globalNotice != null) {
-                                    globalNotice.show(com.promenar.infinity.ui.common.InfinityNoticeSeverity.INFO, selectModelHintText)
+                                    globalNotice.show(com.promenar.infinity.ui.common.InfinityNoticeSeverity.INFO, selectModelHintText, source = InfinityNoticeSource.CHAT)
                                 } else {
                                     showModelHint = true
                                 }

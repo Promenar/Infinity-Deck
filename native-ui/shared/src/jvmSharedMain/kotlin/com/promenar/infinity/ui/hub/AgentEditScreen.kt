@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.hub
 
+import com.promenar.infinity.ui.common.InfinityNoticeSource
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -314,7 +315,7 @@ fun AgentEditScreen(
             snackbarIsError = false
             viewModel.consumeNotice()
             if (noticeController != null) {
-                noticeController.show(InfinityNoticeSeverity.SUCCESS, noticeText)
+                noticeController.show(InfinityNoticeSeverity.SUCCESS, noticeText, source = InfinityNoticeSource.AGENT)
             } else {
                 snackbarHostState.currentSnackbarData?.dismiss()
                 snackbarHostState.showSnackbar(noticeText)

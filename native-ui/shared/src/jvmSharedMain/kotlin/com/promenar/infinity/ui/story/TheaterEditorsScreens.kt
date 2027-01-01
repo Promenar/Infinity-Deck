@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.story
 
+import com.promenar.infinity.ui.common.InfinityNoticeSource
 import com.promenar.infinity.ui.chat.rememberMergedProviderModels
 
 import androidx.compose.animation.AnimatedVisibility
@@ -383,7 +384,7 @@ internal fun TheaterCharacterEditorScreen(
                 stagedAvatars += savedPath
                 avatarPath = savedPath
             }.onFailure { err ->
-                notice?.show(InfinityNoticeSeverity.ERROR, err.message ?: err.javaClass.simpleName)
+                notice?.show(InfinityNoticeSeverity.ERROR, err.message ?: err.javaClass.simpleName, source = InfinityNoticeSource.THEATER)
             }
         }
     }
@@ -391,14 +392,14 @@ internal fun TheaterCharacterEditorScreen(
     val avatarCropLauncher = rememberAvatarCropLauncher(
         onCropped = saveCroppedAvatar,
         onFailure = {
-            notice?.show(InfinityNoticeSeverity.ERROR, avatarReplaceFailedMsg)
+            notice?.show(InfinityNoticeSeverity.ERROR, avatarReplaceFailedMsg, source = InfinityNoticeSource.THEATER)
         },
     )
 
     val avatarFromPortraitCropLauncher = rememberAvatarCropFromUriLauncher(
         onCropped = saveCroppedAvatar,
         onFailure = {
-            notice?.show(InfinityNoticeSeverity.ERROR, avatarReplaceFailedMsg)
+            notice?.show(InfinityNoticeSeverity.ERROR, avatarReplaceFailedMsg, source = InfinityNoticeSource.THEATER)
         },
     )
 
@@ -408,7 +409,7 @@ internal fun TheaterCharacterEditorScreen(
             portraitManifest = portraitManifest.copy(default = imported)
         },
         onError = { err ->
-            notice?.show(InfinityNoticeSeverity.ERROR, err)
+            notice?.show(InfinityNoticeSeverity.ERROR, err, source = InfinityNoticeSource.THEATER)
         },
     )
 
@@ -429,7 +430,7 @@ internal fun TheaterCharacterEditorScreen(
         },
         onError = { err ->
             activeExpressionPickMood = null
-            notice?.show(InfinityNoticeSeverity.ERROR, err)
+            notice?.show(InfinityNoticeSeverity.ERROR, err, source = InfinityNoticeSource.THEATER)
         },
     )
 
@@ -469,12 +470,13 @@ internal fun TheaterCharacterEditorScreen(
                     notice?.show(
                         InfinityNoticeSeverity.SUCCESS,
                         getString(Res.string.theater_portrait_batch_imported, importedCount),
+                        source = InfinityNoticeSource.THEATER,
                     )
                 }
             }
         },
         onError = { err ->
-            notice?.show(InfinityNoticeSeverity.ERROR, err)
+            notice?.show(InfinityNoticeSeverity.ERROR, err, source = InfinityNoticeSource.THEATER)
         },
     )
 
@@ -496,12 +498,12 @@ internal fun TheaterCharacterEditorScreen(
         mimeType = "image/png",
         onSuccess = {
             scope.launch {
-                notice?.show(InfinityNoticeSeverity.SUCCESS, getString(Res.string.theater_export_success, name))
+                notice?.show(InfinityNoticeSeverity.SUCCESS, getString(Res.string.theater_export_success, name), source = InfinityNoticeSource.THEATER)
             }
         },
         onError = { err ->
             scope.launch {
-                notice?.show(InfinityNoticeSeverity.ERROR, getString(Res.string.theater_export_failed, err))
+                notice?.show(InfinityNoticeSeverity.ERROR, getString(Res.string.theater_export_failed, err), source = InfinityNoticeSource.THEATER)
             }
         },
     )
@@ -510,12 +512,12 @@ internal fun TheaterCharacterEditorScreen(
         mimeType = "application/json",
         onSuccess = {
             scope.launch {
-                notice?.show(InfinityNoticeSeverity.SUCCESS, getString(Res.string.theater_export_success, name))
+                notice?.show(InfinityNoticeSeverity.SUCCESS, getString(Res.string.theater_export_success, name), source = InfinityNoticeSource.THEATER)
             }
         },
         onError = { err ->
             scope.launch {
-                notice?.show(InfinityNoticeSeverity.ERROR, getString(Res.string.theater_export_failed, err))
+                notice?.show(InfinityNoticeSeverity.ERROR, getString(Res.string.theater_export_failed, err), source = InfinityNoticeSource.THEATER)
             }
         },
     )
@@ -589,14 +591,15 @@ internal fun TheaterCharacterEditorScreen(
                             label = getString(Res.string.theater_asset_menu_open_studio),
                             onClick = { host.studioActions.openStudioSession(res.studioSessionId, false) },
                         ),
+                        source = InfinityNoticeSource.THEATER,
                     )
                 } else {
                     refineNote = ""
                     refineBarExpanded = false
-                    notice?.show(InfinityNoticeSeverity.SUCCESS, res.message)
+                    notice?.show(InfinityNoticeSeverity.SUCCESS, res.message, source = InfinityNoticeSource.THEATER)
                 }
             }.onFailure { err ->
-                notice?.show(InfinityNoticeSeverity.ERROR, err.message ?: err.javaClass.simpleName)
+                notice?.show(InfinityNoticeSeverity.ERROR, err.message ?: err.javaClass.simpleName, source = InfinityNoticeSource.THEATER)
             }
             assetBusy = false
         }
@@ -619,7 +622,7 @@ internal fun TheaterCharacterEditorScreen(
                 if (portraitFile != null && mainPortraitCropLauncher.launchWithPathOrUri(portraitFile.absolutePath)) {
                     return@launch
                 }
-                notice?.show(InfinityNoticeSeverity.WARNING, getString(Res.string.desktop_drop_notice_unsupported))
+                notice?.show(InfinityNoticeSeverity.WARNING, getString(Res.string.desktop_drop_notice_unsupported), source = InfinityNoticeSource.THEATER)
             }
             true
         },
@@ -862,7 +865,7 @@ internal fun TheaterCharacterEditorScreen(
                                             scope.launch {
                                                 runCatching { host.studioActions.ensureAssetWorkshopSession() }
                                                     .onSuccess { sid -> host.studioActions.openStudioSession(sid, false) }
-                                                    .onFailure { err -> notice?.show(InfinityNoticeSeverity.ERROR, err.message ?: "无法打开画室") }
+                                                    .onFailure { err -> notice?.show(InfinityNoticeSeverity.ERROR, err.message ?: "无法打开画室", source = InfinityNoticeSource.THEATER) }
                                             }
                                         },
                                     )
@@ -1075,7 +1078,7 @@ internal fun TheaterCharacterEditorScreen(
                             val missing = StoryMood.entries.filter { portraitManifest.expressions[it.key] == null }
                             if (missing.isEmpty()) {
                                 scope.launch {
-                                    notice?.show(InfinityNoticeSeverity.INFO, getString(Res.string.theater_asset_all_expressions_filled))
+                                    notice?.show(InfinityNoticeSeverity.INFO, getString(Res.string.theater_asset_all_expressions_filled), source = InfinityNoticeSource.THEATER)
                                 }
                             } else {
                                 triggerCharacterAssetGeneration({ TheaterAssetGenerationTarget.CharacterBatchExpressions(it, missing) })
@@ -1399,7 +1402,7 @@ internal fun TheaterCharacterEditorScreen(
                                 }.onSuccess { bytes ->
                                     exportPng("${name.ifBlank { "character" }}.png", bytes)
                                 }.onFailure { err ->
-                                    notice?.show(InfinityNoticeSeverity.ERROR, err.message ?: err.javaClass.simpleName)
+                                    notice?.show(InfinityNoticeSeverity.ERROR, err.message ?: err.javaClass.simpleName, source = InfinityNoticeSource.THEATER)
                                 }
                             }
                         },
@@ -1420,7 +1423,7 @@ internal fun TheaterCharacterEditorScreen(
                                 }.onSuccess { bytes ->
                                     exportJson("${name.ifBlank { "character" }}.json", bytes)
                                 }.onFailure { err ->
-                                    notice?.show(InfinityNoticeSeverity.ERROR, err.message ?: err.javaClass.simpleName)
+                                    notice?.show(InfinityNoticeSeverity.ERROR, err.message ?: err.javaClass.simpleName, source = InfinityNoticeSource.THEATER)
                                 }
                             }
                         },
@@ -1502,7 +1505,7 @@ internal fun TheaterCharacterEditorScreen(
                             onNavigateBack()
                         }.onFailure { err ->
                             saving = false
-                            notice?.show(InfinityNoticeSeverity.ERROR, err.message ?: err.javaClass.simpleName)
+                            notice?.show(InfinityNoticeSeverity.ERROR, err.message ?: err.javaClass.simpleName, source = InfinityNoticeSource.THEATER)
                         }
                     }
                 },
@@ -1772,12 +1775,12 @@ internal fun TheaterPersonaEditorSheet(
                     stagedAvatars += savedPath
                     avatarPath = savedPath
                 }.onFailure { err ->
-                    notice?.show(InfinityNoticeSeverity.ERROR, err.message ?: err.javaClass.simpleName)
+                    notice?.show(InfinityNoticeSeverity.ERROR, err.message ?: err.javaClass.simpleName, source = InfinityNoticeSource.THEATER)
                 }
             }
         },
         onFailure = {
-            notice?.show(InfinityNoticeSeverity.ERROR, avatarReplaceFailedMsg)
+            notice?.show(InfinityNoticeSeverity.ERROR, avatarReplaceFailedMsg, source = InfinityNoticeSource.THEATER)
         },
     )
 
@@ -1927,7 +1930,7 @@ internal fun TheaterPersonaEditorSheet(
                                 onDismiss()
                             }.onFailure { err ->
                                 saving = false
-                                notice?.show(InfinityNoticeSeverity.ERROR, err.message ?: err.javaClass.simpleName)
+                                notice?.show(InfinityNoticeSeverity.ERROR, err.message ?: err.javaClass.simpleName, source = InfinityNoticeSource.THEATER)
                             }
                         }
                     },
@@ -2005,12 +2008,12 @@ internal fun TheaterPersonaEditorScreen(
                     stagedAvatars += savedPath
                     avatarPath = savedPath
                 }.onFailure { err ->
-                    notice?.show(InfinityNoticeSeverity.ERROR, err.message ?: err.javaClass.simpleName)
+                    notice?.show(InfinityNoticeSeverity.ERROR, err.message ?: err.javaClass.simpleName, source = InfinityNoticeSource.THEATER)
                 }
             }
         },
         onFailure = {
-            notice?.show(InfinityNoticeSeverity.ERROR, avatarReplaceFailedMsg)
+            notice?.show(InfinityNoticeSeverity.ERROR, avatarReplaceFailedMsg, source = InfinityNoticeSource.THEATER)
         },
     )
 
@@ -2182,7 +2185,7 @@ internal fun TheaterPersonaEditorScreen(
                             onNavigateBack()
                         }.onFailure { err ->
                             saving = false
-                            notice?.show(InfinityNoticeSeverity.ERROR, err.message ?: err.javaClass.simpleName)
+                            notice?.show(InfinityNoticeSeverity.ERROR, err.message ?: err.javaClass.simpleName, source = InfinityNoticeSource.THEATER)
                         }
                     }
                 },
@@ -2251,12 +2254,12 @@ internal fun TheaterLorebookEditorScreen(
         mimeType = "application/json",
         onSuccess = {
             scope.launch {
-                notice?.show(InfinityNoticeSeverity.SUCCESS, getString(Res.string.theater_export_success, name))
+                notice?.show(InfinityNoticeSeverity.SUCCESS, getString(Res.string.theater_export_success, name), source = InfinityNoticeSource.THEATER)
             }
         },
         onError = { err ->
             scope.launch {
-                notice?.show(InfinityNoticeSeverity.ERROR, getString(Res.string.theater_export_failed, err))
+                notice?.show(InfinityNoticeSeverity.ERROR, getString(Res.string.theater_export_failed, err), source = InfinityNoticeSource.THEATER)
             }
         },
     )
@@ -2313,7 +2316,7 @@ internal fun TheaterLorebookEditorScreen(
                             }.onSuccess { json ->
                                 exportLorebookJson("${name.ifBlank { "lorebook" }}.json", json.toByteArray(Charsets.UTF_8))
                             }.onFailure { err ->
-                                notice?.show(InfinityNoticeSeverity.ERROR, err.message ?: err.javaClass.simpleName)
+                                notice?.show(InfinityNoticeSeverity.ERROR, err.message ?: err.javaClass.simpleName, source = InfinityNoticeSource.THEATER)
                             }
                         }
                     },
@@ -2525,7 +2528,7 @@ internal fun TheaterLorebookEditorScreen(
                             onNavigateBack()
                         }.onFailure { err ->
                             saving = false
-                            notice?.show(InfinityNoticeSeverity.ERROR, err.message ?: err.javaClass.simpleName)
+                            notice?.show(InfinityNoticeSeverity.ERROR, err.message ?: err.javaClass.simpleName, source = InfinityNoticeSource.THEATER)
                         }
                     }
                 },

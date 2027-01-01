@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.settings
 
+import com.promenar.infinity.ui.common.InfinityNoticeSource
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -847,7 +848,7 @@ fun ProviderFormScreen(
         credentialUpdate = CredentialUpdate.Replace(apiKey)
         connectionTestState = ProviderConnectionTestState.Idle
         connectionTestFailureMessage = null
-        noticeController?.show(severity = InfinityNoticeSeverity.SUCCESS, message = oauthFilledMsg)
+        noticeController?.show(severity = InfinityNoticeSeverity.SUCCESS, message = oauthFilledMsg, source = InfinityNoticeSource.MODEL)
     }
     val openRouterOAuth = remember(scope, platformUiActions) {
         OpenRouterOAuthStateMachine(
@@ -1178,7 +1179,7 @@ fun ProviderFormScreen(
             }
         }
         val (kind, message) = terminalNotice ?: return@LaunchedEffect
-        host.showStatus(kind, message)
+        host.showStatus(kind, message, source = InfinityNoticeSource.MODEL)
     }
 
     ProviderFormContent(

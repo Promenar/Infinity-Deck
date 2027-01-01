@@ -297,7 +297,6 @@ internal fun DesktopRecordingMasterDetailLayout(
     onSelectionChange: (Set<String>) -> Unit,
     onExitSelection: () -> Unit,
     onDeleteSelection: () -> Unit,
-    deleteResult: RecordingBatchDeletion?,
     deleting: Boolean,
     animationsEnabled: Boolean,
     onMode: () -> Unit,
@@ -333,7 +332,6 @@ internal fun DesktopRecordingMasterDetailLayout(
     onRetryOrganize: () -> Unit,
     onCancelOrganize: () -> Unit,
     onSwitchToLocal: () -> Unit,
-    onDismissFailure: (Int) -> Unit,
     onSpeakerSelect: (RecordingSpeakerSelection) -> Unit,
     editor: RecordingInlineEditor?,
 ) {
@@ -443,20 +441,6 @@ internal fun DesktopRecordingMasterDetailLayout(
                 deleting = deleting,
             )
 
-            RecordingDeleteNotice(
-                result = deleteResult,
-                animationsEnabled = motionEnabled,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .widthIn(max = 472.dp),
-            )
-            RecordingFailureNotice(
-                failure = state.failure?.takeUnless { it == RecordingMessage.ORGANIZE_FAILED.code },
-                onDismiss = onDismissFailure,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .widthIn(max = 472.dp),
-            )
         }
     }
     }

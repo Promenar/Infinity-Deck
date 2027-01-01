@@ -135,7 +135,7 @@ class ComfyBackendTest {
         val remote = f.backend.submit(f.template.channel(), f.request)
         val ticket = ComfyRemoteTicket.decode(remote)
         f.http.queue = Json.parseToJsonElement("""{"queue_pending":[[1,"${ticket.promptId}",{},{}]]}""").jsonObject
-        assertEquals(RemoteStatus.Running(0f), f.backend.poll(f.template.channel(), remote))
+        assertEquals(RemoteStatus.Running(null), f.backend.poll(f.template.channel(), remote))
         f.http.queue = Json.parseToJsonElement("""{"queue_running":[[1,"${ticket.promptId}",{},{}]]}""").jsonObject
         assertEquals(RemoteStatus.Running(), f.backend.poll(f.template.channel(), remote))
         f.http.history = success(ticket.promptId)

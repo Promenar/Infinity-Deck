@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.hub
 
+import com.promenar.infinity.ui.common.InfinityNoticeSource
 import android.app.Application
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -149,14 +150,14 @@ fun UserSettingsHomeScreen(
             val clipboard = context.getSystemService(ClipboardManager::class.java)
             clipboard?.setPrimaryClip(ClipData.newPlainText(label, text))
             if (noticeController != null) {
-                noticeController.show(InfinityNoticeSeverity.SUCCESS, copiedToast)
+                noticeController.show(InfinityNoticeSeverity.SUCCESS, copiedToast, source = InfinityNoticeSource.SETTINGS)
             } else if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
                 Toast.makeText(context, copiedToast, Toast.LENGTH_SHORT).show()
             }
         },
         onNotify = { message ->
             if (noticeController != null) {
-                noticeController.show(InfinityNoticeSeverity.INFO, message)
+                noticeController.show(InfinityNoticeSeverity.INFO, message, source = InfinityNoticeSource.SETTINGS)
             } else {
                 // 连点时新提示顶掉旧提示，避免排队弹很久。
                 activeToast?.cancel()

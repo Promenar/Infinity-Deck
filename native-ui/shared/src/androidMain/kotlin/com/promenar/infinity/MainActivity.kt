@@ -1,11 +1,15 @@
 package com.promenar.infinity
 
+import com.promenar.infinity.ui.common.appNoticeHistory
+import com.promenar.infinity.ui.common.InfinityNoticeSeverity
+import com.promenar.infinity.ui.workspace.keptFileNotices
+import com.promenar.infinity.ui.document.external.ExternalDocumentNotice
+import com.promenar.infinity.ui.common.InfinityNoticeSource
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.os.Looper
 import android.os.SystemClock
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -89,6 +93,8 @@ internal fun debugChatSessionId(
     ?.takeIf { isDebugBuild && it.isNotEmpty() }
 
 open class MainActivity : ComponentActivity() {
+    private val noticeController = InfinityNoticeController(appNoticeHistory)
+
     /** 供真实 Activity E2E 以子类覆写依赖，生产默认不暴露全局可变测试注册表。 */
     protected open fun provideChatRouteDependencies(
         application: InfinityApplication,
@@ -215,7 +221,11 @@ open class MainActivity : ComponentActivity() {
                     val chatRouteDependencies = remember(app) {
                         provideChatRouteDependencies(app)
                     }
-                    val noticeController = remember { InfinityNoticeController() }
+                    LaunchedEffect(noticeController) {
+                        keptFileNotices.collect { message ->
+                            noticeController.show(InfinityNoticeSeverity.INFO, message, source = InfinityNoticeSource.CHAT)
+                        }
+                    }
                     val ambientLightField = remember { AmbientLightField() }
                     val canvasThumbnailController = remember { canvasThumbnailControllerLazy.value }
                     var noticeOverlayActive by remember { mutableStateOf(false) }
@@ -402,6 +412,7 @@ open class MainActivity : ComponentActivity() {
                                     noticeController.show(
                                         severity = com.promenar.infinity.ui.common.InfinityNoticeSeverity.SUCCESS,
                                         message = summaryMessage,
+                                        source = InfinityNoticeSource.SHARE,
                                     )
                                     shareImportViewModel.consumePendingHotwordPayload()
                                 },
@@ -416,7 +427,14 @@ open class MainActivity : ComponentActivity() {
                                     is com.promenar.infinity.ui.document.external.ExternalDocumentEvent.OpenLibraryDocument ->
                                         navController.navigate(NavDestinations.libraryDocument(event.documentId)) { launchSingleTop = true }
                                     is com.promenar.infinity.ui.document.external.ExternalDocumentEvent.Notice ->
-                                        Toast.makeText(this@MainActivity, event.notice.message(this@MainActivity), Toast.LENGTH_SHORT).show()
+                                        noticeController.show(
+                                            severity = when (event.notice) {
+                                                is ExternalDocumentNotice.Saved, ExternalDocumentNotice.SavedAs -> InfinityNoticeSeverity.SUCCESS
+                                                else -> InfinityNoticeSeverity.ERROR
+                                            },
+                                            message = event.notice.message(this@MainActivity),
+                                            source = InfinityNoticeSource.DOCUMENT,
+                                        )
                                 }
                             }
                         }
@@ -659,7 +677,7 @@ open class MainActivity : ComponentActivity() {
     }
 
     private fun showShareFeedback(message: Int) {
-        Toast.makeText(this, getString(message), Toast.LENGTH_SHORT).show()
+        noticeController.show(InfinityNoticeSeverity.WARNING, getString(message), source = InfinityNoticeSource.SHARE)
     }
 
     private fun consumeShareIntentsIfReady() {

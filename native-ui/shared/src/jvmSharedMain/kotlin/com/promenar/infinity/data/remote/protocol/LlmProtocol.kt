@@ -105,6 +105,8 @@ data class ProtocolUsage(
     /** 本地视觉编码实际消耗的 token 及成功发送的图片数。 */
     val imageInputTokens: Int? = null,
     val imageInputCount: Int? = null,
+    /** 仅本次协议回执，避免把缺失的输出计数展示成零。 */
+    @Transient val outputReported: Boolean = output > 0,
 )
 
 /** 是否允许模型在本次回复中调用已声明的工具；NONE 时仍声明工具以保持历史中的调用可被解析。 */

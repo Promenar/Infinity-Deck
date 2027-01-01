@@ -1,5 +1,6 @@
 package com.promenar.infinity.desktop.shell
 
+import com.promenar.infinity.ui.common.InfinityNoticeSource
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -368,15 +369,18 @@ fun DesktopSettingsHost(
                     DesktopDiagnosticsExportResult.NoSession -> noticeController?.show(
                         severity = InfinityNoticeSeverity.INFO,
                         message = "暂无可导出的会话诊断日志",
+                        source = InfinityNoticeSource.DEVELOPER,
                     )
                     DesktopDiagnosticsExportResult.Cancelled -> Unit
                     is DesktopDiagnosticsExportResult.Exported -> noticeController?.show(
                         severity = InfinityNoticeSeverity.SUCCESS,
                         message = "诊断日志已导出至 ${result.path}",
+                        source = InfinityNoticeSource.DEVELOPER,
                     )
                     DesktopDiagnosticsExportResult.Failed -> noticeController?.show(
                         severity = InfinityNoticeSeverity.ERROR,
                         message = "诊断日志导出失败",
+                        source = InfinityNoticeSource.DEVELOPER,
                     )
                 }
             }
@@ -466,7 +470,7 @@ fun DesktopSettingsHost(
             localProviderEntryState = localProviderEntryState,
             onOpenLibraryMemory = onOpenLibraryMemory,
             onOpenSession = onOpenSession,
-            onNotify = { message -> noticeController?.show(InfinityNoticeSeverity.INFO, message) },
+            onNotify = { message -> noticeController?.show(InfinityNoticeSeverity.INFO, message, source = InfinityNoticeSource.SETTINGS) },
         )
     }
 

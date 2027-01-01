@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.canvas
 
+import com.promenar.infinity.ui.common.InfinityNoticeSource
 import android.content.Context
 import android.widget.Toast
 import androidx.compose.runtime.Composable
@@ -24,7 +25,7 @@ private class AndroidCanvasMessenger(
     override fun showActionFailed(detail: String) {
         val text = context.getString(R.string.artifact_action_failed, detail)
         if (noticeController != null) {
-            noticeController.show(InfinityNoticeSeverity.ERROR, text)
+            noticeController.show(InfinityNoticeSeverity.ERROR, text, source = InfinityNoticeSource.STUDIO)
         } else {
             Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
         }
@@ -33,7 +34,7 @@ private class AndroidCanvasMessenger(
     override fun showBatchPartialFailure(succeeded: Int, failed: Int) {
         val text = context.getString(R.string.artifact_candidates_batch_partial_failed, succeeded, failed)
         if (noticeController != null) {
-            noticeController.show(InfinityNoticeSeverity.WARNING, text)
+            noticeController.show(InfinityNoticeSeverity.WARNING, text, source = InfinityNoticeSource.STUDIO)
         } else {
             Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
         }

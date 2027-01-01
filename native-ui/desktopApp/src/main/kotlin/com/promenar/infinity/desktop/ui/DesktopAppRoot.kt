@@ -49,6 +49,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -68,7 +70,6 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
-import com.promenar.infinity.data.sync.realtime.RealtimeSyncStatus
 import com.promenar.infinity.desktop.DesktopAppGraph
 import com.promenar.infinity.desktop.DesktopKeepAliveSnapshot
 import com.promenar.infinity.desktop.shell.DesktopChatHubHost
@@ -79,7 +80,6 @@ import com.promenar.infinity.desktop.shell.DesktopFullPaneDestination
 import com.promenar.infinity.desktop.shell.DesktopFullPaneOverlayHost
 import com.promenar.infinity.desktop.shell.DesktopLibraryHost
 import com.promenar.infinity.desktop.shell.DesktopOnboardingHost
-import com.promenar.infinity.desktop.shell.DesktopRealtimeQrPairingDialog
 import com.promenar.infinity.desktop.shell.DesktopRecordingHost
 import com.promenar.infinity.desktop.shell.DesktopSettingsHost
 import com.promenar.infinity.desktop.shell.DesktopTheaterHost
@@ -260,12 +260,8 @@ internal fun DesktopAppRoot(
     val realtimeSyncStatus by graph.realtimeSyncCoordinator.status.collectAsState()
 
     var enteredFirstChat by remember { mutableStateOf(false) }
-    var syncTriggerHovered by remember { mutableStateOf(false) }
-    var syncPopoverHovered by remember { mutableStateOf(false) }
-    var syncPopoverVisible by remember { mutableStateOf(false) }
     var themeButtonHovered by remember { mutableStateOf(false) }
     var settingsButtonHovered by remember { mutableStateOf(false) }
-    var showRealtimeQrDialog by remember { mutableStateOf(false) }
     val showOnboarding = shouldShowDesktopOnboarding(
         step = onboardingState.step,
         bypassOnboarding = bypassOnboarding,
@@ -324,34 +320,6 @@ internal fun DesktopAppRoot(
                 (mainTabsState.settingsStack.firstOrNull() ?: mainTabsState.settingsLastRoot) == NavDestinations.CROSS_DEVICE_SYNC
             )
 
-    LaunchedEffect(
-        syncTriggerHovered,
-        syncPopoverHovered,
-        uiState.workspace,
-        viewingCrossDeviceSyncInSettings,
-        uiState.commandPaletteOpen,
-        fullPaneDestination,
-        showQuitDialog,
-        showRealtimeQrDialog,
-        realtimeSyncStatus.activePairing,
-    ) {
-        val blocked = uiState.workspace == DesktopWorkspace.SYNC ||
-            viewingCrossDeviceSyncInSettings ||
-            uiState.commandPaletteOpen ||
-            fullPaneDestination != null ||
-            showQuitDialog ||
-            showRealtimeQrDialog ||
-            realtimeSyncStatus.activePairing != null
-        if (blocked) {
-            syncPopoverVisible = false
-        } else if (syncTriggerHovered || syncPopoverHovered) {
-            syncPopoverVisible = true
-        } else {
-            delay(180L)
-            syncPopoverVisible = false
-        }
-    }
-
     // 首次对话成功回复后自动推进冷启动检查点至 RECORDING_SETUP。
     DesktopFirstChatOnboardingEffect(graph)
 
@@ -398,7 +366,6 @@ internal fun DesktopAppRoot(
     }
 
     val openCrossDeviceSyncSettings: () -> Unit = {
-        syncPopoverVisible = false
         dispatchSecondaryRoute(NavDestinations.CROSS_DEVICE_SYNC)
     }
 
@@ -434,14 +401,15 @@ internal fun DesktopAppRoot(
             windowTitle = windowTitle,
             panelShortcuts = panelShortcuts,
             onOpenCommands = {
-                syncPopoverVisible = false
                 onUiStateChange(uiState.copy(commandPaletteOpen = true))
             },
         ) {
             com.promenar.infinity.desktop.shell.DesktopRuntimeHost(
                 graph = graph,
                 enabled = !showOnboarding,
+                allowPreview = !uiState.commandPaletteOpen && !showQuitDialog && realtimeSyncStatus.activePairing == null,
                 onSession = openChatSession,
+                onRecording = { openRecordingWithDoc(null) },
                 onSettings = dispatchSecondaryRoute,
                 onLibrary = { page ->
                     fullPaneDestination = null
@@ -494,10 +462,6 @@ internal fun DesktopAppRoot(
                     .onPreviewKeyEvent { event ->
                         if (event.type == KeyEventType.KeyDown && event.key == Key.Escape) {
                             when {
-                                syncPopoverVisible -> {
-                                    syncPopoverVisible = false
-                                    true
-                                }
                                 // 由快速查找处理，输入法组字期间保留按键给输入框。
                                 uiState.commandPaletteOpen -> false
                                 fullPaneDestination != null -> {
@@ -543,15 +507,10 @@ internal fun DesktopAppRoot(
                             selectedWorkspace = uiState.workspace,
                             themeMode = themePrefs.mode,
                             frosted = nativeSidebar && desktopSettings.frostedSidebar,
-                            realtimeSyncStatus = realtimeSyncStatus,
-                            syncActive = viewingCrossDeviceSyncInSettings,
                             settingsActive = isDesktopRailSettingsActive(uiState.workspace, viewingCrossDeviceSyncInSettings),
-                            syncPopoverOpen = syncPopoverVisible,
-                            onSyncHoverChanged = { syncTriggerHovered = it },
                             onThemeHoverChanged = { themeButtonHovered = it },
                             onSettingsHoverChanged = { settingsButtonHovered = it },
                             onSelectWorkspace = { ws ->
-                                syncPopoverVisible = false
                                 fullPaneDestination = null
                                 if (ws == DesktopWorkspace.SYNC) {
                                     openCrossDeviceSyncSettings()
@@ -559,7 +518,6 @@ internal fun DesktopAppRoot(
                                     onUiStateChange(uiState.copy(workspace = ws, commandPaletteOpen = false))
                                 }
                             },
-                            onOpenSync = openCrossDeviceSyncSettings,
                             onCycleThemeMode = {
                                 cycleDesktopThemeMode(themeStore)
                             },
@@ -611,7 +569,6 @@ internal fun DesktopAppRoot(
                             val rootDropRegistry = LocalDesktopDropRegistry.current
                             val topModalBlocksDrop = uiState.commandPaletteOpen ||
                                 showQuitDialog ||
-                                showRealtimeQrDialog ||
                                 realtimeSyncStatus.activePairing != null
 
                             // 五大核心容器（对话/剧场/资料/录音/设置）按首次访问懒挂载并常驻保活：
@@ -747,27 +704,10 @@ internal fun DesktopAppRoot(
                         }
                     }
 
-                    DesktopRailSyncMonitorPopover(
-                        visible = syncPopoverVisible,
-                        coordinator = graph.realtimeSyncCoordinator,
-                        darkTheme = isDark,
-                        obsidian = isDark && scheme.background.luminance() < 0.01f,
-                        onHoverChanged = { syncPopoverHovered = it },
-                        onOpenQrPairing = {
-                            syncPopoverVisible = false
-                            showRealtimeQrDialog = true
-                        },
-                        onOpenFullSettings = openCrossDeviceSyncSettings,
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .padding(start = 68.dp),
-                    )
-
-                    val railTooltipBlocked = syncPopoverVisible ||
+                    val railTooltipBlocked =
                         uiState.commandPaletteOpen ||
                         fullPaneDestination != null ||
                         showQuitDialog ||
-                        showRealtimeQrDialog ||
                         realtimeSyncStatus.activePairing != null
                     val themeTooltipLabel = when (themePrefs.mode) {
                         InfinityThemeMode.SYSTEM -> stringResource(Res.string.desktop_rail_theme_system)
@@ -845,13 +785,6 @@ internal fun DesktopAppRoot(
                         )
                     }
 
-                    if (showRealtimeQrDialog) {
-                        DesktopRealtimeQrPairingDialog(
-                            graph = graph,
-                            onDismiss = { showRealtimeQrDialog = false },
-                        )
-                    }
-
                     RealtimePairingDialogHost(graph.realtimeSyncCoordinator)
                 }
             }
@@ -872,15 +805,10 @@ private fun DesktopNavigationRail(
     selectedWorkspace: DesktopWorkspace,
     themeMode: InfinityThemeMode,
     frosted: Boolean,
-    realtimeSyncStatus: RealtimeSyncStatus,
-    syncActive: Boolean,
     settingsActive: Boolean,
-    syncPopoverOpen: Boolean,
-    onSyncHoverChanged: (Boolean) -> Unit,
     onThemeHoverChanged: (Boolean) -> Unit,
     onSettingsHoverChanged: (Boolean) -> Unit,
     onSelectWorkspace: (DesktopWorkspace) -> Unit,
-    onOpenSync: () -> Unit,
     onCycleThemeMode: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -899,7 +827,6 @@ private fun DesktopNavigationRail(
     ) {
         val active = when {
             settingsActive -> AppTab.SETTINGS
-            syncActive -> null
             else -> AppTab.entries.firstOrNull { it.name == selectedWorkspace.name }
         }
         IslandNavigationRail(
@@ -912,15 +839,6 @@ private fun DesktopNavigationRail(
         DesktopHairline(Modifier.padding(horizontal = 14.dp))
 
         com.promenar.infinity.ui.runtime.RuntimeEntry()
-        // 下区 2 项统一 34dp 系统与状态控件：跨设备同步 / 外观模式三态循环
-        DesktopRailSyncButton(
-            status = realtimeSyncStatus,
-            active = syncActive,
-            popoverOpen = syncPopoverOpen,
-            railSurfaceColor = bg,
-            onHoverChanged = onSyncHoverChanged,
-            onClick = onOpenSync,
-        )
         val (themeIcon, themeCd) = when (themeMode) {
             InfinityThemeMode.SYSTEM -> Icons.Rounded.BrightnessAuto to
                 "${stringResource(Res.string.desktop_rail_theme_system)} · ${stringResource(Res.string.desktop_rail_switch_light)}"
@@ -929,13 +847,13 @@ private fun DesktopNavigationRail(
             InfinityThemeMode.DARK -> Icons.Rounded.DarkMode to
                 "${stringResource(Res.string.desktop_rail_theme_dark)} · ${stringResource(Res.string.desktop_rail_switch_system)}"
         }
-        DesktopIconButton(
-            icon = themeIcon,
-            contentDescription = themeCd,
-            size = 34.dp,
-            onHoverChanged = onThemeHoverChanged,
-            onClick = onCycleThemeMode,
-            modifier = Modifier.testTag("desktop_rail_theme_button"),
+        val themeInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+        val hovered by themeInteraction.collectIsHoveredAsState()
+        LaunchedEffect(hovered) { onThemeHoverChanged(hovered) }
+        com.promenar.infinity.ui.common.InfinityIconButton(
+            themeIcon, themeCd, onCycleThemeMode,
+            modifier = Modifier.size(44.dp).hoverable(themeInteraction).testTag("desktop_rail_theme_button"),
+            tint = scheme.onSurfaceVariant,
         )
     }
 }

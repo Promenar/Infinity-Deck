@@ -1,5 +1,6 @@
 package com.promenar.infinity.desktop.shell
 
+import com.promenar.infinity.ui.common.InfinityNoticeSource
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -177,7 +178,7 @@ fun DesktopRecordingHost(
         onLocalModels = onOpenLocalModels,
         incomingDocument = incomingDocumentId,
         incomingRevision = incomingRevision,
-        onNotice = { message -> noticeController?.show(InfinityNoticeSeverity.INFO, message) },
+        onNotice = { message -> noticeController?.show(InfinityNoticeSeverity.INFO, message, source = InfinityNoticeSource.FILES) },
     )
 }
 

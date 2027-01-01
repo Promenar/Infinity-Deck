@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.library
 
+import com.promenar.infinity.ui.common.InfinityNoticeSource
 import androidx.compose.animation.*
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
@@ -205,13 +206,13 @@ internal fun LibraryTransfersPage(
                     TransferOp.Clear -> transfers.clearFinished(action.targets)
                     TransferOp.Copy -> target?.receipt?.sha256?.let {
                         ui.copyToClipboard(it)
-                        notices?.show(InfinityNoticeSeverity.SUCCESS, copied)
+                        notices?.show(InfinityNoticeSeverity.SUCCESS, copied, source = InfinityNoticeSource.TRANSFER)
                     }
                     else -> {
                         val latest = transfers.tasks.value.firstOrNull { it.id == id }
                         if (id == null || latest == null || latest.state != target.state ||
                             (latest.state.isFinishedTransfer() && latest != target)) {
-                            notices?.show(InfinityNoticeSeverity.INFO, changed)
+                            notices?.show(InfinityNoticeSeverity.INFO, changed, source = InfinityNoticeSource.TRANSFER)
                             return@launch
                         }
                         when (action.op) {
@@ -227,7 +228,7 @@ internal fun LibraryTransfersPage(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                notices?.show(InfinityNoticeSeverity.ERROR, failed)
+                notices?.show(InfinityNoticeSeverity.ERROR, failed, source = InfinityNoticeSource.TRANSFER)
             }
         }
     }

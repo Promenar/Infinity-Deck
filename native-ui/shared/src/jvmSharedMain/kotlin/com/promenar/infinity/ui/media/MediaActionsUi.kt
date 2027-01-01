@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.media
 
+import com.promenar.infinity.ui.common.InfinityNoticeSource
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -60,6 +61,7 @@ fun rememberSnackbarMediaMessenger(hostState: SnackbarHostState): MediaMessenger
                 globalNotice.show(
                     severity = if (isError) InfinityNoticeSeverity.ERROR else InfinityNoticeSeverity.SUCCESS,
                     message = message,
+                    source = InfinityNoticeSource.MEDIA,
                 )
             } else {
                 scope.launch {
@@ -140,6 +142,7 @@ fun rememberMediaActionRunner(environment: WorkspaceMediaEnvironment): MediaActi
                     globalNotice.show(
                         severity = if (isError) InfinityNoticeSeverity.ERROR else InfinityNoticeSeverity.SUCCESS,
                         message = message,
+                        source = InfinityNoticeSource.MEDIA,
                     )
                 }
             } else {

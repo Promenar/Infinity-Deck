@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.chat
 
+import com.promenar.infinity.ui.common.InfinityNoticeSource
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -105,7 +106,7 @@ internal actual fun rememberChatLegacyAttachmentOpener(): (ChatLegacyAttachmentI
                     }.getOrDefault(false)
                 }
                 if (!opened) {
-                    notice?.show(InfinityNoticeSeverity.ERROR, unreadableText)
+                    notice?.show(InfinityNoticeSeverity.ERROR, unreadableText, source = InfinityNoticeSource.CHAT)
                 }
             }
         }

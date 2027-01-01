@@ -48,10 +48,26 @@ private val duration @Composable get()= if(!LocalInspectionMode.current && remem
     LaunchedEffect(d.inAgents){
         if(!d.inAgents)sessionScroll.requestScrollToItem(0)
     }
-    LaunchedEffect(d.ticket) {
-        if(d.toast.isNotEmpty()){
-            delay(if(d.canUndo)5800 else 2000)
-            d.dismiss()
+    val notices = LocalInfinityNoticeController.current
+    val ticket = d.ticket
+    LaunchedEffect(d, ticket, d.toast, notices) {
+        if (d.toast.isEmpty()) return@LaunchedEffect
+        val duration = if (d.canUndo) 5_800L else 2_000L
+        val action = if (d.canUndo) InfinityNoticeAction(d.t("撤销", "Undo")) {
+            if (d.ticket == ticket && d.canUndo) d.undo()
+        } else null
+        val id = notices?.show(
+            severity = d.toastSeverity,
+            message = d.toast,
+            action = action,
+            durationMillis = duration,
+            source = InfinityNoticeSource.MEMORY,
+        )
+        try {
+            delay(duration)
+            if (d.ticket == ticket) d.dismiss()
+        } finally {
+            if (id != null) notices?.dismiss(id)
         }
     }
     Box(Modifier.fillMaxSize().background(bg).onPreviewKeyEvent{
@@ -127,20 +143,6 @@ private val duration @Composable get()= if(!LocalInspectionMode.current && remem
                 }
             }
         }
-        }
-        AnimatedVisibility(d.toast.isNotEmpty(),Modifier.align(Alignment.BottomCenter).padding(18.dp),
-            enter=fadeIn(tween(motion))+slideInVertically(tween(motion)){it/3},
-            exit=fadeOut(tween(motion))+slideOutVertically(tween(motion)){it/3}){
-            val msg=remember(d.ticket){d.toast}
-            val undo=remember(d.ticket){d.canUndo}
-            Row(Modifier.shadow(4.dp,CircleShape).background(cs.surfaceContainerHighest,CircleShape).border(.7.dp,cs.outlineVariant,CircleShape).padding(horizontal=18.dp,vertical=7.dp)
-                .heightIn(min=32.dp),verticalAlignment=Alignment.CenterVertically){
-                Text(msg,Modifier.weight(1f,fill=false),maxLines=2,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.labelLarge,color=cs.onSurface)
-                if(undo) {
-                    Spacer(Modifier.width(14.dp))
-                    InfinityButton(d.t("撤销","Undo"),{ d.undo() },size=InfinityButtonSize.Compact,variant=InfinityButtonVariant.Primary)
-                }
-            }
         }
         if(d.busy)Box(Modifier.fillMaxSize().pointerInput(Unit){
             awaitPointerEventScope { while(true)awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial).changes.forEach{it.consume()} }

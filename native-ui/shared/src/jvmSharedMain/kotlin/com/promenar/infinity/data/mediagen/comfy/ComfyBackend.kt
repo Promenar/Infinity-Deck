@@ -108,7 +108,7 @@ class ComfyBackend(
                     progress.close(ticket.clientId)
                     return@withContext RemoteStatus.Failed("主机未保留该任务，请检查主机是否重启或清理了历史记录", retryable = true)
                 }
-                RemoteStatus.Running(if (pending) 0f else progress.value(ticket.clientId, ticket.promptId))
+                RemoteStatus.Running(if (pending) null else progress.value(ticket.clientId, ticket.promptId))
             } else { progress.close(ticket.clientId); parsed }
         } catch (e: CancellationException) { throw e }
         catch (e: ComfyFailure) { runCatching { progress.close(ComfyRemoteTicket.decode(remoteId).clientId) }; RemoteStatus.Failed(e.message ?: "ComfyUI 请求失败", e.retryable) }

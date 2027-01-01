@@ -2,6 +2,9 @@
 
 package com.promenar.infinity.ui.settings
 
+import com.promenar.infinity.ui.common.InfinityNoticeSource
+import com.promenar.infinity.ui.common.InfinityNoticeSeverity
+import com.promenar.infinity.ui.common.LocalInfinityNoticeController
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
@@ -23,7 +26,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -54,8 +56,6 @@ import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -208,14 +208,11 @@ import com.promenar.infinity.ui.common.InfinitySettingsRowLayout
 import com.promenar.infinity.ui.common.InfinitySettingsSection
 import com.promenar.infinity.ui.common.LocalInfinitySettingsEmbedded
 import com.promenar.infinity.ui.common.InfinitySheetHeight
-import com.promenar.infinity.ui.common.InfinitySnackbar
-import com.promenar.infinity.ui.common.InfinitySnackbarData
 import com.promenar.infinity.ui.common.InfinityTextField
 import com.promenar.infinity.ui.common.InfinityTypographicFootnote
 import com.promenar.infinity.ui.common.SecretKeyboardOptions
 import com.promenar.infinity.ui.common.SecretTextInput
 import com.promenar.infinity.ui.common.SettingsToggle
-import com.promenar.infinity.ui.common.SnackbarType
 import com.promenar.infinity.ui.common.UnavailableReasons
 import com.promenar.infinity.ui.common.excludeFromAutofill
 import com.promenar.infinity.ui.common.infinityMenuHost
@@ -320,7 +317,7 @@ fun SshSettingsScreen(
     val activity by runtime.activity.collectAsState()
     val cleanupWarnings by runtime.cleanupWarnings.collectAsState()
     val scope = rememberCoroutineScope()
-    val snackbarHostState = remember { SnackbarHostState() }
+    val notices = LocalInfinityNoticeController.current
     var editing by remember { mutableStateOf<SshHost?>(null) }
     var showEditor by remember { mutableStateOf(false) }
     // 从“远程 › Tailscale”带来的设备：打开新建面板并预填。
@@ -337,7 +334,6 @@ fun SshSettingsScreen(
     var trustPrompt by remember { mutableStateOf<SshTrustPrompt?>(null) }
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
-    var statusIsError by remember { mutableStateOf(false) }
     var agentManagement by remember(settingsPrefs) { mutableStateOf(SshAgentPreferences.isHostManagementEnabled(settingsPrefs)) }
     // 设置页与会话“远程”面板可能同时显示该开关，跟随偏好变化刷新。
     LaunchedEffect(settingsPrefs) {
@@ -358,18 +354,17 @@ fun SshSettingsScreen(
     val verifiedMessage = stringResource(Res.string.ssh_fingerprint_matches)
 
     fun showToast(message: String, isError: Boolean) {
-        statusIsError = isError
-        scope.launch {
-            snackbarHostState.currentSnackbarData?.dismiss()
-            snackbarHostState.showSnackbar(message)
-        }
+        notices?.show(
+            severity = if (isError) InfinityNoticeSeverity.ERROR else InfinityNoticeSeverity.SUCCESS,
+            message = message,
+            source = InfinityNoticeSource.SSH,
+        )
     }
 
     fun perform(action: suspend () -> Unit) {
         if (busy) return
         busy = true
         status = null
-        statusIsError = false
         scope.launch {
             try {
                 action()
@@ -452,17 +447,6 @@ fun SshSettingsScreen(
                 },
             ),
         )
-        SnackbarHost(
-            hostState = snackbarHostState,
-            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding(),
-        ) { data ->
-            InfinitySnackbar(
-                InfinitySnackbarData(
-                    message = data.visuals.message,
-                    type = if (statusIsError) SnackbarType.ERROR else SnackbarType.SUCCESS,
-                ),
-            )
-        }
     }
 
     if (showEditor) {

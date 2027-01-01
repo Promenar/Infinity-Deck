@@ -116,6 +116,10 @@ internal class RuntimeSources(
     val realtime: StateFlow<RealtimeSyncStatus>,
     val engine: LocalInferenceEngine?,
     val queue: StateFlow<VectorizationQueue.QueueState>,
+    val devices: com.promenar.infinity.data.sync.realtime.RealtimeSyncCoordinator? = null,
+    val media: com.promenar.infinity.data.mediagen.queue.MediaGenerationDao? = null,
+    val recording: Flow<com.promenar.infinity.recording.RecordingActivitySnapshot> = emptyFlow(),
+
 )
 
 internal data class ActivityInputs(
@@ -124,6 +128,7 @@ internal data class ActivityInputs(
     val pending: Map<String,RuntimeSessionLabel>,
     val prompts: Set<String>,
     val unavailable: List<String> = emptyList(),
+    val activities: List<RuntimeRow> = emptyList(),
 )
 
 internal data class Badge(val active: Int = 0, val pending: Int = 0, val failure: Boolean = false)
@@ -140,48 +145,47 @@ internal fun <T> Flow<T>.recoverSource(empty:T):Flow<T> = retryWhen { failure, a
 
 private fun <T> Flow<T>.optional(): Flow<T?> = map<T,T?> { it }.recoverSource(null)
 
+internal fun RuntimeSources.withActivities(inputs: Flow<ActivityInputs>) = combine(
+    inputs,
+    (media?.runtimeMedia() ?: flowOf(emptyList())).optional(),
+    recording.distinctUntilChanged().map { it.runtimeRows() }.onStart { emit(emptyList()) }.optional(),
+    com.promenar.infinity.domain.runtime.WorkflowMonitor.shared.rows,
+) { data, tasks, audio, runs ->
+    data.copy(activities = tasks.orEmpty() + audio.orEmpty() + runs.map { it.row() },
+        unavailable = data.unavailable + listOfNotNull(if (tasks == null) "媒体" else null, if (audio == null) "录音" else null))
+}.flowOn(Dispatchers.IO)
+
 internal fun RuntimeSources.inputs() = combine(
-    jobs.observe(null).optional(), schedules.observe(null).optional(),
-    sessions.observeRuntimePending().distinctUntilChanged().optional(),
-    interactions.pendingBySession,
-) { j,s,p,i -> ActivityInputs(j.orEmpty(),s.orEmpty(),p.orEmpty().associateBy { it.id },i.keys,
-        listOfNotNull(if(j==null)"后台作业" else null,if(s==null)"定时计划" else null,if(p==null)"会话待办" else null)) }.flowOn(Dispatchers.IO)
+    jobs.observe(null).optional(), schedules.observe(null).optional(), interactions.pendingBySession,
+) { j,s,i -> ActivityInputs(j.orEmpty(),s.orEmpty(),emptyMap(),i.keys,
+        listOfNotNull(if(j==null)"后台作业" else null,if(s==null)"定时计划" else null)) }.flowOn(Dispatchers.IO)
 
 /** 收起时只监听小型状态事件。速率、堆采样和曲线没有后台时钟。 */
 internal fun RuntimeSources.badges(inputs: Flow<ActivityInputs>): Flow<Badge> {
     val tasks = combine(coordinator.activitySessions, inputs) { map, a ->
-        val pending = a.pending.keys + a.prompts
-        val running = map.values.count { it.phaseForCenter() == RUNNING && it.sessionId !in pending }
-        val waiting = map.values.count { it.phaseForCenter() == APPROVAL && it.sessionId !in pending }
-        val failed = map.values.count { it.phaseForCenter() == FAILED && it.sessionId !in pending }
-        val failures = a.jobs.count { it.stage() == FAILED } + failed + if (a.unavailable.isNotEmpty()) 1 else 0
-        Badge(running + a.jobs.count { it.state == BackgroundJobState.RUNNING },
-            pending.size + waiting + failures, failures > 0)
-    }
-    val fileCounts = transfers.tasks.map { files ->
-        var running = 0
-        var failed = 0
-        for (task in files) when (task.stage()) {
-            RUNNING -> running++
-            FAILED -> failed++
-            else -> Unit
-        }
-        running to failed
+        val running = map.values.count { it.phaseForCenter() == RUNNING && it.sessionId !in a.prompts }
+        Badge(running + a.jobs.count { it.state == BackgroundJobState.RUNNING })
     }.distinctUntilChanged()
-    val transport = combine(fileCounts, sync, realtime) { f, s, r ->
-        val peers = r.syncingPeerIds + r.sendingPeerIds + r.receivingPeerIds
-        val failures = f.second + (if (s.stage()==FAILED) 1 else 0) +
-            (if (r.enabled && (r.lastGlobalError != null || r.lastErrorByPeer.isNotEmpty())) 1 else 0)
-        Badge(f.first + (if (s.stage()==RUNNING) 1 else 0) + (if (peers.isEmpty()) 0 else 1),
-            failures + (if(s.stage()==APPROVAL) 1 else 0), failures > 0)
+    val fileCounts = transfers.tasks.map { files -> files.count { it.stage()==RUNNING } }.distinctUntilChanged()
+    val transport = combine(fileCounts, sync, realtime) { files, s, r ->
+        val busy = r.syncingPeerIds.isNotEmpty() || r.sendingPeerIds.isNotEmpty() || r.receivingPeerIds.isNotEmpty()
+        Badge(files + (if (s.stage()==RUNNING) 1 else 0) + (if (busy) 1 else 0))
     }.distinctUntilChanged()
     val local = combine(engine?.runtime ?: emptyRuntime, queue) { e,q ->
         val indexing = q.isProcessing && q.currentTask != null
         val active = e.owner != null && !(indexing && e.owner.kind == LocalOperationKind.EMBED)
         Badge((if (active) 1 else 0)+(if(indexing) 1 else 0))
     }.distinctUntilChanged()
-    return combine(tasks,transport,local) { a,b,c ->
-        Badge(a.active+b.active+c.active,a.pending+b.pending+c.pending,a.failure||b.failure||c.failure)
+    val recordingCount = recording.distinctUntilChanged().map { it.runtimeRows().size }
+        .onStart { emit(0) }.recoverSource(0).distinctUntilChanged()
+    val mediaCount = media?.observeRuntimeCount()?.recoverSource(0)?.distinctUntilChanged() ?: flowOf(0)
+    val workflowCount = com.promenar.infinity.domain.runtime.WorkflowMonitor.shared.rows
+        .map { rows -> rows.count { !it.finished } }.distinctUntilChanged()
+    val extra = combine(recordingCount, mediaCount, workflowCount) { audio, video, workflows ->
+        audio + video + workflows
+    }
+    return combine(tasks,transport,local,extra) { a,b,c,more ->
+        Badge(a.active+b.active+c.active+more)
     }.distinctUntilChanged().flowOn(Dispatchers.Default)
 }
 

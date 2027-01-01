@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.linux.settings
 
+import com.promenar.infinity.ui.common.InfinityNoticeSource
 import com.promenar.infinity.ui.theme.InfinityMonospace
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
@@ -152,7 +153,7 @@ fun LinuxEnvironmentScreen(
         }
         viewModel.consumeNotice()
         if (noticeController != null) {
-            noticeController.show(severity, message)
+            noticeController.show(severity, message, source = InfinityNoticeSource.LINUX)
         } else {
             snackbar.showSnackbar(message)
         }

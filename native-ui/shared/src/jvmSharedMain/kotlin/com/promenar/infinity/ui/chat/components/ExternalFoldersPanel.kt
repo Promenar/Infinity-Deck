@@ -2,6 +2,8 @@
 
 package com.promenar.infinity.ui.chat.components
 
+import com.promenar.infinity.ui.common.rememberChildNoticeController
+import com.promenar.infinity.ui.common.InfinityNoticeSource
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
@@ -168,7 +170,6 @@ import com.promenar.infinity.ui.common.InfinityLinearProgressIndicator
 import com.promenar.infinity.ui.common.InfinityMenuItem
 import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityNavigationHeader
-import com.promenar.infinity.ui.common.InfinityNoticeController
 import com.promenar.infinity.ui.common.InfinityNoticeHost
 import com.promenar.infinity.ui.common.InfinityNoticeSeverity
 import com.promenar.infinity.ui.common.InfinityPillButton
@@ -280,6 +281,7 @@ private fun ExternalFoldersPanelContent(
         host.show(
             severity = if (active == Res.string.mount_imported) InfinityNoticeSeverity.SUCCESS else InfinityNoticeSeverity.ERROR,
             message = getString(active),
+            source = InfinityNoticeSource.LIBRARY,
         )
         notice = null
     }
@@ -462,12 +464,13 @@ private fun ExternalFoldersPanelContent(
             // 面板内有可滚动列表与输入框，关闭拖动避免与内容滚动争抢。
             dragGesturesEnabled = false,
         ) {
-            val sheetNotice = remember { InfinityNoticeController() }
+            val sheetNotice = rememberChildNoticeController()
             LaunchedEffect(notice, sheetNotice) {
                 val active = notice ?: return@LaunchedEffect
                 sheetNotice.show(
                     severity = InfinityNoticeSeverity.ERROR,
                     message = getString(active),
+                    source = InfinityNoticeSource.LIBRARY,
                 )
                 notice = null
             }
@@ -1191,6 +1194,7 @@ private fun ExternalMountBrowserPage(
         host.show(
             severity = if (active == Res.string.mount_imported) InfinityNoticeSeverity.SUCCESS else InfinityNoticeSeverity.ERROR,
             message = getString(active),
+            source = InfinityNoticeSource.LIBRARY,
         )
         notice = null
     }

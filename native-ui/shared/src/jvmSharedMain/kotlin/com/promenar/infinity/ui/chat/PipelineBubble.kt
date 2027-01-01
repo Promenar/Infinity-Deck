@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.chat
 
+import com.promenar.infinity.ui.common.InfinityNoticeSource
 import androidx.compose.foundation.shape.RoundedCornerShape
 import com.promenar.infinity.ui.theme.LocalDeckSurfaces
 import com.promenar.infinity.resources.Res
@@ -3247,7 +3248,7 @@ private fun UserMessageInlineEditorCard(
             retainedDocuments = (retainedDocuments + newDocs).distinctBy { it.id }
         }
         if (!error.isNullOrBlank()) {
-            noticeController?.show(InfinityNoticeSeverity.WARNING, error)
+            noticeController?.show(InfinityNoticeSeverity.WARNING, error, source = InfinityNoticeSource.CHAT)
         }
     }
     val latestMergePrepared by rememberUpdatedState(mergePreparedAttachments)

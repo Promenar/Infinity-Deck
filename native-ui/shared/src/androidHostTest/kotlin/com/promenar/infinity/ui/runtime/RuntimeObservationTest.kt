@@ -43,6 +43,14 @@ class RuntimeObservationTest {
             MutableStateFlow(RealtimeSyncStatus(false,"","","",emptyList(), emptyList(),null, emptySet())),
             null, MutableStateFlow(VectorizationQueue.QueueState(emptyList(),null,false)))
         val inputs = flowOf(ActivityInputs(emptyList(), emptyList(), emptyMap(),emptySet()))
+        val capture = com.promenar.infinity.recording.RecordingActivitySnapshot(activeId="test")
+        val media = mockk<com.promenar.infinity.data.mediagen.queue.MediaGenerationDao>()
+        every { media.observeRuntimeCount() } returns flowOf(2)
+        val extended = RuntimeSources(null, coordinator, GenerationInteractionStore(), mockk<SessionDao>(),
+            mockk<BackgroundJobController>(), mockk<ScheduledTaskController>(),transfers,
+            sources.sync, sources.realtime,null,sources.queue, media = media, recording = flowOf(capture))
+        assertEquals(3, extended.badges(inputs).first { it.active >= 3 }.active)
+        verify(exactly=0) { media.observeRuntimeTasks() }
         val task = RemoteTransferTask("a",RemoteTransferDirection.UPLOAD,RemoteTransferState.QUEUED,"m","主机",
             "归档.zip","","","","",null,200,0,0,null,RemoteOverwritePolicy.REFUSE_DIFFERING,false,
             null,null,null,null,1,1)

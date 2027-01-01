@@ -210,7 +210,8 @@ fun InfinityNavGraph(
                 app.backgroundJobController, app.scheduledTaskController, app.remoteTransferManager,
                 app.crossDeviceSyncController.state, app.realtimeSyncCoordinator.status,
                 app.localInferenceRuntimeGate.createIfAvailable { app.localInferenceEngine },
-                app.vectorizationQueueState,
+                app.vectorizationQueueState, app.realtimeSyncCoordinator,
+                app.database.mediaGenerationDao(), app.recordingActivity,
             )
         },
         navigate = { target, route ->
@@ -219,6 +220,7 @@ fun InfinityNavGraph(
                     navController.popBackStack(NavDestinations.MAIN_TAB_SCAFFOLD, false)
             }
             when (target) {
+                Destination.RECORDING -> { home(); mainTabs.collapseHub(); mainTabs.selectTab(AppTab.RECORDING) }
                 Destination.SESSION -> if (hubThreePane) {
                     home()
                     mainTabs.selectTab(AppTab.CHAT)

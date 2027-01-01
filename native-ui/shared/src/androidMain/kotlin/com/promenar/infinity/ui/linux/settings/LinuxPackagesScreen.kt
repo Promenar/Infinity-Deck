@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.linux.settings
 
+import com.promenar.infinity.ui.common.InfinityNoticeSource
 import com.promenar.infinity.ui.theme.InfinityMonospace
 import android.app.Application
 import androidx.compose.foundation.layout.Arrangement
@@ -94,7 +95,7 @@ fun LinuxPackagesScreen(onBack: () -> Unit) {
         viewModel.consumeFailure()
         val message = listOfNotNull(resources.getString(R.string.linux_packages_operation_failed, label), detail).joinToString(" ")
         if (noticeController != null) {
-            noticeController.show(InfinityNoticeSeverity.ERROR, message)
+            noticeController.show(InfinityNoticeSeverity.ERROR, message, source = InfinityNoticeSource.LINUX)
         } else {
             snackbar.showSnackbar(message)
         }

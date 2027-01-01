@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.memory
 
+import com.promenar.infinity.ui.common.InfinityNoticeSeverity
 import androidx.compose.runtime.*
 import com.promenar.infinity.data.memory.*
 import com.promenar.infinity.ui.chat.manager.memoryMaterials
@@ -198,6 +199,7 @@ internal class Desk(
     var draftOwner by mutableStateOf<String?>(null)
     var focus by mutableStateOf<String?>(null)
     var toast by mutableStateOf("")
+    var toastSeverity by mutableStateOf(InfinityNoticeSeverity.INFO)
     var ticket by mutableIntStateOf(0)
     var target by mutableIntStateOf(0)
     var home by mutableIntStateOf(0)
@@ -312,7 +314,12 @@ internal class Desk(
     }
     fun abandon(){ original=null;error=null; if(adding)detail=false;discard=false;editing=false;adding=false }
     fun dismiss(){ toast="";undoChange=null;error=null }
-    fun notify(text:String){dismiss();toast=text;ticket++}
+    fun notify(text: String, severity: InfinityNoticeSeverity = InfinityNoticeSeverity.INFO) {
+        dismiss()
+        toastSeverity = severity
+        toast = text
+        ticket++
+    }
 
     private fun commit(
         delta:Change, message:String, undoable:Boolean=true, restoring:Boolean=false, completed:()->Unit={},
@@ -346,7 +353,7 @@ internal class Desk(
                     Entry(m,session=byId[m.sourceSessionId]?.title)
                 }
                 rows=merged.sortedByDescending{it.m.updatedAt}
-                end();moving=false;notify(message)
+                end();moving=false;notify(message, InfinityNoticeSeverity.SUCCESS)
                 if(undoable){undoFocus=anchor;undoChange=delta.reversed()}
                 completed()
             }catch(cancelled:CancellationException){throw cancelled}
@@ -357,7 +364,7 @@ internal class Desk(
                     LongTermMemoryFailure.DUPLICATE_TITLE -> t("此范围已有同名记忆","Title already in use")
                     else -> t("操作未完成，请稍后重试","Could not save. Try again.")
                 }
-                if(editing || moving || confirmDelete)error=problem else notify(problem)
+                if(editing || moving || confirmDelete)error=problem else notify(problem, InfinityNoticeSeverity.ERROR)
             }finally{busy=false}
         }
     }

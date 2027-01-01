@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.settings
 
+import com.promenar.infinity.ui.common.InfinityNoticeSource
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
@@ -383,7 +384,7 @@ internal fun ProviderModelsScreenContent(
         LaunchedEffect(done, globalNotice) {
             completion = null
             if (globalNotice != null) {
-                globalNotice.show(InfinityNoticeSeverity.SUCCESS, message)
+                globalNotice.show(InfinityNoticeSeverity.SUCCESS, message, source = InfinityNoticeSource.MODEL)
             } else {
                 scope.launch { snackbarHostState.showSnackbar(message) }
             }
@@ -658,7 +659,7 @@ private fun ProviderModelsListPage(
                 val active = effectiveSyncNotice ?: return@LaunchedEffect
                 val host = globalNotice ?: return@LaunchedEffect
                 val message = syncNoticeMessage ?: return@LaunchedEffect
-                host.showStatus(active.severity.statusKind(), message)
+                host.showStatus(active.severity.statusKind(), message, source = InfinityNoticeSource.MODEL)
                 // 空列表错误态依赖 syncNotice 维持页面错误占位；其余场景消费后立即清理，避免返回或切页重复弹出。
                 if (!state.isFetching && reducedState != ProviderModelsListState.Error) {
                     actions.onClearNotice()

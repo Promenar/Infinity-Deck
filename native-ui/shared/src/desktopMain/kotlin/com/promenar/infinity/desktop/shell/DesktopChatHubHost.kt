@@ -1,5 +1,6 @@
 package com.promenar.infinity.desktop.shell
 
+import com.promenar.infinity.ui.common.InfinityNoticeSource
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -289,6 +290,7 @@ fun DesktopChatHubHost(
                 noticeController?.show(
                     severity = InfinityNoticeSeverity.WARNING,
                     message = getString(Res.string.delete_session_worktree_failed, failure.message.orEmpty()),
+                    source = InfinityNoticeSource.CHAT,
                 )
             }
         }

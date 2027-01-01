@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.settings
 
+import com.promenar.infinity.ui.common.InfinityNoticeSource
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
@@ -150,7 +151,7 @@ fun TailscaleSettingsScreen(
                 } catch (_: ActivityNotFoundException) {
                     val errorText = resources.getString(R.string.tailscale_error_browser)
                     if (noticeController != null) {
-                        noticeController.show(InfinityNoticeSeverity.ERROR, errorText)
+                        noticeController.show(InfinityNoticeSeverity.ERROR, errorText, source = InfinityNoticeSource.NETWORK)
                     } else {
                         noticeHost.showSnackbar(errorText)
                     }
@@ -163,7 +164,7 @@ fun TailscaleSettingsScreen(
         viewModel.consumeNotice()
         val message = resources.getString(tailscaleNoticeText(notice))
         if (noticeController != null) {
-            noticeController.show(tailscaleNoticeSeverity(notice), message)
+            noticeController.show(tailscaleNoticeSeverity(notice), message, source = InfinityNoticeSource.NETWORK)
         } else {
             noticeHost.currentSnackbarData?.dismiss()
             noticeHost.showSnackbar(message)

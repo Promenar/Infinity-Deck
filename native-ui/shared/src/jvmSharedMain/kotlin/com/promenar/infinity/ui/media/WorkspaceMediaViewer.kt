@@ -1,5 +1,7 @@
 package com.promenar.infinity.ui.media
 
+import com.promenar.infinity.ui.common.rememberChildNoticeController
+import com.promenar.infinity.ui.common.InfinityNoticeSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,7 +27,6 @@ import com.promenar.infinity.resources.Res
 import com.promenar.infinity.resources.media_failure_unavailable
 import com.promenar.infinity.ui.annotation.LocalImageAnnotationLauncher
 import com.promenar.infinity.ui.common.InfinityModalSheet
-import com.promenar.infinity.ui.common.InfinityNoticeController
 import com.promenar.infinity.ui.common.InfinityNoticeHost
 import com.promenar.infinity.ui.common.InfinityNoticeSeverity
 import com.promenar.infinity.ui.common.InfinitySheetHeight
@@ -55,12 +56,13 @@ fun WorkspaceImageViewer(
 ) {
     val environment = LocalWorkspaceMedia.current ?: return
     // 全屏 Lightbox 运行在独立 Dialog 窗口内，自建顶栏悬浮微光胶囊宿主以免被窗口遮挡。
-    val viewerNotice = remember { InfinityNoticeController() }
+    val viewerNotice = rememberChildNoticeController()
     val messenger = remember(viewerNotice) {
         MediaMessenger { message, isError ->
             viewerNotice.show(
                 severity = if (isError) InfinityNoticeSeverity.ERROR else InfinityNoticeSeverity.SUCCESS,
                 message = message,
+                source = InfinityNoticeSource.MEDIA,
             )
         }
     }
@@ -157,12 +159,13 @@ fun WorkspaceImageGroupViewer(
             if (item.path == current.path) pages[i] = pages[i].copy(imageUrl = updated.toUri(), model = updated)
         }
     }
-    val viewerNotice = remember { InfinityNoticeController() }
+    val viewerNotice = rememberChildNoticeController()
     val messenger = remember(viewerNotice) {
         MediaMessenger { message, isError ->
             viewerNotice.show(
                 severity = if (isError) InfinityNoticeSeverity.ERROR else InfinityNoticeSeverity.SUCCESS,
                 message = message,
+                source = InfinityNoticeSource.MEDIA,
             )
         }
     }
@@ -259,12 +262,13 @@ fun WorkspaceMediaViewer(path: String, onDismiss: () -> Unit) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun MediaPanelSheet(onDismiss: () -> Unit, content: @Composable () -> Unit) {
-    val sheetNotice = remember { InfinityNoticeController() }
+    val sheetNotice = rememberChildNoticeController()
     val messenger = remember(sheetNotice) {
         MediaMessenger { message, isError ->
             sheetNotice.show(
                 severity = if (isError) InfinityNoticeSeverity.ERROR else InfinityNoticeSeverity.SUCCESS,
                 message = message,
+                source = InfinityNoticeSource.MEDIA,
             )
         }
     }
