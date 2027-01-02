@@ -1,0 +1,78 @@
+{
+  "schemaVersion": 1,
+  "channel": "release",
+  "plugins": [
+    {
+      "id": "developer",
+      "minHostProtocol": 2,
+      "maxHostProtocol": 2,
+      "packageName": "com.promenar.infinity.plugin.developer",
+      "versionCode": 5,
+      "versionName": "1.2.1",
+      "abis": [
+        "arm64-v8a"
+      ],
+      "minSdk": 31,
+      "certSha256": "d319e7e3e2f06a613425212754a195e86e0fe2824f6006ed7013bcc2fb628235",
+      "filename": "developer-5.apk",
+      "sha256": "c1c768c2be12e3d3a0aa8146bc85c367773d79734ee6b7545fa508bb3282dbce",
+      "sizeBytes": 118640338,
+      "url": "https://infinityware.work/plugins/objects/c1c768c2be12e3d3a0aa8146bc85c367773d79734ee6b7545fa508bb3282dbce/0.bin",
+      "title": "开发工具",
+      "summary": "Node.js、打包、图像处理与本机 C"
+    },
+    {
+      "id": "network",
+      "minHostProtocol": 2,
+      "maxHostProtocol": 2,
+      "packageName": "com.promenar.infinity.plugin.network",
+      "versionCode": 2,
+      "versionName": "1.0.1",
+      "abis": [],
+      "minSdk": 31,
+      "certSha256": "d319e7e3e2f06a613425212754a195e86e0fe2824f6006ed7013bcc2fb628235",
+      "filename": "network-2.apk",
+      "sha256": "71ee9779a4949437a74f2453c1361a31244b2e34c57aa351ddbedcf91cc7dbf8",
+      "sizeBytes": 673834,
+      "url": "https://infinityware.work/plugins/objects/71ee9779a4949437a74f2453c1361a31244b2e34c57aa351ddbedcf91cc7dbf8/0.bin",
+      "title": "网络请求",
+      "summary": "请求与证书校验"
+    },
+    {
+      "id": "office",
+      "minHostProtocol": 2,
+      "maxHostProtocol": 2,
+      "packageName": "com.promenar.infinity.plugin.office",
+      "versionCode": 2,
+      "versionName": "1.0.1",
+      "abis": [],
+      "minSdk": 31,
+      "certSha256": "d319e7e3e2f06a613425212754a195e86e0fe2824f6006ed7013bcc2fb628235",
+      "filename": "office-2.apk",
+      "sha256": "d1622bcb8df12689746c074c4eacd492a6e5eec9f896361ec80617f514b4a066",
+      "sizeBytes": 1132659,
+      "url": "https://infinityware.work/plugins/objects/d1622bcb8df12689746c074c4eacd492a6e5eec9f896361ec80617f514b4a066/0.bin",
+      "title": "文档处理",
+      "summary": "表格读写、PDF 与文档提取"
+    },
+    {
+      "id": "science",
+      "minHostProtocol": 2,
+      "maxHostProtocol": 2,
+      "packageName": "com.promenar.infinity.plugin.science",
+      "versionCode": 4,
+      "versionName": "1.2.0",
+      "abis": [
+        "arm64-v8a"
+      ],
+      "minSdk": 31,
+      "certSha256": "d319e7e3e2f06a613425212754a195e86e0fe2824f6006ed7013bcc2fb628235",
+      "filename": "science-4.apk",
+      "sha256": "bcfc3e43bce9f6f716012e30ee59a4ab5285199d699aec3bed069a33143c90bd",
+      "sizeBytes": 110076968,
+      "url": "https://infinityware.work/plugins/objects/bcfc3e43bce9f6f716012e30ee59a4ab5285199d699aec3bed069a33143c90bd/0.bin",
+      "title": "数值与图像",
+      "summary": "科学计算、绘图与图像处理"
+    }
+  ]
+}

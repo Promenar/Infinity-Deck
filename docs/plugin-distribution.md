@@ -1,8 +1,26 @@
 # Android 全局插件与静态分发
 
+## 官网运维
+
+目录与技能共用官网，不触发主应用 Release。目录修订 7 的失效时间为 2027-02-01 12:01:22（北京时间）。换版或续签时先检查线上签名和修订号，递增修订号，禁止将旧目录直接覆盖到新版本之上。目录撤回要签发更高修订号。首次上线和换包使用独立保管的签名候选、完整 APK 和来源归档。分块与 APK 均不进入产品 Git。
+
+```sh
+# 从本地签名候选迁入官网。仅续签时跳过此行。
+python3 -B scripts/plugins/site_objects.py prepare --source "$INFINITY_PLUGIN_APK_DIR" --revision "$NEXT"
+trust=native-ui/app/src/sideload/assets/plugins
+python3 -B scripts/plugins/sign_feed.py --protocol 2 --revision "$NEXT" --valid-days 30 \
+  --index website/public/plugins/index-v2.json --output website/public/plugins/feed-v2.json \
+  --cert-sha256 "$(cat "$trust/apk.sha256")" --feed-cert "$trust/feed.der" --key "$KEY_DIR/feed.pem"
+python3 -B -m unittest discover -s scripts/plugins
+cd website
+npm test && npm run build
+```
+
+本地构建前导出两个绝对路径环境变量。INFINITY_PLUGIN_APK_DIR 指向四个完整 APK，INFINITY_PLUGIN_SOURCE_DIR 指向 [清单](../website/public/plugins/sources/sources.json) 中同名来源归档。未设置时构建脚本从官网取回材料，按长度与 SHA-256 核验。构建失败不得部署。换包时同步上游来源、补丁与版权声明。检查 [来源说明](https://infinityware.work/plugins/sources/README.md) 和 notices 目录。发布经授权后按官网部署流程上传 dist，核验线上签名文件与本地一致，再从线上完整恢复所有文件，真机验证安装交接。线上异常时保留本地归档，使用更高修订号修正目录。旧包恢复需重新构建更高版本码的插件。
+
 ## 使用
 
-侧载版在「设置 → 智能体运行 → 插件管理」提供入口。手机逐层进入详情，宽屏并列查看目录和详情。页面打开时检查官方目录，也可手动刷新。只在需要时访问网络，没有后台轮询。未发布目录时显示尚未开放，已有的签名目录保留在本机。
+侧载版在「设置 → 智能体运行 → 插件管理」提供入口。手机逐层进入详情，宽屏并列查看目录和详情。页面打开时检查官方目录，也可手动刷新。只在需要时访问网络，没有后台轮询。首批目录包含网络请求、文档处理、数值与图像、开发工具。
 
 选择插件，查看用途、体积、来源和版本。首次请求安装时，Android 可能要求用户批准安装来源。确认安装后返回页面，手动打开全局开关。更新后、卸载重装后均需重新启用。停用影响后续任务，卸载通过「系统管理」进行。应用内检测到任务占用时阻止进入更新或管理操作。从系统外部直接换包或卸载仍可能中断运行中的任务。
 
@@ -10,10 +28,10 @@
 
 ## 信任与版本
 
-- 新版先读取 `https://infinityware.work/plugins/feed-v2.json`。仅在该地址返回 404 且本机从未接受新版目录时尝试同目录的 `feed.json`。签名绑定协议地址，过期、签名错误和已接入新版后禁止降级。`website/public/plugins/index.json` 是生成目录的原始数据，客户端仅接受独立签名的 feed。APK 位于 `https://github.com/Promenar/Infinity-Deck/releases/download/<tag>/<filename>.apk`。只接受受限 HTTPS 跳转，不携带账号信息。目录请求不跟随跳转。
+- 新版先读取 `https://infinityware.work/plugins/feed-v2.json`。仅在该地址返回 404 且本机从未接受新版目录时尝试同目录的 `feed.json`。签名绑定协议地址，过期、签名错误和已接入新版后禁止降级。新版索引为 `website/public/plugins/index-v2.json`，旧协议保留 `index.json`。客户端只信任独立签名的目录。官网安装包按整包 SHA-256 寻址，首块为 `https://infinityware.work/plugins/objects/<sha256>/0.bin`，从 0 递增，每块 16 MiB，尾块按余量。逐块核验长度，整包流式核验摘要，不接收重定向。原有 GitHub 地址继续支持，相同版本仅允许所有其它字段不变时从原地址迁往官网。
 - 侧载 APK 内置 `assets/plugins/feed.der` 和 `assets/plugins/apk.sha256`，分别固定目录公钥证书与插件签名证书指纹。签名私钥须保存在仓库外的专用私有目录。目录和 APK 使用不同的密钥。发布前须与目标宿主预置材料核对。更换信任根需另行制定迁移方案。
 - 目录签名覆盖修订号、签发时间、失效时间和完整条目。修订号递增，同修订只接受完全相同的签名正文。有效期至多 30 天，期满前必须重新签发，即便内容不变。过期后暂停新下载与新启用，已授权且仍通过本机验证的插件可离线使用。撤下插件后重新签发，设备成功刷新后停止为新任务加载它。离线设备不能立即收到撤销。首次安装和清除应用数据后没有历史修订号。
-- 下载时限量并核对 SHA-256，交给系统安装器前再次核对当前目录和文件。校验包名、版本、签名和无代码资源包约束。每次执行复核安装实例、APK 及载荷摘要。插件和宿主同权限执行，官方发布者须审核插件实现、第三方依赖及分发许可。不要将无 DEX 视作无风险。
+- 下载时限量并核对 SHA-256，交给系统安装器前再次核对当前目录和文件。校验包名、版本、签名和无代码资源包约束。每次执行核对安装身份、签名、版本、路径和授权。只读系统安装实例未变时可复用进程内的整包与原生文件核验记录，wheel 每次独立提取和核验。插件和宿主同权限执行，官方发布者须审核插件实现、第三方依赖及分发许可。不要将无 DEX 视作无风险。
 - 插件 ID 为小写字母开头的字母、数字和下划线组合，最长 63 位。包名为 `com.promenar.infinity.plugin.<id>`。最低 SDK 31。旧协议 1 限制单个 APK 至多 4 MiB、16 个载荷、每个 1 MiB，仅用于兼容旧宿主。协议 2 不沿用这三项配额。命令名沿用 `libdecksum.so → decksum`，扩展沿用 `libpyext_stats.so → stats`。原生命令需有可执行权限，解释器 ABI 须匹配。新 ABI、动态链接依赖或较大插件须独立验收。
 - 单个插件应自带所需载荷，不自动安装其他 APK。模块名和命令名须全局唯一。内置路径优先，插件按 ID 排序追加。不同插件提供同名模块可能造成遮蔽，发布时应排查。
 
@@ -66,7 +84,7 @@ python3 scripts/ci/check-native-page-alignment.py "$OUT/science-4.apk" "$OUT/dev
 
 插件在设备上安装并全局启用，给符合条件的内置执行任务提供工具和库。项目依赖随项目声明与锁文件管理。优先使用现有依赖，经授权后由智能体通过常规命令工具安装缺少的包，遵守会话审批和网络策略。
 
-- 侧载内置模式可用 `pip install --target .deps/py --only-binary=:all: -r requirements.txt`，脚本按项目路径显式导入。Linux 使用自身的 `python3 -m pip`。不要混用两套环境编译产生的二进制文件。
+- 侧载内置模式可用 `pip install --target .deps/py --only-binary=:all: -r requirements.txt`，需审批的工作区执行可复用根目录下通过校验的 `.deps/py`。Linux 使用自身的 `python3 -m pip`，常规 shell 安装默认以工作区为目标。虚拟环境、显式目标优先，子进程、绝对路径和嵌套 shell 应显式给出目标。安装与使用分开调用。只读免批命令不自动加载项目模块。不要混用两套环境编译产生的二进制文件。
 - 开发工具插件提供 Node.js 与 npm。为当前项目安装已核对来源的明确版本，默认建议 `--ignore-scripts`。保留项目锁文件，复用前核对版本和功能。安装脚本、原生插件、其它平台预编译文件各有独立的兼容性和信任要求。
 - 既有插件不能覆盖的 Android 原生扩展需按 ABI 与解释器版本单独适配。安装成功后仍需实际执行代表性操作。没有实现后台静默安装、全量镜像或通用原生包兼容。
 
@@ -87,7 +105,7 @@ cc calc.o main.o -o app
 
 `cc` 和 `tcc` 使用 TinyCC。最后一条命令输出 ARM64 ELF。Android 对应用可写目录的直接执行有[平台限制](https://developer.android.com/about/versions/10/behavior-changes-10#execute-permission)。`ccrun` 将源文件或可重定位目标文件在编译器进程中链接运行，不能用来启动任意已有可执行文件。编译器与完整 GCC、C++、调试器和原生 npm 扩展构建环境的兼容性需要逐项验证。
 
-- 依赖从 [Termux 主仓](https://packages.termux.dev/apt/termux-main/) 获取。版本、文件名、大小和 SHA-256 锁定在 `scripts/plugins/official/native_sources.json`。更新锁定数据前用上游 keyring 验证 InRelease 和 Packages 索引。离线构建复核每个包的摘要和原生依赖闭包，保留软件包附带的许可文本。公开分发前还需要准备对应的许可及源码交付材料。
+- 依赖从 [Termux 主仓](https://packages.termux.dev/apt/termux-main/) 获取。版本、文件名、大小和 SHA-256 锁定在 `scripts/plugins/official/native_sources.json`。更新锁定数据前用上游 keyring 验证 InRelease 和 Packages 索引。离线构建复核每个包的摘要和原生依赖闭包，保留软件包附带的许可文本。配套许可和源码按下方官网流程同步。
 - 协议 2 的 `libdeckcmd_<名>.so` 追加命令短名并保留旧名称，`libdeckpriv_<名>.so` 仅供启动器使用，`libdeckdep_<原名十六进制>.so` 对应独立的动态库链接目录。插件通过 `INFINITY_PLUGIN_<id>_LIB` 和 `INFINITY_PLUGIN_<id>_DATA` 定位依赖与已验证的资源归档。仅启动器为子进程设置库路径，不改变外层 Shell 的全局搜索路径。未支持此约定的旧实验宿主虽然也声明协议 2，但不能提供上述短名，须先更新宿主。
 - npm 的 JS 文件和 C 的系统头文件按调用解开到独立临时目录。完成或收到正常终止信号时释放，强制杀进程可能留下缓存。工具不常驻，安装后不自动执行项目脚本。
 

@@ -7,7 +7,7 @@
   },
   "scripts": {
     "dev": "astro dev",
-    "build": "astro build",
+    "build": "astro build && python3 -B ../scripts/plugins/site_objects.py restore",
     "preview": "astro preview",
     "test": "node --test tests/",
     "snapshot": "node scripts/update-release-snapshot.mjs"

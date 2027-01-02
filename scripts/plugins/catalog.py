@@ -16,6 +16,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
 DOWNLOAD = "https://github.com/Promenar/Infinity-Deck/releases/download/"
+OBJECTS = "https://infinityware.work/plugins/objects/"
 MIB = 1024 * 1024
 # 旧版分发保持已发布客户端的限制。新版以签名目录的 Long 字节数为准。
 LEGACY_APK = 4 * MIB
@@ -198,6 +199,11 @@ def signed_descriptor(apk, plugin, abis):
     return data
 
 
+def website_url(item):
+    require(re.fullmatch(DIGEST, item["sha256"]), "官网分块摘要不合规")
+    return f'{OBJECTS}{item["sha256"]}/0.bin'
+
+
 def check_item(item, lab, cert):
     keys = {"id", "packageName", "versionCode", "versionName", "minSdk", "abis",
             "minHostProtocol", "maxHostProtocol", "certSha256", "sha256", "sizeBytes", "filename"}
@@ -229,8 +235,8 @@ def check_item(item, lab, cert):
     require(re.fullmatch(SEGMENT + r"\.apk", filename), "APK 文件名不合规")
     if not lab:
         require(not re.search(r"debug|pluginlab", filename, re.I), "实验包不得发布")
-        require(re.fullmatch(re.escape(DOWNLOAD) + SEGMENT + "/" + re.escape(filename), item["url"]),
-                "仅允许指定仓库的 GitHub Release 资产地址")
+        require(re.fullmatch(re.escape(DOWNLOAD) + SEGMENT + "/" + re.escape(filename), item["url"])
+                or item["url"] == website_url(item), "仅允许指定 GitHub Release 或绑定整包摘要的官网首块地址")
 
 
 def inspect_apk(plugin, apk, args, tag):
@@ -272,7 +278,7 @@ def inspect_apk(plugin, apk, args, tag):
     item = dict(**descriptor, **info, certSha256=cert, filename=apk.name,
                 sha256=digest.hexdigest(), sizeBytes=current.st_size)
     if not args.lab:
-        item["url"] = f"{DOWNLOAD}{tag}/{apk.name}"
+        item["url"] = website_url(item) if tag is None else f"{DOWNLOAD}{tag}/{apk.name}"
     check_item(item, args.lab, args.cert_sha256)
     return item
 
@@ -286,6 +292,7 @@ def load_index(path, lab, cert, protocol=1):
     records = {}
     for entry in doc["plugins"]:
         check_item(entry, lab, cert)
+        require(lab or protocol == 2 or entry["url"] != website_url(entry), "官网分块须使用新版目录")
         require(protocol_of(entry) <= protocol, "此目录不支持该插件协议")
         require(entry["id"] not in records, "目录包含重复插件")
         records[entry["id"]] = entry
@@ -299,7 +306,9 @@ def main(argv=None):
     build.add_argument("--listing", action="append", nargs=3, metavar=("ID", "TITLE", "SUMMARY"),
                        default=[], help="可选的官方目录名称与单行简介")
     build.add_argument("--output", type=Path, required=True)
-    build.add_argument("--tag", help="GitHub Release 标签，仅正式目录使用")
+    hosting = build.add_mutually_exclusive_group()
+    hosting.add_argument("--tag", help="GitHub Release 标签，仅正式目录使用")
+    hosting.add_argument("--website", action="store_true", help="新版正式目录使用官网分块地址")
     verify = commands.add_parser("verify", help="按目录和本机信任输入复核已下载 APK")
     verify.add_argument("--index", type=Path, required=True)
     for sub in (build, verify):
@@ -315,7 +324,7 @@ def main(argv=None):
     baseline = path
     if writing:
         if args.lab:
-            require(not args.tag and path.name == "index.json" and ROOT / "artifacts" in path.parents,
+            require(not args.tag and not args.website and path.name == "index.json" and ROOT / "artifacts" in path.parents,
                     "实验目录只允许写入项目 artifacts 下的 index.json，禁止使用发布标签")
         else:
             legacy = ROOT / "website/public/plugins/index.json"
@@ -324,7 +333,10 @@ def main(argv=None):
             if args.protocol == 2 and not path.exists():
                 baseline = legacy
             require(baseline.is_file(), "正式目录须保留仓库既有基线")
-            require(args.tag and re.fullmatch(SEGMENT, args.tag), "发布标签不合规")
+            if args.website:
+                require(args.protocol == 2, "官网分块须使用新版目录")
+            else:
+                require(args.tag and re.fullmatch(SEGMENT, args.tag), "发布标签不合规")
     records = {} if writing and args.lab and not path.exists() else load_index(
         baseline, args.lab, args.cert_sha256, args.protocol if baseline == path else 1)
     listings = {}
@@ -341,7 +353,7 @@ def main(argv=None):
             tag = args.tag
         else:
             require(old, "插件未收录")
-            tag = None if args.lab else old["url"].split("/")[-2]
+            tag = None if args.lab or old["url"] == website_url(old) else old["url"].split("/")[-2]
         item = inspect_apk(plugin, Path(filename), args, tag)
         if plugin in listings:
             item.update(listings[plugin])
@@ -351,7 +363,8 @@ def main(argv=None):
         if not writing:
             require(item == old, "本地 APK 与目录不符")
         elif old:
-            require(item["versionCode"] > old["versionCode"] or item == old, "禁止版本回退或同版本替换")
+            baseline_item = dict(old, url=website_url(old)) if args.website else old
+            require(item["versionCode"] > old["versionCode"] or item == baseline_item, "禁止版本回退或同版本替换")
         records[plugin] = item
     if writing:
         require(listings.keys() <= seen, "目录文案缺少对应 APK")
