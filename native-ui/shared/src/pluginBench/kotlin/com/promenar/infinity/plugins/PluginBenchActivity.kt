@@ -29,7 +29,8 @@ class PluginBenchActivity : Activity() {
         val linux = packageName == "com.promenar.infinity.debug.linuxlab"
         val action = intent.action
         if ((!linux && packageName != "com.promenar.infinity.debug.barelab") ||
-            action !in setOf("lab.RUN", if (linux) "lab.PREPARE" else "lab.ENABLE") ||
+            action !in setOf("lab.RUN", "lab.TOOLS", if (linux) "lab.PREPARE" else "lab.ENABLE") &&
+                !(linux && action == "lab.BUILD") ||
             !running.compareAndSet(false, true)) return finish()
         val app = application as InfinityApplication
         thread {
@@ -46,6 +47,13 @@ class PluginBenchActivity : Activity() {
                         }
                     }
                     result.put("linux", runtime.state.value.javaClass.simpleName)
+                } else if (linux && action == "lab.BUILD") {
+                    val packages = app.linux.packages
+                    val success = runBlocking {
+                        packages.refreshIndex().success &&
+                            packages.install(listOf("build-base"), LinuxPackageOrigin.User).success
+                    }
+                    result.put("buildBase", success)
                 } else if (action == "lab.ENABLE") {
                     val store = checkNotNull(PluginStore.get(app))
                     store.records().forEach { row ->
@@ -58,7 +66,7 @@ class PluginBenchActivity : Activity() {
                 } else {
                     val dir = Files.createTempDirectory(cacheDir.toPath(), "plugin-bench-").toFile()
                     try {
-                        runBlocking { measure(app, linux, dir, result) }
+                        runBlocking { measure(app, linux, dir, result, action == "lab.TOOLS") }
                     } finally {
                         Files.walk(dir.toPath()).use { paths ->
                             paths.sorted(Comparator.reverseOrder()).forEach { Files.deleteIfExists(it) }
@@ -81,7 +89,7 @@ class PluginBenchActivity : Activity() {
         }
     }
 
-    private suspend fun measure(app: InfinityApplication, linux: Boolean, dir: File, result: JSONObject) {
+    private suspend fun measure(app: InfinityApplication, linux: Boolean, dir: File, result: JSONObject, tools: Boolean) {
         val n = File(applicationInfo.nativeLibraryDir)
         val proot = ZipFile(applicationInfo.sourceDir).use { zip ->
             zip.entries().asSequence().any { it.name.contains("proot") || it.name.contains("alpine-minirootfs") }
@@ -102,17 +110,19 @@ class PluginBenchActivity : Activity() {
             environment = BuiltinExecEnvironment.create(app, pipEnabled = !linux),
             sessionWorkspace = { workspace }, sessionMode = { mode }, sessionHome = { home },
             linuxRuntime = if (linux) app.linux.runtime else null, hostBridge = bridge, hostGit = git)
-        for (name in listOf("diagnostics/bench.py", "suite.py")) {
+        val sample = if (tools) "toolbench.py" else "suite.py"
+        for (name in listOf("diagnostics/bench.py", sample)) {
             assets.open(name).use { source ->
                 root.resolve(name.substringAfterLast('/')).outputStream().use { source.copyTo(it) }
             }
         }
         val start = System.nanoTime()
-        val run = service.runShell(id, id, "python3 -B suite.py", null, 120, expectedMode = mode)
+        val run = service.runShell(id, id, "python3 -B $sample", null, 120, expectedMode = mode)
         result.put("durationMs", (System.nanoTime() - start) / 1000000)
         result.put("exit", run.exitCode)
         val report = root.resolve("report.json")
         if (report.isFile) result.put("tasks", JSONObject(report.readText()))
+        if (tools) return
         result.put("skill", runCatching {
             val skill = app.skillCatalog.scan(null).skills.first { it.name == "infinity-deck" }
             app.skillCatalog.readDocument(skill) != null &&

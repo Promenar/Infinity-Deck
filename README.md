@@ -15,7 +15,7 @@ Android & macOS 同源共享 · 局域网实时同步 · 多步智能体 · 多�
 ---
 
 > 当前源码版本：`v0.173.4-beta`（Android `442` · macOS `1.173.4`；最新公开发行版：`v0.139.0-beta`）。完整更新明细见 [更新日志](CHANGELOG.md)，Apple Silicon 源码构建方式见 [开发构建指南](docs/guide/development.md#macos-桌面构建)。
-> Android 侧载版支持[全局插件管理](docs/plugin-distribution.md)。插件目录独立发布。协议 2 支持按实际大小分块校验和带原生扩展的 Python 包。首批插件为本地候选，尚未开放下载。
+> Android 侧载版支持[全局插件管理](docs/plugin-distribution.md)。插件目录独立发布。协议 2 支持按实际大小分块校验和带原生扩展的 Python 包。开发工具插件可在内置模式使用 Node.js、npm 和 TinyCC，无需安装 Linux。首批插件为本地候选，尚未开放下载。
 
 ## 核心能力
 

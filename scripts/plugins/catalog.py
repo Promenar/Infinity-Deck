@@ -43,6 +43,18 @@ def protocol_of(data):
 
 
 def valid_payload(name, protocol):
+    if protocol == 2:
+        tool = re.fullmatch(r"lib/arm64-v8a/libdeck(cmd|priv|dep)_([a-z0-9_]*)[.]so", name)
+        if tool:
+            kind, value = tool.groups()
+            if not value or len(name.split("/")[-1]) > 255:
+                return False
+            if kind == "dep":
+                if not re.fullmatch(r"(?:[0-9a-f]{2})+", value):
+                    return False
+                lib = bytes.fromhex(value)
+                return b".." not in lib and bool(re.fullmatch(rb"lib[A-Za-z0-9_+.-]+[.]so(?:[.][0-9]+)*", lib))
+            return kind == "priv" or "a" <= value[0] <= "z"
     return PAYLOAD.fullmatch(name) or (protocol == 2 and len(name.split("/")[-1]) <= 255 and
                                        (MODULE.fullmatch(name) or DEPENDENCY.fullmatch(name)))
 
@@ -106,6 +118,17 @@ def badging(output, lab):
 
 
 def check_native_modules(archive, paths):
+    commands = set()
+    for path in paths:
+        match = re.fullmatch(r"lib/arm64-v8a/lib(deck[a-z0-9_]+)[.]so", path)
+        if not match or match[1].startswith(("deckpriv_", "deckdep_")):
+            continue
+        names = [match[1]]
+        if match[1].startswith("deckcmd_"):
+            names.append(match[1][len("deckcmd_"):])
+        for name in names:
+            require(name not in commands, "插件命令与短名冲突")
+            commands.add(name)
     modules = [match[1] for name in paths if (match := MODULE.fullmatch(name))]
     require(modules or not any(DEPENDENCY.fullmatch(name) for name in paths), "原生依赖须与嵌套模块一同提供")
     packages = set()

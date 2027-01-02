@@ -14,6 +14,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- Android 内置开发插件增加 Node.js、npm、npx 和 TinyCC，支持本机编译、内存链接运行与输出 ARM64 ELF。原生依赖按插件隔离，保留旧版开发工具。候选包尚未公开分发。
+
 - Android 侧载插件协议 2 改为按签名长度分块下载、按可用空间和载荷摘要校验，支持 Python 包内的原生子模块与独立依赖库。保留旧目录兼容入口。新增网络、文档、数值与图像、开发工具四组候选的锁定依赖和隔离验证入口，未公开分发。
 
 - Android 侧载版新增插件管理、独立签名目录、系统安装确认、更新与全局启停。内置 Shell 和 Python 在任务开始时校验并使用已授权插件。官方目录与插件独立发布。

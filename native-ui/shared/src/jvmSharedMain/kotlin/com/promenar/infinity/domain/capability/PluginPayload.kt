@@ -24,6 +24,7 @@ internal class PluginPayload private constructor(private val cache: Path) : Clos
     private val files = mutableListOf<Path>()
     private val python = mutableListOf<String>()
     private val moduleFiles = mutableListOf<String>()
+    private var toolPrefix: String? = null
 
     fun environment(base: Map<String, String>): Map<String, String> = base.toMutableMap().apply {
         fun append(key: String, paths: List<String>, create: Boolean = false) {
@@ -33,6 +34,11 @@ internal class PluginPayload private constructor(private val cache: Path) : Clos
             }
         }
         append("PATH", listOfNotNull(directories["bin"]?.toString()))
+        // 只有对应工具的启动器使用这些目录，避免其它命令加载插件的同名库。
+        toolPrefix?.let { prefix ->
+            directories["tool-deps"]?.let { put("${prefix}_LIB", it.toString()) }
+            directories["wheel"]?.let { put("${prefix}_DATA", it.toString()) }
+        }
         append("PYTHONPATH", python + listOfNotNull(directories["ext"]?.toString()))
         if (!base["PYTHONPATH"].isNullOrBlank()) {
             // 只向直接运行的解释器追加库目录。普通 shell 由 python3 函数按需添加。
@@ -69,6 +75,7 @@ internal class PluginPayload private constructor(private val cache: Path) : Clos
         directories.clear()
         python.clear()
         moduleFiles.clear()
+        toolPrefix = null
     }
 
     private fun load(entry: PluginEntry, zip: ZipFile, libraries: File?, reserved: Set<String>) {
@@ -101,13 +108,21 @@ internal class PluginPayload private constructor(private val cache: Path) : Clos
         var remaining = entry.sizeBytes
         val packages = mutableMapOf<String, String>()
         val modules = mutableMapOf<String, String>()
+        val commands = mutableSetOf<String>()
+        fun exposeCommand(name: String, library: File) {
+            require(commands.add(name))
+            files.add(Files.createSymbolicLink(target("bin", name), library.toPath()))
+        }
         val buffer = ByteArray(64 * 1024)
         for ((name, hash) in hashes) {
+            val filename = name.substringAfterLast('/')
+            require(filename.length <= 255)
             val wheel = WHEEL.matches(name)
             val extension = EXTENSION.matchEntire(name)?.groupValues?.get(1)
             val nested = if (split) NESTED.matchEntire(name)?.groupValues?.get(1) else null
             val dependency = split && DEPENDENCY.matches(name)
-            require(wheel || extension != null || nested != null || dependency || COMMAND.matches(name))
+            val tool = if (split) TOOL.matchEntire(name) else null
+            require(wheel || extension != null || nested != null || dependency || tool != null || COMMAND.matches(name))
             val item = requireNotNull(zip.getEntry(name))
             if (split) {
                 require(item.method == ZipEntry.STORED && item.compressedSize == item.size)
@@ -116,8 +131,6 @@ internal class PluginPayload private constructor(private val cache: Path) : Clos
             } else {
                 require(item.size in 1..MIB)
             }
-            val filename = name.substringAfterLast('/')
-            require(filename.length <= 255)
             if (wheel) {
                 if (split) require(item.size <= cache.toFile().usableSpace)
                 val path = target("wheel", filename)
@@ -155,13 +168,23 @@ internal class PluginPayload private constructor(private val cache: Path) : Clos
                         continue
                     }
                     dependency -> target("deps", filename)
+                    tool?.groupValues?.get(1) == "dep" -> target("tool-deps", dependencyName(tool.groupValues[2]))
                     extension != null -> {
                         require(extension !in reserved)
                         target("ext", "$extension.so")
                     }
                     else -> {
                         require(library.canExecute())
-                        target("bin", filename.removePrefix("lib").removeSuffix(".so"))
+                        if (tool != null) {
+                            val shortName = tool.groupValues[2]
+                            require(shortName.isNotEmpty())
+                            if (tool.groupValues[1] == "priv") continue
+                            require(shortName.first() in 'a'..'z')
+                            exposeCommand(shortName, library)
+                            toolPrefix = "INFINITY_PLUGIN_${entry.id}"
+                        }
+                        exposeCommand(filename.removePrefix("lib").removeSuffix(".so"), library)
+                        continue
                     }
                 }
                 files.add(Files.createSymbolicLink(link, library.toPath()))
@@ -188,6 +211,20 @@ internal class PluginPayload private constructor(private val cache: Path) : Clos
         private val NESTED = Regex("lib/arm64-v8a/libpymod_($IDENTIFIER(?:[.]$IDENTIFIER){1,6})[.]so")
         private val DEPENDENCY = Regex("lib/arm64-v8a/lib[a-zA-Z][a-zA-Z0-9_+]{0,60}-[0-9a-f]{8}[.]so")
         private val COMMAND = Regex("lib/arm64-v8a/libdeck[a-z0-9_]{1,60}[.]so")
+        // 协议二为这三种前缀保留独立语义，空后缀也须进入校验，不能回落为普通命令。
+        private val TOOL = Regex("lib/arm64-v8a/libdeck(cmd|priv|dep)_([a-z0-9_]*)[.]so")
+        private val HEX_BYTES = Regex("(?:[0-9a-f]{2})+")
+        private val LIBRARY_NAME = Regex("lib[A-Za-z0-9_+.-]+[.]so(?:[.][0-9]+)*")
+
+        private fun dependencyName(hex: String): String {
+            // 只接受唯一的小写编码，清单的路径去重也就保证了还原后的库名唯一。
+            require(HEX_BYTES.matches(hex))
+            val name = buildString {
+                for (index in hex.indices step 2) append(hex.substring(index, index + 2).toInt(16).toChar())
+            }
+            require(".." !in name && LIBRARY_NAME.matches(name))
+            return name
+        }
 
         private val active = mutableMapOf<String, Int>()
         fun inUse(id: String): Boolean = synchronized(active) { id in active }

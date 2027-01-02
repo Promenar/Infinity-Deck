@@ -32,6 +32,14 @@
 - 限额与读取：`command` ≤ 32000 字符，`python_exec` `code` ≤ 40000 字符且 UTF-8 ≤ 120000 字节；服务监听端口 ≥ 1024。大文本写工作区后用 `read_file` 分段读（单文件 ≤ 100 MiB、每次 ≤ 2000 行，按 `startLine`/`lineByteOffset` 续读）。
 - 按风险审批档对严格解析零副作用的只读 `shell_exec`/`git_exec` 免批；针对系统根、共享存储根、应用数据根、Linux 系统根或未展开根目录变量的毁灭性命令两档均硬拦截（`EXEC_BLOCKED_CATASTROPHIC_COMMAND`）。
 
+## Android 内置模式开发插件
+
+在当前工具环境分别用 `command -v node`、`command -v npm`、`command -v cc`、`command -v ccrun` 探测，按实际结果选用。插件随用户安装与启用状态变化，不缓存上次调用的路径。工具缺失时先说明缺口，保持当前会话所选模式。
+
+- Node.js 支持脚本及子进程。优先复用项目锁文件与已有依赖。测试前确认仓库脚本可信，离线时可用 `npm --offline test`。原生依赖须与 Android ABI 匹配。
+- 有 `ccrun` 时，单文件用 `cc -run main.c`，多文件可分别用 `cc -c calc.c -o calc.o` 和 `cc -c main.c -o main.o`，再用 `ccrun calc.o main.o -- 参数` 在本机链接并运行。编译器为 TinyCC，不能假定具备完整 GCC、C++ 或桌面系统库。
+- `cc main.c -o app` 用于生成 ARM64 ELF。Android 可能拒绝直接执行可写工作区内的 `./app`。需要运行逻辑时用源码或目标文件执行并核对结果，区分生成 ELF、运行源程序和直接运行该 ELF 三种结论。
+
 ## 原生宿主工具加速桥与显式调用边界（Android）
 
 - **Sideload arm64** 随 APK 提供 10 项原生工具：`git`、`ffmpeg`、`ffprobe`、`rg`、`fd`、`jq`、`sqlite3`、`zstd`、`bsdtar`、`rsync`（Play arm64 亦随包提供 `ffmpeg` 与 `ffprobe`）。内置模式经前置 `PATH` 调用；Linux 宿主桥就绪时将 `/run/infinity/bin` 置于 `PATH` 最前，经 Unix socket 转交宿主原生进程，绕过 `proot` 系统调用拦截，高 I/O 远快于 Alpine 版。优先用 `rg`/`fd`/`bsdtar`/`zstd`/`rsync`。

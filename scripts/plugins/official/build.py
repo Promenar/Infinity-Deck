@@ -18,12 +18,13 @@ sys.path.insert(0, str(HERE.parent))
 import catalog
 import package_plugin
 import sign_feed
+import native_tools
 
 GROUPS = {
     "network": ("网络请求", "请求与证书校验", "requests certifi idna charset-normalizer urllib3"),
     "office": ("文档处理", "表格读写、PDF 与文档提取", "openpyxl et-xmlfile xlsxwriter pypdf docx2txt defusedxml"),
     "science": ("数值与图像", "矩阵计算、表格与 PNG", "numpy tabulate pypng"),
-    "developer": ("开发工具", "脚本运行与交叉编译", "ppci legacy-cgi"),
+    "developer": ("开发工具", "Node.js、npm 与本机 C 编译运行", "ppci legacy-cgi"),
 }
 LIB = "lib/arm64-v8a/"
 SUFFIX = ".cpython-314-aarch64-linux-android.so"
@@ -104,13 +105,19 @@ def main():
     parser.add_argument("--sign-dir", type=Path)
     parser.add_argument("--out", type=Path)
     parser.add_argument("--quickjs", type=Path)
-    parser.add_argument("--revision", type=int, default=1)
+    version = parser.add_mutually_exclusive_group()
+    version.add_argument("--fresh", action="store_true", help="仅限没有已签名旧目录的新环境")
+    version.add_argument("--previous", type=Path, help="保留已签名的首批非开发插件及其版本")
+    parser.add_argument("--revision", type=int, default=2)
     args = parser.parse_args()
     args.cache.mkdir(exist_ok=True, parents=True)
     lock = json.loads((HERE / "sources.json").read_text())
     sources = {k: source(args.cache, v, args.fetch) for k, v in lock.items()}
     if args.fetch:
+        list(native_tools.sources(args.cache, True))
         return
+    if not (args.previous or args.fresh):
+        parser.error("升级须传 --previous，首次构建请显式选择 --fresh")
     if not (args.out and args.sign_dir and args.quickjs):
         parser.error("签名需要输出目录、签名目录与 QuickJS 构建目录")
     out, keys = args.out, args.sign_dir
@@ -121,21 +128,37 @@ def main():
     tools = sdk / "build-tools/37.0.0"
     config = argparse.Namespace(lab=False, protocol=2, build_tools=tools, cert_sha256=cert)
     out.mkdir(parents=True)
+    previous = {}
+    if args.previous:
+        previous = catalog.load_index(args.previous / "index.json", False, cert, 2)
+        catalog.require(set(previous) == set(GROUPS) and previous["developer"]["versionCode"] == 1,
+                        "仅从首批插件目录升级")
+        catalog.require(args.revision > 1, "新修订须高于首批目录")
     entries = []
     with tempfile.TemporaryDirectory(dir=out) as tmp:
         for name, (title, summary, packages) in GROUPS.items():
+            if previous and name != "developer":
+                old = previous[name]
+                apk = args.previous / old["filename"]
+                baseline = catalog.inspect_apk(name, apk, config, "plugins-1.0.0")
+                catalog.require(dict(baseline, title=title, summary=summary) == old, "原始插件与首批签名不符")
+                shutil.copyfile(apk, out / apk.name)
+                entries.append(old)
+                continue
             files = {}
             for package in packages.split():
                 files.update(adapt(package, sources[package], Path(tmp)))
             if name == "developer":
+                files.update(native_tools.assemble(args.cache, Path(tmp)))
                 files[LIB + "libdeckjs.so"] = args.quickjs / "libdeckjs.so"
-            apk = out / (name + "-1.apk")
+            code, version = ("2", "1.1.0") if name == "developer" else ("1", "1.0.0")
+            apk = out / (name + "-" + code + ".apk")
             payload = [v for k, path in files.items() for v in ("--payload", k + "=" + str(path))]
-            package_plugin.main(["--id", name, "--protocol", "2", "--code", "1", "--version", "1.0.0",
+            package_plugin.main(["--id", name, "--protocol", "2", "--code", code, "--version", version,
                                  "--key", str(keys / "apk.pk8"), "--cert", str(keys / "apk.der"),
                                  "--output", str(apk), "--android-jar", str(sdk / "platforms/android-37.0/android.jar"),
                                  "--build-tools", str(tools), *payload])
-            entry = catalog.inspect_apk(name, apk, config, "plugins-1.0.0")
+            entry = catalog.inspect_apk(name, apk, config, "plugins-" + version)
             entries.append(dict(entry, title=title, summary=summary))
     index = out / "index.json"
     index.write_text(json.dumps(dict(schemaVersion=1, channel="release", plugins=entries), ensure_ascii=False))

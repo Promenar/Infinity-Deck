@@ -24,20 +24,43 @@
 | network | requests、urllib3、certifi、idna、charset-normalizer | 依赖设备联网、DNS 与 TLS 信任 |
 | office | openpyxl、et-xmlfile、XlsxWriter、pypdf、docx2txt、defusedxml | 表格读写、PDF 处理、DOCX 文本提取，不含办公软件或 OCR |
 | science | NumPy、tabulate、PyPNG | arm64，CPython 3.14。PNG 读写只覆盖图像任务的一部分 |
-| developer | QuickJS 的 deckjs、PPCI、legacy-cgi | arm64，支持 JS 脚本和部分交叉编译，仍缺 Node、npm 和系统 C 工具链 |
+| developer | Node.js、npm、npx、TinyCC，保留 deckjs、PPCI、legacy-cgi | arm64，支持 npm 脚本、本机 C 编译和内存链接运行。需要支持命令短名的宿主 |
 
 从仓库根执行。先准备依赖和命令，离线阶段使用本地签名工具。输入目录须来自可信构建，输出目录须为新目录。脚本只生成本机候选，候选 URL 和修订号不表示已经发布。正式发布前还须核对每项依赖许可、ABI、宿主和签名目录的历史版本。
 
 ```sh
 python3 -B scripts/plugins/official/build.py --fetch --cache "$CACHE"
 python3 -B scripts/plugins/official/quickjs.py --out "$JS"
-python3 -B scripts/plugins/official/build.py --cache "$CACHE" --quickjs "$JS" --sign-dir "$SIGN_DIR" --out "$OUT"
+python3 -B scripts/plugins/official/build.py --previous "$PREVIOUS" --cache "$CACHE" --quickjs "$JS" --sign-dir "$SIGN_DIR" --out "$OUT"
 python3 -B -m unittest discover -s scripts/plugins/official
 ```
 
 协议 2 使用 `--protocol 2` 制作插件、验证索引和签发 `feed-v2.json`。APK 内载荷必须直存，下载、交接、执行都校验实际文件。下载前检查临时目录空间，加载 wheel 时再次检查空间。原生文件由系统安装器解包，安装容量由系统判断。签名目录元数据仍限 512 KiB，单包摘要清单按实际路径长度和摘要计算，APK 还受 ZIP 格式与系统安装器约束。新建或更新的插件需要用户手动启用。
 
 NumPy 的 Android wheel 拆成纯 Python 资源与安装库。包内子模块以 `libpymod_包.模块.so` 存储，依赖保留哈希后缀。加载器只为同一 wheel 的父包提供匹配的扩展。PPCI 从 wheel 读取内置语法资源，附带原始许可证。QuickJS 的版权和许可证可通过 `deckjs --license` 查看。
+
+## 开发工具插件 1.1.0
+
+开发工具的版本码为 2。上文命令中的 `$PREVIOUS` 是首批目录和原 APK 同在的目录，保留三件非开发插件的原始字节。只有全新环境才能将 `--previous "$PREVIOUS"` 换成 `--fresh`。同版本重签会改变摘要，已有目录的设备会拒收。此构建配方用于本次候选，后续版本须调整插件版本、目录修订与发布地址。
+
+内置模式使用标准命令名。先检查实际命令是否可见。普通 Node 子进程、项目本地依赖和脚本不要求设备安装 Termux 或 Linux。npm 的外部依赖和生命周期脚本仍受 Android 平台、网络、项目授权及工具可用性约束。安装来源不可信的依赖前应审阅脚本。
+
+```sh
+node --version
+npm --version
+npm --offline test
+cc -run main.c
+cc -c calc.c -o calc.o
+cc -c main.c -o main.o
+ccrun calc.o main.o -- 100
+cc calc.o main.o -o app
+```
+
+`cc` 和 `tcc` 使用 TinyCC。最后一条命令输出 ARM64 ELF。Android 对应用可写目录的直接执行有[平台限制](https://developer.android.com/about/versions/10/behavior-changes-10#execute-permission)。`ccrun` 将源文件或可重定位目标文件在编译器进程中链接运行，不能用来启动任意已有可执行文件。编译器与完整 GCC、C++、调试器和原生 npm 扩展构建环境的兼容性需要逐项验证。
+
+- 依赖从 [Termux 主仓](https://packages.termux.dev/apt/termux-main/) 获取。版本、文件名、大小和 SHA-256 锁定在 `scripts/plugins/official/native_sources.json`。更新锁定数据前用上游 keyring 验证 InRelease 和 Packages 索引。离线构建复核每个包的摘要和原生依赖闭包，保留软件包附带的许可文本。公开分发前还需要准备对应的许可及源码交付材料。
+- 协议 2 的 `libdeckcmd_<名>.so` 追加命令短名并保留旧名称，`libdeckpriv_<名>.so` 仅供启动器使用，`libdeckdep_<原名十六进制>.so` 对应独立的动态库链接目录。插件通过 `INFINITY_PLUGIN_<id>_LIB` 和 `INFINITY_PLUGIN_<id>_DATA` 定位依赖与已验证的资源归档。仅启动器为子进程设置库路径，不改变外层 Shell 的全局搜索路径。未支持此约定的旧实验宿主虽然也声明协议 2，但不能提供上述短名，须先更新宿主。
+- npm 的 JS 文件和 C 的系统头文件按调用解开到独立临时目录。完成或收到正常终止信号时释放，强制杀进程可能留下缓存。工具不常驻，安装后不自动执行项目脚本。
 
 ## 协议 1 制作与签名
 
@@ -145,3 +168,8 @@ adb -s "$TEST_SERIAL" shell -T "run-as $HOST sh -c 'mkdir -p no_backup; cat > no
 adb -s "$TEST_SERIAL" shell am start -W -n "$HOST/com.promenar.infinity.plugins.PluginBenchActivity" -a lab.RUN
 adb -s "$TEST_SERIAL" shell run-as "$HOST" cat files/bench.json
 ```
+
+
+### 开发工具回归
+
+运行 `lab.TOOLS` 检查 Node 子进程、npm 离线脚本和本地依赖，分别记录编译生成 ELF、直接执行、源码运行、双目标文件运行和错误诊断。以逐项 `ok` 判定，外层退出码只表示采集脚本执行情况。独立 Linux 宿主先用 `lab.PREPARE` 配置 Python 和 Node.js 并采样，再用 `lab.BUILD` 调用应用包管理器安装 `build-base` 并复测。此动作会访问已配置的软件源，仅限专用测试身份。

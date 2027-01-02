@@ -79,12 +79,129 @@ class PluginPayloadTest {
         wheel to zip(mapOf("numpy/__init__.py" to library, "numpy/_core/__init__.py" to library)),
     )
 
-    private fun splitApk(files: Map<String, ByteArray> = split, stored: Boolean = true): PluginEntry {
-        val entry = apk(files, descriptor.replace(":1", ":2"), stored)
+    private fun splitApk(files: Map<String, ByteArray> = split, stored: Boolean = true, id: String = "sample"): PluginEntry {
+        val entry = apk(files, descriptor.replace(":1", ":2").replace("sample", id), stored)
         for ((path, bytes) in files) {
-            if (path.startsWith("lib/")) root.resolve(path.substringAfterLast('/')).writeBytes(bytes)
+            if (path.startsWith("lib/")) root.resolve(path.substringAfterLast('/')).apply {
+                writeBytes(bytes)
+                if (name.startsWith("libdeck") && !name.startsWith("libdeckdep_")) check(setExecutable(true))
+            }
         }
-        return entry.copy(minHostProtocol = 2, maxHostProtocol = 2)
+        return entry.copy(id = id, packageName = "com.promenar.infinity.pluginlab.$id", minHostProtocol = 2, maxHostProtocol = 2)
+    }
+
+    private val node = "lib/arm64-v8a/libdeckcmd_node.so"
+    private val helper = "lib/arm64-v8a/libdeckpriv_node.so"
+    private fun toolDependency(name: String): String {
+        val hex = name.encodeToByteArray().joinToString("") { "%02x".format(it) }
+        return "lib/arm64-v8a/libdeckdep_$hex.so"
+    }
+
+    @Test fun `协议二命令保留原名并追加短名且私有程序不进入路径`() {
+        val names = listOf("node", "npm", "npx", "cc", "tcc", "ccrun", "test_2")
+        val commands = names.associate { "lib/arm64-v8a/libdeckcmd_$it.so" to library }
+        val entry = splitApk(commands + (helper to library))
+        prepare(entry).use { active ->
+            val env = active.environment(mapOf("PATH" to "/system/bin:/host"))
+            assertThat(env.keys).containsExactly("PATH")
+            val bin = File(env.getValue("PATH").substringAfterLast(':'))
+            assertThat(env["PATH"]).isEqualTo("/system/bin:/host:$bin")
+            val exported = names + names.map { "deckcmd_$it" }
+            assertThat(bin.list().orEmpty().toList()).containsExactlyElementsIn(exported)
+            for (name in names) {
+                val original = root.resolve("libdeckcmd_$name.so").canonicalFile
+                assertThat(bin.resolve(name).canonicalFile).isEqualTo(original)
+                assertThat(bin.resolve("deckcmd_$name").canonicalFile).isEqualTo(original)
+            }
+        }
+        assertThat(root.listFiles().orEmpty().any { it.isDirectory }).isFalse()
+    }
+
+    @Test fun `不同插件同名工具依赖和数据目录互相隔离且不改解释器库路径`() {
+        val soname = "libTool++_runtime_component-3.0.so.1.2"
+        val dep = toolDependency(soname)
+        val files = mapOf(dep to library, wheel to payload.getValue(wheel), node to library)
+        val base = mapOf("PATH" to "/system/bin", "LD_LIBRARY_PATH" to "host", "INFINITY_PYMOD_LD" to "python")
+        prepare(splitApk(files, id = "nodejs")).use { first ->
+            val env = first.environment(base)
+            val libs = File(env.getValue("INFINITY_PLUGIN_nodejs_LIB"))
+            val data = File(env.getValue("INFINITY_PLUGIN_nodejs_DATA"))
+            assertThat(libs.list().orEmpty().toList()).containsExactly(soname)
+            val link = libs.resolve(soname)
+            assertThat(Files.isSymbolicLink(link.toPath())).isTrue()
+            assertThat(link.canonicalFile).isEqualTo(root.resolve(dep.substringAfterLast('/')).canonicalFile)
+            assertThat(data.resolve("sample.whl").readBytes()).isEqualTo(payload.getValue(wheel))
+            prepare(splitApk(files - wheel)).use { second ->
+                val both = second.environment(env + ("PYTHONPATH" to "stdlib"))
+                assertThat(both["INFINITY_PLUGIN_nodejs_LIB"]).isEqualTo(libs.path)
+                assertThat(both["INFINITY_PLUGIN_sample_LIB"]).isNotEqualTo(libs.path)
+                assertThat(File(both.getValue("INFINITY_PLUGIN_sample_LIB"), soname).isFile).isTrue()
+                assertThat(both).doesNotContainKey("INFINITY_PLUGIN_sample_DATA")
+                assertThat(both["LD_LIBRARY_PATH"]).isEqualTo("host")
+                assertThat(both["INFINITY_PYMOD_LD"]).isEqualTo("python")
+            }
+            assertThat(link.isFile).isTrue()
+        }
+        assertThat(root.listFiles().orEmpty().any { it.isDirectory }).isFalse()
+    }
+
+    @Test fun `协议二没有公开工具时不导出私有目录或修改命令路径`() {
+        val files = mapOf(helper to library, toolDependency("libz.so") to library, wheel to payload.getValue(wheel))
+        val base = mapOf("PATH" to "host", "LD_LIBRARY_PATH" to "system")
+        prepare(splitApk(files)).use { active ->
+            assertThat(active.environment(base)).isEqualTo(base)
+        }
+        assertThat(root.listFiles().orEmpty().any { it.isDirectory }).isFalse()
+    }
+
+    @Test fun `工具数据与解释器依赖共存且不混用目录`() {
+        val entry = splitApk(split + (node to library))
+        prepare(entry).use { active ->
+            val env = active.environment(mapOf("PATH" to "host", "PYTHONPATH" to "stdlib", "LD_LIBRARY_PATH" to "host"))
+            assertThat(env).doesNotContainKey("INFINITY_PLUGIN_sample_LIB")
+            val archive = File(env.getValue("PYTHONPATH").substringAfterLast(':'))
+            assertThat(env["INFINITY_PLUGIN_sample_DATA"]).isEqualTo(archive.parent)
+            assertThat(env["LD_LIBRARY_PATH"]).isEqualTo("host:${env.getValue("INFINITY_PYMOD_LD")}")
+        }
+    }
+
+    @Test fun `拒绝工具依赖非法编码越界原名与非法版本号并回收已创建的链接`() {
+        val malformed = listOf("", "0", "zz", "6C6962412E736F", "ff").map { "lib/arm64-v8a/libdeckdep_$it.so" }
+        val invalid = listOf("lib../libx.so", "lib..x.so", "libé.so", "libx.so.a", "libx.so.1.", "lib.so", "bin")
+        for (bad in malformed + invalid.map(::toolDependency)) {
+            val files = mapOf(node to library, toolDependency("libz.so") to library, bad to library)
+            assertThrows<IllegalArgumentException> { prepare(splitApk(files)) }
+            assertThat(root.listFiles().orEmpty().any { it.isDirectory }).isFalse()
+        }
+    }
+
+    @Test fun `拒绝无效短名重名以及安装后改写或不可执行的私有程序`() {
+        for (name in listOf("", "9node", "_node", "deckcalc")) {
+            val files = mapOf(tool to library, "lib/arm64-v8a/libdeckcmd_$name.so" to library)
+            assertThrows<IllegalArgumentException> { prepare(splitApk(files)) }
+        }
+        val entry = splitApk(mapOf(node to library, helper to library))
+        val executable = root.resolve(helper.substringAfterLast('/'))
+        executable.writeText("fake")
+        assertThrows<IllegalArgumentException> { prepare(entry) }
+        executable.writeBytes(library)
+        check(executable.setExecutable(false, false))
+        assertThrows<IllegalArgumentException> { prepare(entry) }
+        assertThat(root.listFiles().orEmpty().any { it.isDirectory }).isFalse()
+    }
+
+    @Test fun `协议一保留原命令命名且不导出工具变量`() {
+        val files = mapOf(node to library, helper to library, wheel to payload.getValue(wheel))
+        for (path in listOf(node, helper)) root.resolve(path.substringAfterLast('/')).apply {
+            writeBytes(library)
+            check(setExecutable(true))
+        }
+        prepare(apk(files)).use { active ->
+            val env = active.environment(mapOf("PATH" to "host"))
+            assertThat(env.keys).containsExactly("PATH")
+            val bin = File(env.getValue("PATH").substringAfterLast(':'))
+            assertThat(bin.list().orEmpty().toList()).containsExactly("deckcmd_node", "deckpriv_node")
+        }
     }
 
     @Test fun `协议二嵌套扩展绑定同包父路径且只有哈希依赖进入解释器库目录`() {

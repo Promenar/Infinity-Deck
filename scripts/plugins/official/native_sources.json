@@ -1,0 +1,68 @@
+{
+  "c-ares": {
+    "Filename": "pool/main/c/c-ares/c-ares_1.34.9_aarch64.deb",
+    "SHA256": "623d84855e176f3f2a415d24c0e1d2f529356f4b5439bb3313e6d7ff0da4585c",
+    "Version": "1.34.9",
+    "Size": "200208"
+  },
+  "libc++": {
+    "Filename": "pool/main/libc/libc++/libc++_30_aarch64.deb",
+    "SHA256": "53d0b84a7ba7459024257cb94d5b136fe13ef858567f65a8064b35950799f2ca",
+    "Version": "30",
+    "Size": "341604"
+  },
+  "libicu": {
+    "Filename": "pool/main/libi/libicu/libicu_79.1_aarch64.deb",
+    "SHA256": "83c980a010e957738e3567127801d66a1b9bd7e404a4fda98788048ee57d606c",
+    "Version": "79.1",
+    "Size": "10312036"
+  },
+  "libsqlite": {
+    "Filename": "pool/main/libs/libsqlite/libsqlite_3.55.0_aarch64.deb",
+    "SHA256": "0c8374c392f60b43eb61437dae1b30d1a45807960a6b80f356a398b6b722ea3a",
+    "Version": "3.55.0",
+    "Size": "691112"
+  },
+  "ndk-sysroot": {
+    "Filename": "pool/main/n/ndk-sysroot/ndk-sysroot_30_aarch64.deb",
+    "SHA256": "73502f9b04fce210c430c83bf9ae2b8e332ba5c319f3eb94a61ba5cef090f787",
+    "Version": "30",
+    "Size": "1996888"
+  },
+  "nodejs-lts": {
+    "Filename": "pool/main/n/nodejs-lts/nodejs-lts_24.24.0-1_aarch64.deb",
+    "SHA256": "b7c171b8f490714933be33d522877fd933c49383e75646bb362019b2154a8678",
+    "Version": "24.24.0-1",
+    "Size": "10026388"
+  },
+  "npm": {
+    "Filename": "pool/main/n/npm/npm_12.2.3_all.deb",
+    "SHA256": "b867b6d931c1e6e44e3d038332dd85a0cb7b181690bc82b7f63b5f91e2b95e17",
+    "Version": "12.2.3",
+    "Size": "2072908"
+  },
+  "openssl": {
+    "Filename": "pool/main/o/openssl/openssl_1:4.1.1_aarch64.deb",
+    "SHA256": "7fc9cc8ce4e8212cabb70d782dbfdebffab1a42a5f9aee15b706be19e51a5368",
+    "Version": "1:4.1.1",
+    "Size": "2540828"
+  },
+  "tcc": {
+    "Filename": "pool/main/t/tcc/tcc_1:0.9.28~p20261118_aarch64.deb",
+    "SHA256": "13e896c582fcd1d6046ad7780ec3a684d085cd92517cf29279a1faa1aedcadb1",
+    "Version": "1:0.9.28~p20261118",
+    "Size": "228492"
+  },
+  "zlib": {
+    "Filename": "pool/main/z/zlib/zlib_1.4_aarch64.deb",
+    "SHA256": "e3027565ae50bcd8ba5113c988b589754ae192c9cc3e6afbe3e4ed7c06b2598e",
+    "Version": "1.4",
+    "Size": "63780"
+  },
+  "termux-licenses": {
+    "Filename": "pool/main/t/termux-licenses/termux-licenses_2.2_all.deb",
+    "SHA256": "a3265cd1cf7d04754f2fb683eaf5b21918263792fd714457127900c1d6d9bcd9",
+    "Version": "2.2",
+    "Size": "52276"
+  }
+}
