@@ -9,6 +9,11 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
+/** 协议 1 保留原有的宿主兼容区间，协议 2 仅接受新版声明。 */
+internal fun requirePluginProtocol(minProtocol: Int, maxProtocol: Int) {
+    require((minProtocol == 1 && maxProtocol >= 1) || (minProtocol == 2 && maxProtocol == 2))
+}
+
 @kotlinx.serialization.Serializable
 data class PluginEntry(
     val id: String,
@@ -130,8 +135,11 @@ class PluginDirectory(trustedCertSha256: String, private val lab: Boolean = fals
         val code = row.positive("versionCode")
         val version = row.text("versionName")
         require(code <= 2_100_000_000L && VERSION.matches(version))
+        val minimum = row.positive("minHostProtocol")
         val maximum = row.positive("maxHostProtocol")
-        require(row.positive("minSdk") == 31L && row.positive("minHostProtocol") == 1L && maximum <= Int.MAX_VALUE)
+        require(row.positive("minSdk") == 31L && minimum <= Int.MAX_VALUE && maximum <= Int.MAX_VALUE)
+        requirePluginProtocol(minimum.toInt(), maximum.toInt())
+        if (minimum == 1L) require(row.positive("sizeBytes") <= 4L * 1024 * 1024)
         val sha = row.text("sha256")
         require(row.text("certSha256") == certificate && DIGEST.matches(sha))
         val abis = (row["abis"] as? JsonArray ?: invalid()).map { it.stringValue() }
@@ -145,7 +153,7 @@ class PluginDirectory(trustedCertSha256: String, private val lab: Boolean = fals
             require(TAG.matches(tag) && it == "$DOWNLOAD$tag/$filename")
         }
         return PluginEntry(
-            id, prefix + id, code, version, 31, Collections.unmodifiableList(abis), 1, maximum.toInt(),
+            id, prefix + id, code, version, 31, Collections.unmodifiableList(abis), minimum.toInt(), maximum.toInt(),
             certificate, sha, row.positive("sizeBytes"), filename, url, display("title", 32), display("summary", 96),
         )
     }

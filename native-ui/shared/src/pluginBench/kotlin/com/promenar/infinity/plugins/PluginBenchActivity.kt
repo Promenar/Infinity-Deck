@@ -1,0 +1,135 @@
+package com.promenar.infinity.plugins
+
+import android.app.Activity
+import android.os.Bundle
+import com.promenar.infinity.InfinityApplication
+import com.promenar.infinity.data.exec.*
+import com.promenar.infinity.data.jobs.BackgroundJobLocation
+import com.promenar.infinity.data.local.db.entity.WorkspaceEntity
+import com.promenar.infinity.data.plugins.PluginStore
+import com.promenar.infinity.data.workspace.SessionWorkspace
+import com.promenar.infinity.domain.jobs.BackgroundJobRunner
+import com.promenar.infinity.domain.linux.*
+import com.promenar.infinity.domain.model.SessionRunMode
+import com.promenar.infinity.startup.diagnostics.NoSessionWorkspace
+import java.io.File
+import java.nio.file.Files
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.zip.ZipFile
+import kotlin.concurrent.thread
+import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
+
+/** 仅供 DUMP 调用。限隔离身份、签名目录和固定样本，不接受脚本、路径或地址。 */
+class PluginBenchActivity : Activity() {
+    private companion object { val running = AtomicBoolean() }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val linux = packageName == "com.promenar.infinity.debug.linuxlab"
+        val action = intent.action
+        if ((!linux && packageName != "com.promenar.infinity.debug.barelab") ||
+            action !in setOf("lab.RUN", if (linux) "lab.PREPARE" else "lab.ENABLE") ||
+            !running.compareAndSet(false, true)) return finish()
+        val app = application as InfinityApplication
+        thread {
+            val result = JSONObject()
+            try {
+                if (linux && action == "lab.PREPARE") {
+                    val runtime = app.linux.runtime
+                    if (runtime.state.value !is LinuxRuntimeState.Ready) {
+                        runtime.startInstall(LinuxInstallOptions(optionalPackages =
+                            setOf(LinuxOptionalPackage.PYTHON3, LinuxOptionalPackage.NODEJS)))
+                        for (i in 1..300) {
+                            if (runtime.state.value is LinuxRuntimeState.Ready) break
+                            Thread.sleep(1000)
+                        }
+                    }
+                    result.put("linux", runtime.state.value.javaClass.simpleName)
+                } else if (action == "lab.ENABLE") {
+                    val store = checkNotNull(PluginStore.get(app))
+                    store.records().forEach { row ->
+                        if (row.version != null && !row.update && row.trusted && row.compatible) {
+                            result.put(row.entry.id, runCatching { store.setEnabled(row.entry, true) }
+                                .exceptionOrNull()?.javaClass?.simpleName ?: "enabled")
+                        }
+                    }
+                    result.put("active", PluginStore.enabled(app).size)
+                } else {
+                    val dir = Files.createTempDirectory(cacheDir.toPath(), "plugin-bench-").toFile()
+                    try {
+                        runBlocking { measure(app, linux, dir, result) }
+                    } finally {
+                        Files.walk(dir.toPath()).use { paths ->
+                            paths.sorted(Comparator.reverseOrder()).forEach { Files.deleteIfExists(it) }
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                result.put("error", e.javaClass.simpleName)
+                result.put("line", e.stackTrace.firstOrNull()?.lineNumber)
+            } finally {
+                try {
+                    val tmp = filesDir.resolve("bench.tmp")
+                    tmp.writeText(result.toString())
+                    check(tmp.renameTo(filesDir.resolve("bench.json")))
+                } finally {
+                    running.set(false)
+                    runOnUiThread { finish() }
+                }
+            }
+        }
+    }
+
+    private suspend fun measure(app: InfinityApplication, linux: Boolean, dir: File, result: JSONObject) {
+        val n = File(applicationInfo.nativeLibraryDir)
+        val proot = ZipFile(applicationInfo.sourceDir).use { zip ->
+            zip.entries().asSequence().any { it.name.contains("proot") || it.name.contains("alpine-minirootfs") }
+        } || n.resolve("libnxproot.so").exists()
+        result.put("proot", proot)
+        check(proot == linux)
+        if (!linux) result.put("active", PluginStore.enabled(app).size)
+        val mode = if (linux) SessionRunMode.LINUX else SessionRunMode.BUILTIN
+        val runner = app.backgroundCommandRunner
+        val git = checkNotNull(app.hostGit)
+        val bridge = checkNotNull(app.hostToolBridge)
+        val root = dir.resolve("work").apply { check(mkdir()) }.canonicalFile
+        val home = dir.resolve("home").apply { check(mkdir()) }
+        val id = dir.name
+        val workspace = SessionWorkspace.Directory(
+            WorkspaceEntity(id, WorkspaceEntity.KIND_PROJECT, "基准", root.name, 0L), root)
+        val service = BuiltinExecService(workspace = NoSessionWorkspace, runner = runner,
+            environment = BuiltinExecEnvironment.create(app, pipEnabled = !linux),
+            sessionWorkspace = { workspace }, sessionMode = { mode }, sessionHome = { home },
+            linuxRuntime = if (linux) app.linux.runtime else null, hostBridge = bridge, hostGit = git)
+        for (name in listOf("diagnostics/bench.py", "suite.py")) {
+            assets.open(name).use { source ->
+                root.resolve(name.substringAfterLast('/')).outputStream().use { source.copyTo(it) }
+            }
+        }
+        val start = System.nanoTime()
+        val run = service.runShell(id, id, "python3 -B suite.py", null, 120, expectedMode = mode)
+        result.put("durationMs", (System.nanoTime() - start) / 1000000)
+        result.put("exit", run.exitCode)
+        val report = root.resolve("report.json")
+        if (report.isFile) result.put("tasks", JSONObject(report.readText()))
+        result.put("skill", runCatching {
+            val skill = app.skillCatalog.scan(null).skills.first { it.name == "infinity-deck" }
+            app.skillCatalog.readDocument(skill) != null &&
+                app.skillCatalog.readFile(skill, "references/command-execution.md").isNotBlank()
+        }.getOrDefault(false))
+        val job = service.prepareBackgroundCommand(
+            if (linux) BackgroundJobRunner.LINUX else BackgroundJobRunner.SHELL,
+            "sleep 5; printf done67 > done.txt", null, BackgroundJobLocation(root, root, false, false, id), 1, id)
+        try {
+            var started = false
+            val output = runner.runBackground(job.request, BuiltinCommandControl(),
+                dir.resolve("job.log"), dir.resolve("job.pid"), { started = true }, null, null)
+            check(started && !output.timedOut && output.exitCode == 0)
+            job.afterRun()
+            result.put("background", root.resolve("done.txt").let { it.isFile && it.readText() == "done67" })
+        } finally {
+            job.close()
+        }
+    }
+}

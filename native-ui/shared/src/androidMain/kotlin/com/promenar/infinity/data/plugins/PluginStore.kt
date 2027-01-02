@@ -132,8 +132,7 @@ internal class PluginStore private constructor(private val app: Context, private
 
     @Suppress("DEPRECATION")
     suspend fun download(entry: PluginEntry, progress: (Long, Long) -> Unit): File {
-        require(compatible(entry))
-        val bytes = feed.download(entry, progress)
+        require(compatible(entry) && feed.snapshot.plugins[entry.id] == entry)
         val folder = File(app.cacheDir, "plugin-install")
         check(folder.mkdirs() || Files.isDirectory(folder.toPath(), NOFOLLOW_LINKS))
         // 系统安装器可能异步读取。仅回收超过一天的本次功能缓存。
@@ -142,9 +141,11 @@ internal class PluginStore private constructor(private val app: Context, private
             it.name.matches(Regex("install-[0-9]+[.]apk")) && Files.isRegularFile(it.toPath(), NOFOLLOW_LINKS) &&
                 it.lastModified() < cutoff
         }?.forEach { it.delete() }
+        require(entry.sizeBytes in 1..folder.usableSpace) { "设备存储空间不足。" }
         val file = File.createTempFile("install-", ".apk", folder)
         try {
-            file.writeBytes(bytes)
+            file.outputStream().use { feed.download(entry, it, progress) }
+            require(file.length() == entry.sizeBytes)
             check(file.setReadOnly())
             val info = requireNotNull(app.packageManager.getPackageArchiveInfo(file.path, FLAGS))
             require(matches(info, entry) && info.longVersionCode == entry.versionCode &&

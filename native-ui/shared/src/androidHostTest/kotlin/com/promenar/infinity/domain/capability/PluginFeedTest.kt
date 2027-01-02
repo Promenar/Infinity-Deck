@@ -1,6 +1,7 @@
 package com.promenar.infinity.domain.capability
 
 import com.google.common.truth.Truth.assertThat
+import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.math.BigInteger
 import java.security.KeyPairGenerator
@@ -30,6 +31,9 @@ class PluginFeedTest {
         "versionName":"2.0.0","minSdk":31,"abis":[],"minHostProtocol":1,"maxHostProtocol":1,
         "filename":"office.apk","certSha256":"$cert","sha256":"$digest","sizeBytes":4,"url":"$asset"}"""
     private var now = 1_800_000_000L
+    private val modernUrl = "https://infinityware.work/plugins/feed-v2.json"
+    private val legacyUrl = "https://infinityware.work/plugins/feed.json"
+    private var modernCode = 200
     private var code = 200
     private var body = signed()
     private var redirect: String? = cdn
@@ -43,7 +47,8 @@ class PluginFeedTest {
         urls.add(url)
         val response = Response.Builder().request(request).protocol(Protocol.HTTP_1_1).message("测试")
         when {
-            url == "https://infinityware.work/plugins/feed.json" -> response.code(code).body(body.toResponseBody())
+            url == modernUrl -> response.code(modernCode).body(body.toResponseBody())
+            url == legacyUrl -> response.code(code).body(body.toResponseBody())
             url == asset && redirect != null -> response.code(302).header("Location", redirect!!).body("".toResponseBody())
             else -> response.code(200).body(data.toResponseBody())
         }.build()
@@ -51,9 +56,13 @@ class PluginFeedTest {
 
     private fun feed() = PluginFeed(cert, der, http) { now }
 
-    private fun signed(rev: Int = 2, row: String = item, issued: Long = now, ttl: Long = 60): String {
+    private suspend fun PluginFeed.download(
+        entry: PluginEntry, progress: (Long, Long) -> Unit = { _, _ -> },
+    ): ByteArray = ByteArrayOutputStream().also { download(entry, it, progress) }.toByteArray()
+
+    private fun signed(rev: Int = 2, row: String = item, issued: Long = now, ttl: Long = 60, protocol: Int = 2): String {
         val index = """{"schemaVersion":1,"channel":"release","plugins":[$row]}"""
-        val payload = "Infinity-Deck-Plugin-Feed-v1\n$rev\n$issued\n${issued + ttl}\n$index".toByteArray()
+        val payload = "Infinity-Deck-Plugin-Feed-v$protocol\n$rev\n$issued\n${issued + ttl}\n$index".toByteArray()
         val signature = Signature.getInstance("SHA256withRSA").run {
             initSign(key.private)
             update(payload)
@@ -66,9 +75,34 @@ class PluginFeedTest {
     @Test fun `官网未开放时保留已签名缓存但不伪造空目录`() {
         val client = feed()
         runBlocking { client.refresh {} }
+        modernCode = 404
         code = 404
         assertThrows<PluginFeedUnavailable> { runBlocking { client.refresh {} } }
         assertThat(client.snapshot.plugins).containsKey("office")
+    }
+
+    @Test fun `仅新版目录未开放时读取旧版并在升级后防降级`() {
+        var saved = ""
+        modernCode = 404
+        body = signed(protocol = 1)
+        runBlocking { feed().refresh { saved = it } }
+        assertThat(urls).containsExactly(modernUrl, legacyUrl).inOrder()
+        val client = feed()
+        client.restoreHistory(saved)
+        val row = item.replace("HostProtocol\":1", "HostProtocol\":2")
+            .replace("Code\":2", "Code\":3").replace("Bytes\":4", "Bytes\":33554433")
+        body = signed(3, row, protocol = 1)
+        assertThrows<IllegalArgumentException> { runBlocking { client.refresh {} } }
+        modernCode = 200
+        assertThrows<IllegalArgumentException> { runBlocking { client.refresh {} } }
+        body = signed(3, row)
+        runBlocking { client.refresh { saved = it } }
+        val restored = feed()
+        assertThat(restored.restoreHistory(saved).plugins.getValue("office").sizeBytes).isEqualTo(33554433L)
+        modernCode = 404
+        urls.clear()
+        assertThrows<PluginFeedUnavailable> { runBlocking { restored.refresh {} } }
+        assertThat(urls).containsExactly(modernUrl)
     }
 
     @Test fun `缓存重验签且保存失败不变更快照`() {
@@ -109,7 +143,7 @@ class PluginFeedTest {
         for (bad in listOf(
             body.replace("signature\":\"", "signature\":\"AA"), signed(issued = now + 1),
             signed(ttl = 0), signed(ttl = 31 * 86400L), signed(issued = now - 60),
-            signed(row = item.replace("Bytes\":4", "Bytes\":4194305")), "x".repeat(524289),
+            signed(row = item.replace("Bytes\":4", "Bytes\":9223372036854775808")), "x".repeat(524289),
         )) {
             body = bad
             assertThrows<IllegalArgumentException> { runBlocking { feed().refresh {} } }
@@ -131,6 +165,29 @@ class PluginFeedTest {
         }
         data = bytes
         assertThrows<CancellationException> { runBlocking { feed.download(entry) { _, _ -> throw CancellationException() } } }
+    }
+
+    @Test fun `边下载边写入并在写入失败时终止`() {
+        val client = feed()
+        data = ByteArray(128 * 1024) { it.toByte() }
+        val sha = MessageDigest.getInstance("SHA-256").digest(data).joinToString("") { "%02x".format(it) }
+        body = signed(row = item.replace(digest, sha).replace("Bytes\":4", "Bytes\":${data.size}"))
+        val entry = runBlocking { client.refresh {} }.plugins.getValue("office")
+        val sink = ByteArrayOutputStream()
+        val chunks = mutableListOf<Long>()
+        runBlocking {
+            client.download(entry, sink) { written, total ->
+                assertThat(written).isEqualTo(sink.size().toLong())
+                assertThat(total).isEqualTo(data.size.toLong())
+                chunks.add(written)
+            }
+        }
+        assertThat(chunks.size).isGreaterThan(1)
+        assertThat(sink.toByteArray()).isEqualTo(data)
+        val full = object : java.io.OutputStream() {
+            override fun write(value: Int) = throw IOException()
+        }
+        assertThrows<IOException> { runBlocking { client.download(entry, full) } }
     }
 
     @Test fun `拒绝越界跳转且错误消息不含查询参数`() {

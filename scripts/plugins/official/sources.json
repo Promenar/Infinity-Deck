@@ -1,0 +1,82 @@
+{
+  "certifi": {
+    "sha256": "7422df25243767b9877031a2248cb14d09ddac9beee846f4cef3d5c9191d488f",
+    "url": "https://files.pythonhosted.org/packages/6d/39/5eec3296860b94ac20bb8ed807725b88f6adfab3f343df592afd975f5f86/certifi-2026.11.20-py3-none-any.whl",
+    "version": "2026.11.20"
+  },
+  "charset-normalizer": {
+    "sha256": "96e268b0cbda016ac519513294fcd17032264085b600abaac58b93049477e132",
+    "url": "https://files.pythonhosted.org/packages/d2/0d/07ab8eb9b7015274353eac2add4067bde1ab1b51912bbae505392905eedd/charset_normalizer-3.5.3-py3-none-any.whl",
+    "version": "3.5.3"
+  },
+  "defusedxml": {
+    "sha256": "a352e7e428770286cc899e2542b6cdaedb2b4953ff269a210103ec58f6198a61",
+    "url": "https://files.pythonhosted.org/packages/07/6c/aa3f2f849e01cb6a001cd8554a88d4c77c5c1a31c95bdf1cf9301e6d9ef4/defusedxml-0.7.1-py2.py3-none-any.whl",
+    "version": "0.7.1"
+  },
+  "docx2txt": {
+    "sha256": "d164645f477a6f32e45fac6b700d316a9d31d5e3e63392b8b0589c0db6206eb9",
+    "url": "https://files.pythonhosted.org/packages/3f/f0/7699bb6fbec3c6a8338c1bb3892d7fbb83387a882686e2e7cac7f64c19e3/docx2txt-0.10-py3-none-any.whl",
+    "version": "0.10"
+  },
+  "et-xmlfile": {
+    "sha256": "7a91720bc756843502c3b7504c77b8fe44217c85c537d85037f0f536151b2caa",
+    "url": "https://files.pythonhosted.org/packages/c1/8b/5fe2cc11fee489817272089c4203e679c63b570a5aaeb18d852ae3cbba6a/et_xmlfile-2.0.0-py3-none-any.whl",
+    "version": "2.0.0"
+  },
+  "idna": {
+    "sha256": "31a31af1332d71003834bba75d6ace36b5c68932a27e803d745d3fb0e78988e4",
+    "url": "https://files.pythonhosted.org/packages/30/a7/caf58945e4b58d65a2e1600a58874c054186ed409c4ea39de423a0862dcb/idna-3.22-py3-none-any.whl",
+    "version": "3.22"
+  },
+  "legacy-cgi": {
+    "sha256": "7e235ce58bf1e25d1fc9b2d299015e4e2cd37305eccafec1e6bac3fc04b878cd",
+    "url": "https://files.pythonhosted.org/packages/8c/7e/e7394eeb49a41cc514b3eb49020223666cbf40d86f5721c2f07871e6d84a/legacy_cgi-2.6.4-py3-none-any.whl",
+    "version": "2.6.4"
+  },
+  "numpy": {
+    "sha256": "e7ca67e18331d800bae6414d945db97617af1df4f6cc2de65ef550771cad80b8",
+    "url": "https://files.pythonhosted.org/packages/58/26/2a334a14fd138a70976ebc993f5c747d54ffa6db5590a4a86aca3bb44b06/numpy-2.6.0-cp314-cp314-android_24_arm64_v8a.whl",
+    "version": "2.6.0"
+  },
+  "openpyxl": {
+    "sha256": "5282c12b107bffeef825f4617dc029afaf41d0ea60823bbb665ef3079dc79de2",
+    "url": "https://files.pythonhosted.org/packages/c0/da/977ded879c29cbd04de313843e76868e6e13408a94ed6b987245dc7c8506/openpyxl-3.1.5-py2.py3-none-any.whl",
+    "version": "3.1.5"
+  },
+  "ppci": {
+    "sha256": "bd35009946b3de79a590c799ea74f415f7151227e54f345bd193b034ef2cc561",
+    "url": "https://files.pythonhosted.org/packages/3b/f2/644170663569dd0bc44df59d2b89b1888f81815d8232b93fb7a0fce0f58f/ppci-0.5.8-py3-none-any.whl",
+    "version": "0.5.8"
+  },
+  "pypdf": {
+    "sha256": "50c057d2928b337757944aff50d9da4f72666381f9f94f3684f490f1380bd3f7",
+    "url": "https://files.pythonhosted.org/packages/22/9e/d1dfa9f3fe72390050fff365c34137aab93f9d46771046fdd33ba0281ada/pypdf-7.4.2-py3-none-any.whl",
+    "version": "7.4.2"
+  },
+  "pypng": {
+    "sha256": "4a43e969b8f5aaafb2a415536c1a8ec7e341cd6a3f957fd5b5f32a4cfeed902c",
+    "url": "https://files.pythonhosted.org/packages/3e/b9/3766cc361d93edb2ce81e2e1f87dd98f314d7d513877a342d31b30741680/pypng-0.20220715.0-py3-none-any.whl",
+    "version": "0.20220715.0"
+  },
+  "requests": {
+    "sha256": "2a0d60c172f83ac6ab31e4554906c0f3b3588d37b5cb939b1c061f4907e278e0",
+    "url": "https://files.pythonhosted.org/packages/a0/f4/c67b0b3f1b9245e8d266f0f112c500d50e5b4e83cb6f3b71b6528104182a/requests-2.34.2-py3-none-any.whl",
+    "version": "2.34.2"
+  },
+  "tabulate": {
+    "sha256": "f0b0622e567335c8fabaaa659f1b33bcb6ddfe2e496071b743aa113f8774f2d3",
+    "url": "https://files.pythonhosted.org/packages/99/55/db07de81b5c630da5cbf5c7df646580ca26dfaefa593667fc6f2fe016d2e/tabulate-0.10.0-py3-none-any.whl",
+    "version": "0.10.0"
+  },
+  "urllib3": {
+    "sha256": "12e17a1ecf5a4b92c85b50e43c624b039033bf0ffadb98f77cd8e53fa57b0435",
+    "url": "https://files.pythonhosted.org/packages/2a/6c/4df62db7d535c9b55abf7dfc92f86f15234eb82f7f45ce9ffc2be9f70743/urllib3-2.8.1-py3-none-any.whl",
+    "version": "2.8.1"
+  },
+  "xlsxwriter": {
+    "sha256": "a7c8cf88c9037346e01d669fafed2af75b9def42d562b51cefa58eff39921475",
+    "url": "https://files.pythonhosted.org/packages/d9/b8/7ae87685d9c3844617878747bff363874b2ab695baebd4ec3cc8c89c8e74/xlsxwriter-3.3.8-py3-none-any.whl",
+    "version": "3.3.8"
+  }
+}

@@ -152,7 +152,8 @@ class BuiltinExecEnvironment(
     fun shellPrelude(): String = if (python.isAvailable) {
         val git = "git() { python3 -m infinity_git \"\$@\"; }"
         val gitRoute = if (gitAvailable) "if [ -z \"\${INFINITY_TOOL_BRIDGE_NONCE:-}\" ]; then $git; fi" else git
-        val base = "python3() { LD_LIBRARY_PATH=\"\$INFINITY_PYEXT_DIR\" \"\$INFINITY_PYTHON\" \"\$@\"; }; python() { python3 \"\$@\"; }; " +
+        val pythonLibs = "\$INFINITY_PYEXT_DIR\${INFINITY_PYMOD_LD:+:\$INFINITY_PYMOD_LD}"
+        val base = "python3() { LD_LIBRARY_PATH=\"$pythonLibs\" \"\$INFINITY_PYTHON\" \"\$@\"; }; python() { python3 \"\$@\"; }; " +
             "$gitRoute; pip() { python3 -m infinity_pip \"\$@\"; }; pip3() { pip \"\$@\"; }"
         if (python.ffmpegAvailable) {
             "$base; ffmpeg() { LD_LIBRARY_PATH=\"\$INFINITY_PYEXT_DIR\" \"\$INFINITY_FFMPEG\" \"\$@\"; }; " +

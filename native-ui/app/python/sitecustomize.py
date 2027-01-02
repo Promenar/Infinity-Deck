@@ -22,3 +22,39 @@ class _PackagedExtensionFinder:
 
 if _EXT_DIR:
     sys.meta_path.append(_PackagedExtensionFinder)
+
+
+def _plugin_extensions():
+    # 宿主只传已验签、逐项核对过的 wheel 和安装库路径对。绝不扫描库目录或按导入名拼文件名。
+    paths = iter(os.environ.get("INFINITY_PYMOD_FILES", "").split(os.pathsep))
+    modules = {}
+    for wheel, candidate in zip(paths, paths):
+        filename = os.path.basename(candidate)
+        if not (wheel in sys.path and wheel.endswith(".whl") and os.path.isabs(wheel)
+                and os.path.isabs(candidate) and os.path.realpath(candidate) == candidate
+                and filename.startswith("libpymod_") and filename.endswith(".so")):
+            continue
+        name = filename.removeprefix("libpymod_").removesuffix(".so")
+        if "." not in name or not all(part.isidentifier() for part in name.split(".")):
+            continue
+        parent = os.path.join(wheel, *name.split(".")[:-1])
+        modules[(name, parent)] = candidate
+    return modules
+
+
+class _PluginExtensionFinder:
+    modules = _plugin_extensions()
+
+    @classmethod
+    def find_spec(cls, name, path=None, target=None):
+        # 必须来自该插件的父包，宿主、其它插件和用户安装的同名包不能借入扩展。
+        for parent in path or ():
+            candidate = cls.modules.get((name, parent))
+            if candidate and os.path.isfile(candidate) and not os.path.islink(candidate):
+                loader = importlib.machinery.ExtensionFileLoader(name, candidate)
+                return importlib.util.spec_from_file_location(name, candidate, loader=loader)
+        return None
+
+
+if _PluginExtensionFinder.modules:
+    sys.meta_path.append(_PluginExtensionFinder)

@@ -2244,7 +2244,7 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
     private val runtimeDataMonitor by lazy {
         com.promenar.infinity.data.exec.RuntimeDataMonitor(File(applicationInfo.dataDir))
     }
-    private val backgroundCommandRunner by lazy {
+    internal val backgroundCommandRunner by lazy {
         com.promenar.infinity.data.exec.BuiltinCommandRunner(
             groupLauncher = listOf("/system/bin/setsid"), shell = "/system/bin/sh",
             signaller = com.promenar.infinity.data.exec.AndroidProcessGroupSignaller,
@@ -2262,7 +2262,7 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
             com.promenar.infinity.data.exec.PackagedHostTools(File(it))
         }
     }
-    private val hostGit by lazy {
+    internal val hostGit by lazy {
         packagedHostTools?.let { tools ->
             com.promenar.infinity.data.exec.GitHostBroker(tools, com.promenar.infinity.data.exec.GitHostConfig(cacheDir, tools))
         }
@@ -2278,7 +2278,7 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
             refreshPeers = { tailnetManager.refresh().peers },
         ))
     }
-    private val hostToolBridge by hostToolBridgeOwner
+    internal val hostToolBridge by hostToolBridgeOwner
 
     override fun onTerminate() {
         try {

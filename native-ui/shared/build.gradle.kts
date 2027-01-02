@@ -731,6 +731,9 @@ kotlin {
         }
 
         androidMain {
+            if (providers.gradleProperty("infinity.pluginLab").orNull in setOf("split", "linux", "full")) {
+                kotlin.srcDir("src/pluginBench/kotlin")
+            }
             kotlin.srcDir(currentRoomSchemaContracts.flatMap { it.outputDirectory })
             kotlin.srcDir(buildConfigShim.flatMap { it.outputDirectory })
 

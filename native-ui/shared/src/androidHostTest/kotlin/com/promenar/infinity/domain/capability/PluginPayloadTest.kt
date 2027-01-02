@@ -5,6 +5,7 @@ import com.promenar.infinity.infra.util.Sha256Utils
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.file.Files
+import java.util.zip.CRC32
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import org.junit.jupiter.api.Test
@@ -24,10 +25,16 @@ class PluginPayloadTest {
         tool to library,
     )
 
-    private fun zip(files: Map<String, ByteArray>) = ByteArrayOutputStream().apply {
+    private fun zip(files: Map<String, ByteArray>, stored: Boolean = false) = ByteArrayOutputStream().apply {
         ZipOutputStream(this).use { output ->
             for ((path, bytes) in files) {
-                output.putNextEntry(ZipEntry(path))
+                val item = ZipEntry(path)
+                if (stored) {
+                    item.method = ZipEntry.STORED
+                    item.size = bytes.size.toLong()
+                    item.crc = CRC32().apply { update(bytes) }.value
+                }
+                output.putNextEntry(item)
                 output.write(bytes)
                 output.closeEntry()
             }
@@ -37,6 +44,7 @@ class PluginPayloadTest {
     private fun apk(
         files: Map<String, ByteArray> = payload,
         manifest: String = descriptor,
+        stored: Boolean = false,
         checks: String = files.entries.joinToString(",", "{", "}") {
             """"${it.key}":"${Sha256Utils.hash(it.value)}""""
         },
@@ -44,7 +52,7 @@ class PluginPayloadTest {
         val bytes = zip(files + mapOf(
             "assets/infinity/plugin.json" to manifest.encodeToByteArray(),
             "assets/infinity/payload.json" to checks.encodeToByteArray(),
-        ))
+        ), stored)
         root.resolve("base.apk").writeBytes(bytes)
         for (file in listOf(extension, tool)) {
             root.resolve(file.substringAfterLast('/')).apply {
@@ -60,6 +68,74 @@ class PluginPayloadTest {
 
     private fun prepare(entry: PluginEntry, cache: File = root) =
         PluginPayload.prepare(entry, root.resolve("base.apk"), root, cache, setOf("host_module"))
+
+    private val nested = "lib/arm64-v8a/libpymod_numpy._core._multiarray_umath.so"
+    private val blas = "lib/arm64-v8a/libscipy_openblas64_-43b7a4ce.so"
+    private val cpp = "lib/arm64-v8a/libc++_shared-d523468d.so"
+    private val split = mapOf(
+        nested to library,
+        blas to library,
+        cpp to library,
+        wheel to zip(mapOf("numpy/__init__.py" to library, "numpy/_core/__init__.py" to library)),
+    )
+
+    private fun splitApk(files: Map<String, ByteArray> = split, stored: Boolean = true): PluginEntry {
+        val entry = apk(files, descriptor.replace(":1", ":2"), stored)
+        for ((path, bytes) in files) {
+            if (path.startsWith("lib/")) root.resolve(path.substringAfterLast('/')).writeBytes(bytes)
+        }
+        return entry.copy(minHostProtocol = 2, maxHostProtocol = 2)
+    }
+
+    @Test fun `协议二嵌套扩展绑定同包父路径且只有哈希依赖进入解释器库目录`() {
+        val entry = splitApk(split + (blas to ByteArray(1048577)))
+        val shell = mapOf("PYTHONPATH" to "stdlib:site", "PATH" to "/system/bin")
+        prepare(entry).use { active ->
+            val env = active.environment(shell + ("LD_LIBRARY_PATH" to "host"))
+            val archive = env.getValue("PYTHONPATH").substringAfterLast(':')
+            assertThat(File(archive).readBytes()).isEqualTo(split.getValue(wheel))
+            val module = root.resolve(nested.substringAfterLast('/'))
+            assertThat(env["INFINITY_PYMOD_FILES"]).isEqualTo("$archive:${module.path}")
+            val libs = File(env.getValue("INFINITY_PYMOD_LD"))
+            assertThat(env["LD_LIBRARY_PATH"]).isEqualTo("host:${libs.path}")
+            assertThat(env["PATH"]).isEqualTo(shell["PATH"])
+            val indirect = active.environment(shell)
+            assertThat(indirect).doesNotContainKey("LD_LIBRARY_PATH")
+            assertThat(indirect["INFINITY_PYMOD_LD"]).isEqualTo(libs.path)
+            val names = listOf(blas, cpp).map { it.substringAfterLast('/') }
+            assertThat(libs.list().orEmpty().toList()).containsExactlyElementsIn(names)
+            for (name in names) {
+                val link = libs.resolve(name)
+                assertThat(Files.isSymbolicLink(link.toPath())).isTrue()
+                assertThat(link.canonicalFile).isEqualTo(root.resolve(name).canonicalFile)
+            }
+        }
+        assertThat(root.listFiles().orEmpty().any { it.isDirectory }).isFalse()
+        assertThat(root.resolve(blas.substringAfterLast('/')).length()).isEqualTo(1048577L)
+    }
+
+    @Test fun `拒绝协议降级非哈希依赖跨包模块与安装库替换`() {
+        assertThrows<IllegalArgumentException> { prepare(apk(split)) }
+        for (bad in listOf("libc.so", "libpython3.14.so", "libbad-1234abcd0.so",
+            "libpymod_host_module.x.so", "libpymod_other.x.so", "libpymod_numpy..bad.so")) {
+            assertThrows<IllegalArgumentException> { prepare(splitApk(split + ("lib/arm64-v8a/$bad" to library))) }
+        }
+        assertThrows<IllegalArgumentException> { prepare(splitApk(split - nested)) }
+        val entry = splitApk()
+        root.resolve(cpp.substringAfterLast('/')).writeText("fake")
+        assertThrows<IllegalArgumentException> { prepare(entry) }
+        assertThat(root.listFiles().orEmpty().any { it.isDirectory }).isFalse()
+        assertThat(PluginPayload.inUse(entry.id)).isFalse()
+    }
+
+    @Test fun `协议二按签名长度校验直存资源并拒绝压缩膨胀`() {
+        val many = (1..640).associate { "lib/arm64-v8a/libpymod_numpy._core.m$it.so" to library }
+        val entry = splitApk(split + many + (blas to ByteArray(4 * 1024 * 1024)))
+        prepare(entry).close()
+        assertThrows<IllegalArgumentException> { prepare(entry.copy(sizeBytes = entry.sizeBytes - 1)) }
+        assertThrows<IllegalArgumentException> { prepare(splitApk(stored = false)) }
+        assertThat(root.listFiles().orEmpty().any { it.isDirectory }).isFalse()
+    }
 
     @Test fun `并行任务释放最后一份引用后才允许管理插件`() {
         val entry = apk()

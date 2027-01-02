@@ -1,6 +1,7 @@
 """用临时 APK 和模拟 SDK 输出验证插件目录的信任边界。"""
 
 import hashlib
+import io
 import json
 from pathlib import Path
 import tempfile
@@ -47,7 +48,7 @@ class CatalogTest(unittest.TestCase):
             if content is not None:
                 apk.writestr("assets/infinity/sheet.whl", content)
                 apk.writestr("assets/infinity/payload.json", json.dumps({
-                    "assets/infinity/sheet.whl": hashlib.sha256(b"sheet").hexdigest(),
+                    "assets/infinity/sheet.whl": hashlib.sha256(content if plugin == "runtime" else b"sheet").hexdigest(),
                     **({extra: hashlib.sha256(b"test").hexdigest()} if extra and plugin=="runtime" else {}),
                 }))
             if extra:
@@ -70,6 +71,33 @@ class CatalogTest(unittest.TestCase):
     def verify(self, *, cert=CERT):
         catalog.main(["verify", "--index", str(self.output), "--cert-sha256", cert,
                       "--apk", f"office={self.apk}"])
+
+    def test_protocol_two_index_inherits_legacy_without_modifying_it(self):
+        original = self.build()
+        self.badging = self.badging.replace("plugin.office", "plugin.runtime") + "native-code: 'arm64-v8a'\n"
+        path = self.output.with_name("index-v2.json")
+        module = "lib/arm64-v8a/libpymod_numpy._core._multiarray_umath.so"
+        wheel = io.BytesIO()
+        with zipfile.ZipFile(wheel, "w") as archive:
+            archive.writestr("numpy/__init__.py", b"")
+        for lib in [module, "lib/arm64-v8a/libc++_shared-d523468d.so"]:
+            self.write_apk("runtime", extra=lib, content=wheel.getvalue(), minHostProtocol=2, maxHostProtocol=2)
+            with self.assertRaises(ValueError):
+                self.build(plugin="runtime", output=path, more=("--protocol", "2"))
+        with zipfile.ZipFile(wheel, "a") as archive:
+            archive.writestr("numpy/_core/__init__.py", b"")
+        self.write_apk("runtime", extra=module, content=wheel.getvalue(), minHostProtocol=2, maxHostProtocol=2)
+        self.apk = self.apk.rename(self.root / "runtime.apk")
+        with self.assertRaises(ValueError):
+            self.build(plugin="runtime")
+        result = self.build(plugin="runtime", output=path, more=("--protocol", "2"))
+        self.assertEqual([entry["minHostProtocol"] for entry in result["plugins"]], [1, 2])
+        self.assertEqual(json.loads(self.output.read_text()), original)
+        catalog.check_item(dict(result["plugins"][1], sizeBytes=33554433), False, CERT)
+        for minimum, maximum, size in [(1, 0, 1), (2, 3, 1), (3, 3, 1), (1, 1, 4194305), (2, 2, 2**63)]:
+            with self.assertRaises(ValueError):
+                catalog.check_item(dict(result["plugins"][1], minHostProtocol=minimum, maxHostProtocol=maximum,
+                                        sizeBytes=size), False, CERT)
 
     def test_signed_listing(self):
         row = self.build(more=("--listing", "office", "电子表格", "读取与保存工作簿"))["plugins"][0]

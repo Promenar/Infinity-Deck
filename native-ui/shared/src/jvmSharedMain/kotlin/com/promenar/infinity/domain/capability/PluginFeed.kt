@@ -2,7 +2,9 @@ package com.promenar.infinity.domain.capability
 
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.io.OutputStream
 import java.net.URI
+import java.security.DigestOutputStream
 import java.security.MessageDigest
 import java.security.Signature
 import java.security.cert.CertificateFactory
@@ -48,7 +50,7 @@ class PluginFeed internal constructor(
     }
 
     private class Feed(
-        val revision: Long, val issued: Long, val expires: Long, val index: String, val envelope: String,
+        val protocol: Int, val revision: Long, val issued: Long, val expires: Long, val index: String, val envelope: String,
     ) {
         fun validAt(time: Long) = time in issued until expires
     }
@@ -71,7 +73,7 @@ class PluginFeed internal constructor(
         val directory = PluginDirectory(trustedCertSha256)
         val restored = directory.restoreHistory(saved.getValue("history").jsonPrimitive.content, installed)
         val verified = PluginDirectory(trustedCertSha256).refresh(signed.index)
-        require(restored.plugins == verified.plugins && verified.plugins.values.all { it.sizeBytes <= MAX_APK })
+        require(restored.plugins == verified.plugins && verified.plugins.values.all { it.minHostProtocol <= signed.protocol })
         state = State(signed, directory)
         snapshot
     }
@@ -81,17 +83,21 @@ class PluginFeed internal constructor(
         installed: Map<String, Long> = emptyMap(),
         persist: (String) -> Unit,
     ): PluginDirectorySnapshot = withContext(Dispatchers.IO) {
-        val bytes = fetch(URL, MAX_FEED, false) { _, _ -> }
-        val signed = validated { verify(bytes.decodeToString(throwOnInvalidSequence = true)) }
+        val signed = try {
+            requestFeed(URL_V2, 2)
+        } catch (missing: PluginFeedUnavailable) {
+            if (state?.feed?.protocol == 2) throw missing
+            requestFeed(URL_V1, 1)
+        }
         val context = currentCoroutineContext()
         synchronized(this@PluginFeed) {
             val old = state
-            require(signed.validAt(now()))
+            require(signed.validAt(now()) && (old == null || signed.protocol >= old.feed.protocol))
             require(old == null || signed.revision > old.feed.revision || signed.envelope == old.feed.envelope)
             val next = PluginDirectory(trustedCertSha256)
             old?.let { next.restoreHistory(it.directory.exportHistory(), installed) }
             val result = validated { next.refresh(signed.index, installed) }
-            require(result.plugins.values.all { it.sizeBytes <= MAX_APK })
+            require(result.plugins.values.all { it.minHostProtocol <= signed.protocol })
             val saved = buildJsonObject {
                 put("feed", signed.envelope)
                 put("history", next.exportHistory())
@@ -103,16 +109,28 @@ class PluginFeed internal constructor(
         }
     }
 
+    private suspend fun requestFeed(url: String, protocol: Int): Feed {
+        val output = ByteArrayOutputStream()
+        fetch(url, MAX_FEED, false, output) { _, _ -> }
+        return validated {
+            verify(output.toByteArray().decodeToString(throwOnInvalidSequence = true)).also {
+                require(it.protocol == protocol)
+            }
+        }
+    }
+
+    /** 输出仅用于私有临时文件，调用方负责关闭流并在校验失败时丢弃文件。 */
     suspend fun download(
         entry: PluginEntry,
+        output: OutputStream,
         onProgress: (Long, Long) -> Unit = { _, _ -> },
-    ): ByteArray = withContext(Dispatchers.IO) {
+    ): Unit = withContext(Dispatchers.IO) {
         val current = requireNotNull(snapshot.plugins[entry.id])
         require(current == entry)
-        val bytes = fetch(requireNotNull(current.url), current.sizeBytes, true, onProgress)
-        require(bytes.size.toLong() == current.sizeBytes && bytes.sha256() == current.sha256)
+        val digest = MessageDigest.getInstance("SHA-256")
+        fetch(requireNotNull(current.url), current.sizeBytes, true, DigestOutputStream(output, digest), onProgress)
+        require(digest.digest().hex() == current.sha256)
         require(snapshot.plugins[current.id] == current)
-        bytes
     }
 
     private fun verify(envelope: String): Feed {
@@ -126,32 +144,39 @@ class PluginFeed internal constructor(
             verify(signature)
         })
         val parts = payload.decodeToString(throwOnInvalidSequence = true).split('\n', limit = 5)
-        require(parts.size == 5 && parts[0] == "Infinity-Deck-Plugin-Feed-v1")
+        require(parts.size == 5)
+        val protocol = when (parts[0]) {
+            "Infinity-Deck-Plugin-Feed-v1" -> 1
+            "Infinity-Deck-Plugin-Feed-v2" -> 2
+            else -> throw IllegalArgumentException()
+        }
         val revision = parts[1].toLong()
         val issued = parts[2].toLong()
         val expires = parts[3].toLong()
         require(revision > 0 && issued > 0 && expires > issued && expires - issued <= 30L * 86400)
         certificate.checkValidity(Date(Math.multiplyExact(issued, 1000L)))
         certificate.checkValidity(Date(Math.multiplyExact(expires, 1000L)))
-        return Feed(revision, issued, expires, parts[4], match.value)
+        return Feed(protocol, revision, issued, expires, parts[4], match.value)
     }
 
     // 独立客户端不共享账号、Cookie、缓存或日志拦截器。每次重定向重新建请求。
     private suspend fun fetch(
-        url: String, limit: Long, apk: Boolean, progress: (Long, Long) -> Unit,
-    ): ByteArray {
+        url: String, limit: Long, apk: Boolean, output: OutputStream, progress: (Long, Long) -> Unit,
+    ) {
         var target = url
         repeat(3) { hop ->
             val request = Request.Builder().url(target).header("Accept-Encoding", "identity").build()
             val call = http.newCall(request)
-            val result = suspendCancellableCoroutine<ByteArray?> { continuation ->
+            // 大包可持续传输，连接、单次读写超时和用户取消仍然生效。
+            if (apk) call.timeout().clearTimeout()
+            val result = suspendCancellableCoroutine<Boolean> { continuation ->
                 continuation.invokeOnCancellation { call.cancel() }
                 try {
                     val data = call.execute().use { response ->
                         if (response.code in REDIRECTS) {
                             require(apk && hop < 2)
                             target = checkedRedirect(response.headers("Location").single())
-                            return@use null
+                            return@use false
                         }
                         if (!apk && response.code == 404) throw PluginFeedUnavailable()
                         if (response.code != 200) throw IOException()
@@ -159,17 +184,19 @@ class PluginFeed internal constructor(
                         val size = body.contentLength()
                         require(size == -1L || (size <= limit && (!apk || size == limit)))
                         val buffer = ByteArray(32 * 1024)
-                        val output = ByteArrayOutputStream()
+                        var received = 0L
                         val stream = body.byteStream()
                         while (true) {
                             continuation.context.ensureActive()
                             val count = stream.read(buffer)
                             if (count < 0) break
-                            require(output.size().toLong() + count <= limit)
+                            require(count <= limit - received)
                             output.write(buffer, 0, count)
-                            progress(output.size().toLong(), limit)
+                            received += count
+                            progress(received, limit)
                         }
-                        output.toByteArray()
+                        require(!apk || received == limit)
+                        true
                     }
                     continuation.resumeWith(Result.success(data))
                 } catch (e: Exception) {
@@ -181,15 +208,15 @@ class PluginFeed internal constructor(
                     })
                 }
             }
-            if (result != null) return result
+            if (result) return
         }
         throw IllegalArgumentException("插件资源跳转过多。")
     }
 
     private companion object {
-        const val URL = "https://infinityware.work/plugins/feed.json"
+        const val URL_V2 = "https://infinityware.work/plugins/feed-v2.json"
+        const val URL_V1 = "https://infinityware.work/plugins/feed.json"
         const val MAX_FEED = 512L * 1024
-        const val MAX_APK = 4L * 1024 * 1024
         val ENVELOPE = Regex("""\{"payload":"([A-Za-z0-9+/=]+)","signature":"([A-Za-z0-9+/=]+)"\}""")
         val REDIRECTS = setOf(301, 302, 303, 307, 308)
         val client = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
@@ -202,7 +229,8 @@ class PluginFeed internal constructor(
             return value
         }
 
-        fun ByteArray.sha256() = MessageDigest.getInstance("SHA-256").digest(this).joinToString("") { "%02x".format(it) }
+        fun ByteArray.sha256() = MessageDigest.getInstance("SHA-256").digest(this).hex()
+        fun ByteArray.hex() = joinToString("") { "%02x".format(it) }
 
         inline fun <T> validated(block: () -> T): T = try {
             block()

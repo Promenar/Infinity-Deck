@@ -10,14 +10,36 @@
 
 ## 信任与版本
 
-- 官网静态源为 `https://infinityware.work/plugins/feed.json`。`website/public/plugins/index.json` 是生成目录的原始数据，客户端仅接受独立签名的 feed。APK 位于 `https://github.com/Promenar/Infinity-Deck/releases/download/<tag>/<filename>.apk`。只接受受限 HTTPS 跳转，不携带账号信息。目录请求不跟随跳转。
+- 新版先读取 `https://infinityware.work/plugins/feed-v2.json`。仅在该地址返回 404 且本机从未接受新版目录时尝试同目录的 `feed.json`。签名绑定协议地址，过期、签名错误和已接入新版后禁止降级。`website/public/plugins/index.json` 是生成目录的原始数据，客户端仅接受独立签名的 feed。APK 位于 `https://github.com/Promenar/Infinity-Deck/releases/download/<tag>/<filename>.apk`。只接受受限 HTTPS 跳转，不携带账号信息。目录请求不跟随跳转。
 - 侧载 APK 内置 `assets/plugins/feed.der` 和 `assets/plugins/apk.sha256`，分别固定目录公钥证书与插件签名证书指纹。签名私钥须保存在仓库外的专用私有目录。目录和 APK 使用不同的密钥。发布前须与目标宿主预置材料核对。更换信任根需另行制定迁移方案。
 - 目录签名覆盖修订号、签发时间、失效时间和完整条目。修订号递增，同修订只接受完全相同的签名正文。有效期至多 30 天，期满前必须重新签发，即便内容不变。过期后暂停新下载与新启用，已授权且仍通过本机验证的插件可离线使用。撤下插件后重新签发，设备成功刷新后停止为新任务加载它。离线设备不能立即收到撤销。首次安装和清除应用数据后没有历史修订号。
 - 下载时限量并核对 SHA-256，交给系统安装器前再次核对当前目录和文件。校验包名、版本、签名和无代码资源包约束。每次执行复核安装实例、APK 及载荷摘要。插件和宿主同权限执行，官方发布者须审核插件实现、第三方依赖及分发许可。不要将无 DEX 视作无风险。
-- 插件 ID 为小写字母开头的字母、数字和下划线组合，最长 63 位。包名为 `com.promenar.infinity.plugin.<id>`。当前接受协议 1、最低 SDK 31、纯 Python wheel、arm64 的 CPython 扩展与独立命令。单个 APK 至多 4 MiB，最多 16 个载荷，每个不超过 1 MiB。命令名沿用 `libdecksum.so → decksum`，扩展沿用 `libpyext_stats.so → stats`。原生命令需有可执行权限，解释器 ABI 须匹配。新 ABI、动态链接依赖或较大插件须独立验收。
+- 插件 ID 为小写字母开头的字母、数字和下划线组合，最长 63 位。包名为 `com.promenar.infinity.plugin.<id>`。最低 SDK 31。旧协议 1 限制单个 APK 至多 4 MiB、16 个载荷、每个 1 MiB，仅用于兼容旧宿主。协议 2 不沿用这三项配额。命令名沿用 `libdecksum.so → decksum`，扩展沿用 `libpyext_stats.so → stats`。原生命令需有可执行权限，解释器 ABI 须匹配。新 ABI、动态链接依赖或较大插件须独立验收。
 - 单个插件应自带所需载荷，不自动安装其他 APK。模块名和命令名须全局唯一。内置路径优先，插件按 ID 排序追加。不同插件提供同名模块可能造成遮蔽，发布时应排查。
 
-## 制作与签名
+## 首批本地候选
+
+| ID | 随包提供 | 能力边界 |
+|---|---|---|
+| network | requests、urllib3、certifi、idna、charset-normalizer | 依赖设备联网、DNS 与 TLS 信任 |
+| office | openpyxl、et-xmlfile、XlsxWriter、pypdf、docx2txt、defusedxml | 表格读写、PDF 处理、DOCX 文本提取，不含办公软件或 OCR |
+| science | NumPy、tabulate、PyPNG | arm64，CPython 3.14。PNG 读写只覆盖图像任务的一部分 |
+| developer | QuickJS 的 deckjs、PPCI、legacy-cgi | arm64，支持 JS 脚本和部分交叉编译，仍缺 Node、npm 和系统 C 工具链 |
+
+从仓库根执行。先准备依赖和命令，离线阶段使用本地签名工具。输入目录须来自可信构建，输出目录须为新目录。脚本只生成本机候选，候选 URL 和修订号不表示已经发布。正式发布前还须核对每项依赖许可、ABI、宿主和签名目录的历史版本。
+
+```sh
+python3 -B scripts/plugins/official/build.py --fetch --cache "$CACHE"
+python3 -B scripts/plugins/official/quickjs.py --out "$JS"
+python3 -B scripts/plugins/official/build.py --cache "$CACHE" --quickjs "$JS" --sign-dir "$SIGN_DIR" --out "$OUT"
+python3 -B -m unittest discover -s scripts/plugins/official
+```
+
+协议 2 使用 `--protocol 2` 制作插件、验证索引和签发 `feed-v2.json`。APK 内载荷必须直存，下载、交接、执行都校验实际文件。下载前检查临时目录空间，加载 wheel 时再次检查空间。原生文件由系统安装器解包，安装容量由系统判断。签名目录元数据仍限 512 KiB，单包摘要清单按实际路径长度和摘要计算，APK 还受 ZIP 格式与系统安装器约束。新建或更新的插件需要用户手动启用。
+
+NumPy 的 Android wheel 拆成纯 Python 资源与安装库。包内子模块以 `libpymod_包.模块.so` 存储，依赖保留哈希后缀。加载器只为同一 wheel 的父包提供匹配的扩展。PPCI 从 wheel 读取内置语法资源，附带原始许可证。QuickJS 的版权和许可证可通过 `deckjs --license` 查看。
+
+## 协议 1 制作与签名
 
 在仓库根执行。下列变量分别指向本机 SDK 工具、仓外签名目录、待发布的可信源文件和本地输出。APK 使用 RSA PKCS#8 DER 私钥和 DER 证书，目录使用另一套 RSA PEM 私钥与 DER 证书。私钥文件仅本人可读，签名脚本不回显内容。独立插件版本号须递增。请先在隔离位置准备新文件名。
 
@@ -73,7 +95,7 @@ python3 -B scripts/plugins/lab/verify_host.py "$MODE" "$APK" --inputs "$F"
 
 只在专用测试身份上安装，始终核对最终 APK 清单和文件。split 与 full 使用相同的调试宿主包名，交错比较前须保存产物，不能同时安装。系统安装器可能要求用户确认。安装好 split 后先运行 `python3 -B scripts/plugins/lab/probe.py --index artifacts/plugin-lab/index.json`，再安装独立办公与运行时 APK 并复测。切换到 office2.apk 时先刷新清单，验证待更新状态，再更新插件。用 `--hold` 在模块加载后停留四秒以验证运行中移除。Linux 对照只在独立 linuxlab 身份接受 lab.PREPARE 和 lab.OFFICE 两个固定动作，准备阶段安装 Alpine 的 Python。测试完成后清理本轮创建的实验身份。
 
-验收仅涉及独立进程的受控工作区。宿主不接受用户指定命令，不读取用户会话，静态目录由 ADB 放入调试应用。宿主与插件之间没有常驻服务。实验宿主限制每个候选 APK 不超过 4 MiB，最多 16 个载荷文件，每个不超过 1 MiB。这些限制仅用于小型样本。实验入口与正式管理页的启用状态独立。
+验收仅涉及独立进程的受控工作区。宿主不接受用户指定命令，不读取用户会话，静态目录由 ADB 放入调试应用。宿主与插件之间没有常驻服务。旧版实验广播限制每个候选 APK 不超过 4 MiB，最多 16 个载荷文件，每个不超过 1 MiB。这些限制仅用于小型样本。实验入口与正式管理页的启用状态独立。
 
 设备连续发起后台调试广播时可能出现无回执。记录为未测，不纳入耗时。需复测时确认没有正在执行的实验，再运行 `adb shell am force-stop com.promenar.infinity.debug.barelab` 后单次调用 probe.py。该方法只用于独立测试包，结果应标明每次重启实验宿主。
 
@@ -98,3 +120,28 @@ adb -s "$TEST_SERIAL" shell am broadcast -n "$HOST/com.promenar.infinity.plugins
 ```
 
 验收时比对启用前、页面手动启用两项后、关闭原生插件后及重启后的固定广播结果。启用时应同时返回 `python=true,shell=true`。复测同版本重装时，系统换包后须重新启用。脚本使用本地签名缓存和 ADB 安装，只覆盖正式解析、状态、启用和执行入口。HTTPS、跳转、签名、失效、取消与摘要另有主机测试。真实公网上线验收须独立验证官网、发布资产、系统来源确认和应用内安装返回。
+
+## 协议 2 隔离基准
+
+使用上文三种实验构建中的 split 和 linux。先按实验步骤生成基础输入，确保 `$F/host/plugins` 不存在。独立核对两份宿主 APK 内的 `assets/plugins/feed.der`、`assets/plugins/apk.sha256` 与产品公开材料逐字节相同。不要将管理页实验的临时信任根混用到此流程。使用指定设备，先检查六个测试包名都未占用。每次构建后另存并验证对应 APK。
+
+1. 在本机执行下方命令生成签名缓存。ADB 只将缓存写入独立 barelab 的私有目录。安装候选和两个测试宿主时保留系统安全验证，不自动打开任何日常应用的插件。
+2. 对 barelab 先运行 `lab.RUN`，再执行一次 `lab.ENABLE`，确认四项都启用后重复 `lab.RUN`。linuxlab 先执行 `lab.PREPARE`，等到环境就绪再执行 `lab.RUN`。Linux 安装 Python 与 Node.js，不挂载内置插件。固定样本对公网仅访问 PyPI 的公开元数据，不使用用户凭据。
+3. 每次发起动作前将上一次的回执另存，确认没有进行中的样本。动作结束后以 `run-as` 读取新生成的 `files/bench.json`。执行时长包括解释器、插件装载、网络等待及失败路径，不可用作不同工作量的性能排名。验收后仅卸载本轮新建的临时身份。
+
+```sh
+PYTHONPATH=scripts/plugins/lab python3 -B - "$OUT" <<'PY'
+import json, pathlib, sys
+from prepare_manager import offline_history
+root = pathlib.Path(sys.argv[1])
+sha = pathlib.Path("native-ui/app/src/sideload/assets/plugins/apk.sha256").read_text().strip()
+with (root / "plugin-history.json").open("x") as f:
+    f.write(offline_history(json.loads((root / "index.json").read_text()),
+                            (root / "feed-v2.json").read_text(), sha))
+PY
+HOST=com.promenar.infinity.debug.barelab
+adb -s "$TEST_SERIAL" shell am force-stop "$HOST"
+adb -s "$TEST_SERIAL" shell -T "run-as $HOST sh -c 'mkdir -p no_backup; cat > no_backup/plugin-history.json'" < "$OUT/plugin-history.json"
+adb -s "$TEST_SERIAL" shell am start -W -n "$HOST/com.promenar.infinity.plugins.PluginBenchActivity" -a lab.RUN
+adb -s "$TEST_SERIAL" shell run-as "$HOST" cat files/bench.json
+```

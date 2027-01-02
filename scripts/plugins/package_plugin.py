@@ -3,7 +3,6 @@
 
 import argparse
 import hashlib
-import io
 import json
 import os
 from pathlib import Path
@@ -16,10 +15,6 @@ import zipfile
 import catalog
 from catalog import require
 import sign_feed
-
-
-PAYLOAD = re.compile(r"assets/infinity/[a-z][a-z0-9_]{0,60}[.]whl|"
-                     r"lib/arm64-v8a/lib(?:pyext_[a-z][a-z0-9_]{0,60}|deck[a-z0-9_]{1,60})[.]so")
 
 
 def check_subject(der):
@@ -40,23 +35,24 @@ def certificate_digest(path):
     return hashlib.sha256(der).hexdigest()
 
 
-def read_payloads(specs, key):
-    require(1 <= len(specs) <= 16, "载荷数量须在 1 到 16 之间")
+def read_payloads(specs, key, protocol=1):
+    require(specs and (protocol != 1 or len(specs) <= 16), "载荷数量超出协议限制")
     files = {}
     for spec in specs:
         name, sep, source = spec.partition("=")
-        require(sep and source and PAYLOAD.fullmatch(name) and name not in files, "载荷路径无效或重复")
+        require(sep and source and catalog.valid_payload(name, protocol) and name not in files, "载荷路径无效或重复")
         path = Path(source)
         require(path.is_file() and not path.is_symlink() and not path.samefile(key), "载荷须为独立普通文件")
         with path.open("rb") as stream:
-            data = stream.read(1048577)
-        require(0 < len(data) <= 1048576, "单个载荷须在 1 MiB 内")
-        if name.endswith(".whl"):
-            require(zipfile.is_zipfile(io.BytesIO(data)), "wheel 格式无效")
-        else:
-            require(data.startswith(b"\x7fELF\x02\x01") and data[18:20] == b"\xb7\x00", "仅接受 arm64 ELF")
-        files[name] = data
-    require(sum(map(len, files.values())) < 4194304, "插件体积超过上限")
+            info = os.fstat(stream.fileno())
+            require(not os.path.samestat(info, key.stat()), "载荷须独立于签名文件")
+            require(info.st_size > 0 and (protocol != 1 or info.st_size <= catalog.MIB), "载荷体积超过协议限制")
+            if name.endswith(".whl"):
+                require(zipfile.is_zipfile(stream), "wheel 格式无效")
+            else:
+                data = stream.read(20)
+                require(data.startswith(b"\x7fELF\x02\x01") and data[18:20] == b"\xb7\x00", "仅接受 arm64 ELF")
+        files[name] = (path, info)
     return files
 
 
@@ -77,13 +73,24 @@ def package(folder, args, files):
     signed = folder / "signed" / args.output.name
     signed.parent.mkdir()
     catalog.sdk(args.build_tools, "aapt2", "link", "-I", args.android_jar, "--manifest", manifest, "-o", unsigned)
-    descriptor = dict(id=args.id, minHostProtocol=catalog.HOST_PROTOCOL, maxHostProtocol=catalog.HOST_PROTOCOL)
-    hashes = {name: hashlib.sha256(data).hexdigest() for name, data in files.items()}
-    with zipfile.ZipFile(unsigned, "a", zipfile.ZIP_STORED) as archive:
+    descriptor = dict(id=args.id, minHostProtocol=args.protocol, maxHostProtocol=args.protocol)
+    hashes = {}
+    with zipfile.ZipFile(unsigned, "a", zipfile.ZIP_STORED, allowZip64=False) as archive:
         archive.writestr(catalog.DESCRIPTOR, json.dumps(descriptor))
+        for name, (path, original) in sorted(files.items()):
+            digest = hashlib.sha256()
+            item = zipfile.ZipInfo(name)
+            item.file_size = original.st_size
+            with path.open("rb") as stream, archive.open(item, "w") as output:
+                info = os.fstat(stream.fileno())
+                require(os.path.samestat(info, original) and info.st_ctime_ns == original.st_ctime_ns,
+                        "打包前载荷已变化")
+                for block in iter(lambda: stream.read(catalog.MIB), b""):
+                    output.write(block)
+                    digest.update(block)
+                require(os.fstat(stream.fileno()).st_ctime_ns == original.st_ctime_ns, "打包时载荷已变化")
+            hashes[name] = digest.hexdigest()
         archive.writestr("assets/infinity/payload.json", json.dumps(hashes, sort_keys=True))
-        for name in sorted(files):
-            archive.writestr(name, files[name])
     catalog.sdk(args.build_tools, "zipalign", "-P", "16", "4", unsigned, aligned)
     catalog.sdk(args.build_tools, "apksigner", "sign", "--key", args.key, "--cert", args.cert,
                 "--v4-signing-enabled", "false", "--out", signed, aligned)
@@ -97,6 +104,7 @@ def package(folder, args, files):
 
 def main(argv=None):
     cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("--protocol", type=int, choices=(1, 2), default=1)
     cli.add_argument("--id", required=True)
     cli.add_argument("--code", type=int, required=True)
     cli.add_argument("--version", required=True)
@@ -116,7 +124,7 @@ def main(argv=None):
     args.key = sign_feed.private_file(args.key)
     args.lab = False
     args.cert_sha256 = certificate_digest(args.cert)
-    files = read_payloads(args.payload, args.key)
+    files = read_payloads(args.payload, args.key, args.protocol)
     native = any(name.startswith("lib/") for name in files)
     require((args.id != "office" or not native) and (args.id != "runtime" or native), "插件 ABI 不符")
     args.output.parent.mkdir(parents=True, exist_ok=True)
@@ -127,5 +135,5 @@ def main(argv=None):
 if __name__ == "__main__":
     try:
         main()
-    except (ValueError, OSError, subprocess.TimeoutExpired, zipfile.BadZipFile):
+    except (ValueError, OSError, subprocess.TimeoutExpired, zipfile.BadZipFile, zipfile.LargeZipFile):
         sys.exit("插件封装失败，请核对本地 SDK、载荷、签名身份和输出位置。")

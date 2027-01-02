@@ -26,10 +26,23 @@ class FeedTest(unittest.TestCase):
                        capture_output=True, check=True)
         self.key.chmod(0o600)
 
-    def sign(self, revision=1, cert="ab" * 32, days=7):
+    def sign(self, revision=1, cert="ab" * 32, days=7, protocol=1):
         sign_feed.main(["--index", str(self.index), "--cert-sha256", cert, "--feed-cert", str(self.der),
                         "--key", str(self.key), "--revision", str(revision), "--valid-days", str(days),
-                        "--output", str(self.out)])
+                        "--output", str(self.out), "--protocol", str(protocol)])
+
+    def test_v2_has_own_path_and_signature_header(self):
+        self.sign()
+        original = self.out.read_bytes()
+        with self.assertRaises(ValueError):
+            self.sign(2, protocol=2)
+        self.out = self.out.with_name("feed-v2.json")
+        with self.assertRaises(ValueError):
+            self.sign(1, protocol=2)
+        self.sign(2, protocol=2)
+        payload = base64.b64decode(json.loads(self.out.read_bytes())["payload"])
+        self.assertTrue(payload.startswith(b"Infinity-Deck-Plugin-Feed-v2\n2\n"))
+        self.assertEqual(self.out.with_name("feed.json").read_bytes(), original)
 
     def test_signature_and_monotonic_revision(self):
         self.sign()

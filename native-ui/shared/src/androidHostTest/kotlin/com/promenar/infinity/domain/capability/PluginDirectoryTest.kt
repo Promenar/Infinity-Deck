@@ -26,6 +26,23 @@ class PluginDirectoryTest {
         return """{"schemaVersion":1,"channel":"$channel","plugins":[${entries.joinToString()}]}"""
     }
 
+    @Test fun `新旧协议共存并保留签名长整型字节数和兼容范围`() {
+        val legacy = item("old").replace("maxHostProtocol\":1", "maxHostProtocol\":3")
+        val modern = item("new").replace("HostProtocol\":1", "HostProtocol\":2")
+            .replace("2048", "4294967296")
+        assertThrows<IllegalArgumentException> {
+            PluginDirectory(cert).refresh(index(legacy.replace("2048", "4194305")))
+        }
+        val result = directory.refresh(index(legacy, modern))
+        assertThat(result.plugins.getValue("new").minHostProtocol).isEqualTo(2)
+        assertThat(result.plugins.getValue("new").sizeBytes).isEqualTo(4294967296L)
+        assertThat(PluginDirectory(cert).restoreHistory(directory.exportHistory()).plugins).isEqualTo(result.plugins)
+        for (bad in listOf(modern.replace("maxHostProtocol\":2", "maxHostProtocol\":3"),
+            modern.replace("HostProtocol\":2", "HostProtocol\":3"))) {
+            assertThrows<IllegalArgumentException> { PluginDirectory(cert).refresh(index(bad)) }
+        }
+    }
+
     @Test fun `签名目录支持未知插件名称与用途并拒绝不完整文案`() {
         val row = item("sheets").trimEnd().dropLast(1)
         val listing = row + ""","title":"电子表格","summary":"读写工作簿"}"""

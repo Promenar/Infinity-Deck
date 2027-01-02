@@ -62,12 +62,14 @@ class PackagePluginTest(unittest.TestCase):
         self.assertEqual(catalog.signed_descriptor(apk, plugin, [])["id"], "office")
         return dict(versionCode=2, versionName="1.1.0")
 
-    def build(self, *payloads):
+    def build(self, *payloads, protocol=None):
         argv = ["--id", "office", "--code", "2", "--version", "1.1.0", "--key", str(self.key),
                 "--cert", str(self.root / "public.der"), "--output", str(self.output),
                 "--build-tools", str(self.root), "--android-jar", str(self.root / "android.jar")]
         for spec in payloads or (self.payload,):
             argv.extend(["--payload", spec])
+        if protocol is not None:
+            argv.extend(["--protocol", str(protocol)])
         package_plugin.main(argv)
 
     def test_manifest_payload_alignment_and_no_overwrite(self):
@@ -85,6 +87,29 @@ class PackagePluginTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.build(*specs)
         self.assertFalse(self.commands)
+
+    def test_protocol_two_requires_opt_in_and_preserves_sonames(self):
+        native = self.root / "module.so"
+        native.write_bytes(b"\x7fELF\x02\x01" + bytes(12) + b"\xb7\x00" + bytes(1048576))
+        names = ["libpymod_numpy._core._multiarray_umath.so", "libscipy_openblas64_-43b7a4ce.so",
+                 "libc++_shared-d523468d.so"]
+        specs = [f"lib/arm64-v8a/{name}={native}" for name in names]
+        with self.assertRaises(ValueError):
+            package_plugin.read_payloads(specs, self.key)
+        self.assertEqual(list(package_plugin.read_payloads(specs, self.key, 2)),
+                         [f"lib/arm64-v8a/{name}" for name in names])
+        for invalid in ["libpymod_numpy..core.so", "libpymod_numpy.0a.so", "libc++_shared.so", "libfoo-1234.so"]:
+            with self.assertRaises(ValueError):
+                package_plugin.read_payloads([f"lib/arm64-v8a/{invalid}={native}"], self.key, 2)
+
+    def test_protocol_two_descriptor_and_limits(self):
+        self.build(self.payload, protocol=2)
+        descriptor = catalog.signed_descriptor(self.output, "office", [])
+        self.assertEqual((descriptor["minHostProtocol"], descriptor["maxHostProtocol"]), (2, 2))
+        specs = [f"assets/infinity/test{i}.whl={self.wheel}" for i in range(65)]
+        self.assertEqual(len(package_plugin.read_payloads(specs, self.key, 2)), 65)
+        with self.assertRaises(ValueError):
+            package_plugin.read_payloads(specs[:17], self.key)
 
     def test_inspection_failure_does_not_publish(self):
         with mock.patch("catalog.inspect_apk", side_effect=ValueError("签名不匹配")):

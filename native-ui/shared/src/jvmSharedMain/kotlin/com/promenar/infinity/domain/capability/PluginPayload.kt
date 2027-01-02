@@ -4,10 +4,13 @@ import com.promenar.infinity.infra.util.Sha256Utils
 import java.io.Closeable
 import java.io.DataInputStream
 import java.io.File
+import java.io.OutputStream
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.Path
 import java.nio.file.StandardOpenOption.CREATE_NEW
+import java.security.MessageDigest
+import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -20,14 +23,25 @@ internal class PluginPayload private constructor(private val cache: Path) : Clos
     private val directories = mutableMapOf<String, Path>()
     private val files = mutableListOf<Path>()
     private val python = mutableListOf<String>()
+    private val moduleFiles = mutableListOf<String>()
 
     fun environment(base: Map<String, String>): Map<String, String> = base.toMutableMap().apply {
-        fun append(key: String, paths: List<String>) {
-            val current = base[key]?.takeIf { it.isNotBlank() } ?: return
-            if (paths.isNotEmpty()) put(key, (listOf(current) + paths).joinToString(File.pathSeparator))
+        fun append(key: String, paths: List<String>, create: Boolean = false) {
+            val current = base[key]?.takeIf { it.isNotBlank() }
+            if (paths.isNotEmpty() && (create || current != null)) {
+                put(key, (listOfNotNull(current) + paths).joinToString(File.pathSeparator))
+            }
         }
         append("PATH", listOfNotNull(directories["bin"]?.toString()))
         append("PYTHONPATH", python + listOfNotNull(directories["ext"]?.toString()))
+        if (!base["PYTHONPATH"].isNullOrBlank()) {
+            // 只向直接运行的解释器追加库目录。普通 shell 由 python3 函数按需添加。
+            append("INFINITY_PYMOD_FILES", moduleFiles, create = true)
+            directories["deps"]?.let {
+                append("INFINITY_PYMOD_LD", listOf(it.toString()), create = true)
+                append("LD_LIBRARY_PATH", listOf(it.toString()))
+            }
+        }
     }
 
     private fun target(kind: String, name: String): Path {
@@ -54,6 +68,7 @@ internal class PluginPayload private constructor(private val cache: Path) : Clos
         files.clear()
         directories.clear()
         python.clear()
+        moduleFiles.clear()
     }
 
     private fun load(entry: PluginEntry, zip: ZipFile, libraries: File?, reserved: Set<String>) {
@@ -66,64 +81,112 @@ internal class PluginPayload private constructor(private val cache: Path) : Clos
             if (!item.isDirectory && (name.startsWith("assets/") || name.startsWith("lib/")) &&
                 name != DESCRIPTOR && name != PAYLOAD) resources.add(name)
         }
-        require(1 in entry.minHostProtocol..entry.maxHostProtocol)
+        val split = entry.minHostProtocol == 2
         require(zip.manifest(DESCRIPTOR, 4096) == buildJsonObject {
             put("id", entry.id)
             put("minHostProtocol", entry.minHostProtocol)
             put("maxHostProtocol", entry.maxHostProtocol)
         })
-        val hashes = zip.manifest(PAYLOAD, 65536)
-        require(hashes.size in 1..16 && hashes.keys == resources)
+        // 协议二的清单由实际路径、每项 64 位十六进制摘要和 JSON 标点组成。
+        // 路径限定为 ASCII，按清单生成器的最大序列化长度分配，不用固定大小间接限制文件数。
+        val manifestBytes = if (split) {
+            Math.toIntExact(2L + resources.sumOf { it.length.toLong() + 64 + 8 })
+        } else 65536
+        val hashes = zip.manifest(PAYLOAD, manifestBytes)
+        require(hashes.isNotEmpty() && hashes.keys == resources)
+        if (!split) require(hashes.size <= 16)
         val native = resources.any { it.startsWith("lib/") }
         require(entry.abis == if (native) listOf("arm64-v8a") else emptyList<String>())
+        // 协议二只接受直存载荷，累计读取量不超过签名包自身，防止重叠条目放大。
+        var remaining = entry.sizeBytes
+        val packages = mutableMapOf<String, String>()
+        val modules = mutableMapOf<String, String>()
+        val buffer = ByteArray(64 * 1024)
         for ((name, hash) in hashes) {
             val wheel = WHEEL.matches(name)
-            val extension = EXTENSION.matchEntire(name)
-            require(wheel || extension != null || COMMAND.matches(name))
-            val data = zip.bytes(name, 1048576)
-            require(hash == JsonPrimitive(Sha256Utils.hash(data)))
+            val extension = EXTENSION.matchEntire(name)?.groupValues?.get(1)
+            val nested = if (split) NESTED.matchEntire(name)?.groupValues?.get(1) else null
+            val dependency = split && DEPENDENCY.matches(name)
+            require(wheel || extension != null || nested != null || dependency || COMMAND.matches(name))
+            val item = requireNotNull(zip.getEntry(name))
+            if (split) {
+                require(item.method == ZipEntry.STORED && item.compressedSize == item.size)
+                require(item.size in 1..remaining)
+                remaining -= item.size
+            } else {
+                require(item.size in 1..MIB)
+            }
             val filename = name.substringAfterLast('/')
+            require(filename.length <= 255)
             if (wheel) {
+                if (split) require(item.size <= cache.toFile().usableSpace)
                 val path = target("wheel", filename)
                 Files.newOutputStream(path, CREATE_NEW).use { output ->
                     files.add(path)
-                    output.write(data)
+                    require(hash == zip.digest(item, buffer, output))
                 }
                 // 宿主的原生扩展使用后置查找器，须显式拦截同名模块和 Python 启动钩子。
                 ZipFile(path.toFile()).use { archive ->
                     require(archive.size() > 0)
-                    for (item in archive.entries().asSequence()) {
-                        val top = item.name.substringBefore('/').removeSuffix(".py").removeSuffix(".pyc")
+                    for (member in archive.entries().asSequence()) {
+                        val top = member.name.substringBefore('/').removeSuffix(".py").removeSuffix(".pyc")
                         require(top !in reserved)
+                        if (split) {
+                            require(!member.name.endsWith(".so"))
+                            if (member.name.endsWith("/__init__.py") || member.name.endsWith("/__init__.pyc")) {
+                                val parent = member.name.substringBeforeLast('/')
+                                packages.putIfAbsent(parent, path.toString())
+                            }
+                        }
                     }
                 }
                 python.add(path.toString())
             } else {
+                require(hash == zip.digest(item, buffer))
                 val dir = requireNotNull(libraries)
-                require(dir.isAbsolute && Files.isDirectory(dir.toPath(), NOFOLLOW_LINKS))
+                require(dir.isAbsolute && File.pathSeparatorChar !in dir.path && Files.isDirectory(dir.toPath(), NOFOLLOW_LINKS))
                 val library = dir.resolve(filename)
-                require(Files.isRegularFile(library.toPath(), NOFOLLOW_LINKS) && library.length() == data.size.toLong())
+                require(Files.isRegularFile(library.toPath(), NOFOLLOW_LINKS) && library.length() == item.size)
                 require(hash == JsonPrimitive(Sha256Utils.hashFile(library)))
-                val link = if (extension != null) {
-                    val module = extension.groupValues[1]
-                    require(module !in reserved)
-                    target("ext", "$module.so")
-                } else {
-                    require(library.canExecute())
-                    target("bin", filename.removePrefix("lib").removeSuffix(".so"))
+                val link = when {
+                    nested != null -> {
+                        require(nested.substringBefore('.') !in reserved)
+                        modules[nested] = library.path
+                        continue
+                    }
+                    dependency -> target("deps", filename)
+                    extension != null -> {
+                        require(extension !in reserved)
+                        target("ext", "$extension.so")
+                    }
+                    else -> {
+                        require(library.canExecute())
+                        target("bin", filename.removePrefix("lib").removeSuffix(".so"))
+                    }
                 }
                 files.add(Files.createSymbolicLink(link, library.toPath()))
             }
         }
+        require("deps" !in directories || modules.isNotEmpty())
+        // 清单字段顺序不固定。全包校验后再配对，禁止向其它插件或宿主包注入子模块。
+        for ((name, library) in modules) {
+            val parent = name.substringBeforeLast('.').replace('.', '/')
+            moduleFiles.add(requireNotNull(packages[parent]))
+            moduleFiles.add(library)
+        }
     }
 
     companion object {
+        private const val MIB = 1024L * 1024
         private const val DESCRIPTOR = "assets/infinity/plugin.json"
         private const val PAYLOAD = "assets/infinity/payload.json"
         private val RESERVED = setOf("sitecustomize", "usercustomize", "infinity_git", "infinity_pip")
         private val DEX = Regex("classes[0-9]*[.]dex")
         private val WHEEL = Regex("assets/infinity/[a-z][a-z0-9_]{0,60}[.]whl")
         private val EXTENSION = Regex("lib/arm64-v8a/libpyext_([a-z][a-z0-9_]{0,60})[.]so")
+        private const val IDENTIFIER = "[a-zA-Z_][a-zA-Z0-9_]{0,60}"
+        private val NESTED = Regex("lib/arm64-v8a/libpymod_($IDENTIFIER(?:[.]$IDENTIFIER){1,6})[.]so")
+        private val DEPENDENCY = Regex("lib/arm64-v8a/lib[a-zA-Z][a-zA-Z0-9_+]{0,60}-[0-9a-f]{8}[.]so")
         private val COMMAND = Regex("lib/arm64-v8a/libdeck[a-z0-9_]{1,60}[.]so")
 
         private val active = mutableMapOf<String, Int>()
@@ -132,7 +195,9 @@ internal class PluginPayload private constructor(private val cache: Path) : Clos
         fun prepare(entry: PluginEntry, apk: File, libraries: File?, cache: File, hostModules: Set<String>): PluginPayload {
             require(cache.isAbsolute && File.pathSeparatorChar !in cache.path && Files.isDirectory(cache.toPath(), NOFOLLOW_LINKS))
             require(Files.isRegularFile(apk.toPath(), NOFOLLOW_LINKS) && apk.length() == entry.sizeBytes)
-            require(entry.sizeBytes in 1..4194304L && Sha256Utils.hashFile(apk) == entry.sha256)
+            requirePluginProtocol(entry.minHostProtocol, entry.maxHostProtocol)
+            require(entry.sizeBytes > 0 && (entry.minHostProtocol != 1 || entry.sizeBytes <= 4 * MIB))
+            require(Sha256Utils.hashFile(apk) == entry.sha256)
             val result = PluginPayload(cache.toPath())
             synchronized(active) {
                 active[entry.id] = (active[entry.id] ?: 0) + 1
@@ -145,6 +210,23 @@ internal class PluginPayload private constructor(private val cache: Path) : Clos
                 result.close()
                 throw failure
             }
+        }
+
+        /** 限定实际读取量，流式核对原生库与 wheel，避免在堆内同时保留多份大文件。 */
+        private fun ZipFile.digest(item: ZipEntry, buffer: ByteArray, output: OutputStream? = null): JsonPrimitive {
+            val digest = MessageDigest.getInstance("SHA-256")
+            getInputStream(item).use { input ->
+                var remaining = item.size
+                while (remaining > 0) {
+                    val count = input.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
+                    require(count > 0)
+                    digest.update(buffer, 0, count)
+                    output?.write(buffer, 0, count)
+                    remaining -= count
+                }
+                require(input.read() == -1)
+            }
+            return JsonPrimitive(digest.digest().joinToString("") { "%02x".format(it) })
         }
 
         private fun ZipFile.bytes(path: String, maximum: Int): ByteArray {

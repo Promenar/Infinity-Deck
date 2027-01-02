@@ -3,6 +3,8 @@
         <intent><action android:name="com.promenar.infinity.pluginlab.DISCOVER" /></intent>
     </queries>
     <application>
+        <activity android:name="com.promenar.infinity.plugins.PluginBenchActivity"
+            android:permission="android.permission.DUMP" android:exported="true" />
         <activity android:name="com.promenar.infinity.plugins.PluginManagerLabActivity"
             android:permission="android.permission.DUMP" android:exported="true" />
         <receiver android:name="com.promenar.infinity.plugins.PluginExecutionReceiver"
