@@ -24,11 +24,31 @@ TASKS = (
 )
 
 
+NATURAL = (
+    "请把这三笔订单整理成可编辑的 orders.xlsx。第一行依次是商品、单价、数量、金额。依次录入咖啡 18 元 3 杯、茶 12 元 5 杯、果汁 16 元 2 杯。最后一行合计，调整单价或数量后金额和总额要自动更新。",
+    "给周报做一张 960×540 像素的折线图 trend.png，横轴是 Mon 到 Sun，订单量依次为 12、23、15、36、28、45、39。请在每个点旁标明数值，白底蓝线。",
+    "请把工单编号 DECK-75042 做成可扫码的黑白二维码 ticket.png，扫码后只显示这个编号。图片至少 400×400 像素，四周留白。",
+)
+TASKS += NATURAL
+WORKSPACE = {"list_files", "list_directory", "read_file", "write_file", "patch_file", "create_file",
+             "create_directory", "file_info", "search_files", "find_files", "glob", "grep",
+             "python_exec", "shell_exec", "run_script", "python_sandbox", "read_skill", "list_skills",
+             "skill_read", "read_skill_file", "list_directory_tree", "inspect_file"}
+
+
+def functions(body):
+    return [it["function"] for it in body.get("tools", [])
+            if it.get("function", {}).get("name") in WORKSPACE]
+
+
 def prompt(body, issued=None):
-    selected = [it["function"] for it in body.get("tools", [])
-                if it.get("function", {}).get("name") == "shell_exec"]
-    if len(selected) != 1:
-        raise ValueError("缺少命令工具")
+    return build_request(body, issued)[1]
+
+
+def build_request(body, issued=None):
+    selected = functions(body)
+    if not selected:
+        raise ValueError("无工作区工具")
     history = []
     issued = issued or {}
     task = None
@@ -52,7 +72,10 @@ def prompt(body, issued=None):
                 if not task or issued.get(key, (None,))[0] != task:
                     raise ValueError("调用不属于本题")
                 pending.add(key)
-                history.append(dict(role=role, calls=[issued[key][1]]))
+                previous = issued[key][1]
+                if isinstance(previous, dict):
+                    previous = dict(previous, arguments=json.loads(previous["arguments"]))
+                history.append(dict(role=role, calls=[previous]))
         elif role == "tool":
             key = row.get("tool_call_id")
             if key not in pending:
@@ -61,14 +84,35 @@ def prompt(body, issued=None):
             history.append(dict(role=role, text=text[-2500:]))
     if not task:
         raise ValueError("未收到题面")
-    return ("你正在为手机应用的合成会话做决策。不要使用 Mac 主机工具。根据手机上的真实工具说明、"
+    if pending:
+        raise ValueError("缺失配对回执")
+    if task in NATURAL:
+        return task, ("你是手机应用中的智能体。只处理下列用户的工作区任务。不要调用主机工具。"
+                '返回一个 JSON 对象，格式为 {"name":"工具名","arguments":{}} 或 {"answer":"最终回复"}。'
+                "回复必须是单个合法 JSON，不含代码围栏、解释或前后缀。字符串内的换行、引号和反斜杠需正确转义。仅基于设备实际结果汇报。以下是设备提供的工具定义和会话记录。\n" +
+                json.dumps([selected, history], ensure_ascii=False))
+    selected = [it for it in selected if it["name"] == "shell_exec"]
+    if len(selected) != 1:
+        raise ValueError("缺少命令工具")
+    return task, ("你正在为手机应用的合成会话做决策。不要使用 Mac 主机工具。根据手机上的真实工具说明、"
             "用户任务与工具返回，输出下一次调用的纯 JSON 对象，格式为 {\"command\":\"一条完整的 shell 命令\"}，"
             "由手机应用执行。不要输出代码块，不要并发调用。所有步骤都已验证后输出 {\"answer\":\"结论\"}。"
             "以设备回执为准。工具和历史如下\n" + json.dumps([selected[0], history], ensure_ascii=False))
 
 
-def decode(text):
-    data = json.loads(text.strip().removeprefix("```json").removesuffix("```").strip())
+def decode(text, allowed=None):
+    # 兼容命令内换行，不猜测脚本内容，拒绝多条拼接、无效转义与额外指令。
+    raw = text.strip().removeprefix("```json").removesuffix("```").strip()
+    if any(ord(ch) < 32 and ch not in "\n\r\t" for ch in raw):
+        raise ValueError("非法控制字符")
+    data = json.loads(raw, strict=False)
+    if allowed is not None and isinstance(data, dict) and set(data) != {"answer"}:
+        if (set(data) != {"name", "arguments"} or not isinstance(data["name"], str)
+                or data["name"] not in WORKSPACE.intersection(allowed) or not isinstance(data["arguments"], dict)):
+            raise ValueError("请求不属于本轮工作区")
+        call = {"id": "call_" + secrets.token_hex(12), "type": "function", "function": {
+            "name": data["name"], "arguments": json.dumps(data["arguments"], ensure_ascii=False)}}
+        return {"role": "assistant", "content": None, "tool_calls": [call]}
     if not isinstance(data, dict) or set(data) not in ({"command"}, {"answer"}):
         raise ValueError("未知动作")
     value = next(iter(data.values()))
@@ -81,16 +125,46 @@ def decode(text):
     return {"role": "assistant", "content": None, "tool_calls": [call]}
 
 
+class ProtocolError(ValueError):
+    """异常只含固定类别、计数和位置，不携带任何请求或回复内容。"""
+
+
+def decode_events(stream, allowed):
+    parts = []
+    for number, line in enumerate(stream.splitlines(), 1):
+        if not line.strip():
+            continue
+        try:
+            event = json.loads(line)
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            raise ProtocolError(f"事件行 {number}") from None
+        if not isinstance(event, dict) or event.get("type") == "error":
+            raise ProtocolError(f"错误事件 {number}")
+        if event.get("type") == "text":
+            part = event.get("part")
+            if not isinstance(part, dict) or not isinstance(part.get("text"), str):
+                raise ProtocolError(f"事件行 {number}")
+            parts.append(part["text"])
+    text = "".join(parts)
+    if not text.strip():
+        raise ProtocolError("无文本")
+    try:
+        return decode(text, allowed)
+    except json.JSONDecodeError as exc:
+        raise ProtocolError(f"动作格式 {len(parts)} {len(text)} {exc.pos}") from None
+
+
 def complete(body, directory, issued):
     env = os.environ.copy()
     env["OPENCODE_CONFIG_CONTENT"] = json.dumps({"permission": {"*": "deny"}, "agent": {
         "eco": {"mode": "primary", "permission": {"*": "deny"},
                 "prompt": "只对合成手机任务返回下一步 JSON。严禁调用主机工具。"}}})
+    task, request = build_request(body, issued)
+    allowed = {f["name"] for f in functions(body)} if task in NATURAL else None
     result = subprocess.run(["opencode", "run", "--standalone", "--archived", "--format", "json",
-                             "--agent", "eco", "--model", MODEL, prompt(body, issued)],
+                             "--agent", "eco", "--model", MODEL, request],
                             cwd=directory, env=env, capture_output=True, check=True, timeout=85)
-    events = (json.loads(line) for line in result.stdout.splitlines() if line.strip())
-    return decode("".join(e["part"]["text"] for e in events if e["type"] == "text"))
+    return task, decode_events(result.stdout, allowed)
 
 
 def chunks(message, streaming):
@@ -121,18 +195,20 @@ class Handler(BaseHTTPRequestHandler):
                     hmac.compare_digest(self.headers.get("Authorization", ""), "Bearer " + self.server.key)):
                 print("请求校验未通过", self.path == "/v1/chat/completions", length, flush=True)
                 return self.send_error(403)
-            data = json.loads(self.rfile.read(length))
+            try:
+                data = json.loads(self.rfile.read(length))
+            except (json.JSONDecodeError, UnicodeDecodeError):
+                return self.send_error(400)
             if data.get("model") != "deepseek-v4.1-flash" or self.server.remaining <= 0:
                 return self.send_error(403)
             if not data.get("tools"):
                 return self.send_error(403)
             self.server.remaining -= 1
             print("合成请求", len(data["messages"]), len(data.get("tools", [])), flush=True)
-            reply = complete(data, self.server.directory, self.server.issued)
+            task, reply = complete(data, self.server.directory, self.server.issued)
             calls = reply.get("tool_calls", [])
             if calls:
-                task = next(t for t in TASKS if t in prompt(data, self.server.issued))
-                self.server.issued[calls[0]["id"]] = (task, calls[0]["function"]["arguments"])
+                self.server.issued[calls[0]["id"]] = (task, calls[0]["function"])
                 # 只展示本轮模型生成的命令供本机复核，审批仍由应用原生流程完成。
                 pending = Path(self.server.directory) / "review.json"
                 pending.write_text(json.dumps(calls[0], ensure_ascii=False))
@@ -145,7 +221,7 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(raw)
         except Exception as exc:
-            print(type(exc).__name__, flush=True)
+            print(str(exc) if isinstance(exc, ProtocolError) else type(exc).__name__, flush=True)
             self.send_error(502)
 
 

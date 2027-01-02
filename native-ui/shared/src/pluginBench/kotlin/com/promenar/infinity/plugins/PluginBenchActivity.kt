@@ -140,7 +140,8 @@ class PluginBenchActivity : Activity() {
             }
         }
         val start = System.nanoTime()
-        val run = service.runShell(id, id, "python3 -B $sample", null, 120, expectedMode = mode)
+        val args = if (linux && extensions) " --linux" else ""
+        val run = service.runShell(id, id, "python3 -B $sample$args", null, if (extensions) 240 else 120, expectedMode = mode)
         result.put("durationMs", (System.nanoTime() - start) / 1000000)
         result.put("exit", run.exitCode)
         val report = root.resolve("report.json")

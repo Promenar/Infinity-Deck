@@ -74,3 +74,35 @@ class NativeToolsTest(unittest.TestCase):
         with patch.object(Path, "write_text"), patch.object(subprocess, "run",
                 return_value=subprocess.CompletedProcess([], 126, stderr=b"launcher error")):
             self.assertFalse(bench.invalid())
+
+
+class NodeRuntimeTest(unittest.TestCase):
+    def test_prefer_project_and_preserve_user_paths(self):
+        env = {"NODE_PATH": "old"}
+        driver.node_paths(env, Path("/tmp/example"), "/native/node")
+        self.assertEqual(env["NODE_PATH"], "old:/tmp/example")
+        self.assertNotIn("ESBUILD_BINARY_PATH", env)
+        self.assertEqual(env["INFINITY_ESBUILD"], "/native/libdeckcmd_esbuild.so")
+        env = {"ESBUILD_BINARY_PATH": "custom"}
+        driver.node_paths(env, Path("/tmp/example"), "/native/node")
+        self.assertEqual(env["ESBUILD_BINARY_PATH"], "custom")
+
+    def test_npm_owns_its_private_modules(self):
+        import os
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as d:
+            temp = Path(d)
+            for zipname, path, text in [("developer_assets", "npm/node_modules/semver/package.json", "npm"),
+                                        ("node_modules", "node_modules/semver/package.json", "extra")]:
+                with ZipFile(temp / (zipname + ".whl"), "w") as archive:
+                    archive.writestr(path, text)
+            def check(argv, env):
+                self.assertEqual((Path(argv[1]).parents[1] / "node_modules/semver/package.json").read_text(), "npm")
+                self.assertEqual((Path(env["NODE_PATH"]) / "semver/package.json").read_text(), "extra")
+                return 0
+            with patch.dict(os.environ, {"INFINITY_PLUGIN_developer_DATA": d, "INFINITY_PLUGIN_developer_LIB": d,
+                                        "HOME": d, "NODE_PATH": ""}), patch.object(driver.signal, "signal"), \
+                    patch.object(driver.subprocess, "call", check):
+                for cmd in ("npm", "npx"):
+                    with patch.object(sys, "argv", ["driver", cmd, "/native/node", "-v"]):
+                        self.assertEqual(driver.main(), 0)

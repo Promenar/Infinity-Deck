@@ -136,8 +136,9 @@ class AgentGatewayHarness(private val remoteModel: String) {
         check(session().approvalRequest == request)
         val startedAt = SystemClock.elapsedRealtime()
         InstrumentationRegistry.getInstrumentation().runOnMainSync { viewModel.approveRequest(request) }
-        assertWithMessage("审批未被受理").that(waitUntil(15_000) {
-            session().approvalRequest == null
+        // 正式审批在命令完成后才移除请求。慢速安装同样使用整轮超时预算。
+        assertWithMessage("原审批未完成").that(waitUntil(timeoutMillis) {
+            session().approvalRequest != request
         }).isTrue()
         return awaitOutcome(startedAt, timeoutMillis)
     }

@@ -1,0 +1,22 @@
+{
+  "python-scipy": {
+    "Version": "1.18.1-2",
+    "Filename": "pool/main/p/python-scipy/python-scipy_1.18.1-2_aarch64.deb",
+    "SHA256": "435ac25a023ca23f61f8efdb3a32ff1b7d6f895eea1f2c853b706e2a4420a8f7"
+  },
+  "libopenblas": {
+    "Version": "0.3.34-1",
+    "Filename": "pool/main/libo/libopenblas/libopenblas_0.3.34-1_aarch64.deb",
+    "SHA256": "0dd9c5bc73fcb7fb6adc96429094e6f821223ecd3960253d06cd2961bd75247b"
+  },
+  "libandroid-complex-math-static": {
+    "Version": "0.2",
+    "Filename": "pool/main/liba/libandroid-complex-math-static/libandroid-complex-math-static_0.2_aarch64.deb",
+    "SHA256": "79909961c5501241bcd575f2425d075ec44c9abe8bb15f3d6615264fc1f70e6f"
+  },
+  "libc++": {
+    "Version": "30",
+    "Filename": "pool/main/libc/libc++/libc++_30_aarch64.deb",
+    "SHA256": "53d0b84a7ba7459024257cb94d5b136fe13ef858567f65a8064b35950799f2ca"
+  }
+}

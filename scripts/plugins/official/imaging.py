@@ -41,7 +41,7 @@ def _prepare(src: Path, root: Path) -> None:
                     shutil.copyfileobj(source, out)
 
 
-def _wheel(root: Path, wheel: Path) -> None:
+def _wheel(root: Path, wheel: Path, notices=()) -> None:
     info = DIST + ".dist-info/"
     rows = io.StringIO()
     writer = csv.writer(rows)
@@ -55,6 +55,8 @@ def _wheel(root: Path, wheel: Path) -> None:
             add("PIL/" + path.name, path.read_bytes())
         add(info + "METADATA", (root / "PKG-INFO").read_bytes())
         add(info + "licenses/LICENSE", (root / "LICENSE").read_bytes())
+        for name, data in notices:
+            add(info + "licenses/" + name, data)
         add(info + "WHEEL", b"Wheel-Version: 1.0\nGenerator: Infinity Deck\nRoot-Is-Purelib: false\n"
                             b"Tag: cp314-cp314-android_31_arm64_v8a\n")
         record = info + "RECORD"
@@ -62,19 +64,24 @@ def _wheel(root: Path, wheel: Path) -> None:
         dest.writestr(zipfile.ZipInfo(record), rows.getvalue())
 
 
-def assemble(src: Path, prefix: Path, ndk: Path, work: Path) -> dict[str, Path]:
+def assemble(src: Path, prefix: Path, ndk: Path, work: Path, *, dependencies=None) -> dict[str, Path]:
     """以 CPython 3.14 Android 前缀、NDK 和独立工作目录生成协议 2 的 APK 文件映射。"""
     work.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=work) as tmp:
         root = Path(tmp)
         _prepare(src, root)
         compiler, = (ndk / "toolchains/llvm/prebuilt").glob("*/bin/aarch64-linux-android31-clang")
+        # 仅在 Pillow 校验完成后才构建可选的静态依赖。
+        jpeg, freetype, notices = dependencies(root) if dependencies else ((), (), ())
         source = root / "src"
         # 锁定版本的 libImaging/*.c 覆盖上游核心清单与独立的 Mode.c。
         core = [source / (name + ".c") for name in ("decode", "encode", "map", "display", "outline", "path")]
         core.extend(sorted((source / "libImaging").glob("*.c")))
         files = {}
-        for module in ("_imaging", "_imagingmath", "_imagingmorph"):
+        modules = {"_imaging": jpeg, "_imagingmath": (), "_imagingmorph": ()}
+        if freetype:
+            modules["_imagingft"] = freetype
+        for module, flags in modules.items():
             output = work / ("libpymod_PIL." + module + ".so")
             if output.exists() or output.is_symlink():
                 raise FileExistsError(output)
@@ -86,12 +93,12 @@ def assemble(src: Path, prefix: Path, ndk: Path, work: Path) -> dict[str, Path]:
             subprocess.run([
                 compiler, "-shared", "-fPIC", "-O2", "-DNDEBUG", "-fno-strict-aliasing",
                 f"-ffile-prefix-map={root}=.", "-DHAVE_LIBZ", f'-DPILLOW_VERSION="{VERSION}"',
-                "-I", prefix / "include/python3.14", *inputs, "-L", prefix / "lib",
+                "-I", prefix / "include/python3.14", *inputs, *flags, "-L", prefix / "lib",
                 "-lpython3.14", "-lz", "-lm", "-Wl,--no-undefined", "-Wl,-z,max-page-size=16384",
                 "-Wl,-soname," + output.name, "-Wl,--strip-all", "-o", output,
             ], check=True)
             files["lib/arm64-v8a/" + output.name] = output
         wheel = work / "pillow.whl"
-        _wheel(root, wheel)
+        _wheel(root, wheel, notices)
         files["assets/infinity/" + wheel.name] = wheel
         return files

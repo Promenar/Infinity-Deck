@@ -17,7 +17,13 @@ static int launch(int argc, char **argv) {
     size_t space = sizeof(path) - (tail - path);
     int length = snprintf(tail, space, "/libdeckpriv_%s.so", BACKEND);
     if (length < 0 || (size_t)length >= space) return 1;
-    if (strcmp(TOOL, "node") == 0) {
+    // 只有带附加模块的版本需要为 Node 解包，查版本保持快速路径。
+    const char *data = getenv("INFINITY_PLUGIN_developer_DATA");
+    char modules[PATH_MAX];
+    int count = snprintf(modules, sizeof modules, "%s/node_modules.whl", data ? data : "");
+    int bundled = data && count > 0 && count < (int)sizeof modules && access(modules, R_OK) == 0;
+    if (strcmp(TOOL, "node") == 0 && (!bundled ||
+        (argc == 2 && (!strcmp(argv[1], "-v") || !strcmp(argv[1], "--version"))))) {
         if (setenv("LD_LIBRARY_PATH", libs, 1)) return 1;
         execv(path, argv);
         return 1;

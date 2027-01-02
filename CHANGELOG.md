@@ -14,6 +14,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- Android 侧载插件候选扩展科学计算、绘图、JPEG、字体和 Node 生态。加入 SciPy、Matplotlib、esbuild 与 sharp WebAssembly，保留项目依赖优先级，隔离 npm 自身依赖。实验室新增十二项固定任务及无工具提示的业务对照。
+
 - Android 侧载科学计算插件本地候选加入 pandas、Pillow、lxml.etree 与 orjson，保留 NumPy。新增无 Linux 环境与 Alpine 之间的七项原生扩展对照，以及真实会话内的选库、安装、使用与产物核验。尚未公开分发。
 
 - Android 侧载插件新增主应用图标与分类角标，升级候选时校验上一版签名目录和递增版本。更新内置命令工具的项目依赖指引，补充隔离宿主中的 Python、npm、原生包和受控模型选择回归。

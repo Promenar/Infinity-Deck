@@ -23,8 +23,8 @@
 |---|---|---|
 | network | requests、urllib3、certifi、idna、charset-normalizer | 依赖设备联网、DNS 与 TLS 信任 |
 | office | openpyxl、et-xmlfile、XlsxWriter、pypdf、docx2txt、defusedxml | 表格读写、PDF 处理、DOCX 文本提取，不含办公软件或 OCR |
-| science | NumPy、pandas、Pillow、lxml.etree、orjson、tabulate、PyPNG | arm64，CPython 3.14，见下方构建与能力范围 |
-| developer | Node.js、npm、npx、TinyCC，保留 deckjs、PPCI、legacy-cgi | arm64，支持 npm 脚本、本机 C 编译和内存链接运行。需要支持命令短名的宿主 |
+| science | NumPy、pandas、SciPy、Matplotlib、Pillow、lxml.etree、orjson、tabulate、PyPNG | arm64，CPython 3.14，见下方构建与能力范围 |
+| developer | Node.js、npm、npx、TinyCC、esbuild、sharp，保留 deckjs、PPCI、legacy-cgi | arm64，支持 npm 脚本、本机 C 编译和内存链接运行。需要支持命令短名的宿主 |
 
 从仓库根执行。先准备依赖和命令，离线阶段使用本地签名工具。输入目录须来自可信构建，输出目录须为新目录。脚本只生成本机候选，候选 URL 和修订号不表示已经发布。正式发布前还须核对每项依赖许可、ABI、宿主和签名目录的历史版本。
 
@@ -39,16 +39,21 @@ python3 -B -m unittest discover -s scripts/plugins/official
 
 NumPy 的 Android wheel 拆成纯 Python 资源与安装库。包内子模块以 `libpymod_包.模块.so` 存储，依赖保留哈希后缀。加载器只为同一 wheel 的父包提供匹配的扩展。PPCI 从 wheel 读取内置语法资源，附带原始许可证。QuickJS 的版权和许可证可通过 `deckjs --license` 查看。
 
-## 科学计算插件 1.1.0 本地候选
+## 科学计算和开发工具本地候选
 
-目录修订 4 基于修订 3，科学计算插件版本码 3。构建保留原有 25 项载荷，加入 50 个 arm64 原生模块及配套 Python 代码。目标为 Android CPython 3.14。Pillow 覆盖 PNG 读写和缩放，未编入 JPEG 和 FreeType。lxml 仅提供 etree，静态链接 libxml2 与 libxslt。pandas 已验证分组汇总，orjson 已验证 UTF-8 往返。SciPy、Matplotlib 不随包提供。安装通用 Python 依赖与移植原生扩展是两条路径，项目内安装器不能把普通 Linux 二进制 wheel 直接转换成 Android 扩展。
+目录修订 6，science 1.2.0（4）、developer 1.2.1（5）。仅支持 arm64。使用签名历史和完整旧版 APK，校验完成后在新目录生成候选，不对外发布。已签过的同版 APK 必须复用原件。
 
-在可信的独立构建环境中设置 ANDROID_HOME、JDK 21 和 NDK 根目录，使用 SDK Build Tools 37.0.0、CMake 3.22.1、NDK 28.2.13676358。交叉编译环境使用 Python 3.15、Cython 3.3.2、NumPy 2.6.0 和 Rust 1.98.0，预装 aarch64-linux-android 目标。下载阶段核对来源摘要，构建阶段使用本地缓存与源码归档内的 Rust 依赖。PREVIOUS 指向经校验的修订 3 目录，OUT 必须不存在。
+- 科学计算支持 NumPy、pandas、Pillow、lxml.etree、orjson、SciPy 和 Matplotlib。Pillow 支持 JPEG、PNG、FreeType。Matplotlib 使用 Agg 离屏绘图，将随包字体等数据按进程临时展开。未包含桌面窗口后端。lxml 仅含 etree。
+- SciPy 使用锁定的 Termux CPython 3.14 归档。依赖包括 OpenBLAS、libc++ 及从静态库重链接的复数数学库。通过 patchelf 更名并调整依赖，使用 16 KiB 段对齐。原生扩展仍由系统安装器部署。图像、绘图与数值模块仅对已测场景作兼容承诺。
+- 开发工具提供 Android arm64 esbuild 命令及同版本 JS 接口、Node 内置 SQLite 和 sharp 官方 WebAssembly 版本。CommonJS 项目通过 NODE_PATH 补充模块，项目本地依赖继续优先。内置 esbuild 路径只提供给随包适配的接口。ESM 项目宜使用 createRequire 或项目本地依赖。sharp 在主线程使用，支持范围及速度与原生 libvips 存在差异。
+- 第三方材料随各自插件附带，公开分发前还需核对许可、对应源码和再分发要求。This software is based in part on the work of the Independent JPEG Group. Portions of this software are copyright © 2026 The FreeType Project (https://freetype.org). All rights reserved.
+
+构建环境为 Android CPython 3.14.8、NDK 28.2.13676358、Build Tools 37.0.0、CMake 3.22.1、JDK 21、宿主 Python 3.15、patchelf 0.19.3。先设置 ANDROID_HOME 和 PATH。PREVIOUS 为科学计算和开发工具版本码均为 3 的基线，或均为 4 的本地中间版本。后者保留已签 science。构建阶段仅使用摘要匹配的缓存。
 
 ```sh
-python3 -B scripts/plugins/official/science.py --fetch --cache "$CACHE"
-python3 -B scripts/plugins/official/science.py --cache "$CACHE" --previous "$PREVIOUS" --ndk "$NDK" --sign-dir "$SIGN_DIR" --out "$OUT"
-python3 scripts/ci/check-native-page-alignment.py "$OUT/science-3.apk"
+python3 -B scripts/plugins/official/ecology.py --fetch --cache "$CACHE"
+python3 -B scripts/plugins/official/ecology.py --cache "$CACHE" --previous "$PREVIOUS" --ndk "$NDK" --sign-dir "$SIGN_DIR" --out "$OUT"
+python3 scripts/ci/check-native-page-alignment.py "$OUT/science-4.apk" "$OUT/developer-5.apk"
 ```
 
 ## 插件版本与识别
@@ -209,6 +214,6 @@ adb -s "$TEST_SERIAL" shell run-as "$HOST" cat files/bench.json
 
 ### 扩展与会话验收
 
-仅在隔离调试宿主使用。Linux 身份通过 lab.LIBS 准备对照包，两个身份均可用 lab.EXTENSIONS 执行七项计算，逐项检查 tasks 下的 ok、version 或 error，外层退出码只代表采样脚本成功运行。
+仅在隔离调试宿主使用。Linux 身份通过 lab.LIBS 准备对照包，两个身份均可用 lab.EXTENSIONS 执行十二项计算。Linux 的 npm 安装单列 prepare_node，逐项检查 tasks 下的 ok、version 或 error，外层退出码只代表采样脚本成功运行。
 
-使用真实模型前确认本机回环及 ADB 反向连接授权，显式指定 ANDROID_SERIAL，运行 scripts/plugins/lab/session_relay.py。仅允许已有登录的 OpenCode Go DeepSeek V4.1 Flash 与两项合成题面。隔离宿主通过 NativeSessionDeviceTest 进入 ChatViewModel，参数 infinityLocalGateway=true，sample 为 py 或 js。适配器只转交题面、shell_exec 定义和配对回执。人工核对私有临时目录的 review.json 与宿主 files/session-pending.json 后，仅为当前已核准的调用向 files/session-approval 写入对应 ID。审核涉及的所有脚本及范围，禁止自动批准。验收检查 files/session-result.json 的新增包、版本证据、产物和清理状态。结束时停止适配器，确认反向连接及两端临时授权文件已清除。
+使用真实模型前确认本机回环及 ADB 反向连接授权，显式指定 ANDROID_SERIAL，运行 scripts/plugins/lab/session_relay.py。仅允许已有登录的 OpenCode Go DeepSeek V4.1 Flash 与登记的合成题面。隔离宿主通过 NativeSessionDeviceTest 进入 ChatViewModel，参数 infinityLocalGateway=true，sample 为 py 或 js 时指定安装流程。自然业务对照用 orders、trend、ticket，仅给出业务需求。适配器只转交登记的题面、允许的工作区工具定义及配对回执，排除接触私有数据的工具和完整系统提示。人工核对私有临时目录的 review.json 与宿主 files/session-pending.json 后，仅为当前已核准的调用向 files/session-approval 写入对应 ID。审核涉及的所有脚本及范围，禁止自动批准。验收检查 files/session-result.json 的新增包、版本证据、产物和清理状态。自然任务按回执导出 files/sample-orders.xlsx、files/sample-trend.png 或 files/sample-ticket.png，独立复核表格内容及公式、图表尺寸和数据点、扫码内容。不将缺少安装记录的成功结果计作自主安装。结束时停止适配器，确认反向连接及两端临时授权文件已清除。

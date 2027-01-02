@@ -15,7 +15,7 @@ Android & macOS 同源共享 · 局域网实时同步 · 多步智能体 · 多�
 ---
 
 > 当前源码版本：`v0.173.4-beta`（Android `442` · macOS `1.173.4`；最新公开发行版：`v0.139.0-beta`）。完整更新明细见 [更新日志](CHANGELOG.md)，Apple Silicon 源码构建方式见 [开发构建指南](docs/guide/development.md#macos-桌面构建)。
-> Android 侧载版支持[全局插件管理](docs/plugin-distribution.md)。插件目录独立发布。协议 2 支持按实际大小分块校验和带原生扩展的 Python 包。开发工具插件可在内置模式使用 Node.js、npm 和 TinyCC，无需安装 Linux。插件带分类角标。智能体可按授权在项目内安装兼容的 Python 和 npm 依赖。首批插件为本地候选，尚未开放下载。科学计算候选支持数据表分组、矩阵求解、PNG 处理、XPath 查询和 JSON 编解码。
+> Android 侧载版支持[全局插件管理](docs/plugin-distribution.md)。插件目录独立发布。协议 2 支持按实际大小分块校验和带原生扩展的 Python 包。开发工具插件可在内置模式使用 Node.js、npm 和 TinyCC，无需安装 Linux。插件带分类角标。智能体可按授权在项目内安装兼容的 Python 和 npm 依赖。首批插件为本地候选，尚未开放下载。科学计算候选支持 SciPy 数值求解、Matplotlib 绘图、数据表和图片处理。开发工具候选支持 esbuild、Node 内置 SQLite 和 sharp 的 WebAssembly 版本。
 
 ## 核心能力
 

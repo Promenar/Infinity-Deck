@@ -43,3 +43,56 @@ class SessionRelayTest(unittest.TestCase):
         data["messages"][-1]["tool_call_id"] = "other"
         with self.assertRaises(ValueError):
             relay.prompt(data, issued)
+
+    def test_natural_choice(self):
+        task = relay.NATURAL[0]
+        tools = [{"function": {"name": n}} for n in ["write_file", "shell_exec", "secret_tool"]]
+        text = relay.prompt({"messages": [{"role": "user", "content": task}], "tools": tools})
+        self.assertIn("write_file", text)
+        self.assertNotIn("secret_tool", text)
+        for field in ("安装", "命令", "依赖", "软件包", "Python", "node", "shell"):
+            self.assertNotIn(field, task)
+        self.assertNotIn("一条完整的 shell 命令", text)
+        with self.assertRaises(ValueError):
+            relay.decode('{"name":"secret_tool","arguments":{}}', {"write_file"})
+        with self.assertRaises(ValueError):
+            relay.decode('{"command":"pwd"}', {"write_file"})
+        self.assertEqual(relay.decode('{"name":"write_file","arguments":{"path":"a"}}',
+                                      {"write_file"})["tool_calls"][0]["function"]["name"], "write_file")
+
+    def test_task_binding_ignores_tool_text(self):
+        data = {"messages": [{"role": "user", "content": relay.NATURAL[1]}],
+                "tools": [{"function": {"name": "shell_exec", "description": relay.TASKS[0]}}]}
+        self.assertEqual(relay.build_request(data)[0], relay.NATURAL[1])
+
+    def test_one_reply_with_literal_newlines(self):
+        import json
+        result = relay.decode('{"name":"python_exec","arguments":{"code":"a=1\nprint(a)"}}', {"python_exec"})
+        args = result["tool_calls"][0]["function"]["arguments"]
+        self.assertEqual(json.loads(args)["code"], "a=1\nprint(a)")
+        with self.assertRaises(ValueError):
+            relay.decode('{"answer":"x"} {"answer":"y"}', {"python_exec"})
+
+    def test_cli_event_frames(self):
+        import json
+        pieces = ['{"name":"read_', 'file","arguments":{"path":"x"}}']
+        def events(parts):
+            return b"\n".join(json.dumps({"type":"text","part":{"text":p}}).encode() for p in parts)
+        calls = relay.decode_events(events(pieces), {"read_file"})
+        self.assertEqual(calls["tool_calls"][0]["function"]["name"], "read_file")
+        for bad, reason in [(b"", "无文本"), (b'{"type":"error"}', "错误事件"),
+                            (b'{', "事件行"), (events(['{"answer":"a"}', '{"answer":"b"}']), "动作格式"),
+                            (events(['{"answer":"private\\q"}']), "动作格式")]:
+            with self.assertRaisesRegex(relay.ProtocolError, reason) as ctx:
+                relay.decode_events(bad, {"read_file"})
+            self.assertNotIn("private", str(ctx.exception))
+
+    def test_history_arguments_are_not_quoted_twice(self):
+        import json
+        task = relay.NATURAL[0]
+        body = {"tools": [{"function": {"name": "read_file"}}], "messages": [
+            {"role":"user","content":task}, {"role":"assistant","tool_calls":[{"id":"abc"}]},
+            {"role":"tool","tool_call_id":"abc","content":"ok"}]}
+        call = {"name":"read_file", "arguments":json.dumps({"path":"x"})}
+        text = relay.prompt(body, {"abc":(task,call)})
+        self.assertIn('"arguments": {"path": "x"}', text)

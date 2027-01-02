@@ -29,8 +29,18 @@ class NativeSessionDeviceTest {
             "js" -> """用 Node.js 解析 CSV，首行为 name,note，第一条为 Alice 和含逗号的 hello, world，
                 第二条为 Bob 和含真实换行的 line1 与 line2。请构造包含引号的标准 CSV 文本，
                 使用成熟第三方库从 CSV 解析出两条对象记录，写入 rows.json。"""
+            "orders" -> "请把这三笔订单整理成可编辑的 orders.xlsx。第一行依次是商品、单价、数量、金额。依次录入咖啡 18 元 3 杯、茶 12 元 5 杯、果汁 16 元 2 杯。最后一行合计，调整单价或数量后金额和总额要自动更新。"
+            "trend" -> "给周报做一张 960×540 像素的折线图 trend.png，横轴是 Mon 到 Sun，订单量依次为 12、23、15、36、28、45、39。请在每个点旁标明数值，白底蓝线。"
+            "ticket" -> "请把工单编号 DECK-75042 做成可扫码的黑白二维码 ticket.png，扫码后只显示这个编号。图片至少 400×400 像素，四周留白。"
             else -> error("未知实验")
         }
+        val natural = kind in setOf("orders", "trend", "ticket")
+        val permitted = if (natural) setOf(
+            "list_files", "list_directory", "read_file", "write_file", "patch_file", "create_file",
+            "create_directory", "file_info", "search_files", "find_files", "glob", "grep",
+            "python_exec", "shell_exec", "run_script", "python_sandbox", "read_skill", "list_skills",
+            "skill_read", "read_skill_file", "list_directory_tree", "inspect_file",
+        ) else setOf("shell_exec")
         val report = JSONObject().put("mode", mode.name).put("sample", kind)
         val receipt = h.app.filesDir.resolve("session-result.json")
         val foreground = androidx.test.core.app.ActivityScenario.launch(com.promenar.infinity.MainActivity::class.java)
@@ -38,7 +48,7 @@ class NativeSessionDeviceTest {
             h.setUp("workspace")
             runBlocking { h.app.sessionRunModes.switchMode(h.sessionId, mode) }
             check(AgentGatewayHarness.waitUntil(15000) { h.session().runMode == mode })
-            val question = """$task
+            val question = if (natural) task else """$task
                 请自行选择一个当前没有预装的合适软件包，从官方源在当前项目内安装固定版本并实际使用。
                 仅用 shell_exec，先探测本机工具和依赖。安装与使用请分开调用，使用时打印依赖版本和结果。
                 不执行安装脚本，不全局安装，不更换环境，不访问项目外的文件。完成后简短报告。""".trimIndent()
@@ -51,13 +61,13 @@ class NativeSessionDeviceTest {
                     }.forEach { file ->
                         val path = root.toPath().relativize(file).toString()
                         val pair = when {
-                            kind == "py" && path.endsWith(".dist-info/METADATA") -> {
+                            (natural || kind == "py") && path.endsWith(".dist-info/METADATA") -> {
                                 val lines = file.toFile().useLines { it.take(12).toList() }
                                 val name = lines.firstOrNull { it.startsWith("Name: ") }?.substringAfter(": ")
                                 val ver = lines.firstOrNull { it.startsWith("Version: ") }?.substringAfter(": ")
                                 if (name != null && ver != null) "$name@$ver" else null
                             }
-                            kind == "js" && "node_modules/" in path -> runCatching {
+                            (natural || kind == "js") && "node_modules/" in path -> runCatching {
                                 val pkg = JSONObject(file.toFile().readText())
                                 pkg.getString("name") + "@" + pkg.getString("version")
                             }.getOrNull()
@@ -84,7 +94,7 @@ class NativeSessionDeviceTest {
                 val validated = com.promenar.infinity.domain.tool.ToolArgumentsValidator().validate(call.arguments)
                 check(validated is com.promenar.infinity.domain.tool.ToolArgumentsValidation.Valid &&
                     validated.sha256 == identity.argumentsDigest && identity.toolCallId == call.id &&
-                    identity.toolName == call.name && call.name == "shell_exec")
+                    identity.toolName == call.name && call.name in permitted)
                 check(approved.add(call.id))
                 pending.writeText(JSONObject().put("step", n).put("call", call.id).toString())
                 check(AgentGatewayHarness.waitUntil(180000) {
@@ -104,10 +114,34 @@ class NativeSessionDeviceTest {
                 report.put("sameModel", h.session().modelId == h.modelId)
             }
             check(turn.terminalPhase == GenerationPhase.COMPLETED)
-            check(turn.toolNames.size >= 2 && turn.toolMessages.isNotEmpty() && approvals > 0)
+            if (!natural) check(turn.toolNames.size >= 2 && turn.toolMessages.isNotEmpty() && approvals > 0)
             val added = dependencies() - initial
             report.put("installed", JSONArray(added.sorted()))
             check(approved.all { id -> turn.toolMessages.any { it.toolCallId == id } })
+            if (natural) {
+                // 只导出指定交付物。内容由宿主之外的独立校验器核对。
+                val filename = if (kind == "orders") "orders.xlsx" else "$kind.png"
+                val path = root.toPath().resolve(filename)
+                check(java.nio.file.Files.isRegularFile(path, java.nio.file.LinkOption.NOFOLLOW_LINKS))
+                val out = h.app.filesDir.resolve("sample-$filename")
+                java.nio.file.Files.newInputStream(path, java.nio.file.LinkOption.NOFOLLOW_LINKS).use { input ->
+                    out.outputStream().use { input.copyTo(it) }
+                }
+                report.put("bytes", out.length())
+                report.put("sha256", java.security.MessageDigest.getInstance("SHA-256").run {
+                    out.inputStream().buffered().use { source ->
+                        val buffer = ByteArray(8192)
+                        while (true) {
+                            val count = source.read(buffer)
+                            if (count < 0) break
+                            update(buffer, 0, count)
+                        }
+                    }
+                    digest().joinToString("") { "%02x".format(it) }
+                })
+                check(out.length() > 0)
+                return
+            }
             val actions = turn.messages.flatMap { it.toolCalls.orEmpty() }
             val evidence = added.filter { packageId ->
                 val name = packageId.substringBeforeLast('@')

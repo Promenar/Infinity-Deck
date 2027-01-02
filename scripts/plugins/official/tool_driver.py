@@ -48,6 +48,12 @@ def terminate(signum, frame):
     raise SystemExit(128 + signum)
 
 
+def node_paths(env, root, executable):
+    # 项目已有模块及显式配置优先，随包模块只补齐未命中的依赖。
+    env["NODE_PATH"] = os.pathsep.join(filter(None, [env.get("NODE_PATH"), str(root)]))
+    env["INFINITY_ESBUILD"] = str(Path(executable).with_name("libdeckcmd_esbuild.so"))
+
+
 def main():
     signal.signal(signal.SIGTERM, terminate)
     tool, executable, *args = sys.argv[1:]
@@ -61,9 +67,17 @@ def main():
     with tempfile.TemporaryDirectory(prefix="deck-" + tool + "-") as tmp:
         root = Path(tmp)
         resource = Path(env["INFINITY_PLUGIN_developer_DATA"]) / "developer_assets.whl"
-        with zipfile.ZipFile(resource) as archive:
-            unpack(archive, root, "npm" if npm else "sys")
-        if npm:
+        modules = resource.with_name("node_modules.whl")
+        if tool != "node":
+            with zipfile.ZipFile(resource) as archive:
+                unpack(archive, root, "npm" if npm else "sys")
+        if (npm or tool == "node") and modules.is_file():
+            with zipfile.ZipFile(modules) as archive:
+                unpack(archive, root / "bundled" / "node_modules", "node_modules")
+            node_paths(env, root / "bundled" / "node_modules", executable)
+        if tool == "node":
+            argv = args
+        elif npm:
             env.setdefault("npm_config_script_shell", "/system/bin/sh")
             env.setdefault("npm_config_prefix", str(Path(env["HOME"]) / ".local"))
             env.setdefault("npm_config_update_notifier", "false")
