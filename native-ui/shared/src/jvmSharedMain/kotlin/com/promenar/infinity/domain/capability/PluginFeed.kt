@@ -1,8 +1,14 @@
 package com.promenar.infinity.domain.capability
 
+import com.promenar.infinity.data.proxy.BuiltInProxyRouting
+import com.promenar.infinity.data.proxy.DisabledBuiltInProxyRouting
+import com.promenar.infinity.data.proxy.InstalledBuiltInProxyRouting
+import com.promenar.infinity.data.proxy.applyOptionalBuiltInProxy
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.OutputStream
+import java.net.InetSocketAddress
+import java.net.Proxy
 import java.net.URI
 import java.security.DigestOutputStream
 import java.security.MessageDigest
@@ -25,6 +31,10 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import okhttp3.Call
+import okhttp3.ConnectionPool
+import okhttp3.EventListener
+import okhttp3.Protocol
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
@@ -35,10 +45,11 @@ class PluginFeed internal constructor(
     private val trustedCertSha256: String,
     feedCertificateDer: ByteArray,
     private val http: OkHttpClient,
+    private val routing: () -> BuiltInProxyRouting = { InstalledBuiltInProxyRouting.routing },
     private val now: () -> Long,
 ) {
     constructor(trustedCertSha256: String, feedCertificateDer: ByteArray) :
-        this(trustedCertSha256, feedCertificateDer, client, { System.currentTimeMillis() / 1000 })
+        this(trustedCertSha256, feedCertificateDer, client, now = { System.currentTimeMillis() / 1000 })
 
     private val certificate = validated {
         val cert = CertificateFactory.getInstance("X.509")
@@ -83,11 +94,12 @@ class PluginFeed internal constructor(
         installed: Map<String, Long> = emptyMap(),
         persist: (String) -> Unit,
     ): PluginDirectorySnapshot = withContext(Dispatchers.IO) {
+        val transport = transport(routing())
         val signed = try {
-            requestFeed(URL_V2, 2)
+            requestFeed(transport, URL_V2, 2)
         } catch (missing: PluginFeedUnavailable) {
             if (state?.feed?.protocol == 2) throw missing
-            requestFeed(URL_V1, 1)
+            requestFeed(transport, URL_V1, 1)
         }
         val context = currentCoroutineContext()
         synchronized(this@PluginFeed) {
@@ -109,9 +121,9 @@ class PluginFeed internal constructor(
         }
     }
 
-    private suspend fun requestFeed(url: String, protocol: Int): Feed {
+    private suspend fun requestFeed(transport: OkHttpClient, url: String, protocol: Int): Feed {
         val output = ByteArrayOutputStream()
-        fetch(url, MAX_FEED, Resource.FEED, output) { _, _ -> }
+        fetch(transport, url, MAX_FEED, Resource.FEED, output) { _, _ -> }
         return validated {
             verify(output.toByteArray().decodeToString(throwOnInvalidSequence = true)).also {
                 require(it.protocol == protocol)
@@ -125,6 +137,52 @@ class PluginFeed internal constructor(
         output: OutputStream,
         onProgress: (Long, Long) -> Unit = { _, _ -> },
     ): Unit = withContext(Dispatchers.IO) {
+        download(transport(routing()), entry, output, onProgress)
+    }
+
+    /** 隔离宿主只测当前签名目录的官网对象，不接受外部地址，不生成安装文件。 */
+    internal suspend fun measureDownload(
+        pluginId: String, direct: Boolean, onStage: (String) -> Unit = {}, onRoute: (String) -> Unit,
+    ): Long = withContext(Dispatchers.IO) {
+        val entry = requireNotNull(snapshot.plugins[pluginId])
+        require(entry.url == pluginObjectUrl(entry.sha256, 0))
+        val selected = if (direct) DisabledBuiltInProxyRouting else routing()
+        val discard = object : OutputStream() {
+            override fun write(value: Int) = Unit
+            override fun write(buffer: ByteArray, offset: Int, count: Int) = Unit
+        }
+        // 两组样本都从新连接开始，允许同一包的分块复用连接。
+        val sample = transport(selected, onRoute).newBuilder().connectionPool(ConnectionPool())
+            .eventListener(object : EventListener() {
+                override fun connectStart(call: Call, inetSocketAddress: InetSocketAddress, proxy: Proxy) {
+                    onStage(if (proxy == Proxy.NO_PROXY) "directStart" else "builtinStart")
+                }
+
+                override fun secureConnectStart(call: Call) = onStage("tlsStart")
+
+                override fun connectFailed(
+                    call: Call, inetSocketAddress: InetSocketAddress, proxy: Proxy, protocol: Protocol?, ioe: IOException,
+                ) {
+                    // 仅匹配固定错误类别，不将地址、请求头或原始异常交给测试宿主。
+                    onStage(when (ioe.message) {
+                        "Unexpected response code for CONNECT: 502" -> "tunnel502"
+                        "Unexpected response code for CONNECT: 400" -> "tunnel400"
+                        "Failed to authenticate with proxy" -> "tunnel407"
+                        else -> "connectFailed"
+                    })
+                }
+            }).build()
+        try {
+            download(sample, entry, discard) { _, _ -> }
+            entry.sizeBytes
+        } finally {
+            sample.connectionPool.evictAll()
+        }
+    }
+
+    private suspend fun download(
+        transport: OkHttpClient, entry: PluginEntry, output: OutputStream, onProgress: (Long, Long) -> Unit,
+    ) {
         val current = requireNotNull(snapshot.plugins[entry.id])
         require(current == entry)
         val digest = MessageDigest.getInstance("SHA-256")
@@ -137,13 +195,13 @@ class PluginFeed internal constructor(
                 require(snapshot.plugins[current.id] == current)
                 val length = minOf(BLOCK_SIZE, current.sizeBytes - offset)
                 val blockUrl = pluginObjectUrl(current.sha256, offset / BLOCK_SIZE)
-                fetch(blockUrl, length, Resource.BLOCK, sink) { received, _ ->
+                fetch(transport, blockUrl, length, Resource.BLOCK, sink) { received, _ ->
                     onProgress(offset + received, current.sizeBytes)
                 }
                 offset += length
             }
         } else {
-            fetch(url, current.sizeBytes, Resource.GITHUB_APK, sink, onProgress)
+            fetch(transport, url, current.sizeBytes, Resource.GITHUB_APK, sink, onProgress)
         }
         currentCoroutineContext().ensureActive()
         require(digest.digest().hex() == current.sha256)
@@ -178,15 +236,40 @@ class PluginFeed internal constructor(
 
     private enum class Resource { FEED, GITHUB_APK, BLOCK }
 
+    // 目录和整包分别选路。显式固定出口，防止系统代理、连接复用或代理重启令分块中途换路。
+    private fun transport(source: BuiltInProxyRouting, onRoute: ((String) -> Unit)? = null): OkHttpClient {
+        val endpoint = source.endpoint.value
+        return http.newBuilder().proxy(endpoint?.proxy ?: Proxy.NO_PROXY).apply {
+            if (endpoint != null) {
+                // 官网和 GitHub 均为固定公网 HTTPS 目标，复用 CONNECT 质询与凭据隔离策略。
+                applyOptionalBuiltInProxy(routing = { source }, publicTargetOnly = true)
+                addInterceptor { chain ->
+                    if (source.endpoint.value != endpoint) throw IOException()
+                    chain.proceed(chain.request())
+                }
+            }
+            if (onRoute != null) addNetworkInterceptor { chain ->
+                val actual = chain.connection()?.route()?.proxy
+                onRoute(when {
+                    actual == Proxy.NO_PROXY -> "direct"
+                    endpoint?.matches(actual) == true -> "builtin"
+                    else -> throw IOException()
+                })
+                chain.proceed(chain.request())
+            }
+        }.build()
+    }
+
     // 独立客户端不共享账号、Cookie、缓存或日志拦截器。每次重定向重新建请求。
     private suspend fun fetch(
+        transport: OkHttpClient,
         url: String, limit: Long, resource: Resource, output: OutputStream, progress: (Long, Long) -> Unit,
     ) {
         val apk = resource != Resource.FEED
         var target = url
         repeat(3) { hop ->
             val request = Request.Builder().url(target).header("Accept-Encoding", "identity").build()
-            val call = http.newCall(request)
+            val call = transport.newCall(request)
             // 大包可持续传输，连接、单次读写超时和用户取消仍然生效。
             if (apk) call.timeout().clearTimeout()
             val result = suspendCancellableCoroutine<Boolean> { continuation ->

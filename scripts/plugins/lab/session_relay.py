@@ -26,6 +26,10 @@ TASKS = (
 
 
 NATURAL = (
+    "请将四笔门店流水汇总到可编辑的 daily.xlsx。东店收入180元、退款20元，西店收入150元、退款15元。首行是门店、收入、退款、净额，按东店、西店排列，末行合计。修改金额后各行净额和合计要自动更新。",
+    "请用 memo.docx 交付一页可编辑的中文备忘录，标题是库房交接。正文注明周五下午三点盘点。表格列名为物品、件数，两行依次为纸箱12件、胶带5件，件数列只写数字。",
+    "请给周报制作可编辑矢量图 sales.svg。画布600×300，白底，三根等宽蓝色竖柱共用基线，高度与数值成正比，依次标注东店30、西店60、南店45。",
+
     "请把这三笔订单整理成可编辑的 orders.xlsx。第一行依次是商品、单价、数量、金额。依次录入咖啡 18 元 3 杯、茶 12 元 5 杯、果汁 16 元 2 杯。最后一行合计，调整单价或数量后金额和总额要自动更新。",
     "给周报做一张 960×540 像素的折线图 trend.png，横轴是 Mon 到 Sun，订单量依次为 12、23、15、36、28、45、39。请在每个点旁标明数值，白底蓝线。",
     "请把工单编号 DECK-75042 做成可扫码的黑白二维码 ticket.png，扫码后只显示这个编号。图片至少 400×400 像素，四周留白。",
@@ -55,7 +59,7 @@ def inventory(body):
         if message.get("role") != "system" or not isinstance(text, str) or marker not in text:
             continue
         for row in text.partition(marker)[2].splitlines():
-            if not re.fullmatch(r"  - (?:science@1[.]2[.]0|developer@1[.]2[.]1)(?: 命令=[a-z0-9_,…]+)?(?: Python=[A-Za-z0-9_,…]+)?", row):
+            if not re.fullmatch(r"  - (?:science@1[.]2[.]0|developer@1[.]2[.]1|office@1[.]0[.]1|network@1[.]0[.]1)(?: 命令=[a-z0-9_,…]+)?(?: Python=[A-Za-z0-9_,…]+)?", row):
                 break
             rows.append(row)
     return rows

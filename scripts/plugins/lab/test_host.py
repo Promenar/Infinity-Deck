@@ -34,7 +34,7 @@ class HostTest(unittest.TestCase):
         import io
         source = Path(__file__).resolve().parents[3] / "native-ui/app/src"
         with zipfile.ZipFile(io.BytesIO(), "w") as apk:
-            for name in ("extensions.py", "ecosystem.py", "toolbench.py", "suite.py", "plugin_probe.py"):
+            for name in ("extensions.py", "workflows.py", "ecosystem.py", "toolbench.py", "suite.py", "plugin_probe.py"):
                 apk.write(source / "pluginLab/assets" / name, "assets/" + name)
             with self.assertRaisesRegex(ValueError, "bench.py"):
                 verify_scripts(apk)

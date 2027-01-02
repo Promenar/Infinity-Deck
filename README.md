@@ -15,7 +15,7 @@ Android & macOS 同源共享 · 局域网实时同步 · 多步智能体 · 多�
 ---
 
 > 当前源码版本：`v0.174.0-beta`（Android `443` · macOS `1.174.0`；最新公开发行版：`v0.139.0-beta`）。完整更新明细见 [更新日志](CHANGELOG.md)，Apple Silicon 源码构建方式见 [开发构建指南](docs/guide/development.md#macos-桌面构建)。
-> Android 侧载版支持[全局插件管理](docs/plugin-distribution.md)。[插件目录](https://infinityware.work/plugins/feed-v2.json)与主应用独立发布，提供网络请求、文档处理、数值与图像、开发工具。协议 2 支持按实际大小分块校验和带原生扩展的 Python 包。开发工具插件可在内置模式使用 Node.js、npm 和 TinyCC，无需安装 Linux。插件带分类角标。智能体可按授权在项目内安装兼容的 Python 和 npm 依赖。首批插件为本地候选，尚未开放下载。科学计算候选支持 SciPy 数值求解、Matplotlib 绘图、数据表和图片处理。开发工具候选支持 esbuild、Node 内置 SQLite 和 sharp 的 WebAssembly 版本。
+> Android 侧载版支持[全局插件管理](docs/plugin-distribution.md)。[插件目录](https://infinityware.work/plugins/feed-v2.json)与主应用独立发布，提供网络请求、文档处理、数值与图像、开发工具。协议 2 支持按实际大小分块校验和带原生扩展的 Python 包。开发工具插件可在内置模式使用 Node.js、npm 和 TinyCC，无需安装 Linux。插件带分类角标。智能体可按授权在项目内安装兼容的 Python 和 npm 依赖。首批四款插件已由官网托管。科学计算插件支持 SciPy 数值求解、Matplotlib 绘图、数据表和图片处理。开发工具插件支持 esbuild、Node 内置 SQLite 和 sharp 的 WebAssembly 版本。
 
 ## 核心能力
 

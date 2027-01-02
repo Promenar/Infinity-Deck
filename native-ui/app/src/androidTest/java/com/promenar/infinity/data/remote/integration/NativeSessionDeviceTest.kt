@@ -24,6 +24,10 @@ class NativeSessionDeviceTest {
         }
         val kind = args.getString("sample") ?: "py"
         val task = when (kind) {
+            "daily" -> "请将四笔门店流水汇总到可编辑的 daily.xlsx。东店收入180元、退款20元，西店收入150元、退款15元。首行是门店、收入、退款、净额，按东店、西店排列，末行合计。修改金额后各行净额和合计要自动更新。"
+            "memo" -> "请用 memo.docx 交付一页可编辑的中文备忘录，标题是库房交接。正文注明周五下午三点盘点。表格列名为物品、件数，两行依次为纸箱12件、胶带5件，件数列只写数字。"
+            "sales" -> "请给周报制作可编辑矢量图 sales.svg。画布600×300，白底，三根等宽蓝色竖柱共用基线，高度与数值成正比，依次标注东店30、西店60、南店45。"
+
             "py" -> """用 Python 把 Markdown 表格转为 HTML。表头为 city、n，数据两行分别为 Oslo、17 和 Lima、29。
                 使用成熟第三方库实现表格解析，保存为 table.html。"""
             "js" -> """用 Node.js 解析 CSV，首行为 name,note，第一条为 Alice 和含逗号的 hello, world，
@@ -34,7 +38,7 @@ class NativeSessionDeviceTest {
             "ticket" -> "请把工单编号 DECK-75042 做成可扫码的黑白二维码 ticket.png，扫码后只显示这个编号。图片至少 400×400 像素，四周留白。"
             else -> error("未知实验")
         }
-        val natural = kind in setOf("orders", "trend", "ticket")
+        val natural = kind in setOf("orders", "trend", "ticket", "daily", "memo", "sales")
         val permitted = if (natural) setOf(
             "list_files", "list_directory", "read_file", "write_file", "patch_file", "create_file",
             "create_directory", "file_info", "search_files", "find_files", "glob", "grep",
@@ -120,7 +124,12 @@ class NativeSessionDeviceTest {
             check(approved.all { id -> turn.toolMessages.any { it.toolCallId == id } })
             if (natural) {
                 // 只导出指定交付物。内容由宿主之外的独立校验器核对。
-                val filename = if (kind == "orders") "orders.xlsx" else "$kind.png"
+                val filename = when (kind) {
+                    "orders", "daily" -> "$kind.xlsx"
+                    "memo" -> "memo.docx"
+                    "sales" -> "sales.svg"
+                    else -> "$kind.png"
+                }
                 val path = root.toPath().resolve(filename)
                 check(java.nio.file.Files.isRegularFile(path, java.nio.file.LinkOption.NOFOLLOW_LINKS))
                 val out = h.app.filesDir.resolve("sample-$filename")

@@ -56,10 +56,47 @@ internal data class PluginItem(
 
 internal enum class PluginAction { Refresh, Install, Enable, Disable, Manage, Cancel }
 
+internal enum class PluginRowAction {
+    Status, Install, Update, Cancel;
+
+    val installs get() = this == Install || this == Update
+}
+
+internal fun PluginViewState.rowAction(item: PluginItem): PluginRowAction = when {
+    busy && activeId == item.entry.id -> PluginRowAction.Cancel
+    !configured || !item.trusted || !item.compatible -> PluginRowAction.Status
+    item.installedVersion == null -> PluginRowAction.Install
+    item.update -> PluginRowAction.Update
+    else -> PluginRowAction.Status
+}
+
+// 目录刷新、系统授权和动效退出都可能晚于点击，按最新目录重新核对目标。
+internal fun PluginViewState.canStartInstall(entry: PluginEntry?): Boolean =
+    !busy && items.any { it.entry == entry && rowAction(it).installs }
+
+internal fun PluginViewState.canCancel(entry: PluginEntry?): Boolean =
+    busy && activeId != null && activeId == entry?.id
+
 internal class PluginManagerModel(private val app: Application) : AndroidViewModel(app) {
     val state = MutableStateFlow(PluginViewState())
-    data class Transfer(val serial: Long, val entry: PluginEntry, val file: File)
-    val installers = Channel<Transfer>(Channel.RENDEZVOUS)
+    class Transfer(val serial: Long, val entry: PluginEntry, val file: File) {
+        private val finished = kotlinx.coroutines.CompletableDeferred<Boolean>()
+
+        suspend fun handoff(channel: Channel<Transfer>): Boolean {
+            // 发送成功只代表页面收件，必须等校验和启动完成再放开列表操作。
+            channel.send(this)
+            return finished.await()
+        }
+
+        @Volatile var sent = false
+            private set
+
+        fun finish(sent: Boolean) {
+            this.sent = sent
+            finished.complete(sent)
+        }
+    }
+    val installers = Channel<Transfer>(Channel.RENDEZVOUS, onUndeliveredElement = { it.finish(false) })
     private var serial = 0L
     fun current(transfer: Transfer) = transfer.serial == serial
     private var job: Job? = null
@@ -91,11 +128,13 @@ internal class PluginManagerModel(private val app: Application) : AndroidViewMod
 
     fun run(action: PluginAction?, entry: PluginEntry? = null) {
         if (action == PluginAction.Cancel) {
+            if (!state.value.canCancel(entry)) return
             serial++
             job?.cancel()
             return
         }
-        if (job?.isActive == true) return
+        if (job?.isCompleted == false) return
+        if (action == PluginAction.Install && !state.value.canStartInstall(entry)) return
         val token = ++serial
         state.update { it.copy(busy = true, activeId = entry?.id.takeIf { action == PluginAction.Install }, message = null, unpublished = false) }
         job = viewModelScope.launch {
@@ -117,12 +156,12 @@ internal class PluginManagerModel(private val app: Application) : AndroidViewMod
                             val file = store.download(requireNotNull(entry)) { done, total ->
                                 state.update { it.copy(progress = done.toFloat() / total) }
                             }
+                            val transfer = Transfer(token, entry, file)
                             try {
                                 currentCoroutineContext().ensureActive()
-                                installers.send(Transfer(token, entry, file))
-                            } catch (cancelled: CancellationException) {
-                                file.delete()
-                                throw cancelled
+                                if (!transfer.handoff(installers)) return@withContext
+                            } finally {
+                                if (!transfer.sent) file.delete()
                             }
                         }
                         else -> Unit
@@ -187,11 +226,13 @@ fun PluginManagerScreen(onBack: () -> Unit) {
             } catch (_: Exception) {
                 model.error()
             } finally {
-                if (!sent) withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) { file.delete() }
+                transfer.finish(sent)
             }
         }
     }
     PluginManagerContent(state, onBack) { action, item ->
+        if (action == PluginAction.Install &&
+            (model.requested != null || !model.state.value.canStartInstall(item?.entry))) return@PluginManagerContent
         if ((action == PluginAction.Manage || action == PluginAction.Install) &&
             item != null && model.occupied(item.entry.id)) return@PluginManagerContent
         try {
@@ -210,6 +251,7 @@ fun PluginManagerScreen(onBack: () -> Unit) {
                 else -> model.run(action, item?.entry)
             }
         } catch (_: Exception) {
+            if (action == PluginAction.Install) model.requested = null
             model.error()
         }
     }

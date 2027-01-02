@@ -117,3 +117,11 @@ class BoundaryTest(unittest.TestCase):
         prompt=relay.prompt(data)
         self.assertIn("science@1.2.0 Python=numpy,PIL", prompt)
         self.assertNotIn("changed-private", prompt)
+
+class WorkflowTests(unittest.TestCase):
+    def test_business_requirements_only(self):
+        for name in ('daily.xlsx', 'memo.docx', 'sales.svg'):
+            question, = [item for item in relay.NATURAL if name in item]
+            self.assertNotRegex(question, 'shell_exec|python|npm|pip|技能|插件|依赖|工具|openpyxl')
+            body = {'tools':[{'function':{'name':'read_file'}}], 'messages':[{'role':'user','content':question}]}
+            self.assertIn(question, relay.prompt(body))

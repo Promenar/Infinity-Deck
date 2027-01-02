@@ -153,6 +153,10 @@ internal fun PluginManagerContent(
                             focus.clearFocus()
                             selectedId = it.entry.id
                         },
+                        onAction = { action, item ->
+                            focus.clearFocus()
+                            onAction(action, item)
+                        },
                     )
                 }
                 Row(Modifier.fillMaxWidth().weight(1f)) {
@@ -207,6 +211,7 @@ private fun PluginDirectoryList(
     selectedId: String?,
     onFilter: (PluginFilter) -> Unit,
     onSelect: (PluginItem) -> Unit,
+    onAction: (PluginAction, PluginItem) -> Unit,
 ) {
     Column(Modifier.fillMaxSize()) {
         if (state.items.isNotEmpty()) {
@@ -217,6 +222,8 @@ private fun PluginDirectoryList(
             if (!wide) PluginEmpty(state, filter, query)
         } else {
             CompositionLocalProvider(LocalSettingsObjectId provides selectedId) {
+                val density = LocalDensity.current
+                val labelWidth = if (rememberPlatformSystemLocale().language == "zh") 56.dp else 80.dp
                 LazyColumn(state = list, modifier = Modifier.fillMaxSize()) {
                     items(visible, key = { it.entry.id }) { item ->
                         val selected = item.entry.id == selectedId
@@ -227,11 +234,79 @@ private fun PluginDirectoryList(
                                 formatPlatformShortFileSize(item.entry.sizeBytes),
                             ),
                             leadingContent = { PluginMark(item, 36.dp) },
-                            trailingContent = { PluginStatus(item) },
+                            trailingContent = {
+                                PluginRowControl(
+                                    item = item, action = state.rowAction(item), busy = state.busy,
+                                    progress = state.progress.takeIf { state.activeId == item.entry.id },
+                                    labelWidth = labelWidth * density.fontScale.coerceAtLeast(1f),
+                                    onAction = onAction,
+                                )
+                            },
                             horizontalPadding = InfinitySpacing.Medium,
                             titleColor = if (selected) MaterialTheme.colorScheme.primary else null,
                             modifier = Modifier.clip(InfinityShapeTokens.Medium).settingsObjectMark(item.entry.id),
                             onClick = { onSelect(item) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 整行进入详情。行尾单独命中，下载时沿用同一宽度，避免标题和触控区随进度移动。 */
+@Composable
+private fun PluginRowControl(
+    item: PluginItem,
+    action: PluginRowAction,
+    busy: Boolean,
+    progress: Float?,
+    labelWidth: Dp,
+    onAction: (PluginAction, PluginItem) -> Unit,
+) {
+    val motion = rememberAnimationsEnabled()
+    BoxWithConstraints {
+        val iconOnly = labelWidth > maxWidth * .38f
+        val slot = if (iconOnly) InfinitySpacing.MinimumTouchTarget else labelWidth
+        AnimatedContent(
+            targetState = action,
+            modifier = Modifier.width(slot).heightIn(min = InfinitySpacing.MinimumTouchTarget),
+            contentAlignment = Alignment.Center,
+            transitionSpec = { if (motion) InfinityMotion.fadeThrough() else EnterTransition.None togetherWith ExitTransition.None },
+            label = "插件行操作",
+        ) { target ->
+            when (target) {
+                PluginRowAction.Status -> PluginStatus(item)
+                PluginRowAction.Cancel -> InfinityIconButton(
+                    onClick = { onAction(PluginAction.Cancel, item) },
+                    contentDescription = stringResource(R.string.common_cancel) + " " + item.label,
+                    enabled = target == action,
+                    variant = InfinityIconButtonVariant.Surface,
+                ) {
+                    val value = progress?.takeIf { it.isFinite() }?.coerceIn(0f, 1f)
+                    if (value == null) {
+                        InfinityCircularProgressIndicator(Modifier.size(34.dp))
+                    } else {
+                        InfinityCircularProgressIndicator(progress = { value }, modifier = Modifier.size(34.dp))
+                    }
+                    Icon(Icons.Rounded.Close, null, Modifier.size(18.dp))
+                }
+                PluginRowAction.Install, PluginRowAction.Update -> {
+                    val update = target == PluginRowAction.Update
+                    val label = stringResource(if (update) R.string.plugin_manager_update else R.string.plugin_manager_install)
+                    val install = { onAction(PluginAction.Install, item) }
+                    if (iconOnly) {
+                        InfinityIconButton(
+                            icon = if (update) Icons.Rounded.Update else Icons.Rounded.Download,
+                            contentDescription = "$label ${item.label}",
+                            onClick = install, enabled = !busy && target == action,
+                            variant = InfinityIconButtonVariant.Surface,
+                        )
+                    } else {
+                        InfinityButton(
+                            text = label, onClick = install, enabled = !busy && target == action,
+                            modifier = Modifier.width(slot), size = InfinityButtonSize.Compact,
+                            variant = InfinityButtonVariant.AccentSurface,
                         )
                     }
                 }
@@ -340,7 +415,7 @@ private fun PluginDetails(
 ) {
     val scheme = MaterialTheme.colorScheme
     val installed = item.installedVersion != null
-    val canInstall = state.configured && item.trusted && item.compatible && (!installed || item.update)
+    val canInstall = state.rowAction(item).installs
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).fillMaxWidth()) {
             Row(

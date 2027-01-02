@@ -160,6 +160,13 @@ internal class PluginStore private constructor(private val app: Context, private
         }
     }
 
+    suspend fun measureDownload(
+        pluginId: String, direct: Boolean, onStage: (String) -> Unit = {}, onRoute: (String) -> Unit,
+    ): Long {
+        check(AppBuildInfo.debug && app.packageName == "com.promenar.infinity.debug.barelab")
+        return feed.measureDownload(pluginId, direct, onStage, onRoute)
+    }
+
     fun verifyHandoff(file: File, entry: PluginEntry) {
         require(file.parentFile == File(app.cacheDir, "plugin-install"))
         require(Files.isDirectory(requireNotNull(file.parentFile).toPath(), NOFOLLOW_LINKS))

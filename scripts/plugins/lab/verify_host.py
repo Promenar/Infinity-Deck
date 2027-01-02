@@ -23,7 +23,7 @@ def verify(mode, names):
 
 def verify_scripts(apk):
     source = Path(__file__).resolve().parents[3] / "native-ui/app/src"
-    for name in ("ecosystem.py", "extensions.py", "toolbench.py", "suite.py", "plugin_probe.py", "diagnostics/bench.py"):
+    for name in ("ecosystem.py", "extensions.py", "workflows.py", "toolbench.py", "suite.py", "plugin_probe.py", "diagnostics/bench.py"):
         flavor = "sideload" if name.startswith("diagnostics/") else "pluginLab"
         path = "assets/" + name
         if apk.namelist().count(path) != 1 or apk.read(path) != (source / flavor / path).read_bytes():

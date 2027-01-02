@@ -28,7 +28,10 @@ class PluginManagerLabActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { InfinityTheme { PluginManagerScreen { finish() } } }
+        setContent { InfinityTheme {
+            if (intent.action == "lab.ROWS") PluginListLab { finish() }
+            else PluginManagerScreen { finish() }
+        } }
     }
 }
 

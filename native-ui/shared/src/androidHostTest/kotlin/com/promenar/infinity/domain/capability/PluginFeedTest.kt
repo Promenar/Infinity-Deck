@@ -1,16 +1,25 @@
 package com.promenar.infinity.domain.capability
 
 import com.google.common.truth.Truth.assertThat
+import com.promenar.infinity.data.network.ConnectProxyFixture
+import com.promenar.infinity.data.proxy.BuiltInProxyEndpoint
+import com.promenar.infinity.data.proxy.BuiltInProxyRouting
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.math.BigInteger
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.UnknownHostException
 import java.security.KeyPairGenerator
 import java.security.MessageDigest
 import java.security.Signature
 import java.util.Base64
 import java.util.Date
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import okhttp3.Dns
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Response
@@ -79,6 +88,83 @@ class PluginFeedTest {
         }
         val enc = Base64.getEncoder()
         return """{"payload":"${enc.encodeToString(payload)}","signature":"${enc.encodeToString(signature)}"}"""
+    }
+
+    private val routing = object : BuiltInProxyRouting {
+        override val endpoint = MutableStateFlow<BuiltInProxyEndpoint?>(null)
+    }
+
+    @Test fun `目录及分块使用实时内置端点且代理失败不回退或拼接直连数据`() {
+        val lookups = mutableListOf<String>()
+        var serveFeed = true
+        body = signed(row = item.replace(asset, "$objects$digest/0.bin"))
+        val base = OkHttpClient.Builder()
+            .dns(object : Dns {
+                override fun lookup(hostname: String): List<InetAddress> {
+                    lookups += hostname
+                    throw UnknownHostException()
+                }
+            })
+            .addInterceptor { chain ->
+                if (serveFeed && chain.request().url.toString() == modernUrl) {
+                    Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).message("测试")
+                        .code(200).body(body.toResponseBody()).build()
+                } else chain.proceed(chain.request())
+            }.build()
+        val client = PluginFeed(cert, der, base, { routing }) { now }
+        val entry = runBlocking { client.refresh {} }.plugins.getValue("office")
+        serveFeed = false
+        val sink = ByteArrayOutputStream()
+        for (directory in listOf(true, false)) {
+            ConnectProxyFixture().use { proxy ->
+                val port = (proxy.proxy.address() as InetSocketAddress).port
+                routing.endpoint.value = BuiltInProxyEndpoint(port, "fixture", "fixture")
+                assertThrows<IOException> {
+                    runBlocking { if (directory) client.refresh {} else client.download(entry, sink) }
+                }
+                assertThat(runBlocking { withTimeout(5000) { proxy.connect.await() } })
+                    .isEqualTo("CONNECT infinityware.work:443 HTTP/1.1")
+            }
+        }
+        ConnectProxyFixture().use { proxy ->
+            val port = (proxy.proxy.address() as InetSocketAddress).port
+            routing.endpoint.value = BuiltInProxyEndpoint(port, "fixture", "fixture")
+            val events = mutableListOf<String>()
+            assertThrows<IOException> {
+                runBlocking { client.measureDownload("office", false, { events += it }) { events += it } }
+            }
+            assertThat(events).containsExactly("builtinStart", "tunnel502").inOrder()
+        }
+        assertThat(lookups).isEmpty()
+        assertThat(sink.size()).isEqualTo(0)
+        // 显式对照请求不使用已登记的代理，未启用代理时普通请求也直接解析官网。
+        assertThrows<IOException> { runBlocking { client.measureDownload("office", true) {} } }
+        routing.endpoint.value = null
+        assertThrows<IOException> { runBlocking { client.refresh {} } }
+        assertThat(lookups).containsExactly("infinityware.work", "infinityware.work")
+        assertThat(client.snapshot.plugins["office"]).isEqualTo(entry)
+    }
+
+    @Test fun `隔离测速只接受有效目录中的官网对象并复用整包校验`() {
+        val client = PluginFeed(cert, der, http, { routing }) { now }
+        runBlocking { client.refresh {} }
+        assertThrows<IllegalArgumentException> { runBlocking { client.measureDownload("office", true) {} } }
+        body = signed(3, item.replace(asset, "$objects$digest/0.bin"))
+        runBlocking { client.refresh {} }
+        urls.clear()
+        assertThrows<IllegalArgumentException> { runBlocking { client.measureDownload(asset, false) {} } }
+        assertThat(urls).isEmpty()
+        val routes = mutableListOf<String>()
+        for (direct in listOf(false, true)) {
+            assertThat(runBlocking { client.measureDownload("office", direct) { routes += it } }).isEqualTo(4L)
+        }
+        // 模拟响应没有建立网络连接，不能仅根据配置声称走了某条线路。
+        assertThat(routes).isEmpty()
+        data = "fake".toByteArray()
+        assertThrows<IllegalArgumentException> { runBlocking { client.measureDownload("office", true) {} } }
+        now += 60
+        assertThrows<IllegalArgumentException> { runBlocking { client.measureDownload("office", false) {} } }
+        assertThat(urls).hasSize(3)
     }
 
     @Test fun `官网按 16 MiB 分块流式下载并保持累计进度和完整摘要`() {
