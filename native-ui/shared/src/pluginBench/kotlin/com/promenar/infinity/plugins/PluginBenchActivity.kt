@@ -29,7 +29,7 @@ class PluginBenchActivity : Activity() {
         val linux = packageName == "com.promenar.infinity.debug.linuxlab"
         val action = intent.action
         if ((!linux && packageName != "com.promenar.infinity.debug.barelab") ||
-            action !in EcosystemLab.cases && action !in setOf("lab.EXTENSIONS", "lab.ICONS", "lab.RUN", "lab.TOOLS", if (linux) "lab.PREPARE" else "lab.ENABLE") &&
+            action !in EcosystemLab.cases && action !in setOf("lab.HOSTED", "lab.EXTENSIONS", "lab.ICONS", "lab.RUN", "lab.TOOLS", if (linux) "lab.PREPARE" else "lab.ENABLE") &&
                 !(linux && action in setOf("lab.BUILD", "lab.LIBS")) ||
             !running.compareAndSet(false, true)) return finish()
         val app = application as InfinityApplication
@@ -76,6 +76,21 @@ class PluginBenchActivity : Activity() {
                             packages.install(listOf("build-base"), LinuxPackageOrigin.User).success
                     }
                     result.put("buildBase", success)
+                } else if (action == "lab.HOSTED") {
+                    val store = checkNotNull(PluginStore.get(app))
+                    runBlocking {
+                        store.refresh()
+                        for (row in store.records()) {
+                            if (row.version != null || !row.compatible) continue
+                            val file = store.download(row.entry) { _, _ -> }
+                            try {
+                                store.verifyHandoff(file, row.entry)
+                                result.put(row.entry.id, file.length())
+                            } finally {
+                                file.delete()
+                            }
+                        }
+                    }
                 } else if (action == "lab.ENABLE") {
                     val store = checkNotNull(PluginStore.get(app))
                     store.records().forEach { row ->

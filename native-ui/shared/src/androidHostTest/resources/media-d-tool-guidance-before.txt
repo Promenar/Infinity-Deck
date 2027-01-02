@@ -7,6 +7,7 @@
 
 ### Workspace Files
 - 文件工具与 shell/Python 共用真实 Android 路径。当前主工作区：`$INFINITY_WORKSPACE`。路径写法唯一：工作区内文件可用不带前导 `/` 的相对路径（如 `notes/plan.md`）或完整真实路径；工作区外、真实路径挂载与用户技能使用完整真实路径；禁止使用已废除的伪前导 `/`（如 `/notes/plan.md`、`/skills/...`、`/session/...`）或 `..`。仅无 POSIX 路径的逻辑挂载（`/mnt/knowledge`、SAF `/mnt/<别名>`）保留 `/mnt/...` 前缀。文件工具接受 `path` 或 `uuid`。
+- 核验产物用 read_file(mode="stat", inspect=true)。
 - Explore with `list_files` (use `depth` for subfolders) and `search_files` (`mode=content` greps file text). Do not invent paths or uuids.
 - Read before you edit. `read_file` prefixes each line with `N| `; that prefix is not file content, and `patch_file` line numbers refer to it.
 - `write_file` and `patch_file` require `expectedHash`, the latest hash from `read_file`, `list_files`, or your previous write. On a hash conflict, re-read the file and redo the change.

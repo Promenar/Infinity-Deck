@@ -17,6 +17,7 @@ internal fun linuxExecSpec(
     launchBinding: com.promenar.infinity.data.branch.BranchLinuxCommandWorkspace? = null,
     workspaceDirectory: String? = null,
     wakeInbox: File? = null,
+    workspacePython: Boolean = false,
 ): LinuxLaunchSpec {
     val binds = mounts.filterNot { it.isUserSkills }.mapNotNull { mount ->
         if (runCatching { ExternalMountPaths.validateAlias(mount.alias) }.getOrNull() != mount.alias) return@mapNotNull null
@@ -24,11 +25,16 @@ internal fun linuxExecSpec(
         LinuxBind(File(path), "/mnt/${mount.alias}")
     } + LinuxBind(skills, "/mnt/skills")
     val cwd = launchBinding?.workingDirectory ?: workspaceDirectory
-    return LinuxLaunchSpec.shell(command, launchBinding?.baseRoot ?: workspace, binds).copy(
-        sessionHome = sessionHome, wakeInbox = wakeInbox, workingDirectory = cwd, environment = mapOf(
-        "INFINITY_WORKSPACE" to (cwd ?: "/workspace"),
+    val guest = cwd ?: "/workspace"
+    val environment = mutableMapOf(
+        "INFINITY_WORKSPACE" to guest,
         "INFINITY_WORKSPACE_KIND" to kind,
         "INFINITY_BACKEND" to "linux",
         "INFINITY_SKILLS" to "/mnt/skills",
-    ).withLegacyWorkspaceAliases())
+    )
+    val source = if (workspacePython) linuxWorkspacePython(command, workspace, guest, environment) else command
+    return LinuxLaunchSpec.shell(source, launchBinding?.baseRoot ?: workspace, binds).copy(
+        sessionHome = sessionHome, wakeInbox = wakeInbox, workingDirectory = cwd,
+        environment = environment.withLegacyWorkspaceAliases(),
+    )
 }

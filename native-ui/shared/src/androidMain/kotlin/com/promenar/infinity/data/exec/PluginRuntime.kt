@@ -22,30 +22,41 @@ object PluginRuntime {
     }
 
     internal fun open(context: Context): List<PluginPayload> {
+        val store = PluginStore.get(context) ?: return emptyList()
         val entries = try {
-            PluginStore.enabled(context)
+            store.enabledNow()
         } catch (error: Exception) {
             logger.warning("无法读取已启用插件（${error.javaClass.simpleName}）")
             return emptyList()
         }
-        return entries.sortedBy { it.id }.mapNotNull { entry ->
+        if (entries.isEmpty()) return emptyList()
+        val prepared = entries.sortedBy { it.entry.id }.mapNotNull { binding ->
+            val entry = binding.entry
             try {
-                prepare(context, entry)
+                binding to prepare(context, entry)
             } catch (error: Exception) {
                 // 单个插件被卸载、更新或校验不通过时，不阻断其余插件与内置工具。
                 logger.warning("跳过不可用的插件 ${entry.id}（${error.javaClass.simpleName}）")
                 null
             }
         }
+        // 一个插件准备期间，用户可能关闭另一个插件或系统已换包。
+        val current = try { store.enabledNow().toSet() } catch (_: Exception) { emptySet() }
+        return prepared.mapNotNull { (binding, payload) ->
+            if (binding in current) payload else {
+                payload.close()
+                null
+            }
+        }
     }
 
-    private fun prepare(context: Context, entry: PluginEntry): PluginPayload {
+    internal fun prepare(context: Context, entry: PluginEntry): PluginPayload {
         require(BuildConfig.DISTRIBUTION == "sideload")
         val before = installed(context, entry)
         val host = File(context.applicationInfo.nativeLibraryDir)
         val modules = requireNotNull(host.list()).filter { it.startsWith("libpyext_") && it.endsWith(".so") }
             .mapTo(mutableSetOf()) { it.removePrefix("libpyext_").removeSuffix(".so") }
-        val result = PluginPayload.prepare(entry, File(before.apk), before.libraries?.let(::File), context.cacheDir, modules)
+        val result = PluginPayload.prepare(entry, File(before.apk), before.libraries?.let(::File), context.cacheDir, modules, verified, before.updated)
         try {
             // 核验载荷期间 Android 可能已卸载或替换安装目录。
             check(installed(context, entry) == before)
@@ -53,6 +64,21 @@ object PluginRuntime {
         } catch (failure: Throwable) {
             result.close()
             throw failure
+        }
+    }
+
+    // 只为包管理器的只读安装文件复用摘要。可写路径、符号链接和无法取证的安装照常全量核验。
+    private val verified = com.promenar.infinity.domain.capability.InstalledPayloadMemo { apk, dir ->
+        val files = listOf(apk) + (dir?.let { it.listFiles()?.sortedBy(File::getName) ?: return@InstalledPayloadMemo null } ?: emptyList())
+        buildString {
+            for (file in files) {
+                if (!file.path.startsWith("/data/app/") || file.canonicalFile != file ||
+                    file.canWrite() || file.parentFile?.canWrite() != false || !file.isFile
+                ) return@InstalledPayloadMemo null
+                val s = android.system.Os.lstat(file.path)
+                append(listOf(file.path, s.st_dev, s.st_ino, s.st_size, s.st_mode, s.st_mtime, s.st_ctime).joinToString("\u0000"))
+                append('\u0000')
+            }
         }
     }
 

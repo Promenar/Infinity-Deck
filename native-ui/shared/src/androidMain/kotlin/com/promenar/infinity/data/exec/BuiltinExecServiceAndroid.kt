@@ -21,6 +21,7 @@ import com.promenar.infinity.data.repository.WorkspaceCommandOutcome
 import com.promenar.infinity.data.repository.isGitInternalWorkspacePath
 import com.promenar.infinity.data.workspace.SessionWorkspace
 import com.promenar.infinity.data.workspace.SessionWorkspaceResolver
+import com.promenar.infinity.domain.tool.CommandSafetyVerdict
 import com.promenar.infinity.domain.tool.CommandToolResult
 import com.promenar.infinity.domain.tool.CommandTruncation
 import com.promenar.infinity.domain.tool.ToolLiveOutputSink
@@ -88,7 +89,8 @@ private class AndroidBuiltinExecService(
     override val pipAvailable: Boolean get() = environment.pipAvailable
     private val packageProvenance = LinuxExecProvenance(linuxProvenance)
 
-    private suspend fun linuxSpec(root: File, kind: String, sessionId: String?, source: String, expectedWorkspace: SessionWorkspace?): LinuxLaunchSpec {
+    private suspend fun linuxSpec(root: File, kind: String, sessionId: String?, source: String,
+                                  expectedWorkspace: SessionWorkspace?, workspacePython: Boolean = false): LinuxLaunchSpec {
         val system = environment.forWorkspace(root, kind)
         // 私有主工作区直接复用已解析的根；Linux 命令不等待全量索引扫描。
         val home = if (kind == SessionWorkspaceResolver.KIND_PRIVATE) root else sessionId?.let { sessionHome(it) }
@@ -106,14 +108,14 @@ private class AndroidBuiltinExecService(
             it.kind == com.promenar.infinity.data.local.db.entity.WorkspaceEntity.KIND_LINUX_HOME
         }?.let { com.promenar.infinity.data.workspace.LinuxWorkspaceLocation.workingDirectory(it.workspace) }
         return linuxExecSpec(source, root, kind, sessionId?.let { visibleMounts(it) }.orEmpty(), File(system.getValue("INFINITY_SKILLS")), home, launchBinding, workspaceDirectory,
-            wakeInbox = sessionId?.let { wakeInbox(it) })
+            wakeInbox = sessionId?.let { wakeInbox(it) }, workspacePython = workspacePython)
     }
 
     /** Git 与宿主工具租约在工作区结束对账前关闭。 */
     private suspend fun linuxRequest(root: File, kind: String, sessionId: String?, source: String, stdin: String?, seconds: Int, expectedWorkspace: SessionWorkspace? = null,
                                      job: HostToolJob? = null): Pair<BuiltinCommandRequest, File?> = withContext(Dispatchers.IO) {
         val runtime = checkNotNull(linuxRuntime)
-        val spec = linuxSpec(root, kind, sessionId, source, expectedWorkspace)
+        val spec = linuxSpec(root, kind, sessionId, source, expectedWorkspace, workspacePython = job?.workspacePython == true)
         if (job != null && hostBridge?.available == true) {
             job.bridge = hostBridge.tryOpenJobLease({ HostToolPathTranslator.forLinux(spec, runtime.paths.rootfs) },
                 job.git.environment, LinuxResourceGovernor.system.budget())
@@ -126,7 +128,8 @@ private class AndroidBuiltinExecService(
     private suspend fun builtinEnvironment(base: Map<String, String>, root: File, sessionId: String?, job: HostToolJob, secrets: Map<String, String>): Map<String, String> {
         val builtin = withContext(Dispatchers.IO) {
             job.plugins = environment.openPlugins()
-            job.plugins.fold(base) { paths, plugin -> plugin.environment(paths) }
+            val paths = job.plugins.fold(base) { current, plugin -> plugin.environment(current) }
+            if (job.workspacePython) paths.withWorkspacePython(root) else paths
         }
         val merged = builtin + job.git.environment + secrets.filterKeys { !it.startsWith("INFINITY_TOOL_BRIDGE_") }
         if (hostBridge?.available != true || !environment.gitAvailable) return merged
@@ -144,7 +147,9 @@ private class AndroidBuiltinExecService(
         return listOf(root) + listOfNotNull(sessionId?.let { sessionHome(it) }) + visible
     }
 
-    private class HostToolJob(val git: GitRemoteLease) : Closeable {
+    private class HostToolJob(val git: GitRemoteLease, verdict: CommandSafetyVerdict?) : Closeable {
+        // 免审批的只读命令不能因新增模块搜索路径而运行工作区代码。
+        val workspacePython = verdict == CommandSafetyVerdict.REQUIRES_APPROVAL
         var bridge: HostToolBridgeServer.JobLease? = null
         var plugins: List<PluginPayload> = emptyList()
         private val closed = AtomicBoolean()
@@ -220,7 +225,8 @@ private class AndroidBuiltinExecService(
         if (decision.verdict == com.promenar.infinity.domain.tool.CommandSafetyVerdict.BLOCKED_CATASTROPHIC) {
             return catastrophicBlocked(decision)
         }
-        return execute(workspaceRootUuid, sessionId, timeoutSeconds, if (mode == SessionRunMode.LINUX) ExecRunKind.LINUX else ExecRunKind.SHELL, command, live, stdin, attachment, capture) { root, kind, _ ->
+        return execute(workspaceRootUuid, sessionId, timeoutSeconds, if (mode == SessionRunMode.LINUX) ExecRunKind.LINUX else ExecRunKind.SHELL,
+            command, live, stdin, attachment, capture, verdict = decision.verdict) { root, kind, _ ->
             BuiltinCommandRequest(
                 argv = listOf(shell, "-c", environment.shellPrelude() + "\n__infinity_command=\"\$1\"; shift; eval \"\$__infinity_command\"", "sh", command),
                 workingDirectory = root,
@@ -255,7 +261,8 @@ private class AndroidBuiltinExecService(
         when (mode) {
             null -> return modeRequired()
             SessionRunMode.LINUX -> return execute(workspaceRootUuid, sessionId, timeoutSeconds, ExecRunKind.LINUX,
-                code, live, stdin = stdin, attachment = attachment, capture = capture, linuxSource = linuxPythonCommand(code)) { _, _, _ ->
+                code, live, stdin = stdin, attachment = attachment, capture = capture, linuxSource = linuxPythonCommand(code),
+                verdict = decision.verdict) { _, _, _ ->
                 error("Linux Python 使用 guest 启动路径")
             }
             SessionRunMode.BUILTIN -> Unit
@@ -267,7 +274,8 @@ private class AndroidBuiltinExecService(
                     "请改用 termux_exec 或 ssh_exec。shell_exec 仍可使用系统命令。",
             )
         }
-        return execute(workspaceRootUuid, sessionId, timeoutSeconds, ExecRunKind.PYTHON, code, live, stdin = stdin, attachment = attachment, capture = capture) { root, kind, _ ->
+        return execute(workspaceRootUuid, sessionId, timeoutSeconds, ExecRunKind.PYTHON, code, live,
+            stdin = stdin, attachment = attachment, capture = capture, verdict = decision.verdict) { root, kind, _ ->
             BuiltinCommandRequest(
                 argv = listOf(environment.pythonLauncher.path, "-c", code),
                 workingDirectory = root,
@@ -311,7 +319,7 @@ private class AndroidBuiltinExecService(
         val root = location.commandDirectory
         val workspaceKind = location.workspaceKind
         val secrets = resolvedSessionId?.let { vault?.environment(it, source) }.orEmpty()
-        val job = HostToolJob(openGitLease())
+        val job = HostToolJob(openGitLease(), bgDecision.verdict)
         return try {
             if (linux) {
                 val runtime = linuxRuntime
@@ -379,6 +387,7 @@ private class AndroidBuiltinExecService(
         capture: SecretCapture? = null,
         linuxSource: String? = null,
         directGit: Boolean = false,
+        verdict: CommandSafetyVerdict? = null,
         request: suspend (File, String, GitRemoteLease) -> BuiltinCommandRequest,
     ): CommandToolResult {
         if (capture != null && (vault == null || sessionId == null)) return CommandToolResult(errorCode = "SECRET_VAULT_UNAVAILABLE", guidance = "本会话保密库不可用，命令未执行。")
@@ -415,7 +424,7 @@ private class AndroidBuiltinExecService(
         safeLive.onStop(control::requestStop)
         val run = ExecRunInfo(UUID.randomUUID().toString(), kind, ExecRunInfo.summarize(source), timeoutSeconds, wallClockMillis())
         // 代理不可用时命令照常执行，内置 git 退回直连。
-        val job = HostToolJob(openGitLease())
+        val job = HostToolJob(openGitLease(), verdict)
         var runtimeFields = JsonObject(emptyMap())
         suspend fun runCommand(root: File): BuiltinCommandOutput {
             attachment?.onDirectory?.invoke(root)

@@ -28,7 +28,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 def download(url):
     # 只读固定主机，不跟随跳转，不携带凭据、Cookie 或自定义请求头中的认证信息。
-    request = urllib.request.Request(url, headers={"Accept-Encoding": "identity"})
+    request = urllib.request.Request(url, headers={"Accept-Encoding": "identity", "User-Agent": "Infinity-Deck-Plugin-Archive/1"})
     response = urllib.request.build_opener(NoRedirect()).open(request, timeout=90)
     if response.status != 200 or response.geturl() != url or response.headers.get("Content-Encoding", "identity") != "identity":
         response.close()

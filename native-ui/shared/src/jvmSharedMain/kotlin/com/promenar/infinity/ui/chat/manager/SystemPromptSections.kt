@@ -5,6 +5,7 @@ import com.promenar.infinity.data.storage.isUserSkills
 import com.promenar.infinity.data.storage.isKnowledgeBaseSource
 import com.promenar.infinity.data.storage.isSftpRemoteSource
 import com.promenar.infinity.domain.storage.SftpRemoteMountSpec
+import com.promenar.infinity.domain.capability.PluginCapabilities
 import com.promenar.infinity.domain.linux.LinuxRuntimeState
 import com.promenar.infinity.domain.tool.LinuxExecRouting
 import com.promenar.infinity.domain.model.SessionRunMode
@@ -92,8 +93,38 @@ object SystemPromptSections {
         appendLine("- 管理技能、规则或说明自身能力与权限时，先用 activate_skill(name=\"infinity-deck\") 读取内置指南；具体审批与关键运行数据规则见下方权限段。")
     }
 
+    /** 只输出完整的入口名，不把目录介绍或临时文件路径当作模型指令。 */
+    internal fun pluginCapabilityGuidance(plugins: List<PluginCapabilities>, shell: Boolean): String = buildString {
+        val budget = 1200
+        fun addPart(part: String): Boolean {
+            if (length + part.length > budget - 3) {
+                appendLine(" …")
+                return false
+            }
+            append(part)
+            return true
+        }
+        for (plugin in plugins) {
+            val commands = if (shell) plugin.commands else emptyList()
+            if (commands.isEmpty() && plugin.modules.isEmpty()) continue
+            if (isEmpty()) appendLine("- 已启用的内置插件（版本指插件，按需验证实际功能）：")
+            if (!addPart("  - ${plugin.id}@${plugin.version}")) break
+            for ((kind, items) in listOf("命令" to commands, "Python" to plugin.modules)) {
+                for ((index, name) in items.withIndex()) {
+                    if (index == 32) {
+                        if (!addPart(",…")) return@buildString
+                        break
+                    }
+                    if (!addPart(if (index == 0) " $kind=$name" else ",$name")) return@buildString
+                }
+            }
+            if (!addPart("\n")) break
+        }
+    }
+
     const val LINUX_SHELL_GUIDANCE =
-        "在 Alpine Linux（musl）运行，文件与命令共用 Linux 路径（起始 INFINITY_WORKSPACE），装包用 apk add；Linux 不可用时不自动回退。\n" +
+        "在 Alpine Linux（musl）运行，文件与命令共用 Linux 路径（起始 INFINITY_WORKSPACE），系统包用 apk add；Linux 不可用时不自动回退。\n" +
+        "优先复用锁定依赖，授权后 python3 -m pip install --target .deps/py 包名==版本，执行时自动加入搜索路径并实测。\n" +
         "Sideload arm64 宿主桥就绪时，/run/infinity/bin 位于 PATH 最前，git、ffmpeg、ffprobe、rg、fd、jq、sqlite3、zstd、bsdtar、rsync 绕过 proot 原生执行；高 I/O 优先 rg/fd/bsdtar、zstd/rsync，常规 Git 用 git_exec。\n" +
         "硬编码 /usr/bin/... 或重置 PATH 会退回已安装的 Alpine 版；用 command -v 核对并保留桥环境与 /run/infinity/bin 前置。\n" +
         "宿主桥仅受会话授权路径（/workspace、/home/session、/mnt/<别名>、/mnt/skills、/root、/tmp）与白名单参数。处理 /etc、/usr 或白名单外参数时显式调 /usr/bin/rg 等 Alpine 工具并遵守会话审批。\n" +
@@ -298,7 +329,7 @@ object SystemPromptSections {
             appendLine()
             appendLine("### Workspace Files")
             if (usesLinux) {
-                appendLine("- 文件工具与 shell 共用 Linux 路径：/workspace 为基础工作区挂载，/home/session 为隔离的会话专用空间，/mnt/<别名> 为真实目录挂载，/mnt/skills 为用户技能；其它绝对路径位于 rootfs。相对路径相对当前会话的起始工作目录（INFINITY_WORKSPACE），路径不允许 ..。")
+                appendLine("- 文件与 shell 共用 Linux 路径。/workspace 工作区，/home/session 会话空间，/mnt/<别名> 目录挂载，/mnt/skills 用户技能，其余绝对路径在 rootfs。相对路径基于 INFINITY_WORKSPACE，禁止 ..。")
             } else {
                 val primaryDisplay = builtinWorkspacePath?.takeIf(String::isNotBlank)
                     ?: (workspace as? com.promenar.infinity.data.workspace.SessionWorkspace.Directory)?.root?.path
@@ -308,6 +339,9 @@ object SystemPromptSections {
                 } else {
                     appendLine("- 文件工具与 shell/Python 共用真实 Android 路径。当前主工作区：`$primaryDisplay`。路径写法唯一：工作区内文件可用不带前导 `/` 的相对路径（如 `notes/plan.md`）或完整真实路径；工作区外、真实路径挂载与用户技能使用完整真实路径；禁止使用已废除的伪前导 `/`（如 `/notes/plan.md`、`/skills/...`、`/session/...`）或 `..`。仅无 POSIX 路径的逻辑挂载（`/mnt/knowledge`、SAF `/mnt/<别名>`）保留 `/mnt/...` 前缀。文件工具接受 `path` 或 `uuid`。")
                 }
+            }
+            if (!isDesktop && "read_file" in toolNames) {
+                appendLine("- 核验产物用 read_file(mode=\"stat\", inspect=true)。")
             }
             appendLine("- Explore with `list_files` (use `depth` for subfolders) and `search_files` (`mode=content` greps file text). Do not invent paths or uuids.")
             appendLine("- Read before you edit. `read_file` prefixes each line with `N| `; that prefix is not file content, and `patch_file` line numbers refer to it.")

@@ -2,7 +2,7 @@
 
 > 所属：[使用指南](README.md)
 
-当前源码版本位于 `native-ui/app/build.gradle.kts`（当前为 **`v0.173.4-beta` / `versionCode 442`，macOS `1.173.4`**），完整渠道说明与底层原生依赖细节见 [发行渠道构建说明](../distribution-builds.md)。
+当前源码版本位于 `native-ui/app/build.gradle.kts`（当前为 **`v0.174.0-beta` / `versionCode 443`，macOS `1.174.0`**），完整渠道说明与底层原生依赖细节见 [发行渠道构建说明](../distribution-builds.md)。
 
 ---
 
@@ -159,7 +159,7 @@ done
 
 ### 全局插件管理与分发
 
-Android 侧载版通过官方签名目录发现独立插件。系统安装后需全局启用，内置 Shell 与 Python 调用时复核插件，纯聊天和工具授权保持不变。项目锁定与依赖回退仍是独立规划能力。制作、签名与验证见[插件分发说明](../plugin-distribution.md)。
+Android 侧载版通过官方签名目录发现独立插件。系统安装后需全局启用，内置 Shell 与 Python 调用时复核插件，纯聊天和工具授权保持不变。可在需审批的工作区执行中复用已核验的 `.deps/py`。按需使用文件工具的结构核验功能。项目锁定与依赖回退仍是独立规划能力。制作、签名与验证见[插件分发说明](../plugin-distribution.md)。
 
 ---
 

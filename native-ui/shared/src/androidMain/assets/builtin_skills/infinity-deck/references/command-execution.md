@@ -34,15 +34,15 @@
 
 ## Android 项目依赖
 
-- 开工先读项目依赖声明与锁文件，检查插件、当前项目和标准库能否满足版本及功能要求。需要第三方库时优先复用成熟实现。获准安装后只改当前项目，保留用户的源、版本与锁文件约束，不全局升级，不把项目包写入插件。
-- 侧载内置环境在当前 shell 用 `pip install --target .deps/py --only-binary=:all: -r requirements.txt`。Linux 用 `python3 -m pip` 配合相同参数。仅使用已核实的来源与版本，有散列锁时加 `--require-hashes`。目标目录应为空或为已验证的同版缓存，换版另建目录，验收前保留旧目录。Play 内置环境不提供 pip。
-- Python 在每个新进程显式执行 `import sys; sys.path.insert(0, '.deps/py')` 后再导入。相对路径以项目根为准。用 `sys.executable` 启动子 Python，内置环境的 `python3` 和 `pip` 是 shell 函数，子进程调用 pip 用 `[sys.executable, '-m', 'infinity_pip', ...]`。避免自动加载未知项目的模块。
+- 检查项目声明和锁文件，优先复用现有依赖、标准库和插件，核对所需版本与功能。经授权仅在项目安装缺失依赖，遵守来源、版本和散列锁（有散列用 `--require-hashes`）。按网络、版本、架构、原生依赖排错，避免重复试装。
+- 在工作区根安装。侧载内置环境用 `python3 -m infinity_pip install --target .deps/py --only-binary=:all: -r requirements.txt` 或当前 shell 的 `pip`，仅支持兼容的纯 Python 包。Play 内置环境不提供 pip。Linux 用 `python3 -m pip install --target .deps/py -r requirements.txt`，按项目实际文件名或锁定的包名和版本调整。
+- 侧载内置与 Linux 的 `shell_exec`、`python_exec` 可自动导入工作区根下合规的 `.deps/py`，不混用两种环境的原生包。保持路径可信，避免符号链接和启动钩子。若已切换目录，安装目标用 `"$INFINITY_WORKSPACE/.deps/py"`。内置环境的 `python3` 与 `pip` 是 shell 函数，Python 子进程用 `sys.executable` 配合 `-m infinity_pip` 和显式目标路径。
 - npm 在目标项目目录运行。依赖齐备就复用。空目录有锁用 `npm ci --ignore-scripts`，已有 node_modules 时先评估清理影响。添加已核实的新依赖用 `npm install --save-exact --ignore-scripts 包名@版本`。安装脚本另行核对来源、必要性和权限，不能因一次失败就放开脚本或关闭 TLS 校验。
-- 检查实际导入路径、包版本和最小功能，换一个进程再验证。无可用 wheel、缺原生绑定和网络错误分别处理。先查已启用的兼容插件或纯语言替代，说明实际限制。未经授权不切换模式、上传项目或借用远程主机。
+- 安装后在新进程中核对实际导入路径、版本和最小功能。版本冲突时保留原目录并隔离验证，避免覆盖现有依赖。无兼容 wheel 时按需查找已启用的兼容插件或纯语言替代。未经授权不切换模式、上传项目或借用远程主机。
 
 ## Android 内置模式开发插件
 
-在当前工具环境分别用 `command -v node`、`command -v npm`、`command -v cc`、`command -v ccrun` 探测，按实际结果选用。插件随用户安装与启用状态变化，不缓存上次调用的路径。工具缺失时先说明缺口，保持当前会话所选模式。
+清单只列已启用且验证过的插件入口，可能省略部分模块。插件版本不等同库版本。按需用 `command -v` 或导入核对，勿缓存路径。Linux 和独立沙盒不继承。
 
 - Node.js 支持脚本及子进程。优先复用项目锁文件与已有依赖。测试前确认仓库脚本可信，离线时可用 `npm --offline test`。原生依赖须与 Android ABI 匹配。
 - 有 `ccrun` 时，单文件用 `cc -run main.c`，多文件可分别用 `cc -c calc.c -o calc.o` 和 `cc -c main.c -o main.o`，再用 `ccrun calc.o main.o -- 参数` 在本机链接并运行。编译器为 TinyCC，不能假定具备完整 GCC、C++ 或桌面系统库。
@@ -53,6 +53,10 @@
 - **Sideload arm64** 随 APK 提供 10 项原生工具：`git`、`ffmpeg`、`ffprobe`、`rg`、`fd`、`jq`、`sqlite3`、`zstd`、`bsdtar`、`rsync`（Play arm64 亦随包提供 `ffmpeg` 与 `ffprobe`）。内置模式经前置 `PATH` 调用；Linux 宿主桥就绪时将 `/run/infinity/bin` 置于 `PATH` 最前，经 Unix socket 转交宿主原生进程，绕过 `proot` 系统调用拦截，高 I/O 远快于 Alpine 版。优先用 `rg`/`fd`/`bsdtar`/`zstd`/`rsync`。
 - 排查变慢：在运行环境中用 `command -v <工具>` 检查，命中宿主桥应返回 `/run/infinity/bin/<工具>`。硬编码 `/usr/bin/git` 等路径或用 `env -i PATH=/usr/bin:/bin` 会退回经 `proot` 执行并丢失桥接变量。
 - 宿主桥将显式路径限定在会话授权绑定目录并按参数白名单校验。操作 `/etc`、`/usr` 等 Alpine 系统路径，或确需 `rg --pre`、`rsync -e`、可信仓库的自定义 Git 钩子或过滤器时，可显式调用 Alpine 版（如 `/usr/bin/rg`、`/usr/bin/git`），缺包按需 `apk add`。
+
+## Android 文件结构核验
+
+用 `read_file(mode="stat", inspect=true, path=...)` 或 uuid 核验工作区内不超过 8 MiB 的 PNG/JPEG 尺寸、二维码解码与摘要、XLSX 工作表及公式计数、DOCX/PPTX 结构。二维码不返回明文。另核对视觉、公式结果与业务要求，避免重复读取。
 
 ## 结果字段与错误码处理
 

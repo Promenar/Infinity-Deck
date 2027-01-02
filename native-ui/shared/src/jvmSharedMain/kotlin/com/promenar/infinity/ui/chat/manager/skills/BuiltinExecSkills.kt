@@ -36,8 +36,8 @@ private fun workspaceNote(linux: Boolean = false, isDesktop: Boolean = defaultPl
     "用户可在通知栏停止命令（error_code 为 EXEC_STOPPED，不要自动重试）。stdout、stderr 各保留尾部 32000 字符。"
 
 private fun dependencyGuide(pipAvailable: Boolean): String =
-    "先查项目锁文件、现有依赖和已启用插件。经授权按项目安装，验证实际导入与功能。" +
-        (if (pipAvailable) "纯 Python 包可用 shell_exec 运行 pip install --target .deps/py --only-binary=:all: 包名==版本，每个进程导入前 sys.path.insert(0, '.deps/py')。" else "") +
+    "先按项目声明和锁文件复用现有依赖、标准库与已启用插件。只验证所需功能，避免重复探测和重写成熟实现。" +
+        (if (pipAvailable) "缺纯 Python 包经授权优先在工作区根用 python3 -m infinity_pip install --target .deps/py --only-binary=:all: 包名==版本。合规的 .deps/py 自动加入导入路径，验证实际导入与功能。" else "") +
         "原生扩展先查兼容插件，不自动切换环境。"
 
 /** 本机命令由调用所属会话的固定运行模式选择后端。 */
@@ -65,7 +65,7 @@ class ShellExecSkill(
         "python3/python 调用内置 Python 3.14（仅 arm64 设备）；git 为内置 dulwich 包装，支持 clone/status/add/commit/log/diff/branch/checkout/pull/push 等常用子命令，" +
         "HTTPS 可使用应用保存的 Git 凭据，SSH 可使用已保存且固定主机密钥的 SSH 主机。提交前需 git config user.name 与 user.email，不支持的子命令返回 GIT_UNSUPPORTED。" +
         dependencyGuide(service.pipAvailable) +
-        "用 command -v 分别探测 node、npm、cc、ccrun。npm 优先使用锁文件与 --ignore-scripts，内置 C 可用 ccrun 运行。" +
+        "按需用 command -v 核对不确定的命令。若已提供 npm，优先使用锁文件与 --ignore-scripts；若有 ccrun，可运行 C 程序。" +
         "python3/python 是当前 shell 函数，子 Python 用 sys.executable" +
         (if (service.pipAvailable) "，子进程装包用 sys.executable 配合 -m infinity_pip" else "") +
         "。详见 infinity-deck 的 references/command-execution.md。" + workspaceNote(isDesktop = isDesktop)

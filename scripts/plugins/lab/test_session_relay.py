@@ -96,3 +96,24 @@ class SessionRelayTest(unittest.TestCase):
         call = {"name":"read_file", "arguments":json.dumps({"path":"x"})}
         text = relay.prompt(body, {"abc":(task,call)})
         self.assertIn('"arguments": {"path": "x"}', text)
+
+class BoundaryTest(unittest.TestCase):
+    def test_framed_action_is_unique(self):
+        import json
+        def parse(text):
+            return relay.decode_events(json.dumps({"type":"text","part":{"text":text}}).encode(), {"read_file"})
+        one = '<deck-action>{"answer":"done"}</deck-action>'
+        self.assertEqual(parse(one)["content"], "done")
+        for malformed in (one+one, "prefix"+one, '{"answer":"a","answer":"b"}',
+                          '{"name":"read_file","arguments":{"p":NaN}}'):
+            with self.assertRaises(relay.ProtocolError):
+                parse(malformed)
+
+    def test_only_registered_capabilities(self):
+        marker = "- 已启用的内置插件（版本指插件，按需验证实际功能）："
+        data = {"tools":[{"function":{"name":"read_file"}}], "messages":[
+                {"role":"system","content":marker+"\n  - science@1.2.0 Python=numpy,PIL\nchanged-private"},
+                {"role":"user","content":relay.NATURAL[0]}]}
+        prompt=relay.prompt(data)
+        self.assertIn("science@1.2.0 Python=numpy,PIL", prompt)
+        self.assertNotIn("changed-private", prompt)

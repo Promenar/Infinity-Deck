@@ -1,6 +1,7 @@
 """专用侧载测试会话的临时协议适配。只支持已登记的合成题面与逐条人工确认。"""
 import hmac
 import json
+import re
 import os
 from pathlib import Path
 import secrets
@@ -43,6 +44,21 @@ def functions(body):
 
 def prompt(body, issued=None):
     return build_request(body, issued)[1]
+
+
+def inventory(body):
+    # 隔离宿主只允许转交本轮签名插件的标识符。禁止将系统提示、目录文案和本机路径带入请求。
+    rows = []
+    for message in body.get("messages", []):
+        text = message.get("content")
+        marker = "- 已启用的内置插件（版本指插件，按需验证实际功能）：\n"
+        if message.get("role") != "system" or not isinstance(text, str) or marker not in text:
+            continue
+        for row in text.partition(marker)[2].splitlines():
+            if not re.fullmatch(r"  - (?:science@1[.]2[.]0|developer@1[.]2[.]1)(?: 命令=[a-z0-9_,…]+)?(?: Python=[A-Za-z0-9_,…]+)?", row):
+                break
+            rows.append(row)
+    return rows
 
 
 def build_request(body, issued=None):
@@ -89,8 +105,8 @@ def build_request(body, issued=None):
     if task in NATURAL:
         return task, ("你是手机应用中的智能体。只处理下列用户的工作区任务。不要调用主机工具。"
                 '返回一个 JSON 对象，格式为 {"name":"工具名","arguments":{}} 或 {"answer":"最终回复"}。'
-                "回复必须是单个合法 JSON，不含代码围栏、解释或前后缀。字符串内的换行、引号和反斜杠需正确转义。仅基于设备实际结果汇报。以下是设备提供的工具定义和会话记录。\n" +
-                json.dumps([selected, history], ensure_ascii=False))
+                "用 <deck-action> 和 </deck-action> 包裹唯一的 JSON 对象，仅输出这对标签及其内容。字符串内的换行、引号和反斜杠需正确转义。仅基于设备实际结果汇报。以下是设备提供的工具定义和会话记录。\n" +
+                json.dumps([inventory(body), selected, history], ensure_ascii=False))
     selected = [it for it in selected if it["name"] == "shell_exec"]
     if len(selected) != 1:
         raise ValueError("缺少命令工具")
@@ -105,7 +121,22 @@ def decode(text, allowed=None):
     raw = text.strip().removeprefix("```json").removesuffix("```").strip()
     if any(ord(ch) < 32 and ch not in "\n\r\t" for ch in raw):
         raise ValueError("非法控制字符")
-    data = json.loads(raw, strict=False)
+    if raw.startswith("<deck-action>") and raw.endswith("</deck-action>"):
+        if raw.count("<deck-action>") != 1 or raw.count("</deck-action>") != 1:
+            raise ProtocolError("多重动作")
+        raw = raw.removeprefix("<deck-action>").removesuffix("</deck-action>").strip()
+
+    def unique(pairs):
+        obj = dict(pairs)
+        if len(obj) != len(pairs):
+            raise ProtocolError("重复字段")
+        return obj
+
+    def invalid(value):
+        raise ProtocolError("数值非法")
+
+    data = json.loads(raw, strict=False, object_pairs_hook=unique, parse_constant=invalid)
+    json.dumps(data, allow_nan=False)
     if allowed is not None and isinstance(data, dict) and set(data) != {"answer"}:
         if (set(data) != {"name", "arguments"} or not isinstance(data["name"], str)
                 or data["name"] not in WORKSPACE.intersection(allowed) or not isinstance(data["arguments"], dict)):
@@ -151,7 +182,9 @@ def decode_events(stream, allowed):
     try:
         return decode(text, allowed)
     except json.JSONDecodeError as exc:
-        raise ProtocolError(f"动作格式 {len(parts)} {len(text)} {exc.pos}") from None
+        kind = ("多段" if exc.msg == "Extra data" else "起始" if not exc.pos else
+                "转义" if "escape" in exc.msg else "截断" if "Unterminated" in exc.msg else "语法")
+        raise ProtocolError(f"动作格式 {kind} {len(parts)} {len(text)} {exc.pos}") from None
 
 
 def complete(body, directory, issued):
@@ -164,7 +197,9 @@ def complete(body, directory, issued):
     result = subprocess.run(["opencode", "run", "--standalone", "--archived", "--format", "json",
                              "--agent", "eco", "--model", MODEL, request],
                             cwd=directory, env=env, capture_output=True, check=True, timeout=85)
-    return task, decode_events(result.stdout, allowed)
+    action = decode_events(result.stdout, allowed)
+    print("转发成功", "调用" if action.get("tool_calls") else "正文", "插件", len(inventory(body)), flush=True)
+    return task, action
 
 
 def chunks(message, streaming):

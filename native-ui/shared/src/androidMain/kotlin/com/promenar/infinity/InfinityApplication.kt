@@ -1813,6 +1813,7 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
     }
     private val generationContextBuilder by lazy {
         com.promenar.infinity.ui.chat.manager.ContextBuilder(
+            pluginCapabilities = { com.promenar.infinity.data.plugins.PluginCapabilityProvider.snapshot(this@InfinityApplication) },
             ragProvider = com.promenar.infinity.data.rag.MemoryManagerRagAdapter { memoryManager },
             kgProvider = kgProvider,
             taskRepository = taskRepository,

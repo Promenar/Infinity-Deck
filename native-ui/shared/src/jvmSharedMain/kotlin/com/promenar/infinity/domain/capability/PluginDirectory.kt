@@ -14,6 +14,10 @@ internal fun requirePluginProtocol(minProtocol: Int, maxProtocol: Int) {
     require((minProtocol == 1 && maxProtocol >= 1) || (minProtocol == 2 && maxProtocol == 2))
 }
 
+/** 目录只接受按整包摘要生成的首块地址，后续地址始终由宿主推导。 */
+internal fun pluginObjectUrl(sha256: String, block: Long) =
+    "https://infinityware.work/plugins/objects/$sha256/$block.bin"
+
 @kotlinx.serialization.Serializable
 data class PluginEntry(
     val id: String,
@@ -96,7 +100,10 @@ class PluginDirectory(trustedCertSha256: String, private val lab: Boolean = fals
             if (!restoring) {
                 require(entry.versionCode >= (installed[id] ?: 0L)) { "目录版本低于本机已安装版本。" }
                 val prior = highest[id]
-                require(prior == null || entry.versionCode > prior.positive("versionCode") || raw == prior) {
+                require(prior == null || entry.versionCode > prior.positive("versionCode") || raw == prior ||
+                    (!lab && entry.url == pluginObjectUrl(entry.sha256, 0) &&
+                        prior.text("url").startsWith(DOWNLOAD) && raw - "url" == prior - "url")
+                ) {
                     "不允许回退或替换同版本插件。"
                 }
             }
@@ -149,8 +156,10 @@ class PluginDirectory(trustedCertSha256: String, private val lab: Boolean = fals
         require(FILENAME.matches(filename))
         val url = if (lab) null else row.text("url").also {
             require(!filename.contains("debug", true) && !filename.contains("pluginlab", true))
-            val tag = it.removePrefix(DOWNLOAD).substringBefore('/')
-            require(TAG.matches(tag) && it == "$DOWNLOAD$tag/$filename")
+            if (it != pluginObjectUrl(sha, 0)) {
+                val tag = it.removePrefix(DOWNLOAD).substringBefore('/')
+                require(TAG.matches(tag) && it == "$DOWNLOAD$tag/$filename")
+            }
         }
         return PluginEntry(
             id, prefix + id, code, version, 31, Collections.unmodifiableList(abis), minimum.toInt(), maximum.toInt(),

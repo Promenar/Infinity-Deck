@@ -109,3 +109,14 @@ class SourceTests(unittest.TestCase):
             for bad in (dict(row, filename="../source"), dict(row, sha256="0"*64), dict(row, parts=["../source"])):
                 with self.assertRaises(ValueError):
                     site_objects.restore_source(bad, output, root)
+
+class ArchiveClientTest(unittest.TestCase):
+    def test_archive_client_identifies_itself(self):
+        from unittest.mock import patch
+        import site_objects
+        with patch("urllib.request.build_opener") as factory:
+            request = factory.return_value.open
+            request.side_effect = OSError("offline")
+            with self.assertRaises(OSError):
+                site_objects.download("https://infinityware.work/plugins/feed-v2.json")
+            self.assertEqual(request.call_args.args[0].get_header("User-agent"), "Infinity-Deck-Plugin-Archive/1")

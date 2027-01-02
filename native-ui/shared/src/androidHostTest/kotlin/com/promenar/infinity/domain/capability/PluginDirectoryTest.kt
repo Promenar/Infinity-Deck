@@ -26,6 +26,39 @@ class PluginDirectoryTest {
         return """{"schemaVersion":1,"channel":"$channel","plugins":[${entries.joinToString()}]}"""
     }
 
+    @Test fun `同版本只允许原包单向迁往官网`() {
+        val old = item("sample")
+        val fresh = old.replace("https://github.com/Promenar/Infinity-Deck/releases/download/v1/sample.apk",
+            pluginObjectUrl(digest, 0))
+        directory.refresh(index(old))
+        val restored = PluginDirectory(cert)
+        restored.restoreHistory(directory.exportHistory())
+        assertThrows<IllegalArgumentException> { restored.refresh(index(fresh.replace("2048", "2049"))) }
+        restored.refresh(index(fresh))
+        assertThrows<IllegalArgumentException> { restored.refresh(index(old)) }
+    }
+
+    @Test fun `官网分块入口只接受与整包摘要绑定的固定首块地址`() {
+        val sha = "ba".repeat(32)
+        val url = "https://infinityware.work/plugins/objects/$sha/0.bin"
+        val row = item("sample").replace(digest, sha)
+            .replace("https://github.com/Promenar/Infinity-Deck/releases/download/v1/sample.apk", url)
+        val result = directory.refresh(index(row))
+        assertThat(result.plugins.getValue("sample").url).isEqualTo(url)
+        assertThat(PluginDirectory(cert).restoreHistory(directory.exportHistory()).plugins).isEqualTo(result.plugins)
+        for (bad in listOf(
+            url.replace("https:", "http:"), url.replace(".work/", ".work.invalid/"),
+            url.replace(".work/", ".work:443/"), url.replace("://", "://user@"),
+            url.replace(sha, sha.uppercase()), url.replace(sha, digest), url.replace(sha, "../$sha"),
+            url.replace("0.bin", "1.bin"), url.replace("0.bin", "00.bin"), url.replace("/0.bin", "%2F0.bin"),
+            "$url?x", "$url#tail", "$url/",
+        )) {
+            assertThrows<IllegalArgumentException> { PluginDirectory(cert).refresh(index(row.replace(url, bad))) }
+        }
+        assertThrows<IllegalArgumentException> { directory.refresh(index(item("sample"))) }
+        assertThat(directory.snapshot).isSameInstanceAs(result)
+    }
+
     @Test fun `新旧协议共存并保留签名长整型字节数和兼容范围`() {
         val legacy = item("old").replace("maxHostProtocol\":1", "maxHostProtocol\":3")
         val modern = item("new").replace("HostProtocol\":1", "HostProtocol\":2")

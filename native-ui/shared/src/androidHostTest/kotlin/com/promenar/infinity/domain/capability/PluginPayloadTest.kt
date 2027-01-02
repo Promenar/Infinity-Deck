@@ -69,6 +69,26 @@ class PluginPayloadTest {
     private fun prepare(entry: PluginEntry, cache: File = root) =
         PluginPayload.prepare(entry, root.resolve("base.apk"), root, cache, setOf("host_module"))
 
+    @Test fun reuseOnlyForStableReadOnlyInstallations() {
+        val entry = apk()
+        var stamp: String? = "one"
+        val memo = InstalledPayloadMemo { _, _ -> stamp }
+        fun open() = PluginPayload.prepare(entry, root.resolve("base.apk"), root, root, emptySet(), memo)
+        open().use { active ->
+            val view = active.capabilities.snapshot(entry)
+            assertThat(view.modules).containsAtLeast("sample", "sample_native")
+            assertThat(view.commands).contains("deckcalc")
+        }
+        assertThat(memo.contains(entry, "one")).isTrue()
+        val lib = root.resolve(tool.substringAfterLast('/'))
+        lib.writeText("fail")
+        stamp = "two"
+        assertThrows<IllegalArgumentException> { open() }
+        assertThat(memo.contains(entry, "two")).isFalse()
+        stamp = null
+        assertThrows<IllegalArgumentException> { open() }
+    }
+
     private val nested = "lib/arm64-v8a/libpymod_numpy._core._multiarray_umath.so"
     private val blas = "lib/arm64-v8a/libscipy_openblas64_-43b7a4ce.so"
     private val cpp = "lib/arm64-v8a/libc++_shared-d523468d.so"

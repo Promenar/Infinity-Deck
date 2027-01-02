@@ -235,3 +235,9 @@ adb -s "$TEST_SERIAL" shell run-as "$HOST" cat files/bench.json
 仅在隔离调试宿主使用。Linux 身份通过 lab.LIBS 准备对照包，两个身份均可用 lab.EXTENSIONS 执行十二项计算。Linux 的 npm 安装单列 prepare_node，逐项检查 tasks 下的 ok、version 或 error，外层退出码只代表采样脚本成功运行。
 
 使用真实模型前确认本机回环及 ADB 反向连接授权，显式指定 ANDROID_SERIAL，运行 scripts/plugins/lab/session_relay.py。仅允许已有登录的 OpenCode Go DeepSeek V4.1 Flash 与登记的合成题面。隔离宿主通过 NativeSessionDeviceTest 进入 ChatViewModel，参数 infinityLocalGateway=true，sample 为 py 或 js 时指定安装流程。自然业务对照用 orders、trend、ticket，仅给出业务需求。适配器只转交登记的题面、允许的工作区工具定义及配对回执，排除接触私有数据的工具和完整系统提示。人工核对私有临时目录的 review.json 与宿主 files/session-pending.json 后，仅为当前已核准的调用向 files/session-approval 写入对应 ID。审核涉及的所有脚本及范围，禁止自动批准。验收检查 files/session-result.json 的新增包、版本证据、产物和清理状态。自然任务按回执导出 files/sample-orders.xlsx、files/sample-trend.png 或 files/sample-ticket.png，独立复核表格内容及公式、图表尺寸和数据点、扫码内容。不将缺少安装记录的成功结果计作自主安装。结束时停止适配器，确认反向连接及两端临时授权文件已清除。
+
+### 官网和业务回归
+
+两个隔离宿主按相同业务题分别完成周报、可重算订单和二维码，题目不指定工具、编程语言或依赖。临时转发器只接受登记题面，按当前工作区工具列表和两个指定插件的标识符转交。区分 CLI 事件、动作文本、应用结构化参数和实际执行。模型返回的命令逐条核对，不能将模型自报作为交付验收。使用独立解析器核验图片、表格公式和扫码结果，标准 QR 与 Micro QR 分开记录。
+
+仅在隔离实验身份可用的 `lab.HOSTED` 刷新正式目录，对设备上尚未安装且兼容的每项资源执行真实下载和安装交接前校验，回报字节数后清理临时文件，不触发安装。四包全量验收时先核实没有用户安装的同名插件，不能通过移除用户插件构造空环境。

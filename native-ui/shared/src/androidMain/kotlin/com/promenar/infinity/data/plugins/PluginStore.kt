@@ -169,7 +169,7 @@ internal class PluginStore private constructor(private val app: Context, private
         installed(entry)?.let { require(matches(it, entry) && it.longVersionCode < entry.versionCode) }
     }
 
-    @Synchronized private fun enabledNow(): List<PluginEntry> {
+    @Synchronized fun enabledNow(): List<PluginBinding> {
         if (bindings.isEmpty()) return emptyList()
         val verified = feed.lastVerified
         val next = bindings.toMutableMap()
@@ -180,7 +180,7 @@ internal class PluginStore private constructor(private val app: Context, private
                 binding.active(verified[entry.id], it.longVersionCode, it.firstInstallTime, it.lastUpdateTime)
             }
             if (valid == null) next[entry.id] = binding.copy(enabled = false)
-            valid
+            binding.takeIf { valid != null && info?.applicationInfo?.enabled == true }
         }
         persist(next)
         return active
@@ -207,6 +207,6 @@ internal class PluginStore private constructor(private val app: Context, private
             return PluginStore(app, PluginFeed(sha, cert)).also { instance = it }
         }
 
-        fun enabled(context: Context): List<PluginEntry> = get(context)?.enabledNow().orEmpty()
+        fun enabled(context: Context): List<PluginEntry> = get(context)?.enabledNow().orEmpty().map { it.entry }
     }
 }

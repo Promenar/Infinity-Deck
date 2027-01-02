@@ -24,6 +24,7 @@ import com.promenar.infinity.ui.chat.manager.registry.intArgument
 import com.promenar.infinity.ui.chat.manager.registry.stringArgument
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -38,14 +39,20 @@ class FileReadSkill(
     override val name = "read_file"
     override val description = "读取工作区文本文件，每行带 `行号| ` 前缀（前缀不属于文件内容，patch_file 的行号即以此为准）。用 uuid 或 path 指定文件；支持分页（offset/limit）和行号范围（startLine/endLine）两种模式。" +
         "大文件和 .wav、.pdf 等二进制可用 mode=stat 查看类型、大小、权限和兼容 expectedHash 的流式 sha256。" +
+        "产物核验用 mode=stat 加 inspect=true，按需读取 8 MiB 内的 PNG/JPEG 尺寸和二维码解码摘要，或 XLSX/DOCX/PPTX 结构计数。" +
         "单文件最多 100 MiB，每次最多 2000 行、约 190 KB；结果的“后续”行给出下一次的 startLine，超长行另给 lineByteOffset。"
     override val mcpServerId: String? = null
     override val risk = ToolRisk.SAFE_READ
-    override val parametersSchema = """{"type":"object","properties":{"uuid":{"type":"string","description":"文件UUID"},"path":{"type":"string","description":"文件路径，如 /docs/a.md"},"mode":{"type":"string","enum":["page","range","stat"],"default":"page"},"offset":{"type":"integer","description":"分页偏移(行号，0-based)"},"limit":{"type":"integer","description":"分页大小(行数，最多2000)","default":200},"startLine":{"type":"integer","description":"起始行号(1-based)"},"endLine":{"type":"integer","description":"结束行号(1-based)，一次最多返回2000行"},"lineByteOffset":{"type":"integer","description":"续读超长行：起始行内的字节偏移，取结果“后续”行给出的值","default":0}}}"""
+    override val parametersSchema = """{"type":"object","properties":{"uuid":{"type":"string","description":"文件UUID"},"path":{"type":"string","description":"文件路径，如 /docs/a.md"},"mode":{"type":"string","enum":["page","range","stat"],"default":"page"},"inspect":{"type":"boolean","default":false,"description":"仅 mode=stat 可用，返回产物结构证据，不检查视觉效果或业务正确性"},"offset":{"type":"integer","description":"分页偏移(行号，0-based)"},"limit":{"type":"integer","description":"分页大小(行数，最多2000)","default":200},"startLine":{"type":"integer","description":"起始行号(1-based)"},"endLine":{"type":"integer","description":"结束行号(1-based)，一次最多返回2000行"},"lineByteOffset":{"type":"integer","description":"续读超长行：起始行内的字节偏移，取结果“后续”行给出的值","default":0}}}"""
 
     override suspend fun execute(args: JsonObject, context: SkillExecutionContext): ToolResult {
         val mode = args.stringArgument("mode") ?: "page"
-        if (mode == "stat") return stat(args, context)
+        val inspect = args["inspect"]?.let {
+            (it as? JsonPrimitive)?.takeUnless { value -> value.isString }?.booleanOrNull
+                ?: return workspaceToolError(id, "inspect 必须为布尔值")
+        } ?: false
+        if (mode == "stat") return stat(args, context, inspect)
+        if (inspect) return workspaceToolError(id, "核验产物请使用 mode=stat")
         val (resolvedUuid, resolveError) = resolveWorkspaceFileUuid(workspaceRepo, context.workspaceRootUuid, args, id)
         if (resolveError != null) return resolveError
         val uuid = resolvedUuid!!
@@ -94,7 +101,7 @@ class FileReadSkill(
         ))
     }
 
-    private suspend fun stat(args: JsonObject, context: SkillExecutionContext): ToolResult = withContext(Dispatchers.IO) {
+    private suspend fun stat(args: JsonObject, context: SkillExecutionContext, inspect: Boolean): ToolResult = withContext(Dispatchers.IO) {
         try {
             val repository = workspaceRepo ?: throw ExternalFolderException("UNAVAILABLE", "当前工作区元数据不可用")
             val root = context.workspaceRootUuid
@@ -108,8 +115,8 @@ class FileReadSkill(
                 uuid != null -> repository.getByUuid(root, uuid)
                 else -> repository.getByMaterializedPath(root, requireNotNull(path))
             }) ?: throw ExternalFolderException("NOT_FOUND", "目标条目不存在")
-            val stat = if (repository is MountedWorkspaceRepository) repository.fileStat(context, entry)
-                else privateFileStat(repository, root, entry.materializedPath, entry, context.sessionId)
+            val stat = if (repository is MountedWorkspaceRepository) repository.fileStat(context, entry, inspect)
+                else privateFileStat(repository, root, entry.materializedPath, entry, context.sessionId, inspect = inspect)
             val type = if (entry.isDirectory) "目录" else "文件"
             val mime = if (entry.isDirectory) null else entry.mimeType ?: externalSnapshotMime(entry.name)
             val permission = if (stat.writable) "可读写" else "只读"
@@ -122,6 +129,7 @@ class FileReadSkill(
                     appendLine("权限: $permission")
                     appendLine("更新时间: ${entry.updatedAt}")
                     stat.hash?.let { appendLine("sha256: $it") }
+                    stat.inspection?.let { appendLine("产物核验（仅结构与解码证据）: $it") }
                 }.trimEnd(),
                 data = buildJsonObject {
                     put("uuid", entry.uuid)
@@ -132,6 +140,7 @@ class FileReadSkill(
                     put("updatedAt", entry.updatedAt)
                     put("writable", stat.writable)
                     stat.hash?.let { put("sha256", it) }
+                    stat.inspection?.let { put("inspection", it) }
                 }.toString(),
             )
         } catch (cancelled: CancellationException) {
@@ -145,7 +154,7 @@ class FileReadSkill(
 
 }
 
-internal data class WorkspaceFileStat(val hash: String?, val writable: Boolean)
+internal data class WorkspaceFileStat(val hash: String?, val writable: Boolean, val inspection: JsonObject? = null)
 
 internal suspend fun privateFileStat(
     workspace: IWorkspaceRepository,
@@ -154,22 +163,33 @@ internal suspend fun privateFileStat(
     entry: FileEntry,
     sessionId: String,
     reader: PrivateWorkspaceReader = PrivateWorkspaceReader.Default,
+    inspect: Boolean = false,
 ): WorkspaceFileStat {
     val writable = !StartupWriteBarrier.isReadOnly(
         rootId = root, sessionId = sessionId,
         path = entry.physicalRootPath.takeIf(String::isNotBlank)?.let { java.io.File(it, path.removePrefix("/")).path },
     )
-    val hash = workspaceStatHash(entry) { reader.readStream(workspace, root, path, ReadWindowRequest.MAX_FILE_BYTES, ::externalStreamHash) }
-    return WorkspaceFileStat(hash, writable)
+    return workspaceFileStat(entry, writable, inspect) { limit, consume ->
+        reader.readStream(workspace, root, path, limit, consume)
+    }
 }
 
-internal suspend fun workspaceStatHash(entry: FileEntry, readHash: suspend () -> String): String? {
-    if (entry.isDirectory) return null
-    if (STAT_SHA256.matches(entry.hash)) return entry.hash
+internal suspend fun workspaceFileStat(
+    entry: FileEntry,
+    writable: Boolean,
+    inspect: Boolean,
+    read: suspend (Long, suspend (java.io.InputStream) -> WorkspaceFileStat) -> WorkspaceFileStat,
+): WorkspaceFileStat {
+    if (entry.isDirectory) return WorkspaceFileStat(null, writable, if (inspect) inspectionStatus("directory") else null)
+    if (inspect && entry.sizeBytes in 0L..INSPECTION_BYTES) {
+        return inspectWorkspaceFile(entry, writable, read)
+    }
+    val skipped = if (inspect) inspectionStatus(if (entry.sizeBytes < 0) "unverified" else "limit") else null
+    if (STAT_SHA256.matches(entry.hash)) return WorkspaceFileStat(entry.hash, writable, skipped)
     if (entry.sizeBytes > ReadWindowRequest.MAX_FILE_BYTES) {
         throw ExternalFolderException("TOO_LARGE", "文件超过 100 MiB 元数据散列预算")
     }
-    return readHash()
+    return read(ReadWindowRequest.MAX_FILE_BYTES) { WorkspaceFileStat(externalStreamHash(it), writable, skipped) }
 }
 
 private val STAT_SHA256 = Regex("[0-9a-f]{64}")

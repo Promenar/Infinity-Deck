@@ -7,7 +7,6 @@ import com.promenar.infinity.data.rag.FileIndexEventSink
 import com.promenar.infinity.data.repository.*
 import com.promenar.infinity.data.storage.ExternalMountPaths
 import com.promenar.infinity.data.storage.ExternalDirectoryDiagnostics
-import com.promenar.infinity.data.storage.externalStreamHash
 import com.promenar.infinity.data.storage.isKnowledgeBaseSource
 import com.promenar.infinity.data.storage.isSftpRemoteSource
 import com.promenar.infinity.startup.StartupWriteBarrier
@@ -473,15 +472,12 @@ internal class MountedWorkspaceRepository(
         return entry?.takeIf { uuid == null || it.uuid == uuid }?.copy(workspaceRootUuid = root)
     }
 
-    internal suspend fun fileStat(context: SkillExecutionContext, entry: FileEntry): WorkspaceFileStat {
+    internal suspend fun fileStat(context: SkillExecutionContext, entry: FileEntry, inspect: Boolean): WorkspaceFileStat {
         val path = entry.materializedPath
         val privatePath = SessionPrivateWorkspacePaths.relative(path).takeUnless { linuxPaths }
         if (privatePath != null || !path.external()) {
             val root = if (privatePath != null) base.ensureSessionRoot(session).uuid else context.workspaceRootUuid
-            return privateFileStat(base, root, privatePath ?: path, entry, session, privateReader)
-        }
-        val hash = workspaceStatHash(entry) {
-            mounts.readStream(session, path, ReadWindowRequest.MAX_FILE_BYTES, ::externalStreamHash)
+            return privateFileStat(base, root, privatePath ?: path, entry, session, privateReader, inspect)
         }
         val writable = when (mounts) {
             is SessionNamespaceWorkspaceAccess -> mounts.isPathWritable(session, path)
@@ -500,7 +496,9 @@ internal class MountedWorkspaceRepository(
                 }
             }
         }
-        return WorkspaceFileStat(hash, writable)
+        return workspaceFileStat(entry, writable, inspect) { limit, consume ->
+            mounts.readStream(session, path, limit, consume)
+        }
     }
 
     override fun observeChildren(workspaceRootUuid: String, parentUuid: String): Flow<List<FileEntry>> =

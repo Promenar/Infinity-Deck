@@ -12,6 +12,8 @@ import com.promenar.infinity.data.model.Session
 import com.promenar.infinity.data.model.TaskState
 import com.promenar.infinity.data.model.TaskStep
 import com.promenar.infinity.data.model.json
+import com.promenar.infinity.domain.capability.PluginCapabilities
+import com.promenar.infinity.domain.model.SessionRunMode
 import com.promenar.infinity.domain.model.effectiveForPlatform
 import com.promenar.infinity.domain.repository.ITaskRepository
 import com.promenar.infinity.utils.InfinityLogger
@@ -211,6 +213,7 @@ class ContextBuilder(
     private val longTermMemoryAccess: LongTermMemoryPort? = null,
     private val projectRulesReader: ProjectRulesReader = ProjectRulesReader(),
     private val productionRepository: com.promenar.infinity.data.repository.ProductionRepository? = null,
+    private val pluginCapabilities: suspend () -> List<PluginCapabilities> = { emptyList() },
     private val productionTasks: suspend () -> List<com.promenar.infinity.domain.mediagen.MediaTask> = { emptyList() },
 ) {
     /** 每轮写入上下文的制作未结事项；读取任务失败时只用项目快照本身。 */
@@ -517,7 +520,7 @@ class ContextBuilder(
         val session = params.session
         val agentToolsEnabled = session.options.toolsEnabled
         val toolNames = params.availableToolNames
-        val runMode = session.runMode.effectiveForPlatform() ?: com.promenar.infinity.domain.model.SessionRunMode.BUILTIN
+        val runMode = session.runMode.effectiveForPlatform() ?: SessionRunMode.BUILTIN
         val sections = mutableListOf<com.promenar.infinity.data.generation.ContextPromptSection>()
         var start = 0
         fun finish(id: String) {
@@ -584,6 +587,19 @@ class ContextBuilder(
         if (toolGuidance.isNotEmpty()) {
             sb.appendLine()
             sb.append(toolGuidance)
+        }
+        if (agentToolsEnabled && session.runMode == SessionRunMode.BUILTIN &&
+            toolNames != null && ("shell_exec" in toolNames || "python_exec" in toolNames)
+        ) {
+            val plugins = try {
+                pluginCapabilities()
+            } catch (cancelled: kotlin.coroutines.cancellation.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // 读取失败不沿用旧快照，也不让插件故障阻断对话。
+                emptyList()
+            }
+            sb.append(SystemPromptSections.pluginCapabilityGuidance(plugins, shell = "shell_exec" in toolNames))
         }
         finish("tool_guidance")
 

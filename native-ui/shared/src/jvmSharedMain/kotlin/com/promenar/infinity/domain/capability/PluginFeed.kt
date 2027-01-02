@@ -111,7 +111,7 @@ class PluginFeed internal constructor(
 
     private suspend fun requestFeed(url: String, protocol: Int): Feed {
         val output = ByteArrayOutputStream()
-        fetch(url, MAX_FEED, false, output) { _, _ -> }
+        fetch(url, MAX_FEED, Resource.FEED, output) { _, _ -> }
         return validated {
             verify(output.toByteArray().decodeToString(throwOnInvalidSequence = true)).also {
                 require(it.protocol == protocol)
@@ -128,7 +128,24 @@ class PluginFeed internal constructor(
         val current = requireNotNull(snapshot.plugins[entry.id])
         require(current == entry)
         val digest = MessageDigest.getInstance("SHA-256")
-        fetch(requireNotNull(current.url), current.sizeBytes, true, DigestOutputStream(output, digest), onProgress)
+        val sink = DigestOutputStream(output, digest)
+        val url = requireNotNull(current.url)
+        if (url == pluginObjectUrl(current.sha256, 0)) {
+            var offset = 0L
+            while (offset < current.sizeBytes) {
+                currentCoroutineContext().ensureActive()
+                require(snapshot.plugins[current.id] == current)
+                val length = minOf(BLOCK_SIZE, current.sizeBytes - offset)
+                val blockUrl = pluginObjectUrl(current.sha256, offset / BLOCK_SIZE)
+                fetch(blockUrl, length, Resource.BLOCK, sink) { received, _ ->
+                    onProgress(offset + received, current.sizeBytes)
+                }
+                offset += length
+            }
+        } else {
+            fetch(url, current.sizeBytes, Resource.GITHUB_APK, sink, onProgress)
+        }
+        currentCoroutineContext().ensureActive()
         require(digest.digest().hex() == current.sha256)
         require(snapshot.plugins[current.id] == current)
     }
@@ -159,10 +176,13 @@ class PluginFeed internal constructor(
         return Feed(protocol, revision, issued, expires, parts[4], match.value)
     }
 
+    private enum class Resource { FEED, GITHUB_APK, BLOCK }
+
     // 独立客户端不共享账号、Cookie、缓存或日志拦截器。每次重定向重新建请求。
     private suspend fun fetch(
-        url: String, limit: Long, apk: Boolean, output: OutputStream, progress: (Long, Long) -> Unit,
+        url: String, limit: Long, resource: Resource, output: OutputStream, progress: (Long, Long) -> Unit,
     ) {
+        val apk = resource != Resource.FEED
         var target = url
         repeat(3) { hop ->
             val request = Request.Builder().url(target).header("Accept-Encoding", "identity").build()
@@ -174,13 +194,17 @@ class PluginFeed internal constructor(
                 try {
                     val data = call.execute().use { response ->
                         if (response.code in REDIRECTS) {
-                            require(apk && hop < 2)
+                            require(resource == Resource.GITHUB_APK && hop < 2)
                             target = checkedRedirect(response.headers("Location").single())
                             return@use false
                         }
                         if (!apk && response.code == 404) throw PluginFeedUnavailable()
                         if (response.code != 200) throw IOException()
                         val body = requireNotNull(response.body)
+                        if (resource == Resource.BLOCK) {
+                            val lengths = response.headers("Content-Length")
+                            require(lengths.isEmpty() || lengths.singleOrNull() == limit.toString())
+                        }
                         val size = body.contentLength()
                         require(size == -1L || (size <= limit && (!apk || size == limit)))
                         val buffer = ByteArray(32 * 1024)
@@ -216,6 +240,7 @@ class PluginFeed internal constructor(
     private companion object {
         const val URL_V2 = "https://infinityware.work/plugins/feed-v2.json"
         const val URL_V1 = "https://infinityware.work/plugins/feed.json"
+        const val BLOCK_SIZE = 16L * 1024 * 1024
         const val MAX_FEED = 512L * 1024
         val ENVELOPE = Regex("""\{"payload":"([A-Za-z0-9+/=]+)","signature":"([A-Za-z0-9+/=]+)"\}""")
         val REDIRECTS = setOf(301, 302, 303, 307, 308)

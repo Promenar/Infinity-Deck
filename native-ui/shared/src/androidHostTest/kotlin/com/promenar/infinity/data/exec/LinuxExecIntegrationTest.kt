@@ -682,6 +682,21 @@ class LinuxExecIntegrationTest {
         assertThat(File(pid.path + ".identity").readText().lines().last()).isEqualTo("123")
     }
 
+    @Test fun `只读白名单命令不自动加载项目模块且后台Python可复用工作区依赖`() = runBlocking<Unit> {
+        workspace.resolve(".deps/py").mkdirs()
+        val exec = service()
+        shell(exec, "pwd")
+        assertThat(runtime.specs.last().environment).doesNotContainKey("PYTHONPATH")
+        shell(exec, "echo ok > out.txt")
+        assertThat(runtime.specs.last().environment).containsEntry("PYTHONPATH", "/workspace/.deps/py")
+        val prepared = exec.prepareBackgroundCommand(BackgroundJobRunner.PYTHON, "import example", null,
+            BackgroundJobLocation(workspace, workspace, true, false, sessionId = "s"), 1, "s")
+        try {
+            assertThat(prepared.request.environment).containsEntry("PYTHONPATH", "/workspace/.deps/py")
+            assertThat(prepared.request.environment).doesNotContainKey("PIP_TARGET")
+        } finally { prepared.close() }
+    }
+
     @Test fun `Linux 启动规格绑定工作区真实挂载和技能且不泄漏系统 Python 环境`() = runBlocking<Unit> {
         val mount = File(root, "mounted").apply { mkdirs() }
         val mounts = listOf(

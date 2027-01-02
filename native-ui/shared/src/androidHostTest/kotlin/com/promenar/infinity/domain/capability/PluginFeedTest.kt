@@ -38,6 +38,10 @@ class PluginFeedTest {
     private var body = signed()
     private var redirect: String? = cdn
     private var data = bytes
+    private val objects = "https://infinityware.work/plugins/objects/"
+    private var objectResponse: (Response.Builder, String) -> Unit = { response, _ ->
+        response.code(200).body(data.toResponseBody())
+    }
     private val urls = mutableListOf<String>()
     private val http = OkHttpClient.Builder().addInterceptor { chain ->
         val request = chain.request()
@@ -49,6 +53,11 @@ class PluginFeedTest {
         when {
             url == modernUrl -> response.code(modernCode).body(body.toResponseBody())
             url == legacyUrl -> response.code(code).body(body.toResponseBody())
+            url.startsWith(objects) -> {
+                assertThat(request.header("Accept-Encoding")).isEqualTo("identity")
+                objectResponse(response, url.substringAfterLast('/'))
+                response
+            }
             url == asset && redirect != null -> response.code(302).header("Location", redirect!!).body("".toResponseBody())
             else -> response.code(200).body(data.toResponseBody())
         }.build()
@@ -70,6 +79,75 @@ class PluginFeedTest {
         }
         val enc = Base64.getEncoder()
         return """{"payload":"${enc.encodeToString(payload)}","signature":"${enc.encodeToString(signature)}"}"""
+    }
+
+    @Test fun `官网按 16 MiB 分块流式下载并保持累计进度和完整摘要`() {
+        val block = ByteArray(16 * 1024 * 1024) { it.toByte() }
+        val hash = MessageDigest.getInstance("SHA-256").apply { update(block) }
+            .digest(bytes).joinToString("") { "%02x".format(it) }
+        val first = "$objects$hash/0.bin"
+        val second = "$objects$hash/1.bin"
+        val length = block.size.toLong() + bytes.size
+        body = signed(row = item.replace("HostProtocol\":1", "HostProtocol\":2")
+            .replace(digest, hash).replace("Bytes\":4", "Bytes\":$length").replace(asset, first))
+        val client = feed()
+        val entry = runBlocking { client.refresh {} }.plugins.getValue("office")
+        val sink = object : java.io.OutputStream() {
+            var written = 0L
+            override fun write(value: Int) = error("应批量写入")
+            override fun write(buffer: ByteArray, offset: Int, count: Int) {
+                assertThat(count).isAtMost(32 * 1024)
+                written += count
+            }
+        }
+        objectResponse = { response, name ->
+            response.code(200).body((if (name == "0.bin") block else data).toResponseBody())
+        }
+        var previous = 0L
+        runBlocking {
+            client.download(entry, sink) { written, total ->
+                assertThat(total).isEqualTo(length)
+                assertThat(written).isEqualTo(sink.written)
+                assertThat(written).isGreaterThan(previous)
+                previous = written
+            }
+        }
+        assertThat(previous).isEqualTo(length)
+        assertThat(urls).containsExactly(modernUrl, first, second).inOrder()
+        data = "fake".toByteArray()
+        assertThrows<IllegalArgumentException> { runBlocking { client.download(entry, sink) } }
+        urls.clear()
+        assertThrows<CancellationException> {
+            runBlocking { client.download(entry, sink) { _, _ -> throw CancellationException() } }
+        }
+        assertThat(urls).containsExactly(first)
+        urls.clear()
+        assertThrows<IllegalArgumentException> {
+            runBlocking { client.download(entry, sink) { n, _ -> if (n == block.size.toLong()) now += 60 } }
+        }
+        assertThat(urls).containsExactly(first)
+    }
+
+    @Test fun `官网拒绝跳转和异常块长度并校验单块实际内容`() {
+        val url = "$objects$digest/0.bin"
+        body = signed(row = item.replace(asset, url))
+        val client = feed()
+        val entry = runBlocking { client.refresh {} }.plugins.getValue("office")
+        assertThat(runBlocking { client.download(entry) }).isEqualTo(bytes)
+        for (bad in listOf("a", "fake", "longer")) {
+            data = bad.toByteArray()
+            assertThrows<IllegalArgumentException> { runBlocking { client.download(entry) } }
+        }
+        objectResponse = { response, _ ->
+            response.code(200).header("Content-Length", "5").body(bytes.toResponseBody())
+        }
+        assertThrows<IllegalArgumentException> { runBlocking { client.download(entry) } }
+        objectResponse = { response, _ ->
+            response.code(302).header("Location", cdn).body("".toResponseBody())
+        }
+        urls.clear()
+        assertThrows<IllegalArgumentException> { runBlocking { client.download(entry) } }
+        assertThat(urls).containsExactly(url)
     }
 
     @Test fun `官网未开放时保留已签名缓存但不伪造空目录`() {

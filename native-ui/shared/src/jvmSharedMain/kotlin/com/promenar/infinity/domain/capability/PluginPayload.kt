@@ -20,6 +20,7 @@ import kotlinx.serialization.json.put
 
 /** 一次内置命令独占的载荷。只复制 wheel，原生文件始终由 Android 安装目录提供。 */
 internal class PluginPayload private constructor(private val cache: Path) : Closeable {
+    internal val capabilities = PluginCapabilityIndex()
     private val directories = mutableMapOf<String, Path>()
     private val files = mutableListOf<Path>()
     private val python = mutableListOf<String>()
@@ -78,7 +79,7 @@ internal class PluginPayload private constructor(private val cache: Path) : Clos
         toolPrefix = null
     }
 
-    private fun load(entry: PluginEntry, zip: ZipFile, libraries: File?, reserved: Set<String>) {
+    private fun load(entry: PluginEntry, zip: ZipFile, libraries: File?, reserved: Set<String>, verified: Boolean) {
         val resources = mutableSetOf<String>()
         val seen = mutableSetOf<String>()
         for (item in zip.entries().asSequence()) {
@@ -111,6 +112,7 @@ internal class PluginPayload private constructor(private val cache: Path) : Clos
         val commands = mutableSetOf<String>()
         fun exposeCommand(name: String, library: File) {
             require(commands.add(name))
+            capabilities.command(name)
             files.add(Files.createSymbolicLink(target("bin", name), library.toPath()))
         }
         val buffer = ByteArray(64 * 1024)
@@ -144,6 +146,7 @@ internal class PluginPayload private constructor(private val cache: Path) : Clos
                     for (member in archive.entries().asSequence()) {
                         val top = member.name.substringBefore('/').removeSuffix(".py").removeSuffix(".pyc")
                         require(top !in reserved)
+                        capabilities.wheelMember(member.name)
                         if (split) {
                             require(!member.name.endsWith(".so"))
                             if (member.name.endsWith("/__init__.py") || member.name.endsWith("/__init__.pyc")) {
@@ -155,12 +158,12 @@ internal class PluginPayload private constructor(private val cache: Path) : Clos
                 }
                 python.add(path.toString())
             } else {
-                require(hash == zip.digest(item, buffer))
+                if (!verified) require(hash == zip.digest(item, buffer))
                 val dir = requireNotNull(libraries)
                 require(dir.isAbsolute && File.pathSeparatorChar !in dir.path && Files.isDirectory(dir.toPath(), NOFOLLOW_LINKS))
                 val library = dir.resolve(filename)
                 require(Files.isRegularFile(library.toPath(), NOFOLLOW_LINKS) && library.length() == item.size)
-                require(hash == JsonPrimitive(Sha256Utils.hashFile(library)))
+                if (!verified) require(hash == JsonPrimitive(Sha256Utils.hashFile(library)))
                 val link = when {
                     nested != null -> {
                         require(nested.substringBefore('.') !in reserved)
@@ -171,6 +174,7 @@ internal class PluginPayload private constructor(private val cache: Path) : Clos
                     tool?.groupValues?.get(1) == "dep" -> target("tool-deps", dependencyName(tool.groupValues[2]))
                     extension != null -> {
                         require(extension !in reserved)
+                        capabilities.extension(extension)
                         target("ext", "$extension.so")
                     }
                     else -> {
@@ -229,19 +233,26 @@ internal class PluginPayload private constructor(private val cache: Path) : Clos
         private val active = mutableMapOf<String, Int>()
         fun inUse(id: String): Boolean = synchronized(active) { id in active }
 
-        fun prepare(entry: PluginEntry, apk: File, libraries: File?, cache: File, hostModules: Set<String>): PluginPayload {
+        fun prepare(entry: PluginEntry, apk: File, libraries: File?, cache: File, hostModules: Set<String>,
+                    memo: InstalledPayloadMemo? = null, updated: Long = 0): PluginPayload {
             require(cache.isAbsolute && File.pathSeparatorChar !in cache.path && Files.isDirectory(cache.toPath(), NOFOLLOW_LINKS))
             require(Files.isRegularFile(apk.toPath(), NOFOLLOW_LINKS) && apk.length() == entry.sizeBytes)
             requirePluginProtocol(entry.minHostProtocol, entry.maxHostProtocol)
             require(entry.sizeBytes > 0 && (entry.minHostProtocol != 1 || entry.sizeBytes <= 4 * MIB))
-            require(Sha256Utils.hashFile(apk) == entry.sha256)
+            val stamp = memo?.stamp(apk, libraries)
+            val verified = stamp != null && memo.contains(entry, stamp, updated)
+            if (!verified) require(Sha256Utils.hashFile(apk) == entry.sha256)
             val result = PluginPayload(cache.toPath())
             synchronized(active) {
                 active[entry.id] = (active[entry.id] ?: 0) + 1
                 result.lease = entry.id
             }
             try {
-                ZipFile(apk).use { result.load(entry, it, libraries, hostModules + RESERVED) }
+                ZipFile(apk).use { result.load(entry, it, libraries, hostModules + RESERVED, verified) }
+                if (stamp != null) {
+                    require(stamp == memo.stamp(apk, libraries))
+                    memo.record(entry, stamp, updated)
+                }
                 return result
             } catch (failure: Throwable) {
                 result.close()
@@ -285,5 +296,17 @@ internal class PluginPayload private constructor(private val cache: Path) : Clos
             require(text.count { it == ':' } == fields.size)
             return fields
         }
+    }
+}
+
+/** 仅记录最近成功核验的安装实例，任务可写文件和 wheel 每次独立处理。 */
+internal class InstalledPayloadMemo(private val fingerprint: (File, File?) -> String?) {
+    private val entries = linkedMapOf<String, Triple<PluginEntry, String, Long>>()
+    fun stamp(apk: File, libs: File?): String? = try { fingerprint(apk, libs) } catch (_: Exception) { null }
+    @Synchronized fun contains(entry: PluginEntry, stamp: String, updated: Long = 0) =
+        entries[entry.id] == Triple(entry, stamp, updated)
+    @Synchronized fun record(entry: PluginEntry, stamp: String, updated: Long) {
+        entries[entry.id] = Triple(entry, stamp, updated)
+        if (entries.size > 64) entries.remove(entries.keys.first())
     }
 }
