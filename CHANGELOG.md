@@ -14,6 +14,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- Android 侧载插件新增主应用图标与分类角标，升级候选时校验上一版签名目录和递增版本。更新内置命令工具的项目依赖指引，补充隔离宿主中的 Python、npm、原生包和受控模型选择回归。
+
 - Android 内置开发插件增加 Node.js、npm、npx 和 TinyCC，支持本机编译、内存链接运行与输出 ARM64 ELF。原生依赖按插件隔离，保留旧版开发工具。候选包尚未公开分发。
 
 - Android 侧载插件协议 2 改为按签名长度分块下载、按可用空间和载荷摘要校验，支持 Python 包内的原生子模块与独立依赖库。保留旧目录兼容入口。新增网络、文档、数值与图像、开发工具四组候选的锁定依赖和隔离验证入口，未公开分发。

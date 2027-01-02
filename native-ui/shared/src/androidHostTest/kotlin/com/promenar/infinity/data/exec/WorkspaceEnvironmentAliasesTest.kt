@@ -11,6 +11,23 @@ import java.io.File
 import org.junit.Test
 
 class WorkspaceEnvironmentAliasesTest {
+    @Test fun `内置依赖先按项目复用并遵守发行能力`() {
+        for (allowed in listOf(true, false)) {
+            val service = mockk<BuiltinExecService> { every { pipAvailable } returns allowed }
+            val shell = ShellExecSkill(service, isDesktop = false).description
+            val python = PythonExecSkill(service, isDesktop = false).description
+            for (text in listOf(shell, python)) {
+                assertThat(text.contains("pip install --target")).isEqualTo(allowed)
+                assertThat(text).doesNotContain("改用 termux_exec")
+                assertThat(text).contains("项目")
+                assertThat(text).contains("插件")
+            }
+            assertThat(shell).contains("sys.executable")
+            assertThat(shell).contains("ccrun")
+            assertThat(shell).contains("--ignore-scripts")
+        }
+    }
+
     @Test fun `Linux提示说明脚本唤醒的使用方式和边界`() {
         val guidance = SystemPromptSections.LINUX_SHELL_GUIDANCE
         for (part in listOf("infinity-wake", "background:true", "references/background-processes.md")) {

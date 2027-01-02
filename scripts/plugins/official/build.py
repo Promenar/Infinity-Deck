@@ -98,6 +98,23 @@ def adapt(name, wheel, work):
     return files
 
 
+VERSIONS = {k: (3, "1.1.1") if k == "developer" else (2, "1.0.1") for k in GROUPS}
+
+
+def check_upgrade(previous, revision):
+    catalog.require(set(previous) == set(GROUPS), "插件集合不一致")
+    catalog.require(revision >= 3, "目录修订须高于第二批")
+    for name, old in previous.items():
+        catalog.require(old["versionCode"] < VERSIONS[name][0], "同版本插件不得重新签名")
+
+
+def verify_history(folder, cert_der, previous, revision):
+    public = sign_feed.openssl("x509", "-inform", "DER", "-noout", "-pubkey", data=cert_der)
+    signed = sign_feed.check_previous(folder / "feed-v2.json", revision, public, 2)
+    expected = dict(schemaVersion=1, channel="release", plugins=[previous[k] for k in sorted(previous)])
+    catalog.require(signed == expected, "旧索引与已签名目录不一致")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cache", type=Path, required=True)
@@ -107,8 +124,8 @@ def main():
     parser.add_argument("--quickjs", type=Path)
     version = parser.add_mutually_exclusive_group()
     version.add_argument("--fresh", action="store_true", help="仅限没有已签名旧目录的新环境")
-    version.add_argument("--previous", type=Path, help="保留已签名的首批非开发插件及其版本")
-    parser.add_argument("--revision", type=int, default=2)
+    version.add_argument("--previous", type=Path, help="核对上一批 APK，防止同版本换包")
+    parser.add_argument("--revision", type=int, default=3)
     args = parser.parse_args()
     args.cache.mkdir(exist_ok=True, parents=True)
     lock = json.loads((HERE / "sources.json").read_text())
@@ -131,27 +148,23 @@ def main():
     previous = {}
     if args.previous:
         previous = catalog.load_index(args.previous / "index.json", False, cert, 2)
-        catalog.require(set(previous) == set(GROUPS) and previous["developer"]["versionCode"] == 1,
-                        "仅从首批插件目录升级")
-        catalog.require(args.revision > 1, "新修订须高于首批目录")
+        check_upgrade(previous, args.revision)
+        verify_history(args.previous, (trust / "feed.der").read_bytes(), previous, args.revision)
+        for name, old in previous.items():
+            apk = args.previous / old["filename"]
+            baseline = catalog.inspect_apk(name, apk, config, "plugins-" + old["versionName"])
+            catalog.require(dict(baseline, title=old["title"], summary=old["summary"]) == old, "原始插件不符")
     entries = []
     with tempfile.TemporaryDirectory(dir=out) as tmp:
         for name, (title, summary, packages) in GROUPS.items():
-            if previous and name != "developer":
-                old = previous[name]
-                apk = args.previous / old["filename"]
-                baseline = catalog.inspect_apk(name, apk, config, "plugins-1.0.0")
-                catalog.require(dict(baseline, title=title, summary=summary) == old, "原始插件与首批签名不符")
-                shutil.copyfile(apk, out / apk.name)
-                entries.append(old)
-                continue
             files = {}
             for package in packages.split():
                 files.update(adapt(package, sources[package], Path(tmp)))
             if name == "developer":
                 files.update(native_tools.assemble(args.cache, Path(tmp)))
                 files[LIB + "libdeckjs.so"] = args.quickjs / "libdeckjs.so"
-            code, version = ("2", "1.1.0") if name == "developer" else ("1", "1.0.0")
+            number, version = VERSIONS[name]
+            code = str(number)
             apk = out / (name + "-" + code + ".apk")
             payload = [v for k, path in files.items() for v in ("--payload", k + "=" + str(path))]
             package_plugin.main(["--id", name, "--protocol", "2", "--code", code, "--version", version,

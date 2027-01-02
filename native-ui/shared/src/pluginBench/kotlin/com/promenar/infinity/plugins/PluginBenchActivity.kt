@@ -29,14 +29,27 @@ class PluginBenchActivity : Activity() {
         val linux = packageName == "com.promenar.infinity.debug.linuxlab"
         val action = intent.action
         if ((!linux && packageName != "com.promenar.infinity.debug.barelab") ||
-            action !in setOf("lab.RUN", "lab.TOOLS", if (linux) "lab.PREPARE" else "lab.ENABLE") &&
+            action !in EcosystemLab.cases && action !in setOf("lab.ICONS", "lab.RUN", "lab.TOOLS", if (linux) "lab.PREPARE" else "lab.ENABLE") &&
                 !(linux && action == "lab.BUILD") ||
             !running.compareAndSet(false, true)) return finish()
         val app = application as InfinityApplication
         thread {
             val result = JSONObject()
             try {
-                if (linux && action == "lab.PREPARE") {
+                if (action == "lab.ICONS") {
+                    EcosystemLab.icons(this, result)
+                } else if (action != null && action in EcosystemLab.cases) {
+                    val group = if (action in setOf("lab.FIXED", "lab.REUSE")) "fixed" else "agent"
+                    val dir = filesDir.resolve("eco-$group")
+                    if (action == "lab.FIXED" || action == "lab.AGENT") {
+                        if (dir.exists()) Files.move(dir.toPath(),
+                            filesDir.resolve("eco-$group-" + java.util.UUID.randomUUID()).toPath())
+                        check(dir.mkdir())
+                    } else {
+                        check(dir.resolve("work").isDirectory)
+                    }
+                    runBlocking { measure(app, linux, dir, result, false, action) }
+                } else if (linux && action == "lab.PREPARE") {
                     val runtime = app.linux.runtime
                     if (runtime.state.value !is LinuxRuntimeState.Ready) {
                         runtime.startInstall(LinuxInstallOptions(optionalPackages =
@@ -89,7 +102,7 @@ class PluginBenchActivity : Activity() {
         }
     }
 
-    private suspend fun measure(app: InfinityApplication, linux: Boolean, dir: File, result: JSONObject, tools: Boolean) {
+    private suspend fun measure(app: InfinityApplication, linux: Boolean, dir: File, result: JSONObject, tools: Boolean, eco: String? = null) {
         val n = File(applicationInfo.nativeLibraryDir)
         val proot = ZipFile(applicationInfo.sourceDir).use { zip ->
             zip.entries().asSequence().any { it.name.contains("proot") || it.name.contains("alpine-minirootfs") }
@@ -101,8 +114,8 @@ class PluginBenchActivity : Activity() {
         val runner = app.backgroundCommandRunner
         val git = checkNotNull(app.hostGit)
         val bridge = checkNotNull(app.hostToolBridge)
-        val root = dir.resolve("work").apply { check(mkdir()) }.canonicalFile
-        val home = dir.resolve("home").apply { check(mkdir()) }
+        val root = dir.resolve("work").apply { check((eco != null && isDirectory) || mkdir()) }.canonicalFile
+        val home = dir.resolve("home").apply { check((eco != null && isDirectory) || mkdir()) }
         val id = dir.name
         val workspace = SessionWorkspace.Directory(
             WorkspaceEntity(id, WorkspaceEntity.KIND_PROJECT, "基准", root.name, 0L), root)
@@ -110,6 +123,7 @@ class PluginBenchActivity : Activity() {
             environment = BuiltinExecEnvironment.create(app, pipEnabled = !linux),
             sessionWorkspace = { workspace }, sessionMode = { mode }, sessionHome = { home },
             linuxRuntime = if (linux) app.linux.runtime else null, hostBridge = bridge, hostGit = git)
+        if (eco != null) return EcosystemLab.run(this, service, mode, id, root, eco, result)
         val sample = if (tools) "toolbench.py" else "suite.py"
         for (name in listOf("diagnostics/bench.py", sample)) {
             assets.open(name).use { source ->

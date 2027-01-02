@@ -32,6 +32,14 @@
 - 限额与读取：`command` ≤ 32000 字符，`python_exec` `code` ≤ 40000 字符且 UTF-8 ≤ 120000 字节；服务监听端口 ≥ 1024。大文本写工作区后用 `read_file` 分段读（单文件 ≤ 100 MiB、每次 ≤ 2000 行，按 `startLine`/`lineByteOffset` 续读）。
 - 按风险审批档对严格解析零副作用的只读 `shell_exec`/`git_exec` 免批；针对系统根、共享存储根、应用数据根、Linux 系统根或未展开根目录变量的毁灭性命令两档均硬拦截（`EXEC_BLOCKED_CATASTROPHIC_COMMAND`）。
 
+## Android 项目依赖
+
+- 开工先读项目依赖声明与锁文件，检查插件、当前项目和标准库能否满足版本及功能要求。需要第三方库时优先复用成熟实现。获准安装后只改当前项目，保留用户的源、版本与锁文件约束，不全局升级，不把项目包写入插件。
+- 侧载内置环境在当前 shell 用 `pip install --target .deps/py --only-binary=:all: -r requirements.txt`。Linux 用 `python3 -m pip` 配合相同参数。仅使用已核实的来源与版本，有散列锁时加 `--require-hashes`。目标目录应为空或为已验证的同版缓存，换版另建目录，验收前保留旧目录。Play 内置环境不提供 pip。
+- Python 在每个新进程显式执行 `import sys; sys.path.insert(0, '.deps/py')` 后再导入。相对路径以项目根为准。用 `sys.executable` 启动子 Python，内置环境的 `python3` 和 `pip` 是 shell 函数，子进程调用 pip 用 `[sys.executable, '-m', 'infinity_pip', ...]`。避免自动加载未知项目的模块。
+- npm 在目标项目目录运行。依赖齐备就复用。空目录有锁用 `npm ci --ignore-scripts`，已有 node_modules 时先评估清理影响。添加已核实的新依赖用 `npm install --save-exact --ignore-scripts 包名@版本`。安装脚本另行核对来源、必要性和权限，不能因一次失败就放开脚本或关闭 TLS 校验。
+- 检查实际导入路径、包版本和最小功能，换一个进程再验证。无可用 wheel、缺原生绑定和网络错误分别处理。先查已启用的兼容插件或纯语言替代，说明实际限制。未经授权不切换模式、上传项目或借用远程主机。
+
 ## Android 内置模式开发插件
 
 在当前工具环境分别用 `command -v node`、`command -v npm`、`command -v cc`、`command -v ccrun` 探测，按实际结果选用。插件随用户安装与启用状态变化，不缓存上次调用的路径。工具缺失时先说明缺口，保持当前会话所选模式。

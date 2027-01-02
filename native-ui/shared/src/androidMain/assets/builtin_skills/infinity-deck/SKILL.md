@@ -74,7 +74,7 @@ description: 说明 Infinity Deck 全站功能、双端差异、设置入口、�
 - `references/app-features-and-troubleshooting.md`：全站功能地图与高频排障（本地模型/多模态视觉/空闲卸载、未知模型「无法调用」、录音整理与热词、局域网同步与备份、macOS 快捷键/沙箱与工具边界）。
 - `references/background-processes.md`：双端后台任务、`job_*` 状态与日志、保活条件、定时任务、`infinity-wake` 与 SSH 远端长期服务。
 - `references/comfyui-submitters.md`：ComfyUI 提交器（Android Linux/内置 Python 与 macOS 宿主 Python/无鉴权代理边界）、`CLI_ARGS`/`PAYLOAD_JSON`、制作桥接与有状态链。
-- `references/command-execution.md`：双端命令工具分工、Sideload 10 项原生工具与宿主桥排查、结果字段、完整错误码表与单条代理。
+- `references/command-execution.md`：Python 与 npm 项目依赖、插件探测、双端命令工具分工、Sideload 10 项原生工具与宿主桥排查、结果字段、完整错误码表与单条代理。
 - `references/permissions-matrix.md`：全量模型工具审批矩阵、条件 L2 审批、10 分钟免批精确清单，以及双端主会话 `agents_read`/`agents_write` 完整字段规范。
 - `references/production-previs.md`：Android 离线 3D 白模分镜预演（`production_previs`）坐标系与 Previs DSL v1 规范。
 - `references/production.md`：影视制作工具全量参数、`production_update` 批量操作、双模参考资产、尾帧衔接、配乐、后处理与三道保险。

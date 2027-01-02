@@ -56,6 +56,7 @@ def check_previous(path, revision, public, protocol):
     header = payload.split(b"\n", 4)
     require(len(header) == 5 and header[0] == PREFIX[protocol] and 0 < int(header[1]) < revision,
             "修订号须高于原目录")
+    return json.loads(header[4], object_pairs_hook=catalog.unique_object)
 
 
 def main(argv=None):

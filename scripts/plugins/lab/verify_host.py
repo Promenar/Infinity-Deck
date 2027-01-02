@@ -21,6 +21,15 @@ def verify(mode, names):
         raise ValueError("纯内置实验身份混入了 Linux")
 
 
+def verify_scripts(apk):
+    source = Path(__file__).resolve().parents[3] / "native-ui/app/src"
+    for name in ("ecosystem.py", "toolbench.py", "suite.py", "plugin_probe.py", "diagnostics/bench.py"):
+        flavor = "sideload" if name.startswith("diagnostics/") else "pluginLab"
+        path = "assets/" + name
+        if apk.namelist().count(path) != 1 or apk.read(path) != (source / flavor / path).read_bytes():
+            raise ValueError(f"实验脚本 {name} 缺失或与源码不符")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=["split","full","linux"])
@@ -29,6 +38,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     with zipfile.ZipFile(args.apk) as apk:
         verify(args.mode, set(apk.namelist()))
+        verify_scripts(apk)
         for path in ("assets/lab-cert.txt", "assets/infinity/sheet.whl", "assets/infinity/xml.whl"):
             if path in apk.namelist():
                 source = "host/lab-cert.txt" if path == "assets/lab-cert.txt" else path

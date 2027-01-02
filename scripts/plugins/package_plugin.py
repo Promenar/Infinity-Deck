@@ -14,6 +14,7 @@ import zipfile
 
 import catalog
 from catalog import require
+import plugin_icons
 import sign_feed
 
 
@@ -62,6 +63,7 @@ def package(folder, args, files):
     package="com.promenar.infinity.plugin.{args.id}" android:versionCode="{args.code}" android:versionName="{args.version}">
     <uses-sdk android:minSdkVersion="31" android:targetSdkVersion="36"/>
     <application android:label="Infinity Deck {args.id}" android:hasCode="false"
+        android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round"
         android:allowBackup="false" android:extractNativeLibs="true">
         <activity android:name="android.app.Activity" android:exported="true" android:permission="android.permission.DUMP">
             <intent-filter><action android:name="com.promenar.infinity.plugin.DISCOVER"/></intent-filter>
@@ -72,7 +74,12 @@ def package(folder, args, files):
     aligned = folder / "aligned.apk"
     signed = folder / "signed" / args.output.name
     signed.parent.mkdir()
-    catalog.sdk(args.build_tools, "aapt2", "link", "-I", args.android_jar, "--manifest", manifest, "-o", unsigned)
+    resources = folder / "res"
+    compiled = folder / "icons.zip"
+    plugin_icons.write_resources(resources, args.id)
+    catalog.sdk(args.build_tools, "aapt2", "compile", "--no-crunch", "--dir", resources, "-o", compiled)
+    catalog.sdk(args.build_tools, "aapt2", "link", "-I", args.android_jar, "--manifest", manifest, compiled,
+                "-o", unsigned)
     descriptor = dict(id=args.id, minHostProtocol=args.protocol, maxHostProtocol=args.protocol)
     hashes = {}
     with zipfile.ZipFile(unsigned, "a", zipfile.ZIP_STORED, allowZip64=False) as archive:

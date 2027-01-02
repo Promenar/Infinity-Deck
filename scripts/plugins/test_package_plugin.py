@@ -1,14 +1,99 @@
 """用模拟的 SDK 验证正式资源插件封装，不调用实际签名工具。"""
 
+import math
 from pathlib import Path
+import re
 import shutil
 import tempfile
 import unittest
 from unittest import mock
+import xml.etree.ElementTree as ET
 import zipfile
 
 import catalog
 import package_plugin
+import plugin_icons
+
+
+ANDROID = "{http://schemas.android.com/apk/res/android}"
+BRAND = Path(__file__).resolve().parents[2] / "assets/branding"
+
+
+class PluginIconTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+
+    def test_main_app_layers_and_adaptive_variants(self):
+        res = self.root / "res"
+        plugin_icons.write_resources(res, "office")
+        for density in ("mdpi", "hdpi", "xhdpi", "xxhdpi", "xxxhdpi"):
+            self.assertEqual((res / f"drawable-{density}/ic_launcher_foreground.png").read_bytes(),
+                             (BRAND / f"launcher-foreground/{density}.png").read_bytes())
+        master = ET.parse(BRAND / "infinity-dots-master.svg")
+        source = master.find("./{*}g[@id='background']/{*}path")
+        gradient = master.find("./{*}defs/{*}radialGradient[@id='bg']")
+        path = ET.parse(res / "drawable/ic_launcher_background.xml").find("path")
+        self.assertEqual(path.get(ANDROID + "pathData"), source.get("d"))
+        radial = path.find("./{*}attr/gradient")
+        self.assertEqual(radial.get(ANDROID + "type"), "radial")
+        for attr, target in (("cx", "centerX"), ("cy", "centerY"), ("r", "gradientRadius")):
+            self.assertEqual(radial.get(ANDROID + target), gradient.get(attr))
+        self.assertEqual([(item.get(ANDROID + "offset"), item.get(ANDROID + "color")) for item in radial],
+                         [(stop.get("offset"), "#FF" + stop.get("stop-color")[1:]) for stop in gradient])
+        layers = ET.parse(res / "drawable/ic_plugin_foreground.xml")
+        self.assertEqual([item.get(ANDROID + "drawable") for item in layers.findall("item")],
+                         ["@drawable/ic_launcher_foreground", "@drawable/ic_plugin_badge"])
+        for api in (26, 33):
+            for name in ("ic_launcher", "ic_launcher_round"):
+                icon = ET.parse(res / f"mipmap-anydpi-v{api}/{name}.xml").getroot()
+                self.assertEqual(icon.tag, "adaptive-icon")
+                expected = {"background": "@drawable/ic_launcher_background",
+                            "foreground": "@drawable/ic_plugin_foreground"}
+                if api == 33:
+                    expected["monochrome"] = "@drawable/ic_plugin_monochrome"
+                self.assertEqual({item.tag: item.get(ANDROID + "drawable") for item in icon}, expected)
+
+    def test_badge_inside_round_safe_zone_and_monochrome_cutout(self):
+        res = self.root / "res"
+        plugin_icons.write_resources(res, "network")
+        color = ET.parse(res / "drawable/ic_plugin_badge.xml")
+        mono = ET.parse(res / "drawable/ic_plugin_monochrome.xml")
+        ring = color.find("path").get(ANDROID + "pathData")
+        self.assertEqual(mono.find("group/clip-path").get(ANDROID + "pathData"), "M0 0H108V108H0Z" + ring)
+        # 从矢量本身读取外圈的两条半圆弧，以 66dp 安全圆验算裁切余量。
+        x, y, radius, ry, *rest = map(float, re.findall(r"-?\d+(?:\.\d+)?", ring))
+        self.assertEqual(ry, radius)
+        self.assertEqual(rest, [0, 1, 0, radius * 2, 0, radius, radius, 0, 1, 0, -radius * 2, 0])
+        self.assertGreater(x + radius, 54)
+        self.assertGreater(y, 54)
+        self.assertLessEqual(math.hypot(x + radius - 54, y - 54) + radius, 33)
+
+    def test_wrong_raster_density_fails_closed(self):
+        brand = self.root / "branding"
+        (brand / "launcher-foreground").mkdir(parents=True)
+        shutil.copyfile(BRAND / "infinity-dots-master.svg", brand / "infinity-dots-master.svg")
+        shutil.copyfile(BRAND / "launcher-foreground/hdpi.png", brand / "launcher-foreground/mdpi.png")
+        with mock.patch.object(plugin_icons, "BRAND", brand), self.assertRaisesRegex(ValueError, "密度"):
+            plugin_icons.write_resources(self.root / "res", "office")
+
+    def test_badge_shapes_distinguishable_in_both_modes_and_generic_fallback(self):
+        source = ET.parse(BRAND / "infinity-dots-monochrome.svg").find("./{*}g/{*}path")
+        badges = {}
+        for plugin in ("network", "office", "science", "developer", "sheets", "runtime"):
+            res = self.root / plugin
+            plugin_icons.write_resources(res, plugin)
+            color = ET.parse(res / "drawable/ic_plugin_badge.xml").getroot()
+            mono = ET.parse(res / "drawable/ic_plugin_monochrome.xml").getroot()
+            self.assertEqual(mono.find("group/path").get(ANDROID + "pathData"), source.get("d"))
+            self.assertIsNotNone(mono.find("group/clip-path"))
+            self.assertEqual(mono.find("path").get(ANDROID + "fillType"), "evenOdd")
+            self.assertEqual(color[-1].get(ANDROID + "fillType"), "evenOdd")
+            badges[plugin] = mono.find("path").get(ANDROID + "pathData")
+            self.assertEqual(color[-1].get(ANDROID + "pathData"), badges[plugin])
+        self.assertEqual(len(set(badges.values())), 5)
+        self.assertEqual(badges["sheets"], badges["runtime"])
 
 
 class PackagePluginTest(unittest.TestCase):
@@ -36,12 +121,26 @@ class PackagePluginTest(unittest.TestCase):
 
     def sdk(self, directory, tool, *args):
         self.commands.append(tool)
-        if tool == "aapt2":
+        if tool == "aapt2" and args[0] == "compile":
+            res = Path(args[args.index("--dir") + 1])
+            self.assertTrue((res / "drawable/ic_plugin_badge.xml").is_file())
+            self.assertIn("--no-crunch", args)
+            self.compiled = Path(args[args.index("-o") + 1])
+            self.compiled.touch()
+        elif tool == "aapt2":
+            self.assertEqual(args[0], "link")
+            self.assertIn(self.compiled, args)
             manifest = Path(args[args.index("--manifest") + 1]).read_text()
             for text in ("com.promenar.infinity.plugin.office", "com.promenar.infinity.plugin.DISCOVER",
                          "android.permission.DUMP", 'android:exported="true"', 'android:hasCode="false"'):
                 self.assertIn(text, manifest)
             self.assertNotIn("pluginlab", manifest)
+            app = ET.fromstring(manifest).find("application")
+            self.assertEqual(app.get(ANDROID + "icon"), "@mipmap/ic_launcher")
+            self.assertEqual(app.get(ANDROID + "roundIcon"), "@mipmap/ic_launcher_round")
+            self.assertEqual([node.get(ANDROID + "name") for node in app.iter("action")],
+                             ["com.promenar.infinity.plugin.DISCOVER"])
+            self.assertIsNone(app.find(".//category"))
             with zipfile.ZipFile(args[-1], "w") as archive:
                 archive.writestr("AndroidManifest.xml", manifest)
         elif tool == "zipalign":
@@ -74,7 +173,7 @@ class PackagePluginTest(unittest.TestCase):
 
     def test_manifest_payload_alignment_and_no_overwrite(self):
         self.build()
-        self.assertEqual(self.commands, ["aapt2", "zipalign", "apksigner", "zipalign"])
+        self.assertEqual(self.commands, ["aapt2", "aapt2", "zipalign", "apksigner", "zipalign"])
         original = self.output.read_bytes()
         with self.assertRaises((FileExistsError, ValueError)):
             self.build()

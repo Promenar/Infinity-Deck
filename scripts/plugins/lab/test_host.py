@@ -17,3 +17,26 @@ class HostTest(unittest.TestCase):
                               ("split",MAIN|NATIVE),("split",MAIN|SYSTEM),("split",set())]:
             with self.subTest(variant=variant, files=files), self.assertRaises(ValueError):
                 verify(variant,files)
+
+    def test_old_script_is_not_the_selected_suite(self):
+        from verify_host import verify_scripts
+        import zipfile
+        import io
+        with zipfile.ZipFile(io.BytesIO(), "w") as apk:
+            apk.writestr("assets/ecosystem.py", b"old sample")
+            with self.assertRaisesRegex(ValueError, "ecosystem.py"):
+                verify_scripts(apk)
+
+    def test_shared_benchmark_is_verified(self):
+        from pathlib import Path
+        from verify_host import verify_scripts
+        import zipfile
+        import io
+        source = Path(__file__).resolve().parents[3] / "native-ui/app/src"
+        with zipfile.ZipFile(io.BytesIO(), "w") as apk:
+            for name in ("ecosystem.py", "toolbench.py", "suite.py", "plugin_probe.py"):
+                apk.write(source / "pluginLab/assets" / name, "assets/" + name)
+            with self.assertRaisesRegex(ValueError, "bench.py"):
+                verify_scripts(apk)
+            apk.write(source / "sideload/assets/diagnostics/bench.py", "assets/diagnostics/bench.py")
+            verify_scripts(apk)

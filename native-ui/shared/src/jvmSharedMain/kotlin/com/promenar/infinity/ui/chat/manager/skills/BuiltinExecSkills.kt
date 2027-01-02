@@ -35,6 +35,11 @@ private fun workspaceNote(linux: Boolean = false, isDesktop: Boolean = defaultPl
     "timeout_seconds 默认 60，最多 600；超时或结束时结束整个进程组（含后台进程）；本应用被系统暂停的时间不计入超时（结果给出 paused_ms）。" +
     "用户可在通知栏停止命令（error_code 为 EXEC_STOPPED，不要自动重试）。stdout、stderr 各保留尾部 32000 字符。"
 
+private fun dependencyGuide(pipAvailable: Boolean): String =
+    "先查项目锁文件、现有依赖和已启用插件。经授权按项目安装，验证实际导入与功能。" +
+        (if (pipAvailable) "纯 Python 包可用 shell_exec 运行 pip install --target .deps/py --only-binary=:all: 包名==版本，每个进程导入前 sys.path.insert(0, '.deps/py')。" else "") +
+        "原生扩展先查兼容插件，不自动切换环境。"
+
 /** 本机命令由调用所属会话的固定运行模式选择后端。 */
 class ShellExecSkill(
     private val service: BuiltinExecService,
@@ -59,10 +64,11 @@ class ShellExecSkill(
         (if (supportsInteractive) "内置命令默认使用管道。需要交互时传 interactive:true，使用本机 PTY 合并标准输出和错误，省略 stdin 和 capture_secret。可同时传 background:true 立即取得任务号，或等待前台自动让出，再用 job_input 回答提示。job_input 仅限普通文本，禁止输入密码、令牌等秘密。" else "") +
         "python3/python 调用内置 Python 3.14（仅 arm64 设备）；git 为内置 dulwich 包装，支持 clone/status/add/commit/log/diff/branch/checkout/pull/push 等常用子命令，" +
         "HTTPS 可使用应用保存的 Git 凭据，SSH 可使用已保存且固定主机密钥的 SSH 主机。提交前需 git config user.name 与 user.email，不支持的子命令返回 GIT_UNSUPPORTED。" +
-        (if (service.pipAvailable) "pip install 可安装纯 Python 包到应用用户目录（含原生扩展的包即使装上也无法导入），安装后可直接 import。" else "") +
-        "python3、git" + (if (service.pipAvailable) "、pip" else "") + " 是本次 shell 中的函数，子 sh 脚本与 subprocess 中不可见" +
-        "（可改用 python3 -m infinity_git" + (if (service.pipAvailable) " / python3 -m infinity_pip" else "") + "，或用 . 脚本 在当前 shell 执行）。" + workspaceNote(isDesktop = isDesktop) +
-        "需要 apt 包、编译工具链或原生 Python 扩展时改用 termux_exec 或 ssh_exec。"
+        dependencyGuide(service.pipAvailable) +
+        "用 command -v 分别探测 node、npm、cc、ccrun。npm 优先使用锁文件与 --ignore-scripts，内置 C 可用 ccrun 运行。" +
+        "python3/python 是当前 shell 函数，子 Python 用 sys.executable" +
+        (if (service.pipAvailable) "，子进程装包用 sys.executable 配合 -m infinity_pip" else "") +
+        "。详见 infinity-deck 的 references/command-execution.md。" + workspaceNote(isDesktop = isDesktop)
     override val mcpServerId: String? = null
     override val parametersSchema = if (isDesktop) """
         {"type":"object","properties":{"command":{"type":"string","description":"在 /bin/zsh -c 中执行的命令"},
@@ -143,9 +149,8 @@ class PythonExecSkill(
         "使用宿主机 python3 -B -c 执行代码。sys.path 包含工作区根，可导入工作区模块；可用包取决于实际选中的 Python 环境。" +
             workspaceNote(isDesktop = isDesktop)
     } else "用内置 Python 3.14 以 python -c 执行代码（仅 arm64 设备；含 ssl、sqlite3、json、csv、zipfile 等标准库与 dulwich（import dulwich.porcelain 操作 git 仓库）；" +
-        (if (service.pipAvailable) "其它第三方包需在系统 sh 路由下用 shell_exec 运行 pip install（仅纯 Python 包；Linux 中安装的包不供打包 Python 使用）），" else "无 numpy/pandas 等其它第三方包），") +
-        "sys.path 包含工作区根，可导入工作区中的模块。" + workspaceNote(isDesktop = isDesktop) +
-        "需要原生扩展包时改用 termux_exec 或 ssh_exec。"
+        "sys.path 包含工作区根，可导入工作区模块）。" + dependencyGuide(service.pipAvailable) +
+        workspaceNote(isDesktop = isDesktop)
     override val mcpServerId: String? = null
     override val parametersSchema = """{"type":"object","properties":{"code":{"type":"string","description":"Python 源码"},${ExecToolArguments.TITLE_SCHEMA},"timeout_seconds":{"type":"integer","description":"1–600 秒，默认 60"},"stdin":{"type":"string","description":"可选标准输入"},${BACKGROUND_EXEC_SCHEMA},${SecretCapture.schema}},"required":["code"],"additionalProperties":false}"""
     private val validator = ToolSchemaValidator()
