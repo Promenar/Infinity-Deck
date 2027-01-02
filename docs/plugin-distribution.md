@@ -23,7 +23,7 @@
 |---|---|---|
 | network | requests、urllib3、certifi、idna、charset-normalizer | 依赖设备联网、DNS 与 TLS 信任 |
 | office | openpyxl、et-xmlfile、XlsxWriter、pypdf、docx2txt、defusedxml | 表格读写、PDF 处理、DOCX 文本提取，不含办公软件或 OCR |
-| science | NumPy、tabulate、PyPNG | arm64，CPython 3.14。PNG 读写只覆盖图像任务的一部分 |
+| science | NumPy、pandas、Pillow、lxml.etree、orjson、tabulate、PyPNG | arm64，CPython 3.14，见下方构建与能力范围 |
 | developer | Node.js、npm、npx、TinyCC，保留 deckjs、PPCI、legacy-cgi | arm64，支持 npm 脚本、本机 C 编译和内存链接运行。需要支持命令短名的宿主 |
 
 从仓库根执行。先准备依赖和命令，离线阶段使用本地签名工具。输入目录须来自可信构建，输出目录须为新目录。脚本只生成本机候选，候选 URL 和修订号不表示已经发布。正式发布前还须核对每项依赖许可、ABI、宿主和签名目录的历史版本。
@@ -38,6 +38,18 @@ python3 -B -m unittest discover -s scripts/plugins/official
 协议 2 使用 `--protocol 2` 制作插件、验证索引和签发 `feed-v2.json`。APK 内载荷必须直存，下载、交接、执行都校验实际文件。下载前检查临时目录空间，加载 wheel 时再次检查空间。原生文件由系统安装器解包，安装容量由系统判断。签名目录元数据仍限 512 KiB，单包摘要清单按实际路径长度和摘要计算，APK 还受 ZIP 格式与系统安装器约束。新建或更新的插件需要用户手动启用。
 
 NumPy 的 Android wheel 拆成纯 Python 资源与安装库。包内子模块以 `libpymod_包.模块.so` 存储，依赖保留哈希后缀。加载器只为同一 wheel 的父包提供匹配的扩展。PPCI 从 wheel 读取内置语法资源，附带原始许可证。QuickJS 的版权和许可证可通过 `deckjs --license` 查看。
+
+## 科学计算插件 1.1.0 本地候选
+
+目录修订 4 基于修订 3，科学计算插件版本码 3。构建保留原有 25 项载荷，加入 50 个 arm64 原生模块及配套 Python 代码。目标为 Android CPython 3.14。Pillow 覆盖 PNG 读写和缩放，未编入 JPEG 和 FreeType。lxml 仅提供 etree，静态链接 libxml2 与 libxslt。pandas 已验证分组汇总，orjson 已验证 UTF-8 往返。SciPy、Matplotlib 不随包提供。安装通用 Python 依赖与移植原生扩展是两条路径，项目内安装器不能把普通 Linux 二进制 wheel 直接转换成 Android 扩展。
+
+在可信的独立构建环境中设置 ANDROID_HOME、JDK 21 和 NDK 根目录，使用 SDK Build Tools 37.0.0、CMake 3.22.1、NDK 28.2.13676358。交叉编译环境使用 Python 3.15、Cython 3.3.2、NumPy 2.6.0 和 Rust 1.98.0，预装 aarch64-linux-android 目标。下载阶段核对来源摘要，构建阶段使用本地缓存与源码归档内的 Rust 依赖。PREVIOUS 指向经校验的修订 3 目录，OUT 必须不存在。
+
+```sh
+python3 -B scripts/plugins/official/science.py --fetch --cache "$CACHE"
+python3 -B scripts/plugins/official/science.py --cache "$CACHE" --previous "$PREVIOUS" --ndk "$NDK" --sign-dir "$SIGN_DIR" --out "$OUT"
+python3 scripts/ci/check-native-page-alignment.py "$OUT/science-3.apk"
+```
 
 ## 插件版本与识别
 
@@ -194,3 +206,9 @@ adb -s "$TEST_SERIAL" shell run-as "$HOST" cat files/bench.json
 2. 模型试验须获临时回环和转发授权。指定唯一 `ANDROID_SERIAL`，确认两个隔离身份可用及 OpenCode Go 已认证，运行 `python3 -B scripts/plugins/lab/ecosystem_relay.py`，就绪后逐台执行 `lab.AGENT`、停止对应进程、再执行 `lab.RETEST`。设备端回环口为 19373，Mac 仅绑定动态分配的回环端口，使用临时会话校验，仅传递枚举回执，模型只能在注册动作中选择。此测试验证受控工具调度，不覆盖日常聊天界面、自动选择任意依赖或审批流程。
 3. 以 `files/bench.json` 中的模式、`history`、`missing`、`failed` 和 `end` 判定。缺项、原生扩展不可用和替代方案成功需分别记录。进程退出码只表示采集状态。两端不要并发访问转发器。用 Ctrl+C 正常结束，复核转发已移除、两宿主临时校验文件已回收；设备离线中断时重新连接核对后清理。
 4. 在单独的 API 33+ 实验设备装齐四件候选和实验宿主，`lab.ICONS` 经系统包管理器读取图标，在 `files/icons.png` 输出彩色和模拟单色主题对照。只在该设备读取图片。完成后回收实验身份。
+
+### 扩展与会话验收
+
+仅在隔离调试宿主使用。Linux 身份通过 lab.LIBS 准备对照包，两个身份均可用 lab.EXTENSIONS 执行七项计算，逐项检查 tasks 下的 ok、version 或 error，外层退出码只代表采样脚本成功运行。
+
+使用真实模型前确认本机回环及 ADB 反向连接授权，显式指定 ANDROID_SERIAL，运行 scripts/plugins/lab/session_relay.py。仅允许已有登录的 OpenCode Go DeepSeek V4.1 Flash 与两项合成题面。隔离宿主通过 NativeSessionDeviceTest 进入 ChatViewModel，参数 infinityLocalGateway=true，sample 为 py 或 js。适配器只转交题面、shell_exec 定义和配对回执。人工核对私有临时目录的 review.json 与宿主 files/session-pending.json 后，仅为当前已核准的调用向 files/session-approval 写入对应 ID。审核涉及的所有脚本及范围，禁止自动批准。验收检查 files/session-result.json 的新增包、版本证据、产物和清理状态。结束时停止适配器，确认反向连接及两端临时授权文件已清除。

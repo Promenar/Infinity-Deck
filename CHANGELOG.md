@@ -14,6 +14,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- Android 侧载科学计算插件本地候选加入 pandas、Pillow、lxml.etree 与 orjson，保留 NumPy。新增无 Linux 环境与 Alpine 之间的七项原生扩展对照，以及真实会话内的选库、安装、使用与产物核验。尚未公开分发。
+
 - Android 侧载插件新增主应用图标与分类角标，升级候选时校验上一版签名目录和递增版本。更新内置命令工具的项目依赖指引，补充隔离宿主中的 Python、npm、原生包和受控模型选择回归。
 
 - Android 内置开发插件增加 Node.js、npm、npx 和 TinyCC，支持本机编译、内存链接运行与输出 ARM64 ELF。原生依赖按插件隔离，保留旧版开发工具。候选包尚未公开分发。

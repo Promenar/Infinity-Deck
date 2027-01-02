@@ -32,11 +32,18 @@ class AgentGatewayHarness(private val remoteModel: String) {
     lateinit var viewModel: ChatViewModel
     lateinit var sessionId: String
 
+    private var createdProvider = false
+
     fun setUp(executionMode: String) {
         assumeTrue(InstrumentationRegistry.getArguments().getString("infinityLocalGateway") == "true")
         assertWithMessage("应用启动恢复未就绪").that(waitUntil(30_000) {
             app.startupState.value == BackupStartupState.Ready
         }).isTrue()
+        val isolated = app.packageName in setOf("com.promenar.infinity.debug.barelab",
+            "com.promenar.infinity.debug.linuxlab")
+        val credential = if (isolated) app.filesDir.resolve("session-gateway").readText().trim().also {
+            require(it.matches(Regex("[0-9a-f]{64}")))
+        } else PLACEHOLDER_CREDENTIAL
         val providers = ProviderManager.getInstance()
         // 每次重建测试 Provider，避免沿用上一次运行残留的配置或凭据状态。
         providers.deleteProvider(PROVIDER_ID)
@@ -50,9 +57,10 @@ class AgentGatewayHarness(private val remoteModel: String) {
                     protocolType = ProtocolType.Generic_OpenAI_Compat,
                 ),
                 // 本机网关免密钥；应用要求云端 Provider 存在凭据，这里写入不对应任何服务的合成占位值。
-                credentialUpdate = CredentialUpdate.Replace(PLACEHOLDER_CREDENTIAL),
+                credentialUpdate = CredentialUpdate.Replace(credential),
             )
         }
+        createdProvider = true
         providers.deleteModel(modelId)
         providers.addModel(
             ModelInfo(
@@ -87,14 +95,19 @@ class AgentGatewayHarness(private val remoteModel: String) {
             viewModel.updateExecutionMode(executionMode)
         }
         assertWithMessage("会话模型或执行模式未生效").that(waitUntil(10_000) {
-            session().modelId == modelId && session().executionMode == executionMode
+            session().modelId == modelId && session().executionMode == com.promenar.infinity.domain.model.ExecutionModeCodec.serialize(
+                    com.promenar.infinity.domain.model.ExecutionModeCodec.parseOrWorkspace(executionMode))
         }).isTrue()
     }
 
     fun tearDown() {
-        if (!::sessionId.isInitialized) return
-        runCatching { app.generationCoordinator.release(sessionId, discardTerminal = true) }
+        if (::sessionId.isInitialized) runCatching { app.generationCoordinator.release(sessionId, discardTerminal = true) }
+        if (!::viewModel.isInitialized && !::sessionId.isInitialized && !createdProvider) return
         ProviderManager.getInstance().deleteModel(modelId)
+        if (app.packageName in setOf("com.promenar.infinity.debug.barelab",
+                "com.promenar.infinity.debug.linuxlab")) {
+            ProviderManager.getInstance().deleteProvider(PROVIDER_ID)
+        }
     }
 
     fun session(): Session = requireNotNull(app.chatStore.getSession(sessionId)) { "会话已不存在" }
@@ -105,13 +118,22 @@ class AgentGatewayHarness(private val remoteModel: String) {
         val before = session().messages.map { it.id }.toSet()
         InstrumentationRegistry.getInstrumentation().runOnMainSync { viewModel.sendMessage(text) }
         assertWithMessage("用户消息未进入会话").that(waitUntil(15_000) {
+            // 无界面测试宿主没有权限对话框，保持通知关闭，继续使用前台会话。
+            viewModel.notificationPermissionRequests.value?.let { request ->
+                InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                    viewModel.onNotificationPermissionResult(request.taskId, false)
+                }
+            }
             session().messages.any { it.id !in before && it.role == MessageRole.USER }
         }).isTrue()
         return awaitOutcome(startedAt, timeoutMillis)
     }
 
-    fun approvePending(timeoutMillis: Long = 240_000): AgentTurnResult {
-        val request = requireNotNull(session().approvalRequest) { "没有待审批请求" }
+    fun approvePending(
+        timeoutMillis: Long = 240_000,
+        request: com.promenar.infinity.data.model.ApprovalRequest = requireNotNull(session().approvalRequest),
+    ): AgentTurnResult {
+        check(session().approvalRequest == request)
         val startedAt = SystemClock.elapsedRealtime()
         InstrumentationRegistry.getInstrumentation().runOnMainSync { viewModel.approveRequest(request) }
         assertWithMessage("审批未被受理").that(waitUntil(15_000) {

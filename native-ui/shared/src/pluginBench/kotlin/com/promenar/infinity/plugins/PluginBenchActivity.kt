@@ -29,8 +29,8 @@ class PluginBenchActivity : Activity() {
         val linux = packageName == "com.promenar.infinity.debug.linuxlab"
         val action = intent.action
         if ((!linux && packageName != "com.promenar.infinity.debug.barelab") ||
-            action !in EcosystemLab.cases && action !in setOf("lab.ICONS", "lab.RUN", "lab.TOOLS", if (linux) "lab.PREPARE" else "lab.ENABLE") &&
-                !(linux && action == "lab.BUILD") ||
+            action !in EcosystemLab.cases && action !in setOf("lab.EXTENSIONS", "lab.ICONS", "lab.RUN", "lab.TOOLS", if (linux) "lab.PREPARE" else "lab.ENABLE") &&
+                !(linux && action in setOf("lab.BUILD", "lab.LIBS")) ||
             !running.compareAndSet(false, true)) return finish()
         val app = application as InfinityApplication
         thread {
@@ -60,6 +60,15 @@ class PluginBenchActivity : Activity() {
                         }
                     }
                     result.put("linux", runtime.state.value.javaClass.simpleName)
+                } else if (linux && action == "lab.LIBS") {
+                    val packages = app.linux.packages
+                    runBlocking {
+                        check(packages.refreshIndex().success)
+                        for (name in listOf("py3-pillow", "py3-lxml", "py3-orjson", "py3-numpy",
+                                "py3-pandas", "py3-scipy", "py3-matplotlib")) {
+                            result.put(name, packages.install(listOf(name), LinuxPackageOrigin.User).success)
+                        }
+                    }
                 } else if (linux && action == "lab.BUILD") {
                     val packages = app.linux.packages
                     val success = runBlocking {
@@ -79,7 +88,7 @@ class PluginBenchActivity : Activity() {
                 } else {
                     val dir = Files.createTempDirectory(cacheDir.toPath(), "plugin-bench-").toFile()
                     try {
-                        runBlocking { measure(app, linux, dir, result, action == "lab.TOOLS") }
+                        runBlocking { measure(app, linux, dir, result, action == "lab.TOOLS", extensions = action == "lab.EXTENSIONS") }
                     } finally {
                         Files.walk(dir.toPath()).use { paths ->
                             paths.sorted(Comparator.reverseOrder()).forEach { Files.deleteIfExists(it) }
@@ -102,7 +111,7 @@ class PluginBenchActivity : Activity() {
         }
     }
 
-    private suspend fun measure(app: InfinityApplication, linux: Boolean, dir: File, result: JSONObject, tools: Boolean, eco: String? = null) {
+    private suspend fun measure(app: InfinityApplication, linux: Boolean, dir: File, result: JSONObject, tools: Boolean, eco: String? = null, extensions: Boolean = false) {
         val n = File(applicationInfo.nativeLibraryDir)
         val proot = ZipFile(applicationInfo.sourceDir).use { zip ->
             zip.entries().asSequence().any { it.name.contains("proot") || it.name.contains("alpine-minirootfs") }
@@ -124,7 +133,7 @@ class PluginBenchActivity : Activity() {
             sessionWorkspace = { workspace }, sessionMode = { mode }, sessionHome = { home },
             linuxRuntime = if (linux) app.linux.runtime else null, hostBridge = bridge, hostGit = git)
         if (eco != null) return EcosystemLab.run(this, service, mode, id, root, eco, result)
-        val sample = if (tools) "toolbench.py" else "suite.py"
+        val sample = if (extensions) "extensions.py" else if (tools) "toolbench.py" else "suite.py"
         for (name in listOf("diagnostics/bench.py", sample)) {
             assets.open(name).use { source ->
                 root.resolve(name.substringAfterLast('/')).outputStream().use { source.copyTo(it) }
@@ -136,7 +145,7 @@ class PluginBenchActivity : Activity() {
         result.put("exit", run.exitCode)
         val report = root.resolve("report.json")
         if (report.isFile) result.put("tasks", JSONObject(report.readText()))
-        if (tools) return
+        if (tools || extensions) return
         result.put("skill", runCatching {
             val skill = app.skillCatalog.scan(null).skills.first { it.name == "infinity-deck" }
             app.skillCatalog.readDocument(skill) != null &&
